@@ -9,6 +9,21 @@ Open the staff web app. Select **Packing & dispatch** at the packing station or 
 - Publish the school booklist and post the loose stock to its packing location first. A sorting bin is a physical placement record. Its target does not generate stock or a packing order. If the sort location differs from the school event, complete and acknowledge the loose stock transfer in Stock control before packing.
 - The school comes from the booklist. The destination is a separately selected ERP location. Confirm the delivery point against the order before requesting the dispatch check. A school name alone does not determine the route.
 
+## Mobile handover
+
+On a phone, open the staff web portal over HTTPS and sign in with the account for your location. Choose **Mobile handover**. Each person signs in separately. The phone needs a connection to the ERP. A local address such as `127.0.0.1` on a laptop only serves that laptop.
+
+The camera reads one label at a time. The web app can decode QR codes on the device even when the browser lacks native QR detection. If camera access is unavailable, use the photo button for a clear picture of one QR or enter the printed ID. Images stay on the device. The ERP uses the decoded ID to look up the record. A scan alone never dispatches a bag or acknowledges a delivery.
+
+1. **Warehouse staff** choose **Send bags**. Scan the bag after the packing sample passes. Compare the school, class, language, titles and editions with the order. Choose the assigned receiving point and request a dispatch check.
+2. **An independent manager or administrator** opens **Mobile handover** and scans the selected sample bag. Check the original seal and open the bag. Count every title and record the findings. Apply a new numbered seal after a successful check. Enter its ID or scan its separate QR if present. Record any discrepancy and keep the bag aside for investigation. Use **Stock control** for the full list of checks and cancellations.
+3. **The original dispatcher** refreshes and rescans the bag, enters the dispatch reference and expected arrival in IST, checks the new seal ID and confirms dispatch.
+4. **School receiving staff** choose **Receive bags**. Select a school and class, tap a class under **Progress by school and class**, or scan across all incoming deliveries for the assigned location. Compare the displayed booklist, dispatch reference and destination with the physical delivery.
+5. **Before opening the bag**, check that the seal is intact. Enter the number from the physical seal or scan its QR. The bag QR cannot substitute for the seal. Verify the receipt reference, tick the inspection confirmation and choose **Acknowledge bag**. Changing the seal clears the confirmation.
+6. Check the receipt number, receiver, time and matched seal. Scan the next bag and compare class totals with the manifest. The totals count transfers in this location's history. A repeat scan of a received bag shows its recorded receipt. Use **School receiving** for printing and export, or **Live workflow** to replay the handovers.
+
+If a bag has no matching transfer, the seal is damaged or mismatched, or dispatch evidence is missing, leave it pending and contact a supervisor. If the connection drops, refresh and verify the recorded status before retrying.
+
 ## At the warehouse
 
 1. Open the class and compare the listed titles, editions, quantities and languages with the books on the bench. The number of buildable sets uses free stock at this station. Two classes can draw from the same title, so avoid adding their potential counts together.
@@ -28,6 +43,6 @@ Open the staff web app. Select **Packing & dispatch** at the packing station or 
 
 The dashboards reload from the ERP every 20 seconds while visible, after successful commands and on manual refresh. If a connection fails, refresh and confirm the bag or batch status before retrying. Acknowledgements move custody through the existing sealed transfer ledger. Each onward trip has its own dispatch and receipt, so counts represent transfers in the selected scope. **Replay transfers** reconstructs the recorded dispatch and receipt order without submitting commands. **Export CSV** applies the current filters. Protect exports and printed records as staff data.
 
-Rebuild the API and admin client together. This change uses the existing schema through migration 039. It adds a scoped read operation and reuses the packing, independent check, dispatch and receipt commands. No demo identities or fixed quantities are needed. With the synthetic test stack running, use `node --test tests/fulfilment.mjs`. The full integration run also sets `NBBH_FULFILMENT_BROWSER=yes` to exercise both pages in Chromium with entered bag IDs.
+Install dependencies with `npm ci` and rebuild the staff web app. Mobile handover uses the existing schema through migration 039 and the same location-scoped API, independent opening, dispatch and receipt commands. No demo identities or fixed quantities are needed. With the synthetic test stack running, use `NBBH_FULFILMENT_BROWSER=yes node --test tests/fulfilment.mjs` to exercise the staff pages in Chromium at phone width with a simulated camera stream, QR photos and printed IDs.
 
 The pilot release hold remains in place. Rehearse staff permissions, the physical printer and scanner, label placement, seal inspection and the exception process before live use.

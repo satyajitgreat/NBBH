@@ -1,6 +1,96 @@
 .sf-feedback:empty {
   display: none;
 }
+.mh {
+  width: min(100%, 620px);
+  margin-inline: auto;
+  scroll-margin-top: 12px;
+}
+.mh .stack {
+  scroll-margin-top: 12px;
+}
+.mh .sf-feedback {
+  display: grid;
+  gap: 10px;
+}
+.mh .sf-feedback:empty {
+  display: none;
+}
+.mh-direction,
+.mh-filters {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.mh-direction {
+  background: var(--ink);
+  padding: 6px;
+  border-radius: 14px;
+}
+.mh-direction button {
+  background: transparent;
+  padding-inline: 6px;
+}
+.mh-direction button[aria-pressed="true"] {
+  background: var(--gold);
+  color: var(--ink);
+}
+.mh .row button {
+  flex: 1 1 130px;
+}
+.mh .row > h3 {
+  flex: 1 1 180px;
+}
+.mh .row > h3 + button.light {
+  flex-grow: 0;
+}
+.mh input:not([type="checkbox"]),
+.mh select {
+  width: 100%;
+  font-size: 16px;
+}
+.mh select {
+  text-overflow: ellipsis;
+}
+.mh-result {
+  background: white;
+  border: 1px solid var(--line);
+  border-left: 5px solid var(--green);
+  border-radius: 12px;
+  padding: 16px;
+  gap: 6px;
+}
+.mh-lane {
+  display: grid;
+  gap: 7px;
+  background: var(--paper);
+  border-color: var(--line);
+  text-align: left;
+  color: var(--ink);
+}
+.mh-lane[aria-pressed="true"] {
+  background: var(--faint);
+  border-color: var(--green);
+}
+.mh-lane span {
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+.mh-lane progress {
+  width: 100%;
+  accent-color: var(--green);
+  height: 10px;
+}
+.mh details.box > .box {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  margin-top: 16px;
+}
+@media (max-width: 460px) {
+  .mh-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .sf {
   scroll-margin-top: 1rem;
   gap: 1rem;

@@ -6,6 +6,7 @@ import pg from "pg";
 import { target } from "../database/target.mjs";
 import { call } from "../packages/api-client/index.ts";
 import { chromium } from "playwright-core";
+import QR from "../apps/admin/qr/index.js";
 import { evidence, verifyPacked, verifyDispatch } from "./openings.mjs";
 import { timeline, project } from "../packages/workflow.ts";
 if (process.env.APP_ENV !== "test") throw Error("Synthetic test only");
@@ -209,10 +210,10 @@ test("Packing, dispatch and receipt share a class history without leaking the ex
   const origin = await sender("schoolWorkflow");
   assert.ok(!JSON.stringify(origin).includes(next.seal));
   assert.ok(!origin.events.some((e) => e.transfer === leg.id));
+  if (browser) await mobileHandover(sibling.id, planned, recipient);
 });
 
-// Exercise the real staff pages and API in the integration run. The printed
-// ID is entered manually so CI does not require a camera.
+// Cover both printed IDs and QR images without needing camera hardware in CI.
 async function staffPage(userId, view) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.setDefaultTimeout(12000);
@@ -222,6 +223,7 @@ async function staffPage(userId, view) {
   await page.getByLabel("Password").fill(users[userId]);
   await click(page, "Sign in");
   await click(page, view);
+  if (view === "Mobile handover") return page;
   await page.getByLabel("Find class or book").fill(ref);
   await click(page, "View class");
   return page;
@@ -315,6 +317,11 @@ async function browserReceipt(bagId, body) {
   await click(page, "Acknowledge bag");
   await page.getByText(/Seal mismatch/).waitFor();
   await seal.fill(body.seal);
+  assert.equal(
+    await page.getByLabel(/I checked the correct bag/).isChecked(),
+    false,
+  );
+  await page.getByLabel(/I checked the correct bag/).check();
   await click(page, "Acknowledge bag");
   await page
     .getByText("Acknowledged · " + body.reference, { exact: true })
@@ -385,4 +392,177 @@ async function browserReceipt(bagId, body) {
   await desk.getByRole("button", { name: "Replay workflow" }).waitFor();
   assert.deepEqual(writes, []);
   await page.close();
+}
+
+// Generate pixels from the same QR encoder used for printed class labels.
+// Exercise the actual local decoder through both a photo and a video stream.
+async function qrImage(page, value, camera = false) {
+  const qr = new QR(-1, 0);
+  qr.addData(value);
+  qr.make();
+  const n = qr.getModuleCount();
+  const bits = Array.from({ length: n }, (_, y) =>
+    Array.from({ length: n }, (_, x) => qr.isDark(y, x)),
+  );
+  const url = await page.evaluate(
+    ({ bits, camera }) => {
+      const canvas = document.createElement("canvas"),
+        context = canvas.getContext("2d");
+      canvas.width = canvas.height = (bits.length + 8) * 8;
+      context.fillStyle = "white";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.fillStyle = "black";
+      bits.forEach((row, y) =>
+        row.forEach((dark, x) => {
+          if (dark) context.fillRect((x + 4) * 8, (y + 4) * 8, 8, 8);
+        }),
+      );
+      if (camera) {
+        Object.defineProperty(window, "BarcodeDetector", {
+          value: undefined,
+          configurable: true,
+        });
+        navigator.mediaDevices.getUserMedia = async () => {
+          const stream = canvas.captureStream(10);
+          window.testTrack = stream.getVideoTracks()[0];
+          const interval = setInterval(() => {
+            if (window.testTrack.readyState === "ended") {
+              clearInterval(interval);
+              return;
+            }
+            context.fillStyle = "white";
+            context.fillRect(0, 0, 1, 1);
+            window.testTrack.requestFrame();
+          }, 100);
+          return stream;
+        };
+      }
+      return canvas.toDataURL("image/png");
+    },
+    { bits, camera },
+  );
+  return {
+    name: "label.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(url.split(",")[1], "base64"),
+  };
+}
+
+async function photo(page, label, value) {
+  const png = await qrImage(page, value);
+  await page
+    .locator('input[type=file][aria-label="' + label + '"]')
+    .setInputFiles(png);
+}
+
+async function mobileHandover(bagId, plan, recipient) {
+  const view = "Mobile handover",
+    seal = "TAG-" + ref,
+    reference = "M-" + ref;
+  const sender = await staffPage("bags", view);
+  await click(sender, "Send bags");
+  await sender.getByLabel("Class and booklist").selectOption("A-5-Hindi");
+  await sender.getByLabel("Outgoing bag ID").fill(bagId);
+  await sender.getByText(/No matching bag at this station/).waitFor();
+  assert.equal(
+    await sender
+      .getByRole("button", { name: "Request dispatch check" })
+      .count(),
+    0,
+  );
+  await sender.getByLabel("Class and booklist").selectOption(ref);
+  assert.equal(await sender.getByLabel("Outgoing bag ID").inputValue(), "");
+  await qrImage(sender, bagId, true);
+  await click(sender, "Scan bag for dispatch");
+  await sender.getByLabel("Receiving location").waitFor();
+  assert.equal(await sender.getByLabel("Outgoing bag ID").inputValue(), bagId);
+  assert.equal(
+    await sender.evaluate(() => window.testTrack.readyState),
+    "ended",
+  );
+  await sender.getByLabel("Receiving location").selectOption("shop");
+  await click(sender, "Request dispatch check");
+  await sender.getByText(/Check requested\./).waitFor();
+
+  const checker = await staffPage("admin", view);
+  await photo(checker, "Sample QR photo", bagId);
+  await checker.getByText(/Independent sample openings/).waitFor();
+  for (const line of plan.items)
+    await checker
+      .getByLabel("Count " + line.skuId, { exact: true })
+      .fill(String(line.quantity));
+  await checker.getByLabel(/I verified the intact seal/).check();
+  await checker.getByLabel("New seal ID").fill(seal);
+  await checker.getByLabel("Opening notes").fill("Mobile test count");
+  await click(checker, "Record independent opening");
+  await checker.getByText(/Check passed\./).waitFor();
+  await checker.close();
+  await click(sender, "Refresh records");
+  await photo(sender, "Bag QR photo", bagId);
+  await sender.getByLabel("Dispatch reference").fill(reference);
+  await sender
+    .getByLabel("Expected arrival (IST)")
+    .fill(new Date(Date.now() + 86400000).toISOString().slice(0, 16));
+  await photo(sender, "Seal photo", seal);
+  await sender.waitForFunction(
+    (value) => document.querySelector("input[name=seal]")?.value === value,
+    seal,
+  );
+  await sender.getByLabel(/I checked the correct bag/).check();
+  await click(sender, "Dispatch bag");
+  await sender
+    .getByText("Dispatched · " + reference, { exact: true })
+    .waitFor();
+  await sender.close();
+
+  const school = await staffPage("warehouse", view);
+  const panel = school.locator(".mh");
+  await panel
+    .getByRole("combobox", { name: "School", exact: true })
+    .selectOption(plan.schoolId);
+  await panel.getByLabel("Class and booklist").selectOption(ref);
+  const transfer = async () =>
+    (await recipient(screen)).shipments.find((t) => t.bagId === bagId);
+  const noReceipt = async () => assert.equal((await transfer()).received, null);
+  await photo(school, "Delivery QR photo", "https://example.invalid/");
+  await panel.getByText(/Unrecognised label/).waitFor();
+  assert.equal(await panel.getByLabel("Scan incoming bag").inputValue(), "");
+  await photo(school, "Delivery QR photo", bagId);
+  await panel
+    .locator(".sf-highlight")
+    .getByText(new RegExp(reference))
+    .waitFor();
+  assert.ok(!(await panel.innerText()).includes(seal));
+  await photo(school, "Seal photo", bagId);
+  await panel.getByText(/That is the bag ID/).waitFor();
+  const input = panel.getByLabel("Physical seal ID on arrival");
+  await input.fill("TYPO");
+  await panel.getByLabel(/I checked the correct bag/).check();
+  await noReceipt();
+  await click(school, "Acknowledge bag");
+  await panel.getByText(/Seal mismatch/).waitFor();
+  await noReceipt();
+  await photo(school, "Seal photo", seal);
+  await school.waitForFunction(
+    (value) => document.querySelector("input[name=seal]")?.value === value,
+    seal,
+  );
+  await panel.getByLabel(/I checked the correct bag/).check();
+  await click(school, "Acknowledge bag");
+  const result = panel.getByRole("region", { name: "Last recorded transfer" });
+  await result.getByText("Delivery acknowledged").waitFor();
+  const t = await transfer();
+  assert.ok(t.received && t.receipt && t.seal === seal);
+  const proof = await result.innerText();
+  for (const value of [t.receipt, ref, plan.school, seal, "2 / 2 received"])
+    assert.ok(proof.includes(value));
+  assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  await photo(school, "Delivery QR photo", bagId);
+  await panel.getByText("Already received · " + t.receipt).waitFor();
+  assert.equal(await result.count(), 0);
+  assert.equal(
+    await panel.getByRole("button", { name: "Acknowledge bag" }).count(),
+    0,
+  );
+  await school.close();
 }

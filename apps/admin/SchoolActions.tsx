@@ -30,16 +30,56 @@ function Reference({ value = "" }: { value?: string }) {
     </label>
   );
 }
-function Seal({ arrival = false }: { arrival?: boolean }) {
+function Seal({
+  arrival = false,
+  bagId,
+}: {
+  arrival?: boolean;
+  bagId: string;
+}) {
+  const [seal, enter] = useState("");
+  const [checked, verify] = useState(false);
+  const change = (value: string) => {
+    verify(false);
+    enter(value);
+  };
+  const reused = seal.trim().toUpperCase() === bagId.toUpperCase();
   return (
     <>
       <label>
         Physical seal ID {arrival ? "on arrival" : "at dispatch"}
-        <input name="seal" autoComplete="off" maxLength={100} required />
+        <input
+          name="seal"
+          autoComplete="off"
+          autoCapitalize="characters"
+          value={seal}
+          onChange={(e) => change(e.target.value)}
+          pattern={"[A-Za-z0-9_.\\-]+"}
+          maxLength={100}
+          required
+        />
       </label>
+      <div className="row">
+        <Scanner
+          label="Scan seal QR"
+          photoLabel="Seal photo"
+          onStart={() => change("")}
+          onCode={change}
+        />
+      </div>
+      {reused && (
+        <p role="alert" className="note">
+          That is the bag ID. Check the separate seal number.
+        </p>
+      )}
       <label className="row">
-        <input type="checkbox" required />I checked the correct bag and its
-        intact physical seal.
+        <input
+          type="checkbox"
+          required
+          checked={checked}
+          onChange={(e) => verify(!reused && !!seal.trim() && e.target.checked)}
+        />
+        I checked the correct bag and its intact physical seal.
       </label>
     </>
   );
@@ -48,10 +88,12 @@ export function Receipt({
   plans,
   rows,
   submit,
+  onBegin,
 }: {
   plans: Plan[];
   rows: Shipment[];
   submit: Submit;
+  onBegin?: () => void;
 }) {
   const [raw, set] = useState("");
   const code = raw.trim();
@@ -63,7 +105,15 @@ export function Receipt({
     <section className="sf-panel stack">
       <div className="row">
         <h3 className="grow">Receive a sealed set</h3>
-        <Scanner label="Scan delivery label" onCode={set} />
+        <Scanner
+          label="Scan delivery label"
+          photoLabel="Delivery QR photo"
+          onStart={() => {
+            onBegin?.();
+            set("");
+          }}
+          onCode={set}
+        />
       </div>
       <label>
         Scan incoming bag
@@ -71,7 +121,10 @@ export function Receipt({
           autoComplete="off"
           placeholder="Bag QR or printed bag ID"
           value={raw}
-          onChange={(e) => set(e.target.value)}
+          onChange={(e) => {
+            onBegin?.();
+            set(e.target.value);
+          }}
         />
       </label>
       {code && !selected && (
@@ -123,19 +176,22 @@ export function Receipt({
             </p>
             <small>Due {stamp(selected.expectedAt)}</small>
           </div>
-          {!selected.sealRequired && (
+          {!selected.sealRequired || !selected.verified ? (
             <p className="note">
-              Legacy shipment without a recorded dispatch seal. Follow the
-              supervisor’s exception process.
+              Dispatch seal evidence is missing. Hold this bag and contact a
+              supervisor.
             </p>
+          ) : (
+            <>
+              <p>
+                Keep damaged or mismatched bags aside. Leave them unreceived for
+                investigation.
+              </p>
+              <Reference value={"IN-" + selected.id} />
+              <Seal arrival bagId={code} />
+              <button>Acknowledge bag</button>
+            </>
           )}
-          <p>
-            Keep damaged or mismatched bags aside. Leave them unreceived for
-            investigation.
-          </p>
-          <Reference value={"IN-" + selected.id} />
-          <Seal arrival />
-          <button>Acknowledge bag</button>
         </form>
       )}
     </section>
@@ -214,41 +270,63 @@ export function Pack({ plan, submit }: { plan: Plan; submit: Submit }) {
 }
 export function Dispatch({
   waiting,
+  plans,
   destinations,
   user,
   now,
   submit,
+  onBegin,
 }: {
   waiting: Waiting[];
+  plans: Plan[];
   destinations: string[];
   user: string;
   now: number;
   submit: Submit;
+  onBegin?: () => void;
 }) {
   const [code, set] = useState("");
   const bag = waiting.find((x) => x.id === code.trim());
+  const plan = bag && plans.find((p) => p.id === bag.recipeId);
   return (
     <section className="sf-panel stack">
       <div className="row">
         <h3 className="grow">Dispatch a sealed set</h3>
-        <Scanner label="Scan bag for dispatch" onCode={set} />
+        <Scanner
+          label="Scan bag for dispatch"
+          photoLabel="Bag QR photo"
+          onStart={() => {
+            onBegin?.();
+            set("");
+          }}
+          onCode={set}
+        />
       </div>
       <label>
         Outgoing bag ID
         <input
           autoComplete="off"
           value={code}
-          onChange={(e) => set(e.target.value)}
+          onChange={(e) => {
+            onBegin?.();
+            set(e.target.value);
+          }}
           placeholder="Scan or enter this class’s bag ID"
         />
       </label>
-      {code && !bag && (
+      {code && (!bag || !plan) && (
         <p className="note">
           No matching bag at this station for the selected class.
         </p>
       )}
-      {bag && (
+      {bag && plan && (
         <div key={bag.id} className="stack">
+          <div className="sf-highlight">
+            <b>
+              {plan.school} · {classNameFor(plan)}
+            </b>
+            <p>{contents(plan)}</p>
+          </div>
           <strong>
             {bagStatus(bag)} · {bag.site}{" "}
             {bag.destination && " → " + bag.destination}
@@ -304,7 +382,7 @@ export function Dispatch({
                   Expected arrival (IST)
                   <input type="datetime-local" name="eta" required />
                 </label>
-                <Seal />
+                <Seal bagId={bag.id} />
                 <button>Dispatch bag</button>
               </form>
             )

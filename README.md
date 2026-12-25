@@ -6,6 +6,8 @@ ERP solution for NBBH
 
 **[Packing, dispatch and school receiving](docs/ops/school-fulfilment.md)** · Open **Packing & dispatch** or **School receiving** in the staff portal for class booklists, QR labels, independent checks, manifests, seal verification and receipts.
 
+**[Mobile handover](docs/ops/school-fulfilment.md#mobile-handover)** · Scan a bag in the staff web portal, verify the separate physical seal and follow acknowledgements by school and class. Use a camera, a QR photo or a printed ID.
+
 **[Live workflow and replay](docs/ops/live-workflow.md)** · Follow carton arrivals, bin placements, packing checks, dispatches and school acknowledgements. Replay the saved history by school and class, search the activity log and export receipts.
 
 > **V9 continuation · contract 9.12.0 · production HOLD**  

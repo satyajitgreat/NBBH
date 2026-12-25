@@ -10,6 +10,7 @@ import { PaidPickups, PickupWatch, Handover } from "../Pickup";
 import { StockDesk } from "../StockDesk";
 import { Dock } from "../Dock";
 import { Fulfilment } from "../Fulfilment";
+import { MobileChecks } from "../MobileHandover";
 import { Workflow } from "../Workflow";
 import React, { useEffect, useState, useRef } from "react";
 import { call, Operation } from "../../../packages/api-client";
@@ -205,6 +206,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       </form>
     );
   const tabs = [
+    ...(admin || warehouse || u.role === "MANAGER" ? ["Mobile handover"] : []),
     ...(admin
       ? [
           "Finance",
@@ -285,6 +287,12 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       {view === "Supplier ledger" && admin && <Suppliers user={u.userId}/>}
       {view === "Trade" && admin && <Trade user={u.userId} />}
       {view === "Stock control" && <StockDesk user={u} />}
+      {view === "Mobile handover" && warehouse && (
+        <Fulfilment user={u} receiving mobile />
+      )}
+      {view === "Mobile handover" && (admin || u.role === "MANAGER") && (
+        <MobileChecks user={u} />
+      )}
       {view === "Carton sorting" && <Dock user={u}/>}
       {view === "Live workflow" && <Workflow user={u} navigate={tab}/>}
       {(view === "Packing & dispatch" || view === "School receiving") && (
@@ -300,7 +308,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
         view !== "Paid pickups" &&
         view !== "Pickup review" &&
         view !== "Stock control" && view !== "Carton sorting" &&
-        view !== "Live workflow" &&
+        view !== "Live workflow" && view !== "Mobile handover" &&
         view !== "Packing & dispatch" && view !== "School receiving" &&
         view !== "Packing bench" && view !== "Booklists" && view !== "Supplier ledger" && view !== "Trade" &&
         view !== "Orders" &&

@@ -5,7 +5,7 @@ import {stamp} from "../../packages/ui/shared";
 
 // An independent opening counts every line against the recorded contents and
 // replaces the old seal. A failed check stays visible for a later recount.
-export function SampleOpenings({items,user,run,load}:{items:any[],user:any,run:(job:()=>Promise<void>)=>void,load:()=>Promise<void>}){
+export function SampleOpenings({items,user,run,load,scanned,onResult}:{items:any[],user:any,run:(job:()=>Promise<void>)=>void,load:()=>Promise<void>,scanned?:string,onResult?:(state:string)=>void}){
   const admin=user.role==="ADMIN";
   const [bags,setBags]=useState<Record<string,string>>({});
   const [counts,setCounts]=useState<Record<string,Record<string,string>>>({});
@@ -16,7 +16,7 @@ export function SampleOpenings({items,user,run,load}:{items:any[],user:any,run:(
     const f=e.currentTarget,data=new FormData(f);
     const reason=String(data.get("reason")||"").trim();
     const body:any=op==="cancelOpening"?{reason}:{
-      bagId:String(bags[task.id]||"").trim(),opened:true,intact:!!intact[task.id],
+      bagId:scanned??String(bags[task.id]||"").trim(),opened:true,intact:!!intact[task.id],
       observed:task.items.map((x:any)=>({skuId:x.skuId,quantity:Number((counts[task.id]||{})[x.skuId]??"")})),
       seal:(seals[task.id]||"").trim()||null,reason,
     };
@@ -26,7 +26,8 @@ export function SampleOpenings({items,user,run,load}:{items:any[],user:any,run:(
     if(f.dataset.intent!==signature){f.dataset.intent=signature;f.dataset.key=crypto.randomUUID()}
     run(async()=>{
       if(op==="cancelOpening"&&!confirm("Cancel this dispatch opening request?"))return;
-      await call(op,{id:task.id,version:task.version,key:f.dataset.key,body});
+      const result=await call(op,{id:task.id,version:task.version,key:f.dataset.key,body});
+      onResult?.(result.state);
       f.reset();delete f.dataset.intent;
       setBags(prev=>({...prev,[task.id]:""}));
       setCounts(prev=>({...prev,[task.id]:{}}));
@@ -35,7 +36,7 @@ export function SampleOpenings({items,user,run,load}:{items:any[],user:any,run:(
       await load();
     });
   }
-  return <details className="box">
+  return <details className="box" open={scanned?true:undefined}>
     <summary>Independent sample openings · {items.filter(x=>["PENDING","INVESTIGATE"].includes(x.state)).length} open</summary>
     <p>Open one bag from a sealed batch without selling it. A manager or administrator who did not pack the batch counts every line against the recorded contents, verifies the seal and applies a new seal. A failed check blocks the batch until a later check passes. A dispatch opening applies to one destination only.</p>
     {!items.length&&<p>No sample openings.</p>}
@@ -46,7 +47,7 @@ export function SampleOpenings({items,user,run,load}:{items:any[],user:any,run:(
       const countsOpen=counts[task.id]||{};
       return <article className="box stack" key={task.id+":"+task.version} style={{overflowWrap:"anywhere"}}>
         <b>{task.stage==="PACK"?"Packed batch":"Dispatch"} · {task.loc} {task.destination?"→ "+task.destination:""} · {task.state}</b>
-        <small>{stamp(task.created)} · {task.requester} · sample bag {task.bagId} · {task.members.length} bags in batch · members {task.members.join(", ")}</small>
+        <small>{stamp(task.created)} · {task.requester} · sample bag {task.bagId} · {task.members.length} bags in batch{!scanned&&" · members "+task.members.join(", ")}</small>
         {task.reviewer&&<p>{task.reviewer} · {stamp(task.recorded)} · {task.reason}</p>}
         {task.state==="INVESTIGATE"&&<p>Last check failed. Count every line again, check the physical seal and use a new seal.</p>}
         {task.state==="SENT"&&<p>Dispatched after this opening passed.</p>}
@@ -56,18 +57,23 @@ export function SampleOpenings({items,user,run,load}:{items:any[],user:any,run:(
             {task.items.map((x:any)=><p key={x.skuId}>{x.skuId} · {x.title} × {x.quantity} {x.edition}</p>)}
           </details>
           <form className="stack" onSubmit={e=>submit(e,"checkOpening",task)}>
-            <Scanner label="Scan sample bag" onCode={code=>setBags(prev=>({...prev,[task.id]:code}))}/>
-            <label>Sample bag ID<input required value={bags[task.id]||""} onChange={e=>setBags({...bags,[task.id]:e.target.value})} placeholder="Scan or enter the chosen bag"/></label>
+            {!scanned&&<>
+              <Scanner label="Scan sample bag" photoLabel="Sample QR photo" onStart={()=>setBags(prev=>({...prev,[task.id]:""}))} onCode={code=>setBags(prev=>({...prev,[task.id]:code}))}/>
+              <label>Sample bag ID<input required value={bags[task.id]||""} onChange={e=>setBags({...bags,[task.id]:e.target.value})} placeholder="Scan or enter the chosen bag"/></label>
+            </>}
             {task.items.map((x:any)=><label key={x.skuId}>Count {x.skuId}
               <input type="number" min={0} max={100000} required value={countsOpen[x.skuId]??""}
                 onChange={e=>setCounts({...counts,[task.id]:{...countsOpen,[x.skuId]:e.target.value}})}/></label>)}
             <label><input type="checkbox" checked={!!intact[task.id]} onChange={e=>setIntact({...intact,[task.id]:e.target.checked})}/> I verified the intact seal and counted every line.</label>
-            <label>New seal ID<input value={seals[task.id]||""} onChange={e=>setSeals({...seals,[task.id]:e.target.value})} placeholder="Required when the check passes"/></label>
+            <label>New seal ID<input autoComplete="off" value={seals[task.id]||""} onChange={e=>setSeals({...seals,[task.id]:e.target.value})} placeholder="Required when the check passes"/></label>
+            <div className="row">
+              <Scanner label="Scan new seal QR" photoLabel="New seal photo" onStart={()=>setSeals(prev=>({...prev,[task.id]:""}))} onCode={code=>setSeals(prev=>({...prev,[task.id]:code}))}/>
+            </div>
             <label>Opening notes<input name="reason" required minLength={3} maxLength={300}/></label>
             <button>{task.state==="INVESTIGATE"?"Record recount":"Record independent opening"}</button>
           </form>
         </>}
-        {task.stage==="DISPATCH"&&!closed&&(admin||task.requester===user.userId)&&<details><summary>Cancel dispatch opening</summary>
+        {!scanned&&task.stage==="DISPATCH"&&!closed&&(admin||task.requester===user.userId)&&<details><summary>Cancel dispatch opening</summary>
           <form className="stack" onSubmit={e=>submit(e,"cancelOpening",task)}>
             <label>Reason<input name="reason" required minLength={3}/></label>
             <button>Cancel opening request</button>

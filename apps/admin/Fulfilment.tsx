@@ -8,6 +8,7 @@ import type {
 } from "../../packages/contracts/fulfilment";
 import { explain, stamp, useTask } from "../../packages/ui/shared";
 import { Pack, Dispatch, Receipt, type Submit } from "./SchoolActions";
+import { HandoverProgress, PhoneDesk, TransferResult } from "./MobileHandover";
 import {
   ClassRecords,
   classNameFor,
@@ -304,11 +305,15 @@ function Overview({
 
 export function Fulfilment({
   user,
-  receiving,
+  receiving: initialDirection,
+  mobile = false,
 }: {
   user: Staff;
   receiving: boolean;
+  mobile?: boolean;
 }) {
+  const [receiving, direction] = useState(initialDirection);
+  const [last, recorded] = useState("");
   const admin = user.role === "ADMIN",
     worker = user.role === "WAREHOUSE";
   const [site, setSite] = useState(admin ? "" : user.locations[0]);
@@ -365,11 +370,14 @@ export function Fulfilment({
     void run(async () => {
       seq.current++;
       say("");
+      recorded("");
       const command = JSON.stringify([op, id, body]);
       if (retry.current?.command !== command)
         retry.current = { command, key: crypto.randomUUID() };
       try {
-        await call(op, { body, id, key: retry.current.key });
+        const result = await call(op, { body, id, key: retry.current.key });
+        if (mobile && (op === "sendBag" || op === "receiveBag"))
+          recorded(result.id);
       } catch (e: any) {
         if (e.code === "WRONG_SECURITY_SEAL")
           throw Error("Seal mismatch. Set this bag aside. No stock was moved.");
@@ -387,7 +395,7 @@ export function Fulfilment({
         op === "bulkPack"
           ? "Batch packed. Print class labels and arrange an independent sample check in Stock control."
           : op === "requestOpening"
-            ? "Check requested. Another staff member must complete the independent opening in Stock control."
+            ? "Check requested. A different checker must open and reseal the bag in Mobile handover or Stock control. Refresh and rescan after approval."
             : op === "sendBag"
               ? "Dispatched · " + String(body.reference).toUpperCase()
               : "Acknowledged · " + String(body.reference).toUpperCase(),
@@ -395,10 +403,14 @@ export function Fulfilment({
       await refresh();
     });
   };
-  function choose(id: string) {
-    select(id);
+  function clearFeedback() {
+    recorded("");
     say("");
     setError("");
+  }
+  function choose(id: string) {
+    select(id);
+    clearFeedback();
     top.current?.scrollIntoView({ block: "start" });
   }
   const groups = data ? classes(data, receiving, site) : [];
@@ -437,6 +449,138 @@ export function Fulfilment({
     waiting = scope.flatMap((g) => g.waiting),
     plans = scope.map((g) => g.plan);
   const now = data ? Date.parse(data.asOf) : 0;
+  if (mobile && worker) {
+    const recent = rows.find((t) => t.id === last);
+    const group = recent && scope.find((g) => g.plan.id === recent.recipeId);
+    const change = (inbound: boolean) => {
+      if (inbound === receiving) return;
+      direction(inbound);
+      setSchool("");
+      choose("");
+      void refresh();
+    };
+    return (
+      <PhoneDesk location={site}>
+        <div className="stack" ref={top}>
+          <fieldset disabled={busy} className="mh-direction">
+            <button
+              type="button"
+              aria-pressed={!receiving}
+              onClick={() => change(false)}
+            >
+              Send bags
+            </button>
+            <button
+              type="button"
+              aria-pressed={receiving}
+              onClick={() => change(true)}
+            >
+              Receive bags
+            </button>
+          </fieldset>
+          <div className="row">
+            <h3>{receiving ? "School receiving" : "Warehouse dispatch"}</h3>
+            <button className="light" disabled={busy} onClick={refresh}>
+              Refresh records
+            </button>
+          </div>
+          {warning && (
+            <p className="error" role="alert">
+              {warning}
+            </p>
+          )}
+          {!data && !warning && <p role="status">Loading school records…</p>}
+          {data && (
+            <>
+              <fieldset className="mh-filters" disabled={busy}>
+                <label>
+                  School
+                  <select
+                    value={school}
+                    onChange={(e) => {
+                      setSchool(e.target.value);
+                      choose("");
+                    }}
+                  >
+                    <option value="">All schools</option>
+                    {schools.map(([id, name]) => (
+                      <option value={id} key={id}>
+                        {name} · {id}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Class and booklist
+                  <select
+                    value={selected}
+                    onChange={(e) => choose(e.target.value)}
+                  >
+                    <option value="">All classes</option>
+                    {selected && !current && (
+                      <option value={selected}>Class unavailable</option>
+                    )}
+                    {visible.map((g) => (
+                      <option key={g.plan.id} value={g.plan.id}>
+                        {g.plan.schoolId} · {classNameFor(g.plan)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </fieldset>
+              <div ref={feedback} className="sf-feedback" aria-live="polite">
+                {notice && <p className="status">{notice}</p>}
+                {recent && group && !busy && !warning && (
+                  <TransferResult
+                    row={recent}
+                    plan={group.plan}
+                    rows={group.rows}
+                    receiving={receiving}
+                  />
+                )}
+                {alert}
+              </div>
+              <fieldset
+                disabled={busy || !!warning}
+                key={JSON.stringify([school, selected, receiving])}
+              >
+                {receiving ? (
+                  <Receipt
+                    rows={rows}
+                    plans={plans}
+                    submit={submit}
+                    onBegin={clearFeedback}
+                  />
+                ) : (
+                  <Dispatch
+                    waiting={waiting}
+                    plans={plans}
+                    user={user.userId}
+                    destinations={data.destinations}
+                    now={now}
+                    submit={submit}
+                    onBegin={clearFeedback}
+                  />
+                )}
+              </fieldset>
+              <fieldset disabled={busy}>
+                <HandoverProgress
+                  groups={visible}
+                  receiving={receiving}
+                  selected={selected}
+                  choose={choose}
+                />
+              </fieldset>
+              <small>
+                Updated {stamp(data.asOf)} · Totals count transfers. Tap a class
+                to limit scans to that booklist.
+              </small>
+            </>
+          )}
+        </div>
+      </PhoneDesk>
+    );
+  }
   return (
     <div className="stack sf" ref={top}>
       <div className="row">
@@ -584,6 +728,7 @@ export function Fulfilment({
                       {!!waiting.length && (
                         <Dispatch
                           waiting={waiting}
+                          plans={plans}
                           destinations={data.destinations}
                           user={user.userId}
                           now={now}
