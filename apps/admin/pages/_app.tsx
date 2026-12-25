@@ -1,6 +1,7 @@
 import type { AppProps } from "next/app";
 import Head from "next/head";
 import "../../../packages/ui/bookhouse.css";
+import "../fulfilment.css";
 export default function App({ Component, pageProps }: AppProps) {
   return (
     <>

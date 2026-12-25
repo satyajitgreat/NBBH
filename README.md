@@ -4,6 +4,8 @@ ERP solution for NBBH
 
 **[Carton sorting and procurement](docs/ops/carton-sorting.md)** · After migration 039, open **Carton sorting** in the staff web app to plan school and class bins, check incoming cartons against approved orders and review shortages. Use synthetic data for the pilot.
 
+**[Packing, dispatch and school receiving](docs/ops/school-fulfilment.md)** · Open **Packing & dispatch** or **School receiving** in the staff portal for class booklists, QR labels, independent checks, manifests, seal verification and receipts.
+
 > **V9 continuation · contract 9.12.0 · production HOLD**  
 > [Progress and evidence](NBBH-Progress-V9.md) · [Booklists and packing](docs/ops/booklists-and-packing.md) · [Purchasing and counts](docs/ops/purchasing-and-counts.md) · [Lightsail staging](docs/V9_DEPLOYMENT_GUIDE.md) · [Release gates](docs/V9_PRODUCTION_READINESS.md) · [Android and staging tests](docs/ops/staging-and-android-tests.md). The original V8 notes below remain applicable to local use. Existing ECS deployment steps refer to the optional profile.
 

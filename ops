@@ -73,6 +73,7 @@ up|verify)
  node tests/counter-ui.mjs
  node tests/planning-ui.mjs
  node --test tests/dock.mjs
+ NBBH_FULFILMENT_BROWSER=yes node --test tests/fulfilment.mjs
  kill -KILL "${pids[1]}"
  wait "${pids[1]}" || true
  node tests/load.mjs

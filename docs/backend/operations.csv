@@ -85,6 +85,7 @@ A04,receive,post,receipts-of-goods,WAREHOUSE,9.12.0,contract
 A05,supplyPlan,get,shortages/{id}/plan,ADMIN MANAGER,9.12.0,contract
 A05,revisePlan,post,shortages/{id}/plan,ADMIN,9.12.0,contract
 A05,restock,get,shortages,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,contract
+A06,schoolFulfilment,get,school-fulfilment,WAREHOUSE MANAGER ADMIN,9.12.0,contract
 A06,bagTransfers,get,sealed-transfers,WAREHOUSE,9.12.0,contract
 A06,sendBag,post,sealed-transfers,WAREHOUSE,9.12.0,contract
 A06,receiveBag,post,sealed-transfers/{id}/receive,WAREHOUSE,9.12.0,contract

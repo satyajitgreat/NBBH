@@ -148,6 +148,7 @@ export const examples = {
   eventSwitch: { active: false, reason },
 };
 export const replies = {
+  schoolFulfilment: { asOf: "2027-01-02T12:00:00.000Z", plans: [], waiting: [], shipments: [], destinations: [] },
   setPrices: {
     items: [
       {

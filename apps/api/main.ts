@@ -11,6 +11,7 @@ import {suppliers,supplierOps} from "./suppliers.js";
 import { inspection,inspectionOps } from "./inspection.js";
 import { stockDesk, deskOps } from "./stock.js";
 import {dock,dockOps} from "./dock.js";
+import {schoolFulfilment} from "./fulfilment.js";
 import { trade } from "./trade.js";
 import "reflect-metadata";
 import { Module } from "@nestjs/common";
@@ -151,7 +152,7 @@ async function handler(req: Request, res: Response) {
       await throttle(db,op==="login" ? "account:"+b.userId : "activate:"+req.ip);
     }
     await all(
-      ["excel","purchasePdf","purchaseExcel","supplierDesk","stockHistory","packingDesk","supplyPlan","dockDesk"].includes(op) ? "begin isolation level repeatable read" : "begin",
+      ["excel","purchasePdf","purchaseExcel","supplierDesk","stockHistory","packingDesk","supplyPlan","dockDesk","schoolFulfilment"].includes(op) ? "begin isolation level repeatable read" : "begin",
     );
     let result: any;
     const session = async (uid: string) => {
@@ -310,6 +311,7 @@ async function handler(req: Request, res: Response) {
         else if (["A16", "A17", "A18"].includes(group))
           result = await orders(db, op, a, b, id, v);
         else if (pickupOps.has(op)) result = await pickup(db, op, a, b, id, v);
+        else if(op==="schoolFulfilment")result=await schoolFulfilment(db,a);
         else if(packingOps.has(op))result=await packing(db,op,a,b,id);
         else if(curriculumOps.has(op))result=await curriculum(db,op,a,b,id,v);
         else if(sampleOps.has(op))result=await samples(db,op,a,b,id,v);
@@ -374,7 +376,7 @@ async function handler(req: Request, res: Response) {
       );
     await all("commit");
     if (["pdf", "excel","purchasePdf","purchaseExcel"].includes(op)) return await sendFile(op, result, res);
-    if (schema || a.role==="ADMIN" || result.proof || result.secret || pickupOps.has(op))
+    if (schema || a.role==="ADMIN" || op==="schoolFulfilment" || result.proof || result.secret || pickupOps.has(op))
       res.set("Cache-Control", "no-store");
     return res.json({ ...result, requestId: rid, serverTime: new Date() });
   } catch (e: any) {
