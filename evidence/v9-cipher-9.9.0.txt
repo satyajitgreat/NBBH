@@ -1,0 +1,12 @@
+Native Linux SQLCipher 4.7.0 community
+✔ protected restart requires biometrics before ledger reads and never reconstructs a bearer session (107.148002ms)
+✔ interrupted enrolment, new cursor with old ledger, uncertain checkout and logout block restart (0.7521ms)
+✔ native SQLCipher upgrade, process death, protected resume and atomic acknowledgement (3815.395648ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4144.962053

@@ -1,0 +1,32 @@
+import { readFileSync } from "node:fs";
+
+export function target(e = process.env, read = readFileSync) {
+  const env = e.APP_ENV;
+  const database = "nbbh_" + env;
+  if (["local", "test", "recovery"].includes(env)) {
+    const url = new URL(e.DATABASE_URL);
+    if (url.pathname !== "/" + database || url.search || url.hash ||
+        !["postgres:", "postgresql:"].includes(url.protocol) ||
+        !["127.0.0.1", "postgres"].includes(url.hostname))
+      throw Error("Target blocked");
+    return { hosted: false, config: { connectionString: url.href } };
+  }
+  const domain = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
+  if (!["staging", "production"].includes(env) ||
+      e.NODE_ENV !== "production" || e.DATABASE_URL || e.COMPOSE_LOCAL ||
+      e.NBBH_DRILL || e.NODE_TLS_REJECT_UNAUTHORIZED === "0" ||
+      !domain.test(e.GUEST_HOST ?? "") || !domain.test(e.STAFF_HOST ?? "") ||
+      e.GUEST_HOST === e.STAFF_HOST ||
+      !domain.test(e.DB_HOST ?? "") ||
+      !e.DB_HOST.endsWith(".ap-south-1.rds.amazonaws.com") ||
+      !["app", "report", "migrate"].includes(e.DB_ROLE))
+    throw Error("Invalid hosted target");
+  const password = read("/run/secrets/db_password", "utf8").trim();
+  const ca = read("/run/secrets/db_ca", "utf8").trim();
+  if (password.length < 20 || !ca.includes("-----BEGIN CERTIFICATE-----"))
+    throw Error("Invalid database secrets");
+  return { hosted: true, config: {
+    host: e.DB_HOST, database, port: 5432, user: database + "_" + e.DB_ROLE,
+    password, ssl: { ca, rejectUnauthorized: true },
+  }};
+}

@@ -1,0 +1,14 @@
+waiting for server to start.... done
+server started
+{"env":"staging","migrated":true}
+✔ hosted TLS database, invitation, origin isolation, secure session and logout (1909.874009ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2128.518779
+waiting for server to shut down.... done
+server stopped

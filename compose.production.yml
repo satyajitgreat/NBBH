@@ -1,0 +1,123 @@
+name: nbbh-production
+x-runtime: &runtime
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 35s
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  pids_limit: 128
+  read_only: true
+  tmpfs: [/tmp:size=32m,mode=1777]
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+  networks: [frontend]
+  cpus: 0.40
+  mem_limit: 448m
+x-settings: &settings
+  APP_ENV: production
+  DB_HOST: ${DB_HOST:?}
+  STAFF_HOST: ${STAFF_HOST:?}
+  GUEST_HOST: ${GUEST_HOST:?}
+x-db: &db
+  <<: *runtime
+  networks: [outbound]
+  secrets:
+    - db_ca
+    - {source: app_password, target: db_password}
+x-health: &health
+  interval: 20s
+  timeout: 5s
+  retries: 3
+  start_period: 30s
+services:
+  api:
+    <<: *db
+    image: ${API_IMAGE:?}
+    environment: {<<: *settings, DB_ROLE: app, SERVICE: api}
+    secrets:
+      - db_ca
+      - mfa_key
+      - {source: app_password, target: db_password}
+    networks:
+      frontend:
+        aliases: [api.nbbh.internal]
+      outbound: {}
+    cpus: 0.85
+    mem_limit: 768m
+    healthcheck:
+      <<: *health
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:4100/readyz').then(r=>process.exit(r.ok?0:1))"]
+  worker:
+    <<: *db
+    image: ${WORKER_IMAGE:?}
+    environment: {<<: *settings, DB_ROLE: app, SERVICE: worker}
+    healthcheck:
+      <<: *health
+      test: ["CMD","node","-e","if(Date.now()-require('fs').statSync('/tmp/sweep').mtimeMs>30000)process.exit(1)"]
+  customer:
+    <<: *runtime
+    image: ${CUSTOMER_IMAGE:?}
+
+    healthcheck:
+      <<: *health
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:4102/').then(r=>process.exit(r.ok?0:1))"]
+  admin:
+    <<: *runtime
+    image: ${ADMIN_IMAGE:?}
+
+    healthcheck:
+      <<: *health
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:4101/').then(r=>process.exit(r.ok?0:1))"]
+  report:
+    <<: *db
+    image: ${REPORT_IMAGE:?}
+    environment: {<<: *settings, DB_ROLE: report}
+    secrets:
+      - db_ca
+      - {source: report_password, target: db_password}
+    command: ["scripts/maintenance.mjs"]
+    mem_limit: 256m
+    cpus: 0.20
+    healthcheck:
+      <<: *health
+      test: ["CMD","node","-e","if(Date.now()-require('fs').statSync('/tmp/reconciled').mtimeMs>970000)process.exit(1)"]
+  migrate:
+    <<: *db
+    image: ${MIGRATE_IMAGE:?}
+    environment: {<<: *settings, DB_ROLE: migrate}
+    profiles: [ops]
+    restart: "no"
+    secrets:
+      - db_ca
+      - {source: migrate_password, target: db_password}
+  caddy:
+    <<: *runtime
+    image: ${CADDY_IMAGE:?}
+    environment:
+      GUEST_HOST: ${GUEST_HOST:?}
+      STAFF_HOST: ${STAFF_HOST:?}
+    networks: [frontend, edge]
+    ports: ["80:80", "443:443"]
+    cap_add: [NET_BIND_SERVICE]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certs:/data
+      - config:/config
+    mem_limit: 192m
+    healthcheck:
+      <<: *health
+      test: ["CMD","wget","-qO-","http://127.0.0.1:8080/livez"]
+networks:
+  frontend: {internal: true}
+  outbound: {}
+  edge: {}
+volumes:
+  certs: {}
+  config: {}
+secrets:
+  mfa_key: {file: "${SECRET_DIR:?}/mfa_key"}
+  app_password: {file: "${SECRET_DIR:?}/app"}
+  report_password: {file: "${SECRET_DIR:?}/report"}
+  migrate_password: {file: "${SECRET_DIR:?}/migrate"}
+  db_ca: {file: "${SECRET_DIR:?}/ca.pem"}

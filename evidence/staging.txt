@@ -1,0 +1,18 @@
+./ops plan --env staging --release v1.0.0
+{"status":"BLOCKED","reason":"PROTECTED_TARGET_REQUIRED"}
+Exit 1
+./ops deploy --env staging --release v1.0.0
+{"status":"BLOCKED","reason":"PROTECTED_TARGET_REQUIRED"}
+Exit 1
+./ops smoke --env staging --release v1.0.0
+{"status":"BLOCKED","reason":"PROTECTED_TARGET_REQUIRED"}
+Exit 1
+./ops reconcile --env staging
+{"status":"BLOCKED","reason":"PROTECTED_TARGET_REQUIRED"}
+Exit 1
+./ops rollback --env staging --release PREVIOUS_ID
+{"status":"BLOCKED","reason":"PROTECTED_TARGET_REQUIRED"}
+Exit 1
+./ops release-check --manifest release/v1.0.0/manifest.json
+{"status":"BLOCKED","reason":"PROTECTED_TARGET_REQUIRED"}
+Exit 1

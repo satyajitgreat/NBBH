@@ -1,0 +1,82 @@
+waiting for server to start.... done
+server started
+{"env":"staging","migrated":true}
+▲ Next.js 16.5.3 (webpack)
+✓ Running next.config.mjs took 50ms
+- Experiments (use with caution):
+  · cpus: 2
+  ✓ externalDir
+
+  Running TypeScript ...
+  Finished TypeScript in 5.0s ...
+  Creating an optimized production build ...
+✓ Compiled successfully in 5.1s
+  Collecting page data using 2 workers ...
+  Generating static pages using 2 workers (0/3) ...
+✓ Generating static pages using 2 workers (3/3) in 114ms
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (pages)
+┌ ○ /
+├   /_app
+└ ○ /404
+
+○  (Static)  prerendered as static content
+
+▲ Next.js 16.5.3 (webpack)
+✓ Running next.config.mjs took 51ms
+- Experiments (use with caution):
+  · cpus: 2
+  ✓ externalDir
+
+  Running TypeScript ...
+  Finished TypeScript in 3.7s ...
+  Creating an optimized production build ...
+✓ Compiled successfully in 4.7s
+  Collecting page data using 2 workers ...
+  Generating static pages using 2 workers (0/3) ...
+✓ Generating static pages using 2 workers (3/3) in 192ms
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (pages)
+┌ ○ /
+├   /_app
+└ ○ /404
+
+○  (Static)  prerendered as static content
+
+▲ Next.js 16.5.3
+- Local:         http://127.0.0.1:4101
+- Network:       http://127.0.0.1:4101
+✓ Ready in 781ms
+✓ Running next.config.mjs took 149ms
+▲ Next.js 16.5.3
+- Local:         http://127.0.0.1:4102
+- Network:       http://127.0.0.1:4102
+✓ Ready in 913ms
+✓ Running next.config.mjs took 102ms
+{"level":"info","ts":1798081751.1842515,"msg":"using config from file","file":"/app/.local/auth/Caddyfile"}
+{"level":"info","ts":1798081751.1875515,"msg":"adapted config to JSON","adapter":"caddyfile"}
+{"level":"warn","ts":1798081751.1876688,"msg":"Caddyfile input is not formatted; run 'caddy fmt --overwrite' to fix inconsistencies","adapter":"caddyfile","file":"/app/.local/auth/Caddyfile","line":2}
+{"level":"warn","ts":1798081751.1892443,"logger":"tls","msg":"unmanaged certificate expires within 1 day","not_after":1798168151,"sans":["staff.example.invalid","guest.example.invalid"]}
+{"level":"info","ts":1798081751.189617,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x59b9a483300"}
+{"level":"info","ts":1798081751.19146,"logger":"http.auto_https","msg":"skipping automatic certificate management because one or more matching certificates are already loaded","domain":"staff.example.invalid","server_name":"srv1"}
+{"level":"info","ts":1798081751.1916096,"logger":"http.auto_https","msg":"skipping automatic certificate management because one or more matching certificates are already loaded","domain":"guest.example.invalid","server_name":"srv1"}
+{"level":"info","ts":1798081751.1916423,"logger":"http.auto_https","msg":"automatic HTTP->HTTPS redirects are disabled","server_name":"srv1"}
+{"level":"info","ts":1798081751.193801,"logger":"tls.cache.maintenance","msg":"stopped background certificate maintenance","cache":"0x59b9a483300"}
+{"level":"info","ts":1798081751.1941025,"logger":"http","msg":"servers shutting down with eternal grace period"}
+Valid configuration
+PASS local HTTPS staff and guest sites, headers, API routing and anonymous session isolation
+✔ hosted TLS database, invitation, origin isolation, secure session and logout (1959.040518ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2201.48362
+waiting for server to shut down.... done
+server stopped

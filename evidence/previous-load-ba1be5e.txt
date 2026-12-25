@@ -1,0 +1,6 @@
+{ concurrency: 4, op: 'search', p50ms: 27, p95ms: 33, errors: 0 }
+{ concurrency: 4, op: 'checkout', p50ms: 26, p95ms: 32, errors: 0 }
+{ concurrency: 25, op: 'search', p50ms: 65, p95ms: 94, errors: 0 }
+{ concurrency: 25, op: 'checkout', p50ms: 50, p95ms: 56, errors: 0 }
+{ concurrency: 100, op: 'search', p50ms: 194, p95ms: 574, errors: 0 }
+{ concurrency: 100, op: 'checkout', p50ms: 380, p95ms: 450, errors: 0 }

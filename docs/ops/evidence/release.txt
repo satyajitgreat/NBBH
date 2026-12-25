@@ -1,0 +1,49 @@
+Tue Dec 22 10:31:36 UTC 2026
+✔ verifier only • independently signed fixture (21.24409ms)
+✔ reject forgedTarget (4.024944ms)
+✔ reject missingEvidence (5.135743ms)
+✔ reject changedEvidence (4.48161ms)
+✔ reject expired (5.699993ms)
+✔ reject skippedMobile (1.932012ms)
+✔ reject failedRestore (1.741821ms)
+✔ reject revisionChanged (3.062213ms)
+✔ reject simulated (1.991658ms)
+✔ reject changedPlan (4.221638ms)
+✔ reject badSignature (2.648004ms)
+✔ reject changedFeature (1.466357ms)
+✔ reject blankMobile (1.785195ms)
+✔ reject stale (2.3531ms)
+✔ reject duplicate (2.710235ms)
+✔ reject held (1.847056ms)
+✔ plan fails closed without protected target (58.37106ms)
+✔ deploy fails closed without protected target (42.457368ms)
+✔ smoke fails closed without protected target (63.660793ms)
+✔ rollback fails closed without protected target (51.168554ms)
+✔ reconcile fails closed without protected target (51.916569ms)
+✔ release-check fails closed without protected target (58.191861ms)
+ℹ tests 22
+ℹ suites 0
+ℹ pass 22
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 707.842867
+PASS Compose 2.39.4 config including ops profile
+PASS actionlint 1.7.7, custom ephemeral runner label declared
+PASS Terraform 1.12.2 fmt
+PASS local compose launcher syntax
+Prior checks • AWS provider 6.20.0 installed with HashiCorp signature, lockfile generated. Validation BLOCKED by denied local Unix provider socket. Docker Engine unavailable. No cloud account or external services used.
+5dddf34ca1494e1afd0030cdb41e724356f2fe2e754cfa6861b42b4bf77061c2  scripts/release.mjs
+7525af140326a66cefc46d8d325ce91c009c771d82415300daa09ad8fdc4f986  scripts/release.test.mjs
+cb68c82837b519600b400eee29ee44c3240e4ecdd58dc49b9c12159ef4243229  release/manifest.schema.json
+c9f2c9620a766451a31c06449cb7099ed04f729108ae46c12ad4466311a8c52f  .github/workflows/checks.yml
+a1e5da411f31a8fdb6dc6b4be2fd356eefdcfa49c3f83e71f378d629740f840b  .github/workflows/release.yml
+d8737e5b932d130c6ecc7ba2af76d2438a715d504f5b90ec0bf29f96efa55c52  infra/alarms.tf
+427d9fc16ac02ed269c8bb8c97d025cbe9a3a305cb806446ec4539fe0d85fb3b  infra/data.tf
+a5cfb942fe155b0ffda83502dcd9ea1d10ee7b67947098fc89976c9af134db55  infra/edge.tf
+a37b895cb75ca8c8d3b8f14e6107b46364bca24370a404384f12236bde918342  infra/main.tf
+99d233da71b8920e6d79075060ad94fc564cf983d352814b7c983a6a4c97b1c8  infra/network.tf
+97c3999422ad60261a2dc04a7bf7416db74fc58b6e787923077788bdcbbe4894  infra/services.tf
+c36f99e66231bf102434cd7909f298049c722322c04153b33ec42648e22e935a  Dockerfile
+5ec8fb767f26c8048c03df4533462c7fa3bdf67b97f2b2e40aed7a667f43cb4f  compose.yaml

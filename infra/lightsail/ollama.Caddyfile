@@ -1,0 +1,20 @@
+{
+    admin off
+}
+http://10.90.0.2:11435 {
+    bind 10.90.0.2
+    @inference {
+        remote_ip 10.90.0.1
+        path /api/generate
+        method POST
+    }
+    handle @inference {
+        request_body {
+            max_size 4KB
+        }
+        reverse_proxy 127.0.0.1:11434 {
+            header_up Host 127.0.0.1:11434
+        }
+    }
+    respond 403
+}

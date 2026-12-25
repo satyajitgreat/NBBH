@@ -1,0 +1,114 @@
+import { createHmac, createCipheriv, createDecipheriv, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { type DB, check, digest, hosted, uuid } from "./core.js";
+
+const keyHex = hosted ? readFileSync("/run/secrets/mfa_key","utf8").trim() : process.env.NBBH_TEST_MFA_KEY;
+if (hosted && !/^[a-f0-9]{64}$/.test(keyHex || "")) throw Error("MFA encryption key missing");
+function key() {
+  check(keyHex && /^[a-f0-9]{64}$/.test(keyHex),"ENROLLMENT_DISABLED",503);
+  return Buffer.from(keyHex!, "hex");
+}
+function seal(uid:string, seed:string) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key(), iv);
+  cipher.setAAD(Buffer.from(uid));
+  const data = Buffer.concat([cipher.update(seed), cipher.final()]);
+  return Buffer.concat([iv,cipher.getAuthTag(),data]).toString("base64");
+}
+function open(uid:string, factor:string) {
+  const data = Buffer.from(factor,"base64");
+  const decipher = createDecipheriv("aes-256-gcm", key(), data.subarray(0,12));
+  decipher.setAAD(Buffer.from(uid));
+  decipher.setAuthTag(data.subarray(12,28));
+  return Buffer.concat([decipher.update(data.subarray(28)),decipher.final()]).toString();
+}
+export function otp(seed:string, counter:number) {
+  const bits = Array.from(seed, ch=>"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(ch).toString(2).padStart(5,"0")).join("");
+  const bytes = Buffer.from(bits.match(/.{8}/g)!.map(b=>parseInt(b,2)));
+  const time = Buffer.alloc(8);
+  time.writeBigUInt64BE(BigInt(counter));
+  const mac = createHmac("sha1",bytes).update(time).digest();
+  return String((mac.readUInt32BE(mac[19]&15)&0x7fffffff)%1000000).padStart(6,"0");
+}
+function verify(seed:string, value:string, last:number) {
+  const current = Math.floor(Date.now()/30000);
+  const step = [current,current-1,current+1].find(n=>n>last && timingSafeEqual(Buffer.from(otp(seed,n)),Buffer.from(value || "------")));
+  check(step !== undefined,"SIGN_IN_FAILED",401);
+  return step!;
+}
+let inFlight = 0;
+async function derive(password:string,salt:string) {
+  check(inFlight < 3,"RATE_LIMIT",429);
+  inFlight++;
+  try {
+    return await new Promise<Buffer>((resolve,reject)=>scrypt(password,salt,32,
+      {N:131072,r:8,p:1,maxmem:160*1024*1024},(err,v)=>err?reject(err):resolve(v)));
+  } finally { inFlight--; }
+}
+export async function throttle(db:DB, bucket:string) {
+  const row=await db.one(`insert into auth_limits values($1,now(),1)
+    on conflict(bucket) do update set
+    attempts=case when auth_limits.started < now()-interval '5 minutes' then 1 else auth_limits.attempts+1 end,
+    started=case when auth_limits.started < now()-interval '5 minutes' then now() else auth_limits.started end
+    returning attempts`,digest(bucket));
+  check(row.attempts<=10,"RATE_LIMIT",429);
+}
+export async function activate(db:DB,b:any) {
+  const i=await db.one("select * from staff_invites where token_hash=$1 and status='SENT' and expires>clock_timestamp() for update",digest(b.invitation));
+  check(i,"INVITATION_INVALID",401);
+  const step=verify(b.seed,b.otp,-1);
+  const salt=randomBytes(24).toString("hex");
+  const hash=(await derive(b.password,salt)).toString("hex");
+  const device=uuid();
+  await db.all("insert into users(uid,role,loc,device,password) values($1,$2,$3,$4,$5)",i.uid,i.role,i.loc,device,hash);
+  await db.all("insert into staff_identity(uid,email,invitation,salt,factor,last_counter) values($1,$2,$3,$4,$5,$6)",i.uid,i.email,i.id,salt,seal(i.uid,b.seed),step);
+  await db.all("update staff_invites set status='USED',used_at=now(),token_hash=null where id=$1",i.id);
+  return {uid:i.uid,role:i.role,loc:i.loc,device};
+}
+export async function authenticate(db:DB,b:any) {
+  const row=await db.one(`select u.*,i.factor,i.salt,i.last_counter,i.binding from users u
+    join staff_identity i using(uid) where uid=$1 and active and i.revoked_at is null for update of i`,b.userId);
+  if (!row && !hosted) return null;
+  const password=await derive(b.password,row?.salt || digest(b.userId));
+  check(row && timingSafeEqual(password,Buffer.from(row.password,"hex")),"SIGN_IN_FAILED",401);
+  const step=verify(open(row.uid,row.factor),b.otp,Number(row.last_counter));
+  const binding=b.deviceSecret ? digest(b.deviceSecret) : null;
+  if (binding) check(row.role==="CASHIER" && (!row.binding || binding===row.binding),"DEVICE_DENIED",403);
+  await db.all("update staff_identity set last_counter=$2,binding=coalesce(binding,$3) where uid=$1",row.uid,step,binding);
+  return {...row,binding,verified:true};
+}
+export async function verifySession(db:DB,user:string,hash:string,value:string){
+  const row=await db.one("select * from staff_identity where uid=$1 and revoked_at is null for update",user);
+  check(row,"INVITATION_REQUIRED",403);
+  const counter=verify(open(user,row.factor),value,Number(row.last_counter));
+  await db.all("update staff_identity set last_counter=$2 where uid=$1",user,counter);
+  check(await db.one("update staff_sessions set authenticated=clock_timestamp() where hash=$1 returning hash",hash),"SESSION_EXPIRED",401);
+  return {verified:true};
+}
+export async function staff(db:DB,op:string,a:any,b:any,id:string) {
+  if(op==="staffAccess") return {items:await db.all(`select i.id,i.uid as "userId",i.role,i.loc as "locationId",
+    case when s.revoked_at is not null then 'DISABLED' when i.status='SENT' and i.expires<=now() then 'EXPIRED' else i.status end status,
+    s.binding is not null as paired from staff_invites i left join staff_identity s on s.invitation=i.id
+    order by i.created desc limit 200`)};
+  if(op==="inviteStaff") {
+    check(!(await db.one("select 1 from users where uid=$1",b.userId)),"ACCOUNT_EXISTS");
+    const email=b.email.toLowerCase();
+    check(!(await db.one("select 1 from staff_identity where lower(email)=$1 union all select 1 from staff_invites where lower(email)=$1 and status in ('QUEUED','SENDING','SENT')",email)),"EMAIL_EXISTS");
+    const invite=uuid();
+    await db.all("insert into staff_invites(id,uid,email,role,loc,issuer,status) values($1,$2,$3,$4,$5,$6,'QUEUED')",invite,b.userId,email,b.role,b.locationId,a.uid);
+    return {id:invite,status:"QUEUED"};
+  }
+  const i=await db.one("select * from staff_invites where id=$1 for update",id);
+  check(i && i.uid!==a.uid,"FORBIDDEN",403);
+  if(i.status==="USED") {
+    check(b.action==="REVOKE","ALREADY_USED");
+    await db.all("update users set active=false where uid=$1",i.uid);
+    await db.all("update staff_identity set revoked_at=now() where uid=$1",i.uid);
+    await db.all("delete from sessions where uid=$1",i.uid);
+    await db.all("update offline_grants set state='QUARANTINED' where uid=$1 and state='OPEN'",i.uid);
+    return {id,status:"DISABLED"};
+  }
+  const status=b.action==="RESEND"?"QUEUED":"REVOKED";
+  await db.all("update staff_invites set status=$2,token_hash=null,expires=null,delivery_id=null,attempt=null,attempted_at=null where id=$1",id,status);
+  return {id,status};
+}

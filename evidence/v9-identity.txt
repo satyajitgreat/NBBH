@@ -1,0 +1,20 @@
+waiting for server to start.... done
+server started
+{"env":"test","migrated":true}
+{"env":"test","migrated":true}
+{"ready":true}✔ TOTP reference and invitation-only access (1065.02101ms)
+✔ MFA replay refused and second device rejected (2323.345421ms)
+✔ exclusive allocation, gap, clock, quantity and tender checks (267.336203ms)
+✔ simultaneous same-key sync only posts once and unused units return (267.020401ms)
+✔ revocation invalidates all sessions and quarantines physical stock (82.093801ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4196.659538
+{"trade_debt":"0","agent_custody":"0","debt_ledger":"0","custody_ledger":"0","inventory_ledger":"40898000","inventory_value":"40898000","transit_drift":"0","purchase_drift":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"35","invoices":"1","price_drift":"0","refund_drift":"0","receipts":"1","cash":"20000","billed":"20000","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"20000","advances":"0","owed":"0","pickup_drift":"0","pending_pickups":"0","prepaid_waiting":"0","allocation_drift":"0","pending":"0","cash_differences":"0","ok":true}
+waiting for server to shut down................................... done
+server stopped

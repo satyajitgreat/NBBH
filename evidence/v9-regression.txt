@@ -1,0 +1,291 @@
+d4bfbd61886bb26184ddf82ca37d29071fa1e9328d98532030261a1e42e222ae
+▲ Next.js 16.5.3 (webpack)
+✓ Running next.config.mjs took 41ms
+- Experiments (use with caution):
+  · cpus: 2
+  ✓ externalDir
+
+  Running TypeScript ...
+  Finished TypeScript in 3.8s ...
+  Creating an optimized production build ...
+✓ Compiled successfully in 3.6s
+  Collecting page data using 2 workers ...
+  Generating static pages using 2 workers (0/3) ...
+✓ Generating static pages using 2 workers (3/3) in 93ms
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (pages)
+┌ ○ /
+├   /_app
+└ ○ /404
+
+○  (Static)  prerendered as static content
+
+▲ Next.js 16.5.3 (webpack)
+✓ Running next.config.mjs took 40ms
+- Experiments (use with caution):
+  · cpus: 2
+  ✓ externalDir
+
+  Running TypeScript ...
+  Finished TypeScript in 2.4s ...
+  Creating an optimized production build ...
+✓ Compiled successfully in 3.2s
+  Collecting page data using 2 workers ...
+  Generating static pages using 2 workers (0/3) ...
+✓ Generating static pages using 2 workers (3/3) in 104ms
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (pages)
+┌ ○ /
+├   /_app
+└ ○ /404
+
+○  (Static)  prerendered as static content
+
+✔ verifier only • independently signed fixture (19.930199ms)
+✔ reject forgedTarget (5.1256ms)
+✔ reject missingEvidence (6.9483ms)
+✔ reject changedEvidence (5.7746ms)
+✔ reject expired (7.004599ms)
+✔ reject skippedMobile (6.61ms)
+✔ reject failedRestore (4.825ms)
+✔ reject revisionChanged (7.5258ms)
+✔ reject simulated (4.7474ms)
+✔ reject changedPlan (8.9174ms)
+✔ reject badSignature (8.184299ms)
+✔ reject changedFeature (3.9112ms)
+✔ reject blankMobile (4.3727ms)
+✔ reject stale (4.7275ms)
+✔ reject duplicate (4.317ms)
+✔ reject held (4.3612ms)
+✔ plan fails closed without protected target (79.094198ms)
+✔ deploy fails closed without protected target (72.734698ms)
+✔ smoke fails closed without protected target (76.260098ms)
+✔ rollback fails closed without protected target (73.678099ms)
+✔ reconcile fails closed without protected target (78.027998ms)
+✔ release-check fails closed without protected target (63.161798ms)
+✔ checkout rejects missing acknowledgement and unsupported tender (8.1823ms)
+✔ unverified integrations have no write surface (0.3666ms)
+✔ legacy adapter deterministic and archive only (8.9936ms)
+✔ component planning keeps all students (0.5424ms)
+✔ V07 inbound conversion never doubles demand (0.4164ms)
+✔ OpenAPI request examples and generated screen register match all operations (27.498199ms)
+✔ mock first-sale responses are validated and invalid checkout is refused (87.211798ms)
+✔ residual paise stay deterministic and partial returns sum to line net (0.8113ms)
+ℹ tests 30
+ℹ suites 0
+ℹ pass 30
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 702.696484
+waiting for server to start.... done
+server started
+{"env":"test","migrated":true}
+{"env":"test","migrated":true}
+▲ Next.js 16.5.3
+- Local:         http://127.0.0.1:4101
+- Network:       http://127.0.0.1:4101
+✓ Ready in 310ms
+▲ Next.js 16.5.3
+- Local:         http://127.0.0.1:4102
+- Network:       http://127.0.0.1:4102
+✓ Ready in 283ms
+✓ Running next.config.mjs took 41ms
+✓ Running next.config.mjs took 38ms
+Staff http://127.0.0.1:4101 • Guest http://127.0.0.1:4102 • API http://127.0.0.1:4100/readyz
+PASS browser J01 cash checkout, committed response dropped, reload, receipt, stock and administrator
+PASS guest event, language choice, estimate and reload
+✔ J01 exact persisted balance after web reload (38.8772ms)
+✔ role, location and price guards (916.71859ms)
+{
+  rid: '147dea96-6975-46da-8bef-873be452ba72',
+  op: 'checkout',
+  code: 'P0001',
+  at: '    at /app/node_modules/pg/lib/client.js:694:17'
+}
+✔ rollback after journal failure then V01 competing commands, immutable retry (1963.452478ms)
+✔ J03 two cashiers race and one restock draft (2129.665773ms)
+✔ P01 P03 P04 P05 P10 P12 guest consent claim cash and two pickups (5116.635623ms)
+✔ pack, break, loose resale and independently authorised return (2546.548063ms)
+✔ CSV staging, independent approval, hash duplicate protection (1039.30219ms)
+✔ V09 routed credit and independently verified partial remittance (2039.463979ms)
+✔ close school drawer blind and preserve first count (522.067095ms)
+✔ weekly register counts two broken sets, trade custody and returns (472.733795ms)
+✔ expiration releases entire hold once and stale staff access is revoked (1937.268881ms)
+✔ server-issued receipt survives denial of edits and blind drawer close (818.375791ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 20340.588549
+PASS browser trade balances for V09
+PASS browser guest class switch, reviewer proposal, fresh consent, claim, approval, cash, packing, partial and final release
+PASS browser independent full-set pricing approval
+PASS browser warehouse seal, bag lookup, exclusion, checkout and receipt
+PASS browser partial release, duplicate scan and remaining quantity
+PASS browser separate cash, customer code, handover and duplicate scan
+PASS browser administrator pickup review and removal after collection
+PASS browser explicit backorder, waiting, receipt allocation and collection
+✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (193.027997ms)
+✔ PO 150, deliver 140, invoice 150, block until 10 arrive. No repeated payable (636.40979ms)
+✔ 100 dispatched, 98 received, 2 still in transit, stale and duplicate receipts blocked (691.882289ms)
+✔ first count hidden, discrepancy requires separate recount, no write-off, stale cutoff retained (710.418289ms)
+✔ ADMIN pause affects only one event and retains existing guest access (547.828291ms)
+✔ reviewer revises, customer accepts, approved edit releases holds and requires fresh consent (819.56469ms)
+✔ V05 full set 2137.50, removal 1970, stale discount refusal and net refund (1296.995503ms)
+✔ discount history retained and concurrent decisions cannot both succeed (304.849601ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5536.280546
+PASS browser independent dispatch, acknowledgement, blind count and cost suppression
+PASS browser pause and resume school intake
+{
+  rid: 'ebcb05a3-3c9e-44f8-a4dd-70324a528170',
+  op: 'issuePickup',
+  code: 'P0001',
+  at: '    at /app/node_modules/pg/lib/client.js:694:17'
+}
+✔ V04 last copy, proof rotation, role boundaries, competing releases and duplicate scan (1849.303112ms)
+✔ mixed bag and loose pickup reserves only included items and restores exclusions immediately (400.989402ms)
+✔ partial issue races, retains balance, rotates code and exports each visit once (1013.926406ms)
+✔ V07 three paid backorders, five timely inbound, net need stays 18 as copies arrive and are collected (2444.460116ms)
+{
+  rid: 'ea479347-fd2f-4345-af36-41057ca34a77',
+  op: 'receive',
+  code: 'P0001',
+  at: '    at /app/node_modules/pg/lib/client.js:694:17'
+}
+✔ prepaid allocation rolls back on failure and two concurrent receipts cannot overfill a promise (491.573902ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6853.241742
+ops: line 65:   402 Killed                  node dist/apps/worker/main.js
+{
+  concurrency: 4,
+  staffSessions: 4,
+  op: 'search',
+  p50ms: 49,
+  p95ms: 52,
+  errors: 0
+}
+{
+  concurrency: 4,
+  staffSessions: 4,
+  op: 'checkout',
+  p50ms: 48,
+  p95ms: 50,
+  errors: 0
+}
+{
+  concurrency: 25,
+  staffSessions: 4,
+  op: 'search',
+  p50ms: 176,
+  p95ms: 200,
+  errors: 0
+}
+{
+  concurrency: 25,
+  staffSessions: 4,
+  op: 'checkout',
+  p50ms: 392,
+  p95ms: 458,
+  errors: 0
+}
+{
+  concurrency: 50,
+  staffSessions: 4,
+  op: 'search',
+  p50ms: 167,
+  p95ms: 253,
+  errors: 0
+}
+{
+  concurrency: 50,
+  staffSessions: 4,
+  op: 'checkout',
+  p50ms: 978,
+  p95ms: 1116,
+  errors: 0
+}
+{
+  concurrency: 100,
+  staffSessions: 4,
+  op: 'search',
+  p50ms: 243,
+  p95ms: 562,
+  errors: 0
+}
+{
+  concurrency: 100,
+  staffSessions: 4,
+  op: 'checkout',
+  p50ms: 1575,
+  p95ms: 1682,
+  errors: 0
+}
+{"trade_debt":"17500000","agent_custody":"5000000","debt_ledger":"17500000","custody_ledger":"5000000","inventory_ledger":"40412000","inventory_value":"40412000","transit_drift":"0","purchase_drift":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"324","invoices":"197","price_drift":"0","refund_drift":"0","receipts":"197","cash":"2750750","billed":"2750750","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"2750750","advances":"0","owed":"0","pickup_drift":"0","pending_pickups":"0","prepaid_waiting":"0","allocation_drift":"0","pending":"0","cash_differences":"0","ok":true}
+waiting for server to shut down...................... done
+server stopped
+waiting for server to start.... done
+server started
+{"env":"test","migrated":true}
+{"env":"test","migrated":true}
+▲ Next.js 16.5.3
+- Local:         http://127.0.0.1:4101
+- Network:       http://127.0.0.1:4101
+✓ Ready in 215ms
+▲ Next.js 16.5.3
+- Local:         http://127.0.0.1:4102
+- Network:       http://127.0.0.1:4102
+✓ Running next.config.mjs took 34ms
+✓ Ready in 230ms
+✓ Running next.config.mjs took 53ms
+Staff http://127.0.0.1:4101 • Guest http://127.0.0.1:4102 • API http://127.0.0.1:4100/readyz
+PASS one cash sale, same-key retry, drawer close and worker processing
+waiting for server to shut down................................. done
+server stopped
+waiting for server to start.... done
+server started
+{"env":"test","migrated":true}
+{"env":"test","migrated":true}
+▲ Next.js 16.5.3
+- Local:         http://127.0.0.1:4102
+- Network:       http://127.0.0.1:4102
+✓ Ready in 189ms
+✓ Running next.config.mjs took 33ms
+▲ Next.js 16.5.3
+- Local:         http://127.0.0.1:4101
+- Network:       http://127.0.0.1:4101
+✓ Ready in 214ms
+✓ Running next.config.mjs took 38ms
+Staff http://127.0.0.1:4101 • Guest http://127.0.0.1:4102 • API http://127.0.0.1:4100/readyz
+{"trade_debt":"0","agent_custody":"0","debt_ledger":"0","custody_ledger":"0","inventory_ledger":"40905000","inventory_value":"40905000","transit_drift":"0","purchase_drift":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"32","invoices":"1","price_drift":"0","refund_drift":"0","receipts":"1","cash":"10000","billed":"10000","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"10000","advances":"0","owed":"0","pickup_drift":"0","pending_pickups":"0","prepaid_waiting":"0","allocation_drift":"0","pending":"0","cash_differences":"0","ok":true}
+PASS persisted control totals after full restart and repeat migrations
+waiting for server to shut down.... done
+server stopped
+Recovery rehearsal for v9-local on last verified synthetic dataset
+waiting for server to start.... done
+server started
+{"trade_debt":"17500000","agent_custody":"5000000","debt_ledger":"17500000","custody_ledger":"5000000","inventory_ledger":"40412000","inventory_value":"40412000","transit_drift":"0","purchase_drift":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"324","invoices":"197","price_drift":"0","refund_drift":"0","receipts":"197","cash":"2750750","billed":"2750750","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"2750750","advances":"0","owed":"0","pickup_drift":"0","pending_pickups":"0","prepaid_waiting":"0","allocation_drift":"0","pending":"0","cash_differences":"0","ok":true}
+Restored stopped disposable test cluster to isolated TCP 55433 in 1172 ms. Control totals identical. No in-flight writes.
+waiting for server to shut down..... done
+server stopped

@@ -1,0 +1,1 @@
+PASS OpenCV decoded bag UUID from printed matrix

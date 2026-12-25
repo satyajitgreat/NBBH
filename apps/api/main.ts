@@ -1,0 +1,426 @@
+import { activate, authenticate, staff, throttle, verifySession } from "./identity.js";
+import { offline } from "./offline.js";
+import { pickup, pickupOps } from "./pickup.js";
+import { responses } from "../../packages/contracts/responses.js";
+import {sampleOps,samples} from "./samples.js";
+import {sealCounts,sealOps} from "./sealCounts.js";
+import {adjustments,adjustmentOps} from "./adjustments.js";
+import {packing,packingOps} from "./packing.js";
+import {curriculum,curriculumOps} from "./curriculum.js";
+import {suppliers,supplierOps} from "./suppliers.js";
+import { inspection,inspectionOps } from "./inspection.js";
+import { stockDesk, deskOps } from "./stock.js";
+import { trade } from "./trade.js";
+import "reflect-metadata";
+import { Module } from "@nestjs/common";
+import { NestFactory } from "@nestjs/core";
+import type { Request, Response } from "express";
+import { scrypt, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
+import { routes } from "../../packages/contracts/index.js";
+import { hosted, pool, sql, uuid, secret, digest, check } from "./core.js";
+import { sales } from "./sales.js";
+import { orders } from "./orders.js";
+import { office, sendFile } from "./office.js";
+@Module({})
+class ApiModule {}
+const app = await NestFactory.create(ApiModule, { logger: ["error", "warn"] });
+const server = app.getHttpAdapter().getInstance();
+if (hosted) {
+  if (process.env.APP_ENV === "production")
+    throw Error("Production identity approval pending");
+  server.set("trust proxy", 1);
+}
+server.disable("x-powered-by");
+const limits = new Map<string, number>();
+setInterval(() => limits.clear(), 60000).unref();
+const paths = Object.entries(routes).map(
+  ([op, [group, path, roles, schema, versioned]]) => ({
+    op,
+    group,
+    roles,
+    schema,
+    versioned,
+    pattern: new RegExp(
+      "^/api/v1/" +
+        path.replaceAll(".", "\\.").replace("{id}", "([a-zA-Z0-9_.-]+)") +
+        "$",
+    ),
+  }),
+);
+async function handler(req: Request, res: Response) {
+  const rid = req.get("X-Request-ID") || uuid();
+  res.set({
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+    "X-Request-ID": rid,
+  });
+  if (req.path === "/livez") return res.json({ live: true });
+  if (req.path === "/readyz") {
+    try {
+      await pool.query("select uid from users limit 0");
+      return res.json({ ready: true });
+    } catch {
+      return res.sendStatus(503);
+    }
+  }
+  const match = paths.find(
+    (r) =>
+      r.pattern.test(req.path) && req.method === (r.schema ? "POST" : "GET"),
+  );
+  if (!match)
+    return res.status(404).json({
+      code: "NOT_FOUND",
+      message: "Unknown operation",
+      requestId: rid,
+      retryable: false,
+    });
+  const { op, group, roles, schema, versioned, pattern } = match;
+  const guest =
+    ["A16", "A17", "A18"].includes(group) &&
+    !["A17"].includes(group) &&
+    ["GUEST", "PUBLIC"].includes(roles);
+  const cookie = guest ? "guest" : "staff";
+  const id = pattern.exec(req.path)?.[1] || "",
+    key = req.get("Idempotency-Key") || "",
+    v = Number(req.get("If-Match"));
+  let a: any = {},
+    c,
+    ref = id || key;
+  const audit = () => [a.uid, a.role, a.loc, a.device, a.shift, op, ref, rid];
+  try {
+    const origin = req.get("Origin");
+    const expectedHost = guest ? process.env.GUEST_HOST : process.env.STAFF_HOST;
+    if (hosted) check(req.get("Host") === expectedHost, "HOST", 403);
+    const token =
+      req.get("Authorization")?.replace(/^Bearer /, "") ||
+      req.headers.cookie
+        ?.split("; ")
+        .find((x) => x.startsWith(cookie + "="))
+        ?.slice(cookie.length + 1) ||
+      "";
+    if (origin || (!req.get("Authorization") && schema && token))
+      check(
+        hosted ? origin === "https://" + expectedHost : ["127.0.0.1", "localhost"].some(
+          (host) =>
+            origin === "http://" + host + ":" + (guest ? "4102" : "4101"),
+        ),
+        "ORIGIN",
+        403,
+      );
+    const limiter = [req.ip, op, roles === "PUBLIC" ? "" : digest(token)].join(
+      ":",
+    );
+    const n = (limits.get(limiter) || 0) + 1;
+    limits.set(limiter, n);
+    check(
+      n <=
+        ([
+          "proof",
+          "handover",
+          "recover",
+          "inspectPickup",
+          "issuePickup",
+          "replacePickup",
+          "cancelPickup",
+        ].includes(op)
+          ? 15
+          : op === "login"
+            ? 150
+            : 600),
+      "RATE_LIMIT",
+      429,
+    );
+    if (schema)
+      check(
+        /^[a-zA-Z0-9_.-]{1,100}$/.test(key) &&
+          req.get("X-Request-ID") &&
+          req.is("application/json"),
+        "HEADERS_REQUIRED",
+        422,
+      );
+    const b: any = schema ? schema.parse(req.body) : {};
+    if (versioned)
+      check(Number.isSafeInteger(v) && v > 0, "STALE_VERSION", 412);
+    c = await pool.connect();
+    const db = sql(c),
+      { one, all } = db;
+    if(op==='stepUp')await throttle(db,'step:'+digest(token));
+    if (op === "activate" || (op==="login" && (hosted || b.otp || b.deviceSecret))) {
+      await throttle(db,op==="login" ? "account:"+b.userId : "activate:"+req.ip);
+    }
+    await all(
+      ["excel","purchasePdf","purchaseExcel","supplierDesk","stockHistory","packingDesk","supplyPlan"].includes(op) ? "begin isolation level repeatable read" : "begin",
+    );
+    let result: any;
+    const session = async (uid: string) => {
+      const raw = secret();
+      await all(
+        "insert into sessions values($1,$2,now()+interval '8 hours')",
+        digest(raw),
+        uid,
+      );
+      if(a.verified) await all("insert into staff_sessions(hash,binding) values($1,$2)",digest(raw),a.binding);
+      res.cookie(cookie, raw, {
+        sameSite: "strict",
+        httpOnly: true,
+        secure: hosted,
+        path: "/api/v1",
+        maxAge: 28800000,
+      });
+      return raw;
+    };
+    const me = () => ({
+      userId: a.uid,
+      role: a.role,
+      locations: [a.loc],
+      activeShiftId: a.shift ?? null,
+      deviceId: a.device,
+      permissions: paths
+        .filter((x) => x.roles.split(" ").includes(a.role))
+        .map((x) => x.op),
+    });
+    if(op==="deviceCheck"){
+      const row=await one(`select 1 from offline_grants g join staff_identity i using(uid) join users u using(uid)
+        join shifts s on s.id=g.shift where g.id=$1 and g.state='OPEN' and g.expires>now()
+        and s.closed is null and i.binding=$2 and i.revoked_at is null and u.active`,b.grantId,digest(b.deviceSecret));
+      result={active:!!row};
+    } else if (op==="activate") {
+      a=await activate(db,b);
+      ref=a.uid;
+      result={activated:true,userId:a.uid};
+    } else if (op === "login" || op === "guestSession" || op === "recover") {
+      if (op === "login") {
+        const identity=await authenticate(db,b);
+        if(identity) a=identity;
+        else {
+        check(!hosted && !(await one("select 1 from staff_identity where uid=$1",b.userId)),"SIGN_IN_FAILED",401);
+        a =
+          (await one(
+            "select * from users where uid=$1 and active and role<>$2",
+            b.userId,
+            "GUEST",
+          )) ?? {};
+        const hash = (await promisify(scrypt)(
+          b.password,
+          b.userId,
+          32,
+        )) as Buffer;
+        check(
+          a.password && timingSafeEqual(hash, Buffer.from(a.password, "hex")),
+          "SIGN_IN_FAILED",
+          401,
+        );
+        }
+      } else {
+        const uid = uuid();
+        a = await one(
+          "insert into users values($1,'GUEST','guest','browser','') returning *",
+          uid,
+        );
+        if (op === "recover") {
+          const o = await one(
+            "update orders set owner=$1,secret=$2,proof=null,version=version+1 where id=$3 and secret=$4 returning *",
+            uid,
+            digest(key + uid),
+            b.id,
+            digest(b.secret),
+          );
+          check(o, "INVALID_RECOVERY", 403);
+          const rotated = secret();
+          await all(
+            "update orders set secret=$2 where id=$1",
+            b.id,
+            digest(rotated),
+          );
+          result = {
+            ...(await orders(db, "track", a, {}, b.id, 0)),
+            secret: rotated,
+          };
+        }
+      }
+      a.shift = (
+        await one(
+          "select id from shifts where uid=$1 and closed is null",
+          a.uid,
+        )
+      )?.id;
+      const raw = await session(a.uid);
+      result = { ...(result ?? me()), ...(!origin ? { token: raw } : {}) };
+    } else {
+      if (roles !== "PUBLIC") {
+        a =
+          (await one(
+            "select u.uid,u.role,u.device,u.loc,ss.authenticated,ss.binding is not null and ss.binding=i.binding as paired from users u join sessions s using(uid) left join staff_sessions ss on ss.hash=s.hash left join staff_identity i on i.uid=u.uid where s.hash=$1 and s.expires>now() and active and (i.uid is null or (ss.hash is not null and i.revoked_at is null)) for share of u",
+            digest(token),
+          )) ?? {};
+        check(a.uid, "UNAUTHENTICATED", 401);
+        if(hosted && !guest) check(a.authenticated,"INVITATION_REQUIRED",401);
+        if(a.role==="ADMIN" && schema && op!=="logout" && op!=="stepUp" && (hosted || a.authenticated))
+          check(a.authenticated && Date.now()-a.authenticated.getTime()<300000,"FRESH_MFA_REQUIRED",403);
+        if(["allocateOffline","offlineStatus","syncOffline","returnOffline"].includes(op))
+          check(a.paired,"PAIRED_DEVICE_REQUIRED",403);
+        check(roles.split(" ").includes(a.role), "FORBIDDEN", 403);
+        if (a.role === "CASHIER" && (schema || op === "heldCarts" || op === "me" || op === "offlineStatus"))
+          a.shift = (
+            await one(
+              "select id from shifts where uid=$1 and closed is null" +
+                (schema ? " for update" : ""),
+              a.uid,
+            )
+          )?.id;
+      }
+      const fingerprint = digest(JSON.stringify([op, id, v, op==='stepUp'?digest(token):b]));
+      if (schema) {
+        await all("select pg_advisory_xact_lock(hashtextextended($1,0))", key);
+        const prev = await one("select * from commands where key=$1", key);
+        if (prev) {
+          check(
+            prev.uid === a.uid && prev.role === a.role && prev.loc === a.loc,
+            "FORBIDDEN",
+            403,
+          );
+          if (a.role === "GUEST")
+            check(
+              await one(
+                "select 1 from orders where id=$1 and owner=$2 for share",
+                prev.result.id,
+                a.uid,
+              ),
+              "FORBIDDEN",
+              403,
+            );
+          check(prev.digest === fingerprint, "KEY_REUSED");
+          result = prev.result;
+        }
+      }
+      if (!result) {
+        if(op==="stepUp") result=await verifySession(db,a.uid,digest(token),b.otp);
+        else if (op === "me") result = me();
+        else if (op === "logout") {
+          await all("delete from sessions where hash=$1", digest(token));
+          res.clearCookie(cookie, { path: "/api/v1" });
+          result = { signedOut: true };
+        } else if (["inviteStaff","staffAccess","manageStaff"].includes(op)) {
+          result=await staff(db,op,a,b,id);
+        } else if (["allocateOffline","offlineStatus","syncOffline","returnOffline","offlineReview","requestRecovery","decideRecovery"].includes(op)) {
+          result=await offline(db,op,a,b,id,key);
+        } else if (op==="guestUpdates") result=await sales(db,op,a,b,id,v,key,req.query);
+        else if (["A16", "A17", "A18"].includes(group))
+          result = await orders(db, op, a, b, id, v);
+        else if (pickupOps.has(op)) result = await pickup(db, op, a, b, id, v);
+        else if(packingOps.has(op))result=await packing(db,op,a,b,id);
+        else if(curriculumOps.has(op))result=await curriculum(db,op,a,b,id,v);
+        else if(sampleOps.has(op))result=await samples(db,op,a,b,id,v);
+        else if(sealOps.has(op))result=await sealCounts(db,op,a,b,id,v);
+        else if(adjustmentOps.has(op))result=await adjustments(db,op,a,b,id,v);
+        else if(supplierOps.has(op))result=await suppliers(db,op,a,b,id,v);
+        else if(inspectionOps.has(op))result=await inspection(db,op,a,b,id,v);
+        else if (deskOps.has(op)) result = await stockDesk(db, op, a, b, id, v);
+        else if (["A09", "A10"].includes(group))
+          result = await trade(db, op, a, b, id, v);
+        else if (
+          [
+            "report",
+            "excel",
+            "audit",
+            "economics",
+            "stage", "reviseImport", "importHistory",
+            "imports",
+            "publish",
+            "refund",
+            "requests",
+            "authorize",
+          ].includes(op)
+        )
+          result = await office(db, op, a, b, id, v);
+        else result = await sales(db, op, a, b, id, v, key, req.query);
+        if (schema) {
+          ref = id || result.invoiceId || result.id || key;
+          const { secret: omit, proof: omit2, ...safe } = result;
+          await all(
+            "insert into commands values($1,$2,$3,$4,$5,$6)",
+            key,
+            a.uid,
+            a.role,
+            a.loc,
+            fingerprint,
+            safe,
+          );
+          await all(
+            "insert into outbox(loc,op,resource,actor) values($1,$2,$3,$4)",
+            result.eventId || a.loc,
+            op,
+            ref,
+            a.uid,
+          );
+        }
+      }
+    }
+    if (responses[op]) {
+      const parsed = responses[op].safeParse(
+        JSON.parse(JSON.stringify(result)),
+      );
+      check(parsed.success, "RESPONSE_CONTRACT", 500);
+      result = parsed.data;
+    }
+    if (schema || a.role === "ADMIN" || ["purchasePdf","purchaseExcel"].includes(op))
+      await all(
+        "insert into audit(actor,role,loc,device,shift,op,ref,rid,outcome,reason) values($1,$2,$3,$4,$5,$6,$7,$8,'OK',$9)",
+        ...audit(),
+        b.reason,
+      );
+    await all("commit");
+    if (["pdf", "excel","purchasePdf","purchaseExcel"].includes(op)) return await sendFile(op, result, res);
+    if (schema || a.role==="ADMIN" || result.proof || result.secret || pickupOps.has(op))
+      res.set("Cache-Control", "no-store");
+    return res.json({ ...result, requestId: rid, serverTime: new Date() });
+  } catch (e: any) {
+    if (c) {
+      await c.query("rollback").catch(() => {});
+      await c
+        .query(
+          "insert into audit(actor,role,loc,device,shift,op,ref,rid,outcome) values($1,$2,$3,$4,$5,$6,$7,$8,'DENIED')",
+          audit(),
+        )
+        .catch(() => {});
+    }
+    const status =
+      e.status ??
+      (e.name === "ZodError" || e.code === "22P02"
+        ? 422
+        : e.code === "23505"
+          ? 409
+          : 500);
+    if (status === 500)
+      console.error({ rid, op, code: e.code, at: e.stack?.split("\n")[1] });
+    const code = e.status
+      ? e.code
+      : status === 422
+        ? "INVALID_INPUT"
+        : status === 409
+          ? "DUPLICATE"
+          : "OUTCOME_UNKNOWN";
+    if (!res.headersSent)
+      res.status(status).json({
+        code,
+        message: code,
+        fieldErrors: [],
+        requestId: rid,
+        retryable: status >= 500 || status === 429,
+      });
+  } finally {
+    c?.release();
+  }
+}
+import { json } from "express";
+app.use(json({ limit: "1500kb" }));
+app.use(handler);
+await app.listen(
+  Number(process.env.PORT || 4100),
+  process.env.CONTAINER === "yes" ? "0.0.0.0" : "127.0.0.1",
+);
+process.on("SIGTERM", async () => {
+  await app.close();
+  await pool.end();
+});

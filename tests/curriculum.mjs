@@ -1,0 +1,136 @@
+import {verifyPacked,verifyDispatch} from "./openings.mjs";
+import Excel from "exceljs";
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import pg from "pg";
+import fs from "node:fs";
+import { call } from "../packages/api-client/index.ts";
+import { randomUUID as uuid } from "node:crypto";
+import { spawnSync } from "node:child_process";
+if (process.env.APP_ENV !== "test") throw Error("test only");
+const base = "http://127.0.0.1:4100",
+  db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await db.connect();
+after(() => db.end());
+const users = JSON.parse(fs.readFileSync(".local/test/users.json"));
+const login = async (userId) => {
+  const { token } = await call("login", {
+    base,
+    body: { userId, password: users[userId] },
+  });
+  return (op, body = {}, row = {}, key = uuid()) =>
+    call(op, { base, token, body, id: row.id, version: row.version, key });
+};
+const [admin, controller, buyer, warehouse, bags, cashier, manager, guest] =
+  await Promise.all(
+    [
+      "admin",
+      "controller",
+      "buyer",
+      "warehouse",
+      "bags",
+      "cashier",
+      "manager",
+      "school",
+    ].map(login),
+  );
+const input={eventId:"A",previous:null,academicYear:"2026-27",classLabel:"9",section:"Red",
+  language2:"Hindi",language3:"French",kind:"COMBINED",reason:"School confirmation received",
+  items:[{skuId:"BK3",quantity:2,edition:"2026",optional:false},{skuId:"BK4",quantity:3,edition:"A4",optional:true}]};
+const approve={approve:true,reason:"Checked publisher and school list"};
+test("Curriculum rejects duplicate items, unapproved publication, bad variants and self-review",async()=>{
+  await assert.rejects(warehouse("curriculum"),{status:403});
+  for(const patch of [{academicYear:"2026-32"},{language2:null},{kind:"BOOKS"},
+    {items:[input.items[0],input.items[0]]},{items:[{...input.items[0],skuId:"UNKNOWN"}]}])
+    await assert.rejects(admin("proposeRecipe",{...input,...patch}),{status:422});
+  const first=await admin("proposeRecipe",input);
+  const catalogue=async()=> (await admin("catalogue",{},{id:"A"})).items;
+  assert.equal((await catalogue()).some(x=>x.recipeId===first.id),false);
+  await assert.rejects(admin("decideRecipe",approve,first),{status:403});
+  await controller("decideRecipe",approve,first);
+  await assert.rejects(controller("decideRecipe",approve,first),{status:412});
+  assert.equal((await catalogue()).find(x=>x.recipeId===first.id).items[1].quantity,3);
+  await assert.rejects(admin("proposeRecipe",input),{status:409});
+  const {token}=await call("guestSession",{base});
+  const guest=(op,body,row={})=>call(op,{base,token,body,id:row.id,version:row.version});
+  const order=await guest("draft",{eventId:"A"});
+  const estimate=await guest("estimate",{recipeId:first.id,exclude:[]},order);
+  assert.equal(estimate.totalPaise,120000);
+  await bags("seal",{recipeId:first.id,bagId:"C96BAG"});
+  await verifyPacked(admin,"C96BAG");
+  const edit={...input,previous:first.id,items:[{...input.items[0],quantity:1,edition:"Revised 2026"}]};
+  const a=await admin("proposeRecipe",edit),b=await admin("proposeRecipe",edit);
+  const settled=await Promise.allSettled([a,b].map(d=>controller("decideRecipe",approve,d)));
+  assert.equal(settled.filter(x=>x.status==="fulfilled").length,1);
+  const published=settled.find(x=>x.status==="fulfilled").value;
+  assert.equal(published.detail.recipeVersion,2);
+  const stale=published.id===a.id?b:a;
+  await controller("decideRecipe",{approve:false,reason:"Replaced by approved list"},stale);
+  assert.equal((await catalogue()).some(x=>x.recipeId===first.id),false);
+  await assert.rejects(guest("submit",{quoteId:estimate.quoteId},estimate),{status:412});
+  const fresh=await guest("estimate",{recipeId:published.id,exclude:[]},estimate);
+  assert.equal(fresh.totalPaise,30000);
+  assert.equal(fresh.items[0].edition,"Revised 2026");
+  await assert.rejects(bags("seal",{recipeId:first.id,bagId:"INVALID96"}),{status:409});
+  assert.equal((await bags("bag",{},{id:"C96BAG"})).items[0].quantity,2);
+  const history=await admin("curriculum");
+  assert.equal(history.recipes.find(x=>x.id===first.id).successor,published.id);
+  await assert.rejects(db.query("update recipes set detail='{}' where id=$1",[first.id]));
+});
+
+test("Joint packing shares loose copies, replays original labels, and repacks without reusing IDs",async()=>{
+  const desk=await bags("packingDesk");
+  const a=desk.recipes.find(x=>x.id==="A-5-Hindi"),b=desk.recipes.find(x=>x.id==="A-5-Bengali");
+  const item=(recipe,quantity)=>({recipeId:recipe.id,quantity});
+  const reason="Contents verified at bench",checked=true;
+  assert.ok(a.buildable>1);
+  const total=await db.query("select sum(units) n from stock where sku='BK3'");
+  const held=await bags("bulkPack",{reason,checked,plans:[item(a,1),item(b,1)]});
+  assert.equal(held.items.length,2);
+  const key=uuid(),body={reason,checked,plans:[item(a,1)]};
+  const pack=await bags("bulkPack",body,{},key);
+  assert.deepEqual((await bags("bulkPack",body,{},key)).items,pack.items);
+  const original=pack.items[0];
+  await verifyPacked(admin,original.id,...held.items.map(x=>x.id));
+  await assert.rejects(warehouse("packingHistory",{},{id:original.id}),{status:404});
+  await assert.rejects(bags("breakBag",{reason,checked,recipeId:"B-5-Hindi"},original),{status:422});
+  const next=await bags("breakBag",{reason,checked,recipeId:b.id},original);
+  await verifyPacked(admin,next.items[0].id);
+  assert.notEqual(next.items[0].id,original.id);
+  const history=await bags("packingHistory",{},original);
+  assert.equal(history.events.at(-1).replacement,next.items[0].id);
+  assert.equal(history.used,true);
+  await assert.rejects(bags("breakBag",{reason,checked,recipeId:null},original),{status:409});
+  for(const x of [...held.items,...next.items])await bags("breakBag",{reason,checked,recipeId:null},x);
+  assert.equal((await db.query("select sum(units) n from stock where sku='BK3'")).rows[0].n,total.rows[0].n);
+  const need={...input,classLabel:"Only one set",kind:"BOOKS",items:[{...input.items[0],quantity:60}]};
+  const ids=[];
+  for(const language2 of ["Hindi","Bengali"]){
+    const proposal=await admin("proposeRecipe",{...need,language2});
+    await controller("decideRecipe",approve,proposal);ids.push(proposal.id);
+  }
+  await assert.rejects(bags("bulkPack",{reason,checked,plans:ids.map(recipeId=>({recipeId,quantity:1}))}),{code:"STOCK_CONFLICT"});
+  assert.equal((await bags("packingDesk")).recipes.filter(x=>ids.includes(x.id)&&x.buildable===1).length,2);
+});
+
+test("Sealed bag custody requires a matching scan at destination and prevents duplicate movement",async()=>{
+  const reason="Physical seal checked",checked=true;
+  const bag=(await bags("bulkPack",{reason,checked,plans:[{recipeId:"A-5-Hindi",quantity:1}]})).items[0];
+  const ship={bagId:bag.id,destination:"shop",reference:"BAG97",checked,expectedAt:new Date(Date.now()+3600000).toISOString()};
+  await verifyPacked(admin,bag.id);
+  ship.seal=(await verifyDispatch(admin,bags,bag.id,"shop")).seal;
+  const key=uuid(),sent=await bags("sendBag",ship,{},key);
+  assert.equal((await bags("sendBag",ship,{},key)).id,sent.id);
+  await assert.rejects(bags("sendBag",{...ship,reference:"DUP97"}),{code:"BAG_CONFLICT"});
+  await assert.rejects(bags("breakBag",{reason,checked,recipeId:null},bag),{code:"BAG_CONFLICT"});
+  const receive={seal:ship.seal,bagId:bag.id,reference:"IN97",checked};
+  assert.ok((await warehouse("bagTransfers")).items.some(x=>x.id===sent.id));
+  await assert.rejects(bags("receiveBag",receive,sent),{status:403});
+  await assert.rejects(warehouse("receiveBag",{...receive,bagId:"wrong"},sent),{code:"WRONG_SEAL"});
+  assert.equal((await warehouse("receiveBag",receive,sent)).receiver,"warehouse");
+  await assert.rejects(warehouse("receiveBag",receive,sent),{code:"ALREADY_RECEIVED"});
+  const {seal}=await verifyDispatch(admin,warehouse,bag.id,"A");
+  const back=await warehouse("sendBag",{...ship,seal,destination:"A",reference:"BACK97"});
+  await bags("receiveBag",{...receive,seal,reference:"HOME97"},back);
+  await bags("breakBag",{reason,checked,recipeId:null},bag);
+});

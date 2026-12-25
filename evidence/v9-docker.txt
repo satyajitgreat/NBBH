@@ -1,0 +1,11 @@
+Run nbbh-qa-cf1322b0310344acbca741f3d29f159e at 2026-12-23T03:44:59.3440006Z
+PASS image build
+PASS website routes, sign-in and cashier access controls
+FAIL sale and reconciliation
+Run nbbh-qa-31f5d67acc624c4bb79571037ba1edd6 at 2026-12-23T04:04:00.9987955Z
+PASS image build
+PASS website routes, sign-in and cashier access controls
+PASS single receipt, cash balance and worker processing
+PASS volume persistence after container replacement
+PASS restored database matches the original reconciled controls
+PASS disposable Docker rehearsal complete

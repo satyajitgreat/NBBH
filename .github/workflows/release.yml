@@ -1,0 +1,109 @@
+name: Controlled release
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: [staging, production]
+        required: true
+      action:
+        type: choice
+        options: [package, plan, deploy, smoke, reconcile, rollback]
+        required: true
+      release:
+        type: string
+        required: true
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: rollout-${{ inputs.environment }}
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, x64, nbbh-ephemeral]
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 90
+    env:
+      MODE: ${{ inputs.action }}
+      TARGET: ${{ inputs.environment }}
+      ID: ${{ inputs.release }}
+      REGION: ${{ vars.AWS_REGION }}
+      ACCOUNT: ${{ vars.AWS_ACCOUNT }}
+      COSIGN_KMS_URI: ${{ vars.COSIGN_KMS_URI }}
+      PLAN_ROLE: ${{ vars.AWS_PLAN_ROLE }}
+      NBBH_TARGET: /run/nbbh/target.json
+      NBBH_APPROVED_MANIFEST: ${{ vars.APPROVED_MANIFEST_SHA256 }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Check runner and target
+        run: |
+          set -euo pipefail
+          [[ "$ID" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,90}$ ]]
+          [[ "$ACCOUNT" =~ ^[0-9]{12}$ ]]
+          [[ "$REGION" =~ ^[a-z]{2}-[a-z]+-[0-9]$ ]]
+          test "$(node -p 'process.versions.node')" = "$(cat .nvmrc)"
+          if test "$MODE" = plan; then test -n "$PLAN_ROLE"; fi
+          test -r "$NBBH_TARGET"
+          test "$(jq -r .account "$NBBH_TARGET")" = "$ACCOUNT"
+          test "$(jq -r .environment "$NBBH_TARGET")" = "$TARGET"
+          test "$(jq -r .region "$NBBH_TARGET")" = "$REGION"
+      - name: Candidate scans and build
+        if: inputs.action == 'package'
+        run: |
+          set -euo pipefail
+          test "$TARGET" = staging
+          npm ci
+          ./ops verify --env test
+          npm audit --audit-level=high
+          trivy fs --exit-code 1 --scanners vuln,secret,misconfig,license --severity HIGH,CRITICAL --skip-dirs .local .
+          ./ops build --release "$ID"
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
+        with:
+          aws-region: ${{ vars.AWS_REGION }}
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT }}
+          role-to-assume: ${{ inputs.action == 'plan' && vars.AWS_PLAN_ROLE || vars.AWS_RELEASE_ROLE }}
+          role-session-name: NBBH-${{ github.run_id }}
+      - name: Publish verified images to pre-provisioned immutable repositories
+        if: inputs.action == 'package'
+        run: |
+          set -euo pipefail
+          registry="$ACCOUNT.dkr.ecr.$REGION.amazonaws.com"
+          aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$registry"
+          trap 'docker logout "$registry"' EXIT
+          for svc in api worker migrate report admin customer; do
+            image="$registry/nbbh-$TARGET-$svc"
+            docker tag "nbbh-$svc:$ID" "$image:$ID"
+            trivy image --exit-code 1 --severity HIGH,CRITICAL "$image:$ID"
+            docker push "$image:$ID"
+            sha="$(aws ecr describe-images --repository-name "nbbh-$TARGET-$svc" --image-ids imageTag="$ID" --query 'imageDetails[0].imageDigest' --output text)"
+            [[ "$sha" =~ ^sha256:[a-f0-9]{64}$ ]]
+            cosign sign --yes --key "$COSIGN_KMS_URI" "$image@$sha"
+            echo "$svc $image@$sha" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Process independently reviewed bundle
+        if: inputs.action != 'package'
+        run: |
+          set -euo pipefail
+          mkdir -p "release/$ID" ".local/cloud/$TARGET/$ID"
+          cp -R "/run/nbbh/$ID/evidence/." "release/$ID/"
+          if test "$MODE" = deploy; then
+            cp "/run/nbbh/$ID/plan.tfplan" ".local/cloud/$TARGET/$ID/plan.tfplan"
+          fi
+          if test "$MODE" != plan; then
+            ./ops release-check --manifest "release/$ID/manifest.json"
+            registry="$ACCOUNT.dkr.ecr.$REGION.amazonaws.com"
+            aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$registry"
+            trap 'docker logout "$registry"' EXIT
+            for svc in api worker migrate report admin customer; do
+              ref="$(jq -er --arg key "$svc" '.artifacts[$key]' "release/$ID/manifest.json")"
+              cosign verify --key /run/nbbh/verification.pem "$ref" >/dev/null
+            done
+          fi
+          ./ops "$MODE" --env "$TARGET" --release "$ID"
+          if test "$MODE" = plan; then
+            install -m 600 ".local/cloud/$TARGET/$ID/plan.tfplan" "/run/nbbh/out/$ID.tfplan"
+          fi

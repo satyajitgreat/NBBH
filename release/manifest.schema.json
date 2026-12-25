@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NBBH V8 release evidence",
+  "type": "object",
+  "required": [
+    "releaseId",
+    "revision",
+    "environment",
+    "status",
+    "checks",
+    "risks"
+  ],
+  "properties": {
+    "releaseId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,90}$"
+    },
+    "revision": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
+    "status": {
+      "enum": [
+        "BLOCKED",
+        "APPROVED",
+        "LOCAL_VERIFIED",
+        "STAGING_VERIFIED",
+        "READY_FOR_APPROVED_PILOT",
+        "PILOT_ACTIVE",
+        "PILOT_RECONCILED",
+        "ROLLOUT_VERIFIED"
+      ]
+    },
+    "environment": {
+      "enum": ["local", "test", "staging", "production", "recovery"]
+    },
+    "features": {
+      "type": "array",
+      "items": { "type": "string" },
+      "uniqueItems": true
+    },
+    "previousRelease": { "type": ["string", "null"] },
+    "risks": { "type": "array", "items": { "type": "string" } },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "status"],
+        "properties": {
+          "id": { "type": "string" },
+          "status": { "enum": ["PASS", "FAIL", "BLOCKED", "UNTESTED"] },
+          "expected": { "type": "string" },
+          "observed": { "type": "string" },
+          "digest": { "$ref": "#/$defs/digest" },
+          "timestamp": { "type": "string", "format": "date-time" },
+          "path": { "type": "string" },
+          "role": { "type": "string" }
+        }
+      }
+    }
+  },
+  "if": { "properties": { "status": { "const": "APPROVED" } } },
+  "then": {
+    "required": [
+      "purpose",
+      "account",
+      "region",
+      "features",
+      "artifacts",
+      "planDigest",
+      "configDigest",
+      "migrationDigest",
+      "contractDigest",
+      "previousRelease",
+      "approvals",
+      "evidenceMode"
+    ],
+    "properties": {
+      "purpose": { "enum": ["deploy", "pilot", "rollback"] },
+      "account": { "type": "string", "pattern": "^[0-9]{12}$" },
+      "environment": { "enum": ["staging", "production"] },
+      "region": { "type": "string" },
+      "artifacts": {
+        "type": "object",
+        "required": [
+          "api",
+          "worker",
+          "admin",
+          "customer",
+          "migrate",
+          "report",
+          "mobile"
+        ],
+        "additionalProperties": {
+          "type": "string",
+          "pattern": "(^|@)sha256:[a-f0-9]{64}$"
+        }
+      },
+      "planDigest": { "$ref": "#/$defs/digest" },
+      "configDigest": { "$ref": "#/$defs/digest" },
+      "migrationDigest": { "$ref": "#/$defs/digest" },
+      "contractDigest": { "$ref": "#/$defs/digest" },
+      "risks": { "maxItems": 0 },
+      "checks": {
+        "items": {
+          "required": [
+            "expected",
+            "observed",
+            "role",
+            "timestamp",
+            "path",
+            "digest"
+          ],
+          "properties": { "status": { "const": "PASS" } }
+        }
+      },
+      "evidenceMode": { "const": "measured" },
+      "approvals": {
+        "type": "array",
+        "minItems": 2,
+        "items": {
+          "type": "object",
+          "required": ["signer", "role", "timestamp", "expires", "signature"],
+          "properties": {
+            "signer": { "type": "string" },
+            "role": { "enum": ["technical", "operator", "accounting"] },
+            "timestamp": { "type": "string", "format": "date-time" },
+            "expires": { "type": "string", "format": "date-time" },
+            "signature": { "type": "string", "contentEncoding": "base64" }
+          }
+        }
+      }
+    }
+  },
+  "$defs": { "digest": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }
+}

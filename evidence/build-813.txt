@@ -1,0 +1,65 @@
+733dbbb5090687c48c32075aafe0ca587dc5346893309c2bd3ae3dca4c6649d2
+▲ Next.js 16.5.3 (webpack)
+✓ Running next.config.mjs took 20ms
+- Experiments (use with caution):
+  · cpus: 2
+  ✓ externalDir
+
+  Running TypeScript ...
+  Finished TypeScript in 2.4s ...
+  Creating an optimized production build ...
+✓ Compiled successfully in 2.8s
+  Collecting page data using 2 workers ...
+  Generating static pages using 2 workers (0/3) ...
+✓ Generating static pages using 2 workers (3/3) in 73ms
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (pages)
+┌ ○ /
+├   /_app
+└ ○ /404
+
+○  (Static)  prerendered as static content
+
+▲ Next.js 16.5.3 (webpack)
+✓ Running next.config.mjs took 30ms
+- Experiments (use with caution):
+  · cpus: 2
+  ✓ externalDir
+
+  Running TypeScript ...
+  Finished TypeScript in 1923ms ...
+  Creating an optimized production build ...
+✓ Compiled successfully in 3.0s
+  Collecting page data using 2 workers ...
+  Generating static pages using 2 workers (0/3) ...
+✓ Generating static pages using 2 workers (3/3) in 75ms
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (pages)
+┌ ○ /
+├   /_app
+└ ○ /404
+
+○  (Static)  prerendered as static content
+
+Starting Metro Bundler
+| (node:366) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+| (node:367) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+Android ./index.js ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░ 99.9% (589/589)
+Android Bundled 3098ms index.js (589 modules)
+
+› android bundles (1):
+_expo/static/js/android/index-eaeb7ea4167119a837a1d95f91a30ca7.hbc (1.81 MB)
+
+› Files (1):
+metadata.json (150 B)
+
+Exported: dist
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+Local bundles created. Docker Engine missing. Image build and promotion blocked.

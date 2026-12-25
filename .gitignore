@@ -1,0 +1,16 @@
+node_modules
+.next
+.expo
+.local
+*.log
+.env*
+!.env.example
+.drill-log*.txt
+upload
+.codex
+dist
+release/*/
+*.tsbuildinfo
+
+/NBBH-Docker-result.txt
+/history.bundle

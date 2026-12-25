@@ -1,0 +1,17 @@
+Contract 9.9.0 continuation checks · 24 December 2026
+Host: Windows, Git Bash. Node 24.24.0 fetched with npm exec for the checks.
+
+PASS  node scripts/generate.mjs --check
+      28f12bc20af5817e85b6adf8b0a8d1dfa08dfb847afb67ee747bf17c114ea0af
+PASS  tsc --noEmit
+PASS  APP_ENV=test node --test scripts/release.test.mjs tests/unit.mjs scripts/v9.test.mjs
+      50 tests, 50 pass, 0 fail
+PASS  node --check tests/warehouse-ui.mjs
+
+Not run on this host:
+- API and browser regression (./ops verify --env test). This host has no Linux PostgreSQL binary or Chromium runner.
+- Restore drill, HTTPS, Android export and SQLCipher native checks.
+
+The browser regression now drives the new sample opening screen and dispatch opening request. Those workflow assertions are unverified until the Linux rehearsal runner executes them.
+
+Later Linux run: evidence/v9-regression-9.9.0.txt and evidence/v9-supplier-controls-9.9.0.txt record passing API, browser and restore checks for this contract. evidence/v9-https-9.9.0.txt, evidence/v9-preview-9.9.0.txt and evidence/v9-cipher-9.9.0.txt record passing HTTPS, Android export and native SQLCipher checks.

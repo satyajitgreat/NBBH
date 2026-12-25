@@ -1,0 +1,61 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { dirname, resolve } from "node:path";
+import assert from "node:assert/strict";
+import {checkIngress} from "./check-ingress.mjs";
+import { jobs, validate } from "./release.mjs";
+
+const [, , action, stage, release] = process.argv;
+assert(["plan","deploy","rollback","health"].includes(action));
+assert(["staging","production"].includes(stage));
+assert(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,80}$/.test(release ?? ""));
+const root = "/etc/nbbh/" + stage;
+const file = resolve(root, "releases", release, "manifest.json");
+const read = p => JSON.parse(readFileSync(p,"utf8"));
+const t = read(root + "/target.json");
+const m = read(file);
+assert(t.environment === stage && t.region === "ap-south-1" && t.profile === "lightsail");
+assert(m.releaseId === release && m.hostId === t.hostId && t.hostId);
+if (action === "health" || action === "plan") assert(["deploy","rollback"].includes(m.purpose));
+else assert(m.purpose === action);
+const compose = "compose." + stage + ".yml";
+const env = {
+  PATH: "/usr/local/bin:/usr/bin:/bin", HOME: process.env.HOME,
+  COMPOSE_DISABLE_ENV_FILE: "1", SECRET_DIR: root,
+  STAFF_HOST: t.staffHost, GUEST_HOST: t.guestHost, DB_HOST: t.dbHost,
+  CADDY_IMAGE: t.caddy,
+};
+for (const job of jobs) env[job.toUpperCase()+"_IMAGE"] = m.artifacts[job];
+assert(/^docker\.io\/library\/caddy@sha256:[a-f0-9]{64}$/.test(t.caddy));
+for (const name of [t.staffHost,t.guestHost,t.dbHost])
+  assert(/^(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$/.test(name ?? ""));
+assert(t.staffHost !== t.guestHost && t.dbHost.endsWith(".ap-south-1.rds.amazonaws.com"));
+const run = (...args) => execFileSync("docker", ["compose","-f",compose,...args], { env, encoding:"utf8", timeout:300000 });
+const plan = run("--profile","ops","config","--format","json");
+const hash = s => createHash("sha256").update(s).digest("hex");
+const digests = { planDigest: hash(plan), configDigest: hash(readFileSync("Caddyfile")) };
+if (action === "plan") {
+  console.log(JSON.stringify(digests));
+  process.exit(0);
+}
+assert(process.env.NBBH_APPROVED_MANIFEST === hash(readFileSync(file)), "Approval digest mismatch");
+if (action !== "health") validate(m,t,dirname(file));
+assert(m.planDigest === digests.planDigest && m.configDigest === digests.configDigest);
+if (action !== "health") {
+  assert(stage === "staging", "Production identity approval pending");
+  run("--profile","ops","pull");
+  for (const job of jobs)
+    execFileSync("cosign",["verify","--key",root+"/image.pub",m.artifacts[job]],{env,stdio:"ignore"});
+  validate(m,t,dirname(file));
+  if (action === "deploy") run("run","--rm","--no-deps","migrate");
+  run("up","-d","--no-build","--wait","--wait-timeout","150");
+}
+for (const service of [...jobs.filter(x=>x!=="migrate"),"caddy"]) {
+  const row = JSON.parse(run("ps","--format","json",service).trim());
+  assert(row.Health === "healthy" && /^[0-9a-f]{12,64}$/.test(row.ID));
+  const image = execFileSync("docker",["inspect","--format","{{.Config.Image}}",row.ID],{env,encoding:"utf8"}).trim();
+  assert(image === env[service.toUpperCase()+"_IMAGE"]);
+}
+await checkIngress(t.staffHost,t.guestHost);
+console.log(JSON.stringify({stage,release,action,healthy:true}));

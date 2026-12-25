@@ -1,0 +1,338 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { routes } from "../packages/contracts/index.ts";
+test("checkout rejects missing acknowledgement and unsupported tender", () => {
+  const b = {
+    shiftId: "S",
+    saleIntentId: "I",
+    quoteId: "Q",
+    tenders: [{ kind: "CASH", amountPaise: 10000 }],
+    handoverConfirmed: true,
+  };
+  for (const x of [
+    { handoverConfirmed: false },
+    { tenders: [{ kind: "UPI", amountPaise: 10000 }] },
+    { tenders: [{ kind: "CASH", amountPaise: 0.5 }] },
+    { tenders: [{ kind: "CASH", amountPaise: 0 }] },
+    { tenders: [{ kind: "CARD", amountPaise: 10000 }] },
+    { tenders: [{ kind: "CARD", amountPaise: 10000, reference: "SLIP-1" }, { kind: "CASH", amountPaise: 1 }, { kind: "CARD", amountPaise: 1, reference: "SLIP-2" }] },
+    { role: "ADMIN" },
+  ])
+    assert.equal(routes.checkout[3].safeParse({ ...b, ...x }).success, false);
+  assert.ok(routes.checkout[3].safeParse(b).success);
+  assert.ok(
+    routes.checkout[3].safeParse({
+      ...b,
+      tenders: [
+        { kind: "CASH", amountPaise: 6000 },
+        { kind: "CARD", amountPaise: 4000, reference: "SLIP-1" },
+      ],
+    }).success,
+  );
+  assert.ok(
+    routes.checkout[3].safeParse({
+      ...b,
+      tenders: [{ kind: "CARD", amountPaise: 10000, reference: "SLIP-1" }],
+    }).success,
+  );
+  assert.equal(routes.proposeCounterDiscount[2], "ADMIN");
+  assert.equal(routes.decideCounterDiscount[4], true);
+});
+test("unverified integrations have no write surface", () =>
+  assert.ok(
+    !Object.values(routes).some((r) =>
+      /assistant|providers|ocr|payments/.test(r[1]),
+    ),
+  ));
+import { dryRun } from "../scripts/history.mjs";
+import { readFileSync } from "node:fs";
+import { plan, reorder } from "../packages/planning.ts";
+test("legacy adapter deterministic and archive only", () => {
+  const raw = readFileSync("demo/legacy.json", "utf8");
+  const x = dryRun(raw);
+  assert.deepEqual(x, dryRun(raw));
+  assert.equal(x.postingAllowed, false);
+  assert.equal(x.totals[0].cashPaise + x.totals[0].unverifiedUpiPaise, 1200000);
+  const r = JSON.parse(raw)[0];
+  assert.equal(dryRun(JSON.stringify([r, r])).issues[0].reason, "DUPLICATE");
+});
+test("component planning keeps all students", () =>
+  assert.deepEqual(plan(180, 9500, 15, [6000, 4000]), {
+    pupils: 186,
+    units: [112, 74],
+  }));
+test("V07 inbound conversion never doubles demand", () => {
+  for (const args of [
+    [0, 3, 20, 5],
+    [5, 3, 20, 0],
+  ])
+    assert.deepEqual(reorder(...args, 8, 6), {
+      need: 18,
+      transfer: 8,
+      purchase: 12,
+      excess: 2,
+    });
+});
+import { mock } from "../scripts/mock.mjs";
+import { call, fingerprint } from "../packages/api-client/index.ts";
+import { createHash } from "node:crypto";
+import { responses } from "../packages/contracts/responses.ts";
+test("OpenAPI request examples and generated screen register match all operations", () => {
+  const raw = readFileSync("packages/contracts/openapi.yaml");
+  assert.equal(fingerprint, createHash("sha256").update(raw).digest("hex"));
+  const spec = JSON.parse(raw);
+  const screens = readFileSync("docs/frontend/screens.csv", "utf8")
+    .trim()
+    .split(/\r?\n/)
+    .slice(1)
+    .map((r) => r.split(","));
+  for (const [name, [group, path, roles, schema]] of Object.entries(routes)) {
+    const method = schema ? "post" : "get",
+      op = spec.paths["/" + path][method];
+    assert.equal(op.operationId, name);
+    if (schema)
+      schema.parse(op.requestBody.content["application/json"].example);
+    assert.ok(
+      screens.some((r) =>
+        [group, name, method, path, roles, spec.info.version].every(
+          (x, i) => x === r[i],
+        ),
+      ),
+      name,
+    );
+  }
+});
+test("mock first-sale responses are validated and invalid checkout is refused", async () => {
+  const server = mock();
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const base = "http://127.0.0.1:" + server.address().port;
+    const api = JSON.parse(readFileSync("packages/contracts/openapi.yaml"));
+    for (const op of [
+      "me",
+      "openShift",
+      "products",
+      "availability",
+      "quote",
+      "checkout",
+    ]) {
+      const body =
+        api.paths["/" + routes[op][1]].post?.requestBody.content[
+          "application/json"
+        ].example;
+      const r = await call(op, { base, body, version: 1 });
+      responses[op].parse(r);
+    }
+    await assert.rejects(call("checkout", { base, body: {} }), { status: 422 });
+  } finally {
+    server.close();
+  }
+});
+import { restartLedger, prepareCash, acknowledge, startReturn, refreshAllocation } from "../packages/offline.ts";
+test("offline ledger rejects stale allocation and mismatched acknowledgements", () => {
+  const grant = {
+    id: "G1", deviceId: "D1", shiftId: "S1", locationId: "A", title: "Maths",
+    skuId: "BK2", pricePaise: 50000, issuedAt: "2030-01-01T00:00:00.000Z",
+    expiresAt: "2030-01-01T02:00:00.000Z", state: "OPEN", quantity: 3,
+    remaining: 3, nextSequence: 1,
+  };
+  const t = Date.parse("2030-01-01T00:30:00.000Z"), book = { grant, pending: [] };
+  const first = prepareCash(book, 2, 100000, t, "I1");
+  assert.equal(first.grant.remaining, 1);
+  assert.throws(()=>startReturn(first,1,"K1"));
+  assert.throws(()=>startReturn(book,2,"K1"));
+  const soldOut={grant:{...grant,remaining:0,nextSequence:4},pending:[]};
+  const returning=startReturn(soldOut,0,"K1");
+  assert.equal(startReturn(returning,0,"K2").closing,"K1");
+  assert.equal(refreshAllocation(returning,null).grant.state,"CLOSED");
+  assert.equal(refreshAllocation(first,null).grant.state,"QUARANTINED");
+  assert.equal(refreshAllocation(first,grant).grant.remaining,1);
+  assert.equal(refreshAllocation(first,{...grant,id:"G2"}).pending.length,1);
+  assert.throws(()=>prepareCash(startReturn(book,3,"R"),1,50000,t,"I2"));
+  assert.equal(first.grant.nextSequence, 2);
+  assert.equal(first.pending[0].totalPaise, 100000);
+  assert.throws(() => prepareCash(first, 2, 100000, t + 1000, "I2"));
+  assert.throws(() => prepareCash(first, 1, 1000, t + 1000, "I2"));
+  assert.throws(() => prepareCash(first, 1, 50000, t - 1000, "I2"));
+  assert.throws(() => prepareCash(first, 1, 50000, Date.parse(grant.expiresAt), "I2"));
+  assert.throws(() => prepareCash({ ...first, closing: "CLOSED" }, 1, 50000, t + 1000, "I2"));
+  const second = prepareCash(first, 1, 50000, t + 1000, "I2");
+  assert.equal(second.grant.remaining, 0);
+  assert.equal(second.grant.nextSequence, 3);
+  assert.throws(() => prepareCash(second, 1, 50000, t + 2000, "I3"));
+  assert.equal(acknowledge(first, { commandId: "I1", offlineNumber: "G1-1", totalPaise: 100000, paymentStatus: "PAID" }).pending.length, 0);
+  for (const bad of [
+    { commandId: "X", offlineNumber: "G1-1", totalPaise: 100000, paymentStatus: "PAID" },
+    { commandId: "I1", offlineNumber: "G1-2", totalPaise: 100000, paymentStatus: "PAID" },
+    { commandId: "I1", offlineNumber: "G1-1", totalPaise: 1, paymentStatus: "PAID" },
+    { commandId: "I1", offlineNumber: "G1-1", totalPaise: 100000, paymentStatus: "PENDING" },
+  ]) assert.throws(() => acknowledge(first, bad));
+});
+import { priceCounter, priceSet, returnValue } from "../packages/discount.ts";
+test("pickup cancellation requires a reason and versioned request", () => {
+  assert.equal(routes.cancelPickup[4], true);
+  assert.ok(
+    routes.requestCancellation[3].safeParse({ reason: "Customer cancelled" }).success,
+  );
+  assert.equal(routes.requestCancellation[3].safeParse({ reason: "x" }).success, false);
+  assert.equal(routes.cancelPickup[3].safeParse({reason:"Not approved"}).success,false);
+  assert.equal(routes.decideCancellation[2],"ADMIN");
+  assert.equal(
+    routes.cancelPickup[3].safeParse({
+      reason: "Customer cancelled",
+      pickupVersion: 1,
+    }).success,
+    false,
+  );
+});
+test("counter discount rounds half up, stays deterministic and respects minimum", () => {
+  const make = () => [
+    { skuId: "B", quantity: 1, pricePaise: 10100, disposition: "HAND_OVER" },
+    { skuId: "A", quantity: 1, pricePaise: 10100, disposition: "HAND_OVER" },
+  ];
+  const lines = make();
+  const result = priceCounter(lines, {
+    id: "R1",
+    kind: "PERCENT",
+    value: 500,
+    minimumPaise: 0,
+  });
+  assert.equal(result.discountPaise, 1010);
+  assert.deepEqual(
+    lines.map((i) => i.discountPaise),
+    [505, 505],
+  );
+  assert.equal(result.netPaise, 19190);
+  assert.equal(
+    lines.reduce(
+      (s, i) => s + i.pricePaise * i.quantity - returnValue([i], 0, i.quantity),
+      0,
+    ),
+    result.discountPaise,
+  );
+  const odd = [
+    { skuId: "C", quantity: 3, pricePaise: 101, disposition: "HAND_OVER" },
+  ];
+  const oddResult = priceCounter(odd, {
+    id: "R2",
+    kind: "PERCENT",
+    value: 500,
+    minimumPaise: 0,
+  });
+  assert.equal(oddResult.discountPaise, 15);
+  assert.equal(odd[0].netPaise, 288);
+  const below = make();
+  const skipped = priceCounter(below, {
+    id: "R3",
+    kind: "AMOUNT",
+    value: 500,
+    minimumPaise: 30000,
+  });
+  assert.equal(skipped.eligible, false);
+  assert.equal(skipped.discountPaise, 0);
+  assert.deepEqual(
+    below.map((i) => [i.discountPaise, i.netPaise]),
+    [
+      [0, 10100],
+      [0, 10100],
+    ],
+  );
+  const fixed = [
+    { skuId: "A", quantity: 1, pricePaise: 10000, disposition: "HAND_OVER" },
+    { skuId: "B", quantity: 1, pricePaise: 20000, disposition: "HAND_OVER" },
+    { skuId: "X", quantity: 1, pricePaise: 5000, disposition: "EXCLUDE" },
+  ];
+  const fixedResult = priceCounter(fixed, {
+    id: "R4",
+    kind: "AMOUNT",
+    value: 14000,
+    minimumPaise: 0,
+  });
+  assert.equal(fixedResult.discountPaise, 14000);
+  assert.equal(fixedResult.netPaise, 16000);
+  assert.deepEqual(
+    fixed.map((i) => [i.skuId, i.discountPaise, i.netPaise]),
+    [
+      ["A", 4667, 5333],
+      ["B", 9333, 10667],
+      ["X", undefined, undefined],
+    ],
+  );
+  const capped = [
+    { skuId: "C", quantity: 3, pricePaise: 100, disposition: "HAND_OVER" },
+  ];
+  const cappedResult = priceCounter(capped, {
+    id: "R5",
+    kind: "AMOUNT",
+    value: 500,
+    minimumPaise: 0,
+  });
+  assert.equal(cappedResult.discountPaise, 297);
+  assert.equal(capped[0].discountPaise, 297);
+  assert.equal(capped[0].netPaise, 3);
+  assert.deepEqual(
+    [0, 1, 2].map((n) => returnValue(capped, n, 1)),
+    [1, 1, 1],
+  );
+  const small = [
+    { skuId: "A", quantity: 1, pricePaise: 99, disposition: "HAND_OVER" },
+    { skuId: "B", quantity: 1, pricePaise: 1, disposition: "HAND_OVER" },
+  ];
+  const smallResult = priceCounter(small, {
+    id: "R6",
+    kind: "AMOUNT",
+    value: 100,
+    minimumPaise: 0,
+  });
+  assert.equal(smallResult.discountPaise, 98);
+  assert.deepEqual(
+    small.map((i) => [i.discountPaise, i.netPaise]),
+    [
+      [98, 1],
+      [0, 1],
+    ],
+  );
+});
+test("residual paise stay deterministic and partial returns sum to line net", () => {
+  const lines = ["B", "A"].map((skuId) => ({
+    skuId,
+    quantity: 3,
+    pricePaise: 101,
+    disposition: "HAND_OVER",
+  }));
+  assert.equal(priceSet(lines, 5000).discountPaise, 303);
+  assert.deepEqual(
+    lines.map((i) => i.discountPaise),
+    [151, 152],
+  );
+  assert.equal(
+    [0, 1, 2, 3, 4, 5].reduce((s, n) => s + returnValue(lines, n, 1), 0),
+    303,
+  );
+  assert.equal(returnValue(lines, 0, 6), 303);
+});
+
+test("cold restart binds identity, device, origin, shift, clock and durable sequence without resetting receipts",()=>{
+ const now=Date.parse("2030-02-01T01:00:00Z");
+ const g={id:"G",deviceId:"D",shiftId:"S",locationId:"A",state:"OPEN",quantity:3,remaining:3,nextSequence:1,
+  pricePaise:100,issuedAt:"2030-02-01T00:00:00Z",expiresAt:"2030-02-01T02:00:00Z"};
+ const b=JSON.parse(JSON.stringify(prepareCash({grant:g,pending:[]},1,100,now,"sale")));
+ const ticket={userId:"operator",base:"origin",deviceId:"D",grantId:"G",locationId:"A",shiftId:"S",expiresAt:g.expiresAt};
+ const cursor={id:"G",sequence:2,time:now};
+ const resume=(x={},book=b,c=cursor,t=now)=>restartLedger({...ticket,...x},"origin","operator",book,c,t);
+ const resumed=resume();
+ assert.equal(prepareCash(resumed,1,100,now+1,"sale2").pending[1].sequence,2);
+ for(const k of Object.keys(ticket))assert.throws(()=>resume({[k]:"different"}));
+ assert.throws(()=>resume({},b,{...cursor,sequence:3}));
+ assert.throws(()=>resume({},b,cursor,now-1));
+ assert.throws(()=>resume({},{...b,pending:[{...b.pending[0],sequence:9}]}));
+ for(const blocked of [resume({},b,cursor,now+3600000),resume({},{...b,closing:"return"}),resume({},{...b,grant:{...b.grant,state:"QUARANTINED"}})]){
+   assert.deepEqual(blocked.pending,b.pending);
+   const checked=refreshAllocation(blocked,g);
+   assert.equal(checked.grant.state,"OPEN");
+   assert.deepEqual(checked.pending,b.pending);
+   assert.throws(()=>prepareCash(checked,1,100,now+3600000,"expired"));
+   assert.equal(refreshAllocation(blocked,{...g,state:"QUARANTINED"}).grant.state,"QUARANTINED");
+   assert.throws(()=>prepareCash(blocked,1,100,now,"x"));
+ }
+});

@@ -1,0 +1,35 @@
+NAVIN BHARATI BOOK HOUSE ERP V8
+Windows Docker Desktop rehearsal only
+
+1. Extract the entire ZIP to a private, writable folder on the PC.
+2. Open Docker Desktop. Wait until the local Linux engine is running.
+3. Double-click Verify-Docker.cmd in the extracted NBBH folder.
+   This creates and removes an isolated test project. Allow time for builds.
+   Look for PASS disposable Docker rehearsal complete in NBBH-Docker-result.txt.
+   If it fails, keep that result file. Review NBBH-Docker-Check.md.
+   After a pass, double-click Start-NBBH.cmd for persistent practice.
+   For a previous installation, back up its volumes and folder first.
+   Keep the original private .local folder when updating the application.
+   The first run downloads images and dependencies. Keep the window open.
+4. When the checks pass, the staff page opens at http://127.0.0.1:4101.
+   Sign in as cashier. Run Show-Cashier.cmd privately to see the generated
+   test password. Do not share the password, the .local folder or a screenshot.
+5. For a practice sale, open a shift with zero float. Search BK1, add one
+   copy, review, enter 100 rupees of simulated cash and confirm handover.
+   Guest ordering uses http://127.0.0.1:4102/?event=A.
+
+To stop, open PowerShell in this folder and run docker compose stop.
+Restart by running Start-NBBH.cmd again. Keep the extracted folder and
+Docker volumes together. Do not remove volumes to resolve startup errors.
+The project name nbbh-local is shared with the earlier local Compose setup.
+If you already use that project, use its original directory and password file.
+
+If startup fails, run docker version, docker compose version and
+docker compose ps -a in this folder. Share only the error and service
+statuses with secrets removed. Check that ports 4100, 4101 and 4102 are free.
+
+The smoke test signs in and out and checks the guest route and role denial.
+It creates no sale. The local password display is separate. No production
+configuration, signing, cloud deployment or real payment service is enabled.
+The Compose configuration and native local checks passed in the development
+workspace. Windows batch execution and container startup remain unverified.

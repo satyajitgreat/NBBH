@@ -1,0 +1,45 @@
+b1d3b8d8c19b0d0195481104cb0fba4d1eaa124d0a64e93270d2204b58767aa4
+✔ checkout rejects missing acknowledgement and unsupported tender (9.683693ms)
+✔ unverified integrations have no write surface (0.4238ms)
+✔ legacy adapter deterministic and archive only (5.806696ms)
+✔ component planning keeps all students (0.5329ms)
+✔ V07 inbound conversion never doubles demand (0.3357ms)
+✔ OpenAPI request examples and generated screen register match all operations (35.807075ms)
+✔ mock first-sale responses are validated and invalid checkout is refused (122.458215ms)
+✔ offline ledger rejects stale allocation and mismatched acknowledgements (2.142799ms)
+✔ pickup cancellation requires a reason and versioned request (1.681399ms)
+✔ residual paise stay deterministic and partial returns sum to line net (0.788799ms)
+✔ cold restart binds identity, device, origin, shift, clock and durable sequence without resetting receipts (1.243399ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1009.3039
+waiting for server to start.... done
+server started
+{"env":"test","migrated":true}
+{"env":"test","migrated":true}
+{"ready":true}✔ bootstrap, delivery timeout, bounce, invalidation and session-specific step-up (1955.067447ms)
+✔ TOTP reference and invitation-only access (597.352736ms)
+✔ MFA replay refused and second device rejected (1866.070887ms)
+✔ exclusive allocation, gap, clock, quantity and tender checks (87.063355ms)
+✔ simultaneous same-key sync only posts once and unused units return (57.858137ms)
+✔ last copy sync, immutable evidence and zero-count closure survive lost replies (55.220135ms)
+✔ concurrent invitations cannot claim one mailbox twice (41.224326ms)
+✔ mixed allocation, bag break, frozen prices, exact counts and retry (354.291823ms)
+✔ revocation invalidates all sessions and quarantines physical stock (36.349623ms)
+✔ independent review preserves quarantine on discrepancies and reconciles the recovered queue once (204.362429ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5605.894589
+{"trade_debt":"0","agent_custody":"0","debt_ledger":"0","custody_ledger":"0","inventory_ledger":"40681000","inventory_value":"40681000","transit_drift":"0","purchase_drift":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"101","invoices":"5","price_drift":"0","refund_drift":"0","receipts":"5","cash":"315000","billed":"315000","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"315000","advances":"0","owed":"0","pickup_drift":"0","cancellation_drift":"0","pending_pickups":"0","refunds_in_review":"0","pickup_refunds":"0","prepaid_waiting":"0","allocation_drift":"0","quarantined_grants":"0","offline_drift":"0","pending":"0","cash_differences":"0","ok":true}
+waiting for server to shut down.... done
+server stopped

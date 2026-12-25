@@ -1,0 +1,1 @@
+{"compilerOptions":{"strict":true,"rewriteRelativeImportExtensions":true,"allowJs":true,"module":"NodeNext","target":"ES2023","skipLibCheck":true,"esModuleInterop":true,"outDir":"dist","rootDir":".","experimentalDecorators":true,"emitDecoratorMetadata":true},"include":["apps/api/**/*.ts","apps/worker/**/*.ts","packages/**/*.ts","database/**/*.ts"]}

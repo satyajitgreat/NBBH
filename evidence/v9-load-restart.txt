@@ -1,0 +1,155 @@
+waiting for server to start.... done
+server started
+{"env":"test","migrated":true}
+{
+  concurrency: 4,
+  sampledConnections: 10,
+  cumulativePeakMiB: 400,
+  cpuPercentOfOneCore: 103
+}
+{
+  concurrency: 4,
+  staffSessions: 4,
+  op: 'search',
+  p50ms: 203,
+  p95ms: 211,
+  errors: 0
+}
+{
+  concurrency: 4,
+  staffSessions: 4,
+  op: 'checkout',
+  p50ms: 78,
+  p95ms: 82,
+  errors: 0
+}
+{
+  concurrency: 4,
+  staffSessions: 4,
+  op: 'guest',
+  p50ms: 397,
+  p95ms: 419,
+  errors: 0
+}
+{
+  concurrency: 25,
+  sampledConnections: 18,
+  cumulativePeakMiB: 400,
+  cpuPercentOfOneCore: 154
+}
+{
+  concurrency: 25,
+  staffSessions: 25,
+  op: 'search',
+  p50ms: 240,
+  p95ms: 352,
+  errors: 0
+}
+{
+  concurrency: 25,
+  staffSessions: 25,
+  op: 'checkout',
+  p50ms: 631,
+  p95ms: 807,
+  errors: 0
+}
+{
+  concurrency: 25,
+  staffSessions: 25,
+  op: 'guest',
+  p50ms: 1494,
+  p95ms: 1516,
+  errors: 0
+}
+{
+  concurrency: 50,
+  sampledConnections: 18,
+  cumulativePeakMiB: 400,
+  cpuPercentOfOneCore: 106
+}
+{
+  concurrency: 50,
+  staffSessions: 50,
+  op: 'search',
+  p50ms: 437,
+  p95ms: 575,
+  errors: 0
+}
+{
+  concurrency: 50,
+  staffSessions: 50,
+  op: 'checkout',
+  p50ms: 682,
+  p95ms: 1248,
+  errors: 0
+}
+{
+  concurrency: 50,
+  staffSessions: 50,
+  op: 'guest',
+  p50ms: 2391,
+  p95ms: 2533,
+  errors: 0
+}
+{
+  concurrency: 100,
+  sampledConnections: 18,
+  cumulativePeakMiB: 464,
+  cpuPercentOfOneCore: 110
+}
+{
+  concurrency: 100,
+  staffSessions: 100,
+  op: 'search',
+  p50ms: 662,
+  p95ms: 817,
+  errors: 0
+}
+{
+  concurrency: 100,
+  staffSessions: 100,
+  op: 'checkout',
+  p50ms: 1457,
+  p95ms: 1915,
+  errors: 0
+}
+{
+  concurrency: 100,
+  staffSessions: 100,
+  op: 'guest',
+  p50ms: 3809,
+  p95ms: 3961,
+  errors: 0
+}
+{"trade_debt":"0","agent_custody":"0","debt_ledger":"0","custody_ledger":"0","inventory_ledger":"39659000","inventory_value":"39659000","transit_drift":"0","purchase_drift":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"210","invoices":"179","price_drift":"0","refund_drift":"0","receipts":"179","cash":"1790000","billed":"1790000","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"1790000","advances":"0","owed":"0","pickup_drift":"0","pending_pickups":"0","prepaid_waiting":"0","allocation_drift":"0","pending":"0","cash_differences":"0","ok":true}
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ job: 'sweep', code: 'DB_UNAVAILABLE' }
+{ job: 'sweep', code: 'DB_UNAVAILABLE' }
+{ job: 'sweep', code: 'DB_UNAVAILABLE' }
+{ job: 'sweep', code: 'DB_UNAVAILABLE' }
+{ job: 'sweep', code: 'DB_UNAVAILABLE' }
+{ job: 'sweep', code: 'DB_UNAVAILABLE' }
+waiting for server to shut down.............. done
+server stopped
+waiting for server to start.... done
+server started
+PASS DB restart, readiness recovery and identical reconciliation
+[ { jobs: '995', max_lag_ms: '819' } ]
+waiting for server to shut down.... done
+server stopped

@@ -1,0 +1,8 @@
+node available
+npm available
+openssl available
+curl available
+git available
+docker missing
+terraform missing
+postgres (PostgreSQL) 17.10

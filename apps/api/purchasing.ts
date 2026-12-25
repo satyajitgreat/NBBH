@@ -1,0 +1,171 @@
+import {type DB,check,uuid} from "./core.js";
+
+type Input={skuId:string;quantity:number;unitPaise?:number};
+function unique(lines:Input[]){
+  check(new Set(lines.map(l=>l.skuId)).size===lines.length,"DUPLICATE_SKU",422);
+}
+function present(rows:any[],admin:boolean){
+  const p=rows[0];
+  const lines=rows.map(r=>({
+    skuId:r.sku,quantity:r.quantity,received:r.received,remaining:r.quantity-r.received,
+    ...(admin?{unitCostPaise:Number(r.unit_cost),invoiced:r.invoiced,
+      invoiceCostPaise:r.invoice_cost===null?null:Number(r.invoice_cost)}:{})
+  }));
+  const quantity=lines.reduce((n,x)=>n+x.quantity,0);
+  const received=lines.reduce((n,x)=>n+x.received,0);
+  const state=p.matched_at?"MATCHED":p.splits?.length?"SPLIT":p.invoice?"DISPUTED":!p.approver?"DRAFT":
+    received===quantity?"AWAITING_INVOICE":received?"PARTIAL":"APPROVED";
+  return {id:p.id,reference:p.reference,publisher:p.publisher,destination:p.destination,
+    expectedAt:p.expected_at,version:p.version,creator:p.creator,approver:p.approver,state,
+    skuId:p.sku,quantity,received,remaining:quantity-received,lines,
+    ...(admin?{splits:p.splits??[],correction:p.correction??null,invoice:p.invoice,totalCostPaise:rows.reduce((n,r)=>n+r.quantity*Number(r.unit_cost),0),
+      ...(lines.length===1?{unitCostPaise:lines[0].unitCostPaise,invoiced:p.invoiced,
+        invoiceCostPaise:lines[0].invoiceCostPaise}:{})}:{})};
+}
+const projection=`p.*, (select jsonb_agg(jsonb_build_object('id',s.id,'reference',s.reference,'invoiceDate',s.invoice_date,
+  'amountPaise',s.amount,'lines',s.lines,'matched',m.invoice_id is not null) order by s.created)
+  from current_splits s left join split_matches m on m.invoice_id=s.id where s.purchase_id=p.id) splits, (select json_build_object('id',c.id,'proposer',c.proposer,'document',c.document,'reason',c.reason)
+ from pending_invoice_corrections c where c.purchase_id=p.id) correction`;
+export async function purchaseList(db:DB,a:any){
+  const admin=a.role==="ADMIN";
+  const rows=await db.all(`with heads as (
+    select id,matched_at,created from procurement where parent_id is null and
+    ($1 or (destination=$2 and approver is not null)) order by (matched_at is null) desc,created desc,id limit 200)
+    select ${projection} from heads h join procurement p on coalesce(p.parent_id,p.id)=h.id
+    order by (h.matched_at is null) desc,h.created desc,h.id,p.parent_id nulls first,p.sku`,admin,a.loc);
+  const groups=new Map<string,any[]>();
+  for(const row of rows){
+    const key=row.parent_id??row.id;
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key)!.push(row);
+  }
+  return [...groups.values()].map(group=>present(group,admin));
+}
+
+export async function purchasing(db:DB,op:string,a:any,b:any,id:string,v:number){
+  const {one,all,move,post}=db;
+  const admin=a.role==="ADMIN",ref=b.reference?.toUpperCase();
+  const read=()=>all(`select ${projection} from procurement p where id=$1 or parent_id=$1 order by parent_id nulls first,sku`,id);
+  if(op==="purchasePdf"||op==="purchaseExcel"){
+    const rows=await read(),p=rows[0];
+    check(p&&!p.parent_id&&(admin||(p.destination===a.loc&&p.approver)),"FORBIDDEN",403);
+    const receipts=await all(`select coalesce(n.document_ref,n.reference) reference,n.at,n.receiver,p.sku,n.quantity
+      from receiving_notes n join procurement p on n.po_id=p.id where coalesce(p.parent_id,p.id)=$1 order by n.at,n.reference`,id);
+    const corrections=admin?await all(`select c.document,c.proposer,c.reason,r.approved,r.reviewer,r.reason decision
+      from invoice_corrections c left join invoice_reviews r on c.id=r.correction where purchase_id=$1 order by c.created`,id):[];
+    return {...present(rows,admin),receipts,corrections};
+  }
+  if(op==="purchase"){
+    check(Date.parse(b.expectedAt)>Date.now(),"ARRIVAL_IN_PAST",422);
+    check(await one("select 1 from users where active and role='WAREHOUSE' and loc=$1",b.destination),"RECEIVER_REQUIRED",422);
+    const lines:Input[]=b.lines??[b];
+    unique(lines);
+    const products=await all("select sku,publisher,cost from products where sku=any($1) order by sku for share",lines.map(x=>x.skuId));
+    check(products.length===lines.length,"UNKNOWN_SKU",422);
+    const costs=new Map(products.map(p=>[p.sku,Number(p.cost)]));
+    check(products.every(p=>p.publisher===b.publisher&&Number(p.cost)>0),"CHECK_TERMS",422);
+    check(Number.isSafeInteger(lines.reduce((n,x)=>n+x.quantity*costs.get(x.skuId)!,0)),"BAD_AMOUNT",422);
+    id=uuid();
+    for(const [i,line] of lines.entries()){
+      await all(`insert into procurement(id,reference,sku,publisher,destination,expected_at,creator,quantity,unit_cost,parent_id,valuation_cost)
+        values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$9)`,i?uuid():id,i?ref+":"+i:ref,line.skuId,b.publisher,
+        b.destination,b.expectedAt,a.uid,line.quantity,costs.get(line.skuId),i?id:null);
+    }
+    return present(await read(),admin);
+  }
+  // Lock the header before reading any line. A child ID cannot be used to
+  // approve, receive or invoice one line independently of the order.
+  const head=await one("select * from procurement where id=$1 and parent_id is null and ($2 or destination=$3) for update",id,admin,a.loc);
+  check(head,"FORBIDDEN",403);
+  check(head.version===v,"STALE_VERSION",412);
+  const rows=await read();
+  if(op==="signPurchase"){
+    check(head.creator!==a.uid,"INDEPENDENT_REVIEW",403);
+    check(!head.approver&&head.expected_at>Date.now(),"REVIEW_ORDER");
+    await all("update procurement set approver=$2,approved_at=now() where id=$1 or parent_id=$1",id,a.uid);
+  }else{
+    check(head.approver&&!head.matched_at,"REVIEW_ORDER");
+    check(op==="reviewCorrection"||b.lines||rows.length===1,"SPECIFY_LINES",422);
+    const lines:Input[]=op==="reviewCorrection"?[]:b.lines??[{...b,skuId:head.sku}];
+    unique(lines);
+    const bySku=new Map(rows.map(p=>[p.sku,p]));
+    check(lines.every(l=>bySku.has(l.skuId)),"UNKNOWN_LINE",422);
+    if(op==="splitInvoice"){
+      check(!head.invoice,"INVOICE_ALREADY_RECORDED");
+      let total=0;
+      const claims=[];
+      for(const x of lines){
+        const p=bySku.get(x.skuId)!;
+        const through=(p.invoiced??0)+x.quantity;
+        check(through<=p.quantity,"EXCESS_INVOICE");
+        check(x.unitPaise===Number(p.unit_cost),"RATE_MISMATCH");
+        total+=x.quantity*Number(p.unit_cost);
+        claims.push({...x,through});
+        await all("update procurement set invoiced=$2,invoice_cost=unit_cost where id=$1",p.id,through);
+      }
+      await all("insert into split_invoices(id,purchase_id,reference,invoice_date,lines,amount,author) values($1,$2,$3,$4,$5,$6,$7)",
+        uuid(),id,ref,b.invoiceDate,JSON.stringify(claims),total,a.uid);
+    }else if(op==="proposeCorrection"||op==="reviewCorrection"){
+      const pending=await one("select * from pending_invoice_corrections where purchase_id=$1",id);
+      check(head.invoice&&rows.some(p=>p.quantity!==p.invoiced||p.unit_cost!==p.invoice_cost),"NO_INVOICE_VARIANCE");
+      if(op==="proposeCorrection"){
+        check(!pending,"CORRECTION_PENDING");
+        check(lines.length===rows.length&&lines.every(x=>{
+          const p=bySku.get(x.skuId)!;
+          return p.quantity===x.quantity&&Number(p.unit_cost)===x.unitPaise;
+        }),"CHECK_CORRECTION",422);
+        const original=rows.map(p=>({skuId:p.sku,quantity:p.invoiced,unitPaise:Number(p.invoice_cost)}));
+        await all("insert into invoice_corrections(id,purchase_id,proposer,document,reason,original,corrected) values($1,$2,$3,$4,$5,$6,$7)",
+          uuid(),id,a.uid,ref,b.reason,JSON.stringify(original),JSON.stringify(lines));
+      }else{
+        check(pending&&pending.id===b.correctionId,"STALE_VERSION",412);
+        check(pending.proposer!==a.uid,"INDEPENDENT_REVIEW",403);
+        await all("insert into invoice_reviews(correction,reviewer,approved,reason) values($1,$2,$3,$4)",pending.id,a.uid,b.approve,b.reason);
+        if(b.approve){
+          for(const x of pending.corrected){
+            const p=bySku.get(x.skuId);
+            check(p&&p.quantity===x.quantity&&Number(p.unit_cost)===x.unitPaise,"CHECK_TERMS");
+            await all("update procurement set invoiced=$2,invoice_cost=$3 where id=$1",p.id,x.quantity,x.unitPaise);
+          }
+        }
+      }
+    }else if(op==="acceptGoods"){
+      check(head.creator!==a.uid&&head.approver!==a.uid,"INDEPENDENT_REVIEW",403);
+      for(const [i,line] of [...lines].sort((x,y)=>x.skuId.localeCompare(y.skuId)).entries()){
+        const p=bySku.get(line.skuId)!;
+        check(line.quantity<=p.quantity-p.received,"EXCESS_RECEIPT");
+        await all("insert into receiving_notes(reference,document_ref,po_id,quantity,receiver) values($1,$2,$3,$4,$5)",
+          i?ref+":"+i:ref,ref,p.id,line.quantity,a.uid);
+        await move(a.loc,p.sku,line.quantity,0,"GR:"+ref);
+        await post(a.loc,"GR:"+a.loc+":"+ref+":"+p.sku,"Inventory","GoodsClearing",Number(p.valuation_cost)*line.quantity);
+        const variance=(Number(p.unit_cost)-Number(p.valuation_cost))*line.quantity;
+        if(variance)await post(a.loc,"GRV:"+p.id+":"+ref,variance>0?"PurchaseVariance":"GoodsClearing",
+          variance>0?"GoodsClearing":"PurchaseVariance",Math.abs(variance));
+        await all("update procurement set received=received+$2 where id=$1",p.id,line.quantity);
+      }
+    }else{
+      check(!head.invoice&&!rows[0].splits,"INVOICE_ALREADY_RECORDED");
+      check(lines.length===rows.length&&lines.every(x=>Number(x.unitPaise)>0),"CHECK_INVOICE_LINES",422);
+      await all(`update procurement set invoice=$2,invoice_date=$3::date,
+        fiscal_year=extract(year from $3::date-interval '3 months') where id=$1`,id,ref,b.invoiceDate);
+      for(const x of lines)await all("update procurement set invoiced=$2,invoice_cost=$3 where id=$1",
+        bySku.get(x.skuId)!.id,x.quantity,x.unitPaise);
+    }
+    const current=await read();
+    if(current[0].splits){
+      const delivered=new Map(current.map(p=>[p.sku,p.received]));
+      for(const bill of await all("select * from current_splits s where purchase_id=$1 and not exists(select from split_matches where invoice_id=s.id) order by created",id)){
+        if(!bill.lines.every((x:any)=>delivered.get(x.skuId)>=x.through))continue;
+        await all("insert into split_matches(invoice_id) values($1)",bill.id);
+        await post(head.destination,"SPLIT:"+bill.id,"GoodsClearing","Payable",Number(bill.amount));
+      }
+      if(current.every(p=>p.received===p.quantity&&p.invoiced===p.quantity))
+        await all("update procurement set matched_at=now() where id=$1 or parent_id=$1",id);
+    }else if(current[0].invoice&&current.every(p=>p.received===p.quantity&&p.invoiced===p.quantity&&p.unit_cost===p.invoice_cost)){
+      await all("update procurement set matched_at=now() where id=$1 or parent_id=$1",id);
+      for(const p of current)await post(p.destination,p.invoice_generation?p.id+":"+p.invoice_generation:p.id,"GoodsClearing","Payable",p.quantity*Number(p.unit_cost));
+    }
+  }
+  await all("update procurement set version=version+1 where id=$1 or parent_id=$1",id);
+  return present(await read(),admin);
+}

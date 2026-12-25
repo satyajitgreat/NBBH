@@ -1,0 +1,7 @@
+{ concurrency: 4, op: 'search', p50ms: 22, p95ms: 27, errors: 0 }
+{ concurrency: 4, op: 'checkout', p50ms: 13, p95ms: 18, errors: 0 }
+{ concurrency: 25, op: 'search', p50ms: 44, p95ms: 83, errors: 0 }
+{ concurrency: 25, op: 'checkout', p50ms: 93, p95ms: 115, errors: 0 }
+{ concurrency: 100, op: 'search', p50ms: 113, p95ms: 186, errors: 0 }
+{ concurrency: 100, op: 'checkout', p50ms: 399, p95ms: 442, errors: 0 }
+{"trade_debt":"0","agent_custody":"0","debt_ledger":"0","custody_ledger":"0","inventory_ledger":"40009000","inventory_value":"40009000","watermark":"160","invoices":"129","receipts":"129","cash":"1290000","billed":"1290000","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"1290000","advances":"0","owed":"0","pending":"0","cash_differences":"0","ok":true}

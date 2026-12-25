@@ -1,0 +1,4 @@
+PASS browser J01 cash checkout, committed response dropped, reload, receipt, stock and administrator
+PASS guest event, language choice, estimate and reload
+PASS browser guest class switch, omission, claim, approval, cash, packing, partial and final release
+PASS browser warehouse seal, bag lookup, exclusion, checkout and receipt

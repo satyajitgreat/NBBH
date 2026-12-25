@@ -1,0 +1,17 @@
+waiting for server to start.... done
+server started
+{"env":"test","migrated":true}
+{"env":"test","migrated":true}
+{"ready":true}✔ cancelling a bag or allocated backorder releases holds and cannot receive later stock (1509.472573ms)
+✔ later drawer funds a reviewed pickup refund without rewriting the closed shift (1040.45095ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3332.863461
+{"trade_debt":"0","agent_custody":"0","debt_ledger":"0","custody_ledger":"0","inventory_ledger":"40933000","inventory_value":"40933000","transit_drift":"0","purchase_drift":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"60","invoices":"5","price_drift":"0","refund_drift":"0","receipts":"5","cash":"150000","billed":"150000","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"150000","advances":"0","owed":"0","pickup_drift":"0","cancellation_drift":"0","pending_pickups":"0","refunds_in_review":"0","pickup_refunds":"130000","prepaid_waiting":"0","allocation_drift":"0","quarantined_grants":"0","offline_drift":"0","pending":"0","cash_differences":"0","ok":true}
+waiting for server to shut down.... done
+server stopped

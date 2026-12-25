@@ -1,0 +1,103 @@
+name: Integration and IaC
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: PostgreSQL, contracts and browser journeys
+        run: |
+          set -euo pipefail
+          test -x /usr/bin/chromium || sudo ln -sf "$(command -v google-chrome)" /usr/bin/chromium
+          npm ci
+          sudo apt-get update && sudo apt-get install -y poppler-utils python3-openpyxl libssl-dev
+          node --test scripts/release.test.mjs scripts/v9.test.mjs
+          bash -n scripts/v9-backup.sh
+          bash -n scripts/v9-restore.sh
+          bash -n scripts/v9-monitor.sh
+          node --check scripts/lightsail.mjs
+          node --check scripts/check-ingress.mjs
+          node --test tests/ses-transport.mjs
+          APP_ENV=test bash scripts/identity-test.sh
+          ./ops verify --env test
+          bash scripts/test-sale.sh
+          ./ops restore-drill --env recovery --release ci-${{ github.sha }}
+          git diff --exit-code -- packages/contracts packages/api-client
+          npm exec -- tsc --noEmit
+          npm exec -- prettier --check scripts/release*.mjs release/manifest.schema.json
+          npm audit --audit-level=high
+      - name: Native dependencies and Android JS bundle
+        working-directory: apps/mobile
+        run: |
+          npm ci
+          npm audit --audit-level=high
+          node ../../scripts/verify-android-config.mjs
+          npx --no-install tsc --noEmit
+          npx --no-install expo export --platform android
+          cd ../..
+          bash scripts/test-native-ledger.sh
+  infrastructure:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
+        with:
+          terraform_version: 1.12.2
+          terraform_wrapper: false
+      - run: |
+          terraform -chdir=infra fmt -check -recursive
+          terraform -chdir=infra init -input=false -backend=false -lockfile=readonly
+          terraform -chdir=infra validate
+          docker compose config --quiet
+          for stage in staging production; do
+            docker compose --env-file .env.example -f "compose.$stage.yml" --profile ops config --quiet
+          done
+  staging-rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Local TLS, Caddy, staff and guest routes, invited sign-in
+        run: bash scripts/test-staging-container.sh
+
+  docker-drill:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Disposable Docker sale, volume persistence and logical recovery
+        shell: pwsh
+        run: ./scripts/docker-drill.ps1
+
+  mixed-load:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Concurrent cashier and guest bursts, database recovery
+        run: |
+          docker build -f Dockerfile.load -t nbbh-load:ci .
+          docker run --rm --network none --cpus 2 --memory 4g nbbh-load:ci

@@ -1,0 +1,188 @@
+import { responses } from "../packages/contracts/responses.ts";
+import { examples, replies } from "./examples.mjs";
+import { routes } from "../packages/contracts/index.ts";
+import { z } from "zod";
+import fs from "node:fs";
+import { createHash } from "node:crypto";
+const paths = {},
+  ops = {},
+  rows = ["group,operationId,method,path,roles,revision,status"];
+for (const [operationId, [group, path, roles, body, match]] of Object.entries(
+  routes,
+)) {
+  const method = body ? "post" : "get";
+  const parameters = [
+    "X-Request-ID",
+    ...(body ? ["Idempotency-Key"] : []),
+    ...(match ? ["If-Match"] : []),
+  ].map((name) => ({
+    name,
+    in: "header",
+    required: true,
+    schema: { type: "string" },
+  }));
+  if (path.includes("{id}"))
+    parameters.push({
+      name: "id",
+      in: "path",
+      required: true,
+      schema: { type: "string" },
+    });
+  if (["products", "availability","updates","guestUpdates","stockHistory"].includes(operationId)) {
+    for (const name of operationId === "products"
+      ? ["q", "locationId", "cursor"]
+      : ["updates","guestUpdates","stockHistory"].includes(operationId) ? ["cursor"] : ["locationId", "skuId"])
+      parameters.push({
+        name,
+        in: "query",
+        required: name === "skuId",
+        schema: { type: "string" },
+      });
+  }
+  const sample = body?.parse(examples[operationId] ?? {});
+  const json = (schema) => ({ content: { "application/json": { schema } } });
+  const model = responses[operationId];
+  if (replies[operationId]) model.parse(replies[operationId]);
+  const ok = model ? z.toJSONSchema(model) : { type: "object" };
+  if (model) {
+    ok.properties.requestId = { type: "string" };
+    ok.properties.serverTime = { type: "string", format: "date-time" };
+  }
+  (paths["/" + path] ??= {})[method] = {
+    operationId,
+    tags: [group],
+    description: roles,
+    parameters,
+    security:
+      roles === "PUBLIC"
+        ? []
+        : [{ [roles === "GUEST" ? "family" : "session"]: [] }, { bearer: [] }],
+    requestBody: body
+      ? {
+          required: true,
+          content: {
+            "application/json": {
+              schema: z.toJSONSchema(body),
+              example: sample,
+            },
+          },
+        }
+      : undefined,
+    responses: {
+      200: {
+        description: "Success",
+        ...(["pdf", "excel","purchasePdf","purchaseExcel"].includes(operationId)
+          ? {
+              content: {
+                [["pdf","purchasePdf"].includes(operationId)
+                  ? "application/pdf"
+                  : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"]:
+                  { schema: { type: "string", format: "binary" } },
+              },
+            }
+          : {
+              content: {
+                "application/json": {
+                  schema: ok,
+                  example: replies[operationId],
+                },
+              },
+            }),
+      },
+      ...Object.fromEntries(
+        [
+          [401, "UNAUTHENTICATED"],
+          [403, "FORBIDDEN"],
+          [409, "KEY_REUSED"],
+          [412, "STALE_VERSION"],
+          [422, "INVALID_INPUT"],
+          [429, "RATE_LIMIT"],
+          [500, "OUTCOME_UNKNOWN"],
+        ].map(([status, code]) => [
+          status,
+          {
+            description: code,
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/Error" },
+                example: {
+                  code,
+                  message: code,
+                  requestId: "T1",
+                  fieldErrors: [],
+                  retryable: status >= 429,
+                },
+              },
+            },
+          },
+        ]),
+      ),
+      default: {
+        description: "Rejected or uncertain",
+        ...json({
+          type: "object",
+          required: ["code", "message", "requestId", "retryable"],
+        }),
+      },
+    },
+  };
+  ops[operationId] = [path, method.toUpperCase()];
+  rows.push(
+    [group, operationId, method, path, roles, "9.12.0", "contract"].join(","),
+  );
+}
+const api = JSON.stringify(
+  {
+    openapi: "3.1.0",
+    info: { title: "NBBH local ERP", version: "9.12.0" },
+    servers: [{ url: "/api/v1" }],
+    components: {
+      schemas: {
+        Error: {
+          type: "object",
+          required: ["code", "message", "requestId", "retryable"],
+          properties: {
+            code: { type: "string" },
+            message: { type: "string" },
+            fieldErrors: { type: "array", items: {} },
+            requestId: { type: "string" },
+            retryable: { type: "boolean" },
+          },
+        },
+      },
+      securitySchemes: {
+        family: { type: "apiKey", name: "guest", in: "cookie" },
+        session: { type: "apiKey", name: "staff", in: "cookie" },
+        bearer: { type: "http", scheme: "bearer" },
+      },
+    },
+    paths,
+  },
+  null,
+  2,
+);
+const hash = createHash("sha256").update(api).digest("hex");
+const register=fs.readFileSync("docs/frontend/screens.csv","utf8").trimEnd().split(/\r?\n/);
+const screens=[register[0],...rows.slice(1).map(row=>{
+  const columns=row.split(",").slice(0,6);
+  const prior=register.find(line=>line.split(",")[1]===columns[1]);
+  return [...columns,...(prior?prior.split(",").slice(6):["supplyPlan","revisePlan"].includes(columns[1])?["Restock","implemented","local manager or admin read / admin edit","refresh plan","planning.mjs"]:["counterDiscounts","proposeCounterDiscount","decideCounterDiscount"].includes(columns[1])?["Counter discounts","implemented","independent admin","refresh rule","counter.mjs"]:["sampleDesk","requestOpening","checkOpening","cancelOpening"].includes(columns[1])?["Sample openings","implemented","location and independent reviewer","inspect and reseal","samples.mjs"]:columns[1]==="disposeClaim"?["Supplier disposal","implemented","independent admin","check certificate","settlement.mjs"]:["sealCounts","beginSeals","countSeals","abandonSeals"].includes(columns[1])?["Physical seal counts","implemented","location and independent review","count again after movement","settlement.mjs"]:["rejectClaim","receiveRejected","changeRate"].includes(columns[1])?["Supplier claims and rates","implemented","role and location","check supplier evidence","settlement.mjs"]:["sendBag","receiveBag","bagTransfers","packingDesk","packingHistory","bulkPack","breakBag"].includes(columns[1])?["Packing","implemented","warehouse location","refresh stock","curriculum.mjs"]:columns[0]==="A06"?["Curriculum","implemented","independent admin","refresh published versions","curriculum.mjs"]:columns[1]==="stockHistory"?["Stock history","implemented","admin","refresh stock","procurement.mjs"]:columns[1].startsWith("supplier")?["Supplier balances","implemented","independent admin","refresh before approval","procurement.mjs"]:["inspectionCases","isolateStock","decideInspection","dispatchReturn","verifyCredit"].includes(columns[1])?["Damage and returns","implemented","role and location","refresh case","procurement.mjs"]:columns[0]==="A04"&&columns[1]!=="resolveCount"?["Order documents and corrections","implemented","role and destination","refresh order","procurement.mjs"]:columns[1]==="resolveCount"?["Variance decision","implemented","independent admin","recount after movement","warehouse.mjs"]:columns[0]==="A02"?["Catalogue aliases","implemented","admin location","refresh list","erp.mjs"]:["holdCart","heldCarts","cancelCart"].includes(columns[1])?["Held carts","implemented","own shift and device","reprice before tender","erp.mjs"]:columns[1]==="guestUpdates"?["Order updates","implemented","owner","refresh on reset","erp.mjs"]:columns[0]==="A03"?["Import review","implemented","owner or admin","retain draft on conflict","erp.mjs"]:[columns[0]==="A07"?"Pickup refunds":columns[0]==="A01"?"Staff access":"Offline cash","partial","role and device","review and retry",columns[0]==="A07"?"pickup.mjs":"identity-offline.mjs"])].join(",");
+})].join("\n")+"\n";
+for (const [file, content] of Object.entries({
+  "packages/contracts/openapi.yaml": api,
+  "docs/backend/operations.csv": rows.join("\n"),
+  "docs/frontend/screens.csv": screens,
+  "packages/api-client/index.ts":
+    '// Generated by scripts/generate.mjs\nexport const fingerprint="' +
+    hash +
+    '"\nconst operations=' +
+    JSON.stringify(ops) +
+    " as const\n" +
+    fs.readFileSync("scripts/client.txt", "utf8"),
+})) {
+  if (process.argv.includes("--check")) {
+    if (fs.readFileSync(file, "utf8") !== content)
+      throw Error("Drift: " + file);
+  } else fs.writeFileSync(file, content);
+}
+console.log(hash);

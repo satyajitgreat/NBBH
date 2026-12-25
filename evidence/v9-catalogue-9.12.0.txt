@@ -1,0 +1,334 @@
+waiting for server to start.... done
+server started
+{"env":"test","migrated":true}
+{"env":"test","migrated":true}
+{"ready":true}✔ typos suggest titles but do not approximate identifiers or interpret wildcards (172.000001ms)
+✔ ranked suggestions page without repeating a SKU (130.808ms)
+✔ local names are scoped and retired immediately for similar searches (122.697901ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1021.813097
+Seeded products 5000
+Search BK3
+Merge Left Join  (cost=17.36..17.40 rows=2 width=46) (actual time=0.056..0.057 rows=1 loops=1)
+  Merge Cond: (p.sku = s.sku)
+  Buffers: shared hit=6
+  ->  Sort  (cost=15.97..15.97 rows=2 width=46) (actual time=0.028..0.029 rows=1 loops=1)
+        Sort Key: p.sku
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=5
+        ->  Bitmap Heap Scan on products p  (cost=8.58..15.96 rows=2 width=46) (actual time=0.017..0.017 rows=1 loops=1)
+              Recheck Cond: ((upper(sku) = 'BK3'::text) OR (barcode = 'BK3'::text))
+              Heap Blocks: exact=1
+              Buffers: shared hit=5
+              ->  BitmapOr  (cost=8.58..8.58 rows=2 width=0) (actual time=0.010..0.011 rows=0 loops=1)
+                    Buffers: shared hit=4
+                    ->  Bitmap Index Scan on sku_casefold  (cost=0.00..4.29 rows=1 width=0) (actual time=0.006..0.007 rows=1 loops=1)
+                          Index Cond: (upper(sku) = 'BK3'::text)
+                          Buffers: shared hit=2
+                    ->  Bitmap Index Scan on products_barcode_key  (cost=0.00..4.29 rows=1 width=0) (actual time=0.004..0.004 rows=0 loops=1)
+                          Index Cond: (barcode = 'BK3'::text)
+                          Buffers: shared hit=2
+  ->  Sort  (cost=1.40..1.40 rows=2 width=12) (actual time=0.024..0.024 rows=2 loops=1)
+        Sort Key: s.sku
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=1
+        ->  Seq Scan on stock s  (cost=0.00..1.39 rows=2 width=12) (actual time=0.006..0.009 rows=2 loops=1)
+              Filter: (loc = 'shop'::text)
+              Rows Removed by Filter: 29
+              Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=49
+Planning Time: 0.302 ms
+Execution Time: 0.083 ms
+Search 000000000003
+Merge Left Join  (cost=17.36..17.40 rows=2 width=46) (actual time=0.048..0.050 rows=1 loops=1)
+  Merge Cond: (p.sku = s.sku)
+  Buffers: shared hit=6
+  ->  Sort  (cost=15.97..15.97 rows=2 width=46) (actual time=0.028..0.029 rows=1 loops=1)
+        Sort Key: p.sku
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=5
+        ->  Bitmap Heap Scan on products p  (cost=8.58..15.96 rows=2 width=46) (actual time=0.023..0.023 rows=1 loops=1)
+              Recheck Cond: ((upper(sku) = '000000000003'::text) OR (barcode = '000000000003'::text))
+              Heap Blocks: exact=1
+              Buffers: shared hit=5
+              ->  BitmapOr  (cost=8.58..8.58 rows=2 width=0) (actual time=0.015..0.016 rows=0 loops=1)
+                    Buffers: shared hit=4
+                    ->  Bitmap Index Scan on sku_casefold  (cost=0.00..4.29 rows=1 width=0) (actual time=0.010..0.011 rows=0 loops=1)
+                          Index Cond: (upper(sku) = '000000000003'::text)
+                          Buffers: shared hit=2
+                    ->  Bitmap Index Scan on products_barcode_key  (cost=0.00..4.29 rows=1 width=0) (actual time=0.004..0.005 rows=1 loops=1)
+                          Index Cond: (barcode = '000000000003'::text)
+                          Buffers: shared hit=2
+  ->  Sort  (cost=1.40..1.40 rows=2 width=12) (actual time=0.017..0.017 rows=2 loops=1)
+        Sort Key: s.sku
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=1
+        ->  Seq Scan on stock s  (cost=0.00..1.39 rows=2 width=12) (actual time=0.007..0.009 rows=2 loops=1)
+              Filter: (loc = 'shop'::text)
+              Rows Removed by Filter: 29
+              Buffers: shared hit=1
+Planning Time: 0.192 ms
+Execution Time: 0.076 ms
+Search Geograpy
+Merge Left Join  (cost=17.36..17.40 rows=2 width=46) (actual time=0.024..0.025 rows=0 loops=1)
+  Merge Cond: (p.sku = s.sku)
+  Buffers: shared hit=4
+  ->  Sort  (cost=15.97..15.97 rows=2 width=46) (actual time=0.023..0.024 rows=0 loops=1)
+        Sort Key: p.sku
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=4
+        ->  Bitmap Heap Scan on products p  (cost=8.58..15.96 rows=2 width=46) (actual time=0.020..0.021 rows=0 loops=1)
+              Recheck Cond: ((upper(sku) = 'GEOGRAPY'::text) OR (barcode = 'Geograpy'::text))
+              Buffers: shared hit=4
+              ->  BitmapOr  (cost=8.58..8.58 rows=2 width=0) (actual time=0.015..0.015 rows=0 loops=1)
+                    Buffers: shared hit=4
+                    ->  Bitmap Index Scan on sku_casefold  (cost=0.00..4.29 rows=1 width=0) (actual time=0.010..0.011 rows=0 loops=1)
+                          Index Cond: (upper(sku) = 'GEOGRAPY'::text)
+                          Buffers: shared hit=2
+                    ->  Bitmap Index Scan on products_barcode_key  (cost=0.00..4.29 rows=1 width=0) (actual time=0.004..0.004 rows=0 loops=1)
+                          Index Cond: (barcode = 'Geograpy'::text)
+                          Buffers: shared hit=2
+  ->  Sort  (cost=1.40..1.40 rows=2 width=12) (never executed)
+        Sort Key: s.sku
+        ->  Seq Scan on stock s  (cost=0.00..1.39 rows=2 width=12) (never executed)
+              Filter: (loc = 'shop'::text)
+Planning Time: 0.153 ms
+Execution Time: 0.116 ms
+Nested Loop Left Join  (cost=0.42..9.49 rows=1 width=46) (actual time=0.017..0.018 rows=0 loops=1)
+  Buffers: shared hit=1
+  ->  Nested Loop  (cost=0.28..9.32 rows=1 width=51) (actual time=0.017..0.017 rows=0 loops=1)
+        Buffers: shared hit=1
+        ->  Seq Scan on catalogue_aliases a  (cost=0.00..1.01 rows=1 width=9) (actual time=0.017..0.017 rows=0 loops=1)
+              Filter: ((retired_by IS NULL) AND (loc = 'shop'::text) AND (lookup = 'geograpy'::text))
+              Rows Removed by Filter: 1
+              Buffers: shared hit=1
+        ->  Index Scan using products_pkey on products p  (cost=0.28..8.30 rows=1 width=46) (never executed)
+              Index Cond: (sku = a.sku)
+  ->  Index Scan using stock_pkey on stock s  (cost=0.14..0.16 rows=1 width=14) (never executed)
+        Index Cond: ((loc = 'shop'::text) AND (sku = p.sku))
+Planning:
+  Buffers: shared hit=52
+Planning Time: 0.877 ms
+Execution Time: 0.046 ms
+Limit  (cost=506.01..506.14 rows=51 width=51) (actual time=2.899..2.900 rows=0 loops=1)
+  Buffers: shared hit=171
+  ->  Sort  (cost=506.01..515.73 rows=3889 width=51) (actual time=2.897..2.899 rows=0 loops=1)
+        Sort Key: (((p.sku = 'GEOGRAPY'::text) OR (p.barcode = 'Geograpy'::text))) DESC, (COALESCE((s.units - s.held), 0)) DESC, (length(p.sku)), p.sku
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=171
+        ->  Hash Left Join  (cost=2.43..376.26 rows=3889 width=51) (actual time=2.874..2.876 rows=0 loops=1)
+              Hash Cond: (p.sku = s.sku)
+              Buffers: shared hit=166
+              ->  Seq Scan on products p  (cost=1.02..316.02 rows=3889 width=46) (actual time=2.873..2.874 rows=0 loops=1)
+                    Filter: ((strpos(lower(title), 'geograpy'::text) > 0) OR (strpos(lower(sku), 'geograpy'::text) > 0) OR (barcode = 'Geograpy'::text) OR (ANY (sku = (hashed SubPlan 1).col1)))
+                    Rows Removed by Filter: 5000
+                    Buffers: shared hit=166
+                    SubPlan 1
+                      ->  Seq Scan on catalogue_aliases  (cost=0.00..1.02 rows=1 width=4) (actual time=0.004..0.005 rows=0 loops=1)
+                            Filter: ((retired_by IS NULL) AND (loc = 'shop'::text) AND (strpos(lookup, 'geograpy'::text) > 0))
+                            Rows Removed by Filter: 1
+                            Buffers: shared hit=1
+              ->  Hash  (cost=1.39..1.39 rows=2 width=12) (never executed)
+                    ->  Seq Scan on stock s  (cost=0.00..1.39 rows=2 width=12) (never executed)
+                          Filter: (loc = 'shop'::text)
+Planning:
+  Buffers: shared hit=16
+Planning Time: 0.263 ms
+Execution Time: 2.933 ms
+Limit  (cost=285.45..285.46 rows=6 width=79) (actual time=17.850..17.855 rows=1 loops=1)
+  Buffers: shared hit=339
+  CTE scored
+    ->  GroupAggregate  (cost=229.52..233.98 rows=19 width=38) (actual time=15.097..15.099 rows=1 loops=1)
+          Group Key: products.sku
+          Buffers: shared hit=166
+          ->  Sort  (cost=229.52..229.56 rows=19 width=157) (actual time=15.066..15.067 rows=1 loops=1)
+                Sort Key: products.sku
+                Sort Method: quicksort  Memory: 25kB
+                Buffers: shared hit=166
+                ->  Append  (cost=0.00..229.11 rows=19 width=157) (actual time=0.014..15.041 rows=1 loops=1)
+                      Buffers: shared hit=166
+                      ->  Seq Scan on products  (cost=0.00..227.50 rows=18 width=164) (actual time=0.013..15.015 rows=1 loops=1)
+                            Filter: (search_grams && '{rap,gra,geo,eog,apy,ogr}'::text[])
+                            Rows Removed by Filter: 4999
+                            Buffers: shared hit=165
+                      ->  Seq Scan on catalogue_aliases  (cost=0.00..1.52 rows=1 width=36) (actual time=0.025..0.025 rows=0 loops=1)
+                            Filter: ((retired_by IS NULL) AND (loc = 'shop'::text) AND (kind = 'NAME'::text) AND (title_grams(lookup) && '{rap,gra,geo,eog,apy,ogr}'::text[]))
+                            Rows Removed by Filter: 1
+                            Buffers: shared hit=1
+          SubPlan 1
+            ->  Aggregate  (cost=0.19..0.20 rows=1 width=8) (actual time=0.018..0.018 rows=1 loops=1)
+                  ->  Function Scan on unnest g  (cost=0.00..0.18 rows=6 width=0) (actual time=0.013..0.014 rows=5 loops=1)
+                        Filter: (g = ANY ('{rap,gra,geo,eog,apy,ogr}'::text[]))
+                        Rows Removed by Filter: 2
+  InitPlan 3
+    ->  Append  (cost=0.00..304.91 rows=2779 width=4) (actual time=2.654..2.655 rows=0 loops=1)
+          Buffers: shared hit=166
+          ->  Seq Scan on products products_1  (cost=0.00..290.00 rows=2778 width=4) (actual time=2.640..2.641 rows=0 loops=1)
+                Filter: ((strpos(lower(title), 'geograpy'::text) > 0) OR (strpos(lower(sku), 'geograpy'::text) > 0))
+                Rows Removed by Filter: 5000
+                Buffers: shared hit=165
+          ->  Seq Scan on catalogue_aliases catalogue_aliases_1  (cost=0.00..1.02 rows=1 width=4) (actual time=0.012..0.012 rows=0 loops=1)
+                Filter: ((retired_by IS NULL) AND (loc = 'shop'::text) AND (strpos(lookup, 'geograpy'::text) > 0))
+                Rows Removed by Filter: 1
+                Buffers: shared hit=1
+  ->  Sort  (cost=51.36..51.37 rows=6 width=79) (actual time=17.849..17.851 rows=1 loops=1)
+        Sort Key: scored.score DESC, p.sku
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=339
+        ->  Result  (cost=0.42..51.28 rows=6 width=79) (actual time=17.796..17.798 rows=1 loops=1)
+              One-Time Filter: (NOT (InitPlan 3).col1)
+              Buffers: shared hit=336
+              ->  Nested Loop Left Join  (cost=0.42..51.25 rows=6 width=86) (actual time=15.137..15.139 rows=1 loops=1)
+                    Buffers: shared hit=170
+                    ->  Nested Loop  (cost=0.28..50.23 rows=6 width=78) (actual time=15.126..15.127 rows=1 loops=1)
+                          Buffers: shared hit=169
+                          ->  CTE Scan on scored  (cost=0.00..0.43 rows=6 width=64) (actual time=15.100..15.100 rows=1 loops=1)
+                                Filter: (score >= 0.45)
+                                Buffers: shared hit=166
+                          ->  Index Scan using products_pkey on products p  (cost=0.28..8.30 rows=1 width=46) (actual time=0.023..0.023 rows=1 loops=1)
+                                Index Cond: (sku = scored.sku)
+                                Buffers: shared hit=3
+                    ->  Index Scan using stock_pkey on stock s  (cost=0.14..0.16 rows=1 width=12) (actual time=0.010..0.010 rows=0 loops=1)
+                          Index Cond: ((loc = 'shop'::text) AND (sku = p.sku))
+                          Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=31
+Planning Time: 2.123 ms
+Execution Time: 17.993 ms
+Search Practce title
+Merge Left Join  (cost=17.36..17.40 rows=2 width=46) (actual time=0.041..0.042 rows=0 loops=1)
+  Merge Cond: (p.sku = s.sku)
+  Buffers: shared hit=4
+  ->  Sort  (cost=15.97..15.97 rows=2 width=46) (actual time=0.040..0.041 rows=0 loops=1)
+        Sort Key: p.sku
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=4
+        ->  Bitmap Heap Scan on products p  (cost=8.58..15.96 rows=2 width=46) (actual time=0.032..0.033 rows=0 loops=1)
+              Recheck Cond: ((upper(sku) = 'PRACTCE TITLE'::text) OR (barcode = 'Practce title'::text))
+              Buffers: shared hit=4
+              ->  BitmapOr  (cost=8.58..8.58 rows=2 width=0) (actual time=0.025..0.026 rows=0 loops=1)
+                    Buffers: shared hit=4
+                    ->  Bitmap Index Scan on sku_casefold  (cost=0.00..4.29 rows=1 width=0) (actual time=0.017..0.017 rows=0 loops=1)
+                          Index Cond: (upper(sku) = 'PRACTCE TITLE'::text)
+                          Buffers: shared hit=2
+                    ->  Bitmap Index Scan on products_barcode_key  (cost=0.00..4.29 rows=1 width=0) (actual time=0.005..0.005 rows=0 loops=1)
+                          Index Cond: (barcode = 'Practce title'::text)
+                          Buffers: shared hit=2
+  ->  Sort  (cost=1.40..1.40 rows=2 width=12) (never executed)
+        Sort Key: s.sku
+        ->  Seq Scan on stock s  (cost=0.00..1.39 rows=2 width=12) (never executed)
+              Filter: (loc = 'shop'::text)
+Planning Time: 0.620 ms
+Execution Time: 0.135 ms
+Nested Loop Left Join  (cost=0.42..9.49 rows=1 width=46) (actual time=0.013..0.013 rows=0 loops=1)
+  Buffers: shared hit=1
+  ->  Nested Loop  (cost=0.28..9.32 rows=1 width=51) (actual time=0.012..0.013 rows=0 loops=1)
+        Buffers: shared hit=1
+        ->  Seq Scan on catalogue_aliases a  (cost=0.00..1.01 rows=1 width=9) (actual time=0.012..0.012 rows=0 loops=1)
+              Filter: ((retired_by IS NULL) AND (loc = 'shop'::text) AND (lookup = 'practce title'::text))
+              Rows Removed by Filter: 1
+              Buffers: shared hit=1
+        ->  Index Scan using products_pkey on products p  (cost=0.28..8.30 rows=1 width=46) (never executed)
+              Index Cond: (sku = a.sku)
+  ->  Index Scan using stock_pkey on stock s  (cost=0.14..0.16 rows=1 width=14) (never executed)
+        Index Cond: ((loc = 'shop'::text) AND (sku = p.sku))
+Planning Time: 0.233 ms
+Execution Time: 0.041 ms
+Limit  (cost=506.01..506.14 rows=51 width=51) (actual time=3.242..3.245 rows=0 loops=1)
+  Buffers: shared hit=166
+  ->  Sort  (cost=506.01..515.73 rows=3889 width=51) (actual time=3.241..3.243 rows=0 loops=1)
+        Sort Key: (((p.sku = 'PRACTCE TITLE'::text) OR (p.barcode = 'Practce title'::text))) DESC, (COALESCE((s.units - s.held), 0)) DESC, (length(p.sku)), p.sku
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=166
+        ->  Hash Left Join  (cost=2.43..376.26 rows=3889 width=51) (actual time=3.234..3.236 rows=0 loops=1)
+              Hash Cond: (p.sku = s.sku)
+              Buffers: shared hit=166
+              ->  Seq Scan on products p  (cost=1.02..316.02 rows=3889 width=46) (actual time=3.232..3.233 rows=0 loops=1)
+                    Filter: ((strpos(lower(title), 'practce title'::text) > 0) OR (strpos(lower(sku), 'practce title'::text) > 0) OR (barcode = 'Practce title'::text) OR (ANY (sku = (hashed SubPlan 1).col1)))
+                    Rows Removed by Filter: 5000
+                    Buffers: shared hit=166
+                    SubPlan 1
+                      ->  Seq Scan on catalogue_aliases  (cost=0.00..1.02 rows=1 width=4) (actual time=0.007..0.007 rows=0 loops=1)
+                            Filter: ((retired_by IS NULL) AND (loc = 'shop'::text) AND (strpos(lookup, 'practce title'::text) > 0))
+                            Rows Removed by Filter: 1
+                            Buffers: shared hit=1
+              ->  Hash  (cost=1.39..1.39 rows=2 width=12) (never executed)
+                    ->  Seq Scan on stock s  (cost=0.00..1.39 rows=2 width=12) (never executed)
+                          Filter: (loc = 'shop'::text)
+Planning Time: 0.282 ms
+Execution Time: 3.312 ms
+Limit  (cost=1676.89..1677.01 rows=51 width=79) (actual time=51.719..51.733 rows=51 loops=1)
+  Buffers: shared hit=498
+  CTE scored
+    ->  HashAggregate  (cost=1391.75..1393.75 rows=200 width=38) (actual time=36.617..37.774 rows=4996 loops=1)
+          Group Key: products.sku
+          Batches: 1  Memory Usage: 737kB
+          Buffers: shared hit=166
+          ->  Append  (cost=0.00..254.02 rows=5001 width=164) (actual time=0.014..3.201 rows=4996 loops=1)
+                Buffers: shared hit=166
+                ->  Seq Scan on products  (cost=0.00..227.50 rows=5000 width=164) (actual time=0.014..2.726 rows=4996 loops=1)
+                      Filter: (search_grams && '{act,tle,rac,"ce ",pra,itl," ti",ctc,tit,"e t",tce}'::text[])
+                      Rows Removed by Filter: 4
+                      Buffers: shared hit=165
+                ->  Seq Scan on catalogue_aliases  (cost=0.00..1.52 rows=1 width=36) (actual time=0.013..0.013 rows=0 loops=1)
+                      Filter: ((retired_by IS NULL) AND (loc = 'shop'::text) AND (kind = 'NAME'::text) AND (title_grams(lookup) && '{act,tle,rac,"ce ",pra,itl," ti",ctc,tit,"e t",tce}'::text[]))
+                      Rows Removed by Filter: 1
+                      Buffers: shared hit=1
+          SubPlan 1
+            ->  Aggregate  (cost=0.20..0.21 rows=1 width=8) (actual time=0.005..0.005 rows=1 loops=4996)
+                  ->  Function Scan on unnest g  (cost=0.03..0.18 rows=7 width=0) (actual time=0.002..0.004 rows=9 loops=4996)
+                        Filter: (g = ANY ('{act,tle,rac,"ce ",pra,itl," ti",ctc,tit,"e t",tce}'::text[]))
+                        Rows Removed by Filter: 8
+  InitPlan 3
+    ->  Append  (cost=0.00..304.91 rows=2779 width=4) (actual time=2.188..2.189 rows=0 loops=1)
+          Buffers: shared hit=166
+          ->  Seq Scan on products products_1  (cost=0.00..290.00 rows=2778 width=4) (actual time=2.179..2.179 rows=0 loops=1)
+                Filter: ((strpos(lower(title), 'practce title'::text) > 0) OR (strpos(lower(sku), 'practce title'::text) > 0))
+                Rows Removed by Filter: 5000
+                Buffers: shared hit=165
+          ->  Seq Scan on catalogue_aliases catalogue_aliases_1  (cost=0.00..1.02 rows=1 width=4) (actual time=0.007..0.007 rows=0 loops=1)
+                Filter: ((retired_by IS NULL) AND (loc = 'shop'::text) AND (strpos(lookup, 'practce title'::text) > 0))
+                Rows Removed by Filter: 1
+                Buffers: shared hit=1
+  ->  Sort  (cost=283.03..283.19 rows=67 width=79) (actual time=51.717..51.722 rows=51 loops=1)
+        Sort Key: scored.score DESC, p.sku
+        Sort Method: top-N heapsort  Memory: 31kB
+        Buffers: shared hit=498
+        ->  Result  (cost=5.34..280.99 rows=67 width=79) (actual time=44.106..50.010 rows=4996 loops=1)
+              One-Time Filter: (NOT (InitPlan 3).col1)
+              Buffers: shared hit=498
+              ->  Nested Loop Left Join  (cost=5.34..280.66 rows=67 width=86) (actual time=41.915..47.154 rows=4996 loops=1)
+                    Join Filter: (p.sku = s.sku)
+                    Rows Removed by Join Filter: 9991
+                    Buffers: shared hit=332
+                    ->  Hash Join  (cost=5.34..277.26 rows=67 width=78) (actual time=41.888..44.276 rows=4996 loops=1)
+                          Hash Cond: (p.sku = scored.sku)
+                          Buffers: shared hit=331
+                          ->  Seq Scan on products p  (cost=0.00..215.00 rows=5000 width=46) (actual time=0.003..0.634 rows=5000 loops=1)
+                                Buffers: shared hit=165
+                          ->  Hash  (cost=4.50..4.50 rows=67 width=64) (actual time=41.870..41.871 rows=4996 loops=1)
+                                Buckets: 8192 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 317kB
+                                Buffers: shared hit=166
+                                ->  CTE Scan on scored  (cost=0.00..4.50 rows=67 width=64) (actual time=36.620..40.581 rows=4996 loops=1)
+                                      Filter: (score >= 0.45)
+                                      Buffers: shared hit=166
+                    ->  Materialize  (cost=0.00..1.40 rows=2 width=12) (actual time=0.000..0.000 rows=2 loops=4996)
+                          Buffers: shared hit=1
+                          ->  Seq Scan on stock s  (cost=0.00..1.39 rows=2 width=12) (actual time=0.019..0.022 rows=2 loops=1)
+                                Filter: (loc = 'shop'::text)
+                                Rows Removed by Filter: 29
+                                Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=5
+Planning Time: 1.037 ms
+Execution Time: 51.840 ms
+{"trade_debt":"0","agent_custody":"0","debt_ledger":"0","custody_ledger":"0","inventory_ledger":"40912000","inventory_value":"40912000","seal_check_drift":"0","seal_drift":"0","overdue_bags":"0","transit_drift":"0","purchase_drift":"0","split_drift":"0","unresolved_seals":"0","variance_drift":"0","disposal_drift":"0","pending_openings":"0","opening_drift":"0","inspection_drift":"0","adjustment_drift":"0","rate_drift":"0","pending_inspections":"0","supplier_drift":"0","purchase_payable":"0","purchase_ledger":"0","supplier_advances":"0","supplier_ledger":"0","overallocated_advances":"0","supplier_credits_due":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"31","invoices":"0","price_drift":"0","refund_drift":"0","receipts":"0","cash":"0","card_receipts":"0","card_journal":"0","tender_drift":"0","billed":"0","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"0","advances":"0","owed":"0","pickup_drift":"0","cancellation_drift":"0","pending_pickups":"0","refunds_in_review":"0","pickup_refunds":"0","prepaid_waiting":"0","allocation_drift":"0","quarantined_grants":"0","offline_drift":"0","pending":"0","cash_differences":"0","ok":true}
+waiting for server to shut down.... done
+server stopped

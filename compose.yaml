@@ -1,0 +1,75 @@
+name: nbbh-local
+x-core: &core
+  environment:
+    APP_ENV: local
+    COMPOSE_LOCAL: "yes"
+    RELEASE_ID: compose-local
+  secrets: [postgres]
+  read_only: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=64m
+  security_opt: [no-new-privileges:true]
+services:
+  postgres:
+    image: postgres:17.10-bookworm
+    volumes: [pgdata:/var/lib/postgresql/data]
+    environment:
+      POSTGRES_DB: nbbh_local
+      POSTGRES_USER: nbbh
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres
+    secrets: [postgres]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "nbbh", "-d", "nbbh_local"]
+      interval: 3s
+      timeout: 3s
+      retries: 25
+  migrate:
+    <<: *core
+    build: {context: ., target: migrate}
+    depends_on:
+      postgres: {condition: service_healthy}
+    command: ["database/run.mjs", "--seed"]
+    volumes: [credentials:/app/.local/local]
+  api:
+    <<: *core
+    build: {context: ., target: api}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    networks:
+      default:
+        aliases: [api.nbbh.internal]
+    ports: ["127.0.0.1:4100:4100"]
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:4100/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  worker:
+    <<: *core
+    build: {context: ., target: worker}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  report:
+    <<: *core
+    profiles: [ops]
+    build: {context: ., target: report}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  customer:
+    build: {context: ., target: customer}
+    read_only: true
+    depends_on:
+      api: {condition: service_healthy}
+    ports: ["127.0.0.1:4102:4102"]
+  admin:
+    build: {context: ., target: admin}
+    read_only: true
+    depends_on:
+      api: {condition: service_healthy}
+    ports: ["127.0.0.1:4101:4101"]
+volumes:
+  pgdata:
+  credentials:
+secrets:
+  postgres:
+    file: ./.local/compose/postgres

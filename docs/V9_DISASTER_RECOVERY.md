@@ -1,0 +1,9 @@
+# Recovery runbook
+
+Keep writes paused during cutover. Record the last committed watermark, pending payments, receipts, device queues, object versions and inventory controls. Establish recovery objectives and custodians before go-live. [Lightsail automatic history](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-faq-databases.html) covers seven days. The existing RDS profile requests 35 days and deletion protection. Require explicit acceptance of any change. Daily copies cannot provide continuous point-in-time recovery.
+
+On a separate approved backup host use a private PostgreSQL service definition with verify-full, scoped credentials, an independent account bucket with versioning, retention and restricted deletion, and an offline age private key. Set PGSERVICE, AGE_RECIPIENT and AWS_PROFILE. Schedule bash scripts/v9-backup.sh staging BUCKET daily and before migrations. Record the emitted object key in independent evidence. Monitor failures, backup age, retention and key rotation. Keep versioned document copies and their manifest independently. This script covers PostgreSQL only.
+
+Restore only to an empty isolated local cluster with a dedicated nbbh role and no external effects. Set RECOVERY_PORT, AGE_IDENTITY and a read-only AWS_PROFILE. Run bash scripts/v9-restore.sh BUCKET KEY. It checks the encrypted object digest, creates a fresh nbbh_recovery database, restores transactionally and runs reconciliation. A failed restore needs investigation and a fresh isolated target. Preserve evidence.
+
+Compare restored controls to the exact source watermark, restore document versions separately, exercise worker recovery in isolation and measure time and data loss. Verify receipts, ledger, advances, allocations, outbox and physical custody. Reconcile all later writes before business sign-off. Never overwrite live transactions. Managed failover, independent copy restoration and document recovery remain unverified.

@@ -1,0 +1,38 @@
+a0021b50ce637a27d252060a11eaf80d33fcd598f4294d9cc588e48067f77485
+✔ hosted database requires TLS and scoped role (2.5503ms)
+✔ reject unsafe DB_HOST (0.406ms)
+✔ reject unsafe DB_ROLE (0.2129ms)
+✔ reject unsafe APP_ENV (0.2035ms)
+✔ reject unsafe NODE_ENV (0.2804ms)
+✔ reject unsafe STAFF_HOST (0.225ms)
+✔ reject unsafe GUEST_HOST (0.1311ms)
+✔ reject unsafe NBBH_DRILL (0.1599ms)
+✔ reject unsafe NODE_TLS_REJECT_UNAUTHORIZED (0.1774ms)
+✔ reject unsafe DATABASE_URL (0.2093ms)
+✔ reject unsafe COMPOSE_LOCAL (0.1631ms)
+✔ local target stays isolated (0.4365ms)
+✔ staging mirrors production limits and routing (7.4703ms)
+✔ AI stays disabled by default and rejects unauthorised roles (0.9328ms)
+✔ model cannot escalate a cashier (34.121301ms)
+✔ AI outage opens circuit and retries after a minute (0.6223ms)
+✔ AI accepts one pending request (0.3022ms)
+✔ checkout rejects missing acknowledgement and unsupported tender (11.1003ms)
+✔ unverified integrations have no write surface (0.5354ms)
+✔ legacy adapter deterministic and archive only (9.239301ms)
+✔ component planning keeps all students (0.4447ms)
+✔ V07 inbound conversion never doubles demand (0.2682ms)
+✔ OpenAPI request examples and generated screen register match all operations (88.841201ms)
+✔ mock first-sale responses are validated and invalid checkout is refused (108.571302ms)
+✔ offline ledger rejects stale allocation and mismatched acknowledgements (1.342ms)
+✔ pickup cancellation requires a reason and versioned request (0.4562ms)
+✔ counter discount rounds half up, stays deterministic and respects minimum (1.2442ms)
+✔ residual paise stay deterministic and partial returns sum to line net (0.4756ms)
+✔ cold restart binds identity, device, origin, shift, clock and durable sequence without resetting receipts (0.8655ms)
+ℹ tests 29
+ℹ suites 0
+ℹ pass 29
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 678.366212

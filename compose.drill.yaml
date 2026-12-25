@@ -1,0 +1,17 @@
+# Combine only with compose.yaml and a unique, disposable project.
+services:
+  api:
+    ports: !reset []
+  admin:
+    ports: !reset []
+  customer:
+    ports: !reset []
+  migrate:
+    environment:
+      NBBH_DRILL: disposable
+  report:
+    environment:
+      NBBH_DRILL: disposable
+secrets:
+  postgres:
+    file: ${DRILL_SECRET:?Use the isolated drill launcher}

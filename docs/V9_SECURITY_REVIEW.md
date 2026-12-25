@@ -1,0 +1,13 @@
+# Security review · incomplete
+
+Hosted connections specify scoped users and verified TLS with an explicit CA. No connection string overrides are allowed. Confirm private DNS and security groups independently. [AWS documents verify-full](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-connecting-to-postgres-database-using-ssl.html). Test rotation, cross-environment denial and an invalid CA in staging.
+
+Guest and staff cookies are host-only, Secure in hosted mode, HttpOnly and strict same-site. Restrict upstream requests to Caddy. Verify forwarded client IP and host handling, deep links and logout on actual browsers. Current rate limits are per process, with a durable five-minute account and invite throttle for activation and MFA sign-in.
+
+Staff access now supports invitation-only activation with hashed single-use 30-minute links, password length 15 to 128, time-based one-time codes with replay rejection, AES-256-GCM encrypted seeds, one-device CASHIER pairing, revocation that removes sessions and quarantines offline grants, and fresh sign-in within five minutes for ADMIN mutations. Chromium and API tests exercise activation, replay denial, device denial, sign-in and revocation on disposable data. Still open: real SES delivery, bounce and resend against an approved mailbox, a dedicated step-up action, shared rate limiting across replicas, device-unbinding without re-invitation, and physical device evidence. Hosted production still fails closed without approval. Use synthetic accounts only.
+
+Ollama is disabled. scripts/ollama.mjs implements limited navigation suggestions with no database access. It has no public API binding. Before integration, establish a business-controlled WireGuard peer at 10.90.0.2 with only 10.90.0.1 authorized as application peer. Route only the peer /32, deny non-tunnel traffic to port 11435, bind Ollama to loopback and apply infra/lightsail/ollama.Caddyfile on the local PC. Block internet fallback. Verify the Docker source is translated to the server tunnel IP and prove no route is available when the tunnel fails.
+
+Use server-derived roles only. Keep user data and financial content out of prompts. Test local hardware latency, language rejection, concurrency and fallback before enabling. A single request, 2.5 second timeout and one-minute circuit after three failures bound load. Suggestions never authorize or execute transactions.
+
+Open controls include independent target attestation, hardened SSH command restrictions, centralized metrics, external alarm acknowledgement, bucket policy testing, release certificate rotation and mobile signing.

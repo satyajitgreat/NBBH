@@ -1,0 +1,103 @@
+waiting for server to start.... done
+server started
+{"env":"test","migrated":true}
+{
+  concurrency: 4,
+  staffSessions: 4,
+  op: 'search',
+  p50ms: 103,
+  p95ms: 108,
+  errors: 0
+}
+{
+  concurrency: 4,
+  staffSessions: 4,
+  op: 'checkout',
+  p50ms: 58,
+  p95ms: 71,
+  errors: 0
+}
+{
+  concurrency: 4,
+  staffSessions: 4,
+  op: 'guest',
+  p50ms: 267,
+  p95ms: 358,
+  errors: 0
+}
+{
+  concurrency: 25,
+  staffSessions: 25,
+  op: 'search',
+  p50ms: 281,
+  p95ms: 336,
+  errors: 0
+}
+{
+  concurrency: 25,
+  staffSessions: 25,
+  op: 'checkout',
+  p50ms: 437,
+  p95ms: 568,
+  errors: 0
+}
+{
+  concurrency: 25,
+  staffSessions: 25,
+  op: 'guest',
+  p50ms: 1239,
+  p95ms: 1265,
+  errors: 0
+}
+{
+  concurrency: 50,
+  staffSessions: 50,
+  op: 'search',
+  p50ms: 772,
+  p95ms: 1035,
+  errors: 0
+}
+{
+  concurrency: 50,
+  staffSessions: 50,
+  op: 'checkout',
+  p50ms: 925,
+  p95ms: 1075,
+  errors: 0
+}
+{
+  concurrency: 50,
+  staffSessions: 50,
+  op: 'guest',
+  p50ms: 3197,
+  p95ms: 3335,
+  errors: 0
+}
+{
+  concurrency: 100,
+  staffSessions: 100,
+  op: 'search',
+  p50ms: 922,
+  p95ms: 1073,
+  errors: 0
+}
+{
+  concurrency: 100,
+  staffSessions: 100,
+  op: 'checkout',
+  p50ms: 1197,
+  p95ms: 1488,
+  errors: 0
+}
+{
+  concurrency: 100,
+  staffSessions: 100,
+  op: 'guest',
+  p50ms: 3729,
+  p95ms: 3945,
+  errors: 0
+}
+{"trade_debt":"0","agent_custody":"0","debt_ledger":"0","custody_ledger":"0","inventory_ledger":"39659000","inventory_value":"39659000","transit_drift":"0","purchase_drift":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"210","invoices":"179","price_drift":"0","refund_drift":"0","receipts":"179","cash":"1790000","billed":"1790000","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"1790000","advances":"0","owed":"0","pickup_drift":"0","pending_pickups":"0","prepaid_waiting":"0","allocation_drift":"0","pending":"0","cash_differences":"0","ok":true}
+[ { jobs: '995', max_lag_ms: '733' } ]
+waiting for server to shut down............. done
+server stopped

@@ -1,0 +1,15 @@
+# V9 release decision · HOLD
+
+The working snapshot continues V8.1.6 under contract 9.12.0. It is unsigned and remains on hold. Local synthetic tests cover migrations through 038, catalogue suggestions, restock plans, legacy snapshot comparison, mixed supplier returns and disposal, independent openings and replacement seals. The local restore matched 211 receipts at movement 647. Hosted authentication, SES delivery, staging capacity and physical Android restart remain unverified.
+
+| Gate | Evidence and next action |
+|---|---|
+| D0 | Mumbai candidate, cost model and staging template drafted. Verify actual AWS prices, database, DNS, TLS, ingress, restore commitments and spend approval. |
+| D1 | [Regression](../evidence/v9-regression-9.12.0.txt) passed 115 Node tests and 34 browser workflows. The restore matched 211 receipts at watermark 647. Earlier [Caddy and database TLS](../evidence/v9-https-9.11.0.txt), [loopback SES CLI](../evidence/v9-ses-validation.txt) and [recovery UI](../evidence/v9-recovery-ui-9.3.0.txt) passed locally. Verify hosted grants, migration, SES invitation delivery, bootstrap and client sessions with non-production data. |
+| D2 | Compose syntax and Caddy validation passed. The invitation, activation, MFA sign-in and revocation browser flow passed locally. Run signed ECR packaging, security scans, hosted deployment and compatible rollback on protected infrastructure. Validate signed Android upgrades and queued commands on real hardware. |
+| D3 | Idle PostgreSQL outage recovered with matching controls. The rebuilt Docker rehearsal restored the single-sale database independently and matched reconciliation after container replacement. See evidence/v9-docker.txt. Real legacy import, PITR, document recovery, independent backups and in-flight recovery need evidence. |
+| D4 | See V9_PERFORMANCE_REPORT.md. No sizing approval. Local identity and MFA browser tests passed. Multi-product leases, bag breaks, full-set and counter discounts, split cash and manual card tenders and revocation have API and ledger evidence. The [Android preview](../evidence/v9-preview-9.12.0.txt) passed configuration, TypeScript and export checks. The prior [native SQLCipher test](../evidence/v9-cipher-9.11.0.txt) used Linux and simulated biometric responses. Verify real devices, SQLCipher runtime, card terminal settlement, school process, QR, peak, incident response and financial segregation. Keep optional integrations disabled. |
+| D5 | Obtain technical, accounting and business sign-off, identify reconciliation owners, approve exact build, risk, cost and window. A single-school pilot still requires explicit authorization. |
+| D6 | Keep write pause, backup, payment custody, pending offline commands and compatible rollback in the rehearsal. Complete a physical shift reconciliation before expanding. |
+
+Use the supplied V8 release checklist per candidate. Do not sign the template or infer release approval from passing isolated tests. The API and migration runner deliberately refuse production. The operational priority is validating identity delivery and a restricted staging deployment before any promotion.

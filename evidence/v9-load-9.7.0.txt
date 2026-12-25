@@ -1,0 +1,154 @@
+waiting for server to start.... done
+server started
+{"env":"test","migrated":true}
+{"concurrency":4,"reportDuringCheckout":{"ms":47,"rows":0},"finalInvoices":4,"duplicateInvoices":0,"projection":{"pending":0,"max_ms":502,"posted":4}}
+{
+  concurrency: 4,
+  sampledConnections: 11,
+  cumulativePeakMiB: 487,
+  cpuPercentOfOneCore: 89
+}
+{
+  concurrency: 4,
+  staffSessions: 4,
+  op: 'search',
+  p50ms: 69,
+  p95ms: 72,
+  errors: 0
+}
+{
+  concurrency: 4,
+  staffSessions: 4,
+  op: 'checkout',
+  p50ms: 68,
+  p95ms: 106,
+  errors: 0
+}
+{
+  concurrency: 4,
+  staffSessions: 4,
+  op: 'guest',
+  p50ms: 189,
+  p95ms: 206,
+  errors: 0
+}
+{"concurrency":25,"reportDuringCheckout":{"ms":167,"rows":4},"finalInvoices":29,"duplicateInvoices":0,"projection":{"pending":0,"max_ms":519,"posted":25}}
+{
+  concurrency: 25,
+  sampledConnections: 18,
+  cumulativePeakMiB: 487,
+  cpuPercentOfOneCore: 183
+}
+{
+  concurrency: 25,
+  staffSessions: 25,
+  op: 'search',
+  p50ms: 148,
+  p95ms: 192,
+  errors: 0
+}
+{
+  concurrency: 25,
+  staffSessions: 25,
+  op: 'checkout',
+  p50ms: 214,
+  p95ms: 247,
+  errors: 0
+}
+{
+  concurrency: 25,
+  staffSessions: 25,
+  op: 'guest',
+  p50ms: 695,
+  p95ms: 703,
+  errors: 0
+}
+{"concurrency":50,"reportDuringCheckout":{"ms":422,"rows":29},"finalInvoices":79,"duplicateInvoices":0,"projection":{"pending":0,"max_ms":573,"posted":50}}
+{
+  concurrency: 50,
+  sampledConnections: 18,
+  cumulativePeakMiB: 487,
+  cpuPercentOfOneCore: 265
+}
+{
+  concurrency: 50,
+  staffSessions: 50,
+  op: 'search',
+  p50ms: 197,
+  p95ms: 275,
+  errors: 0
+}
+{
+  concurrency: 50,
+  staffSessions: 50,
+  op: 'checkout',
+  p50ms: 482,
+  p95ms: 616,
+  errors: 0
+}
+{
+  concurrency: 50,
+  staffSessions: 50,
+  op: 'guest',
+  p50ms: 1375,
+  p95ms: 1421,
+  errors: 0
+}
+{"concurrency":100,"reportDuringCheckout":{"ms":449,"rows":79},"finalInvoices":179,"duplicateInvoices":0,"projection":{"pending":0,"max_ms":572,"posted":100}}
+{
+  concurrency: 100,
+  sampledConnections: 18,
+  cumulativePeakMiB: 517,
+  cpuPercentOfOneCore: 222
+}
+{
+  concurrency: 100,
+  staffSessions: 100,
+  op: 'search',
+  p50ms: 249,
+  p95ms: 307,
+  errors: 0
+}
+{
+  concurrency: 100,
+  staffSessions: 100,
+  op: 'checkout',
+  p50ms: 547,
+  p95ms: 601,
+  errors: 0
+}
+{
+  concurrency: 100,
+  staffSessions: 100,
+  op: 'guest',
+  p50ms: 1481,
+  p95ms: 1552,
+  errors: 0
+}
+{"trade_debt":"0","agent_custody":"0","debt_ledger":"0","custody_ledger":"0","inventory_ledger":"39659000","inventory_value":"39659000","seal_drift":"0","overdue_bags":"0","transit_drift":"0","purchase_drift":"0","split_drift":"0","variance_drift":"0","inspection_drift":"0","adjustment_drift":"0","pending_inspections":"0","supplier_drift":"0","purchase_payable":"0","purchase_ledger":"0","supplier_advances":"0","supplier_ledger":"0","overallocated_advances":"0","supplier_credits_due":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"210","invoices":"179","price_drift":"0","refund_drift":"0","receipts":"179","cash":"1790000","billed":"1790000","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"1790000","advances":"0","owed":"0","pickup_drift":"0","cancellation_drift":"0","pending_pickups":"0","refunds_in_review":"0","pickup_refunds":"0","prepaid_waiting":"0","allocation_drift":"0","quarantined_grants":"0","offline_drift":"0","pending":"0","cash_differences":"0","ok":true}
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+{ event: 'db_idle_disconnect' }
+waiting for server to shut down.... done
+server stopped
+{ job: 'sweep', code: 'DB_UNAVAILABLE' }
+waiting for server to start.... done
+server started
+PASS DB restart, readiness recovery and identical reconciliation
+[ { jobs: '995', max_lag_ms: '573' } ]
+waiting for server to shut down.... done
+server stopped

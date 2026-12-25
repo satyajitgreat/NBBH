@@ -1,0 +1,1549 @@
+import { Planning, Forecast } from "../Planning";
+import { Scanner } from "../Scanner";
+import { Packing } from "../Packing";
+import { Curriculum } from "../Curriculum";
+import { Suppliers } from "../Suppliers";
+import { Aliases } from "../Aliases";
+import { Imports } from "../Imports";
+import { Enrollment, StaffAccess } from "../Access";
+import { PaidPickups, PickupWatch, Handover } from "../Pickup";
+import { StockDesk } from "../StockDesk";
+import React, { useEffect, useState, useRef } from "react";
+import { call, Operation } from "../../../packages/api-client";
+import {
+  Header,
+  Amount,
+  Lines,
+  money,
+  paise,
+  stamp,
+  explain,
+  useTask,
+} from "../../../packages/ui/shared";
+type User = {
+  userId: string;
+  role: string;
+  locations: string[];
+  activeShiftId?: string;
+  deviceId: string;
+};
+type Product = {
+  suggestion?: boolean;
+  skuId: string;
+  title: string;
+  pricePaise: number;
+  available: number;
+};
+type Line = Product & { quantity: number; later?: boolean };
+const uid = () => crypto.randomUUID();
+const loc = (u: User) => u.locations[0];
+const pendingKey = (u: User) => "nbbh:pending:" + u.userId + ":" + u.deviceId;
+const getPending = (u: User) =>
+  JSON.parse(localStorage.getItem(pendingKey(u)) || "null");
+export default function Staff() {
+  const [u, user] = useState<User | null>(),
+    { run, alert, busy } = useTask();
+  useEffect(() => {
+    call("me")
+      .then(user)
+      .catch(() => user(null));
+    const reset = (e: PageTransitionEvent) => {
+      if (e.persisted) location.reload();
+    };
+    const hide = () => { document.body.style.visibility="hidden"; };
+    const changed = (e:StorageEvent) => {
+      if(e.key==="nbbh:session-change"){ hide(); location.reload(); }
+    };
+    window.addEventListener("storage",changed);
+    window.addEventListener("pagehide",hide);
+    window.addEventListener("pageshow", reset);
+    return () => {
+      window.removeEventListener("storage",changed);
+      window.removeEventListener("pagehide",hide);
+      window.removeEventListener("pageshow", reset);
+    };
+  }, []);
+  useEffect(() => {
+    if (!u) return;
+    const verify = () => {
+      if (!document.hidden)
+        call("me")
+          .then((m) => {
+            if (m.userId !== u.userId) location.reload();
+          })
+          .catch(() => user(null));
+    };
+    const t = setInterval(verify, 30000);
+    document.addEventListener("visibilitychange", verify);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", verify);
+    };
+  }, [u]);
+  return (
+    <>
+      <Header label="Staff desk">
+        {u && (
+          <>
+            <span>
+              {u.userId} · {u.role}
+            </span>
+            <button
+              className="light"
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  await call("logout");
+                  user(null);
+                  localStorage.setItem("nbbh:session-change",uid());
+                })
+              }
+            >
+              Sign out
+            </button>
+          </>
+        )}
+      </Header>
+      <main className="stack">
+        {alert}
+        {u === null && <Enrollment />}
+        {u === undefined ? (
+          <p>Checking session…</p>
+        ) : !u ? (
+          <form
+            className="box narrow"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              run(async () => {
+                if (!f.get("otp")) f.delete("otp");
+                await call("login", { body: Object.fromEntries(f) });
+                localStorage.setItem("nbbh:session-change",uid());
+                user(await call("me"));
+              });
+            }}
+          >
+            <span className="tag">Employee access</span>
+            <h1>Sign in to your desk</h1>
+            <label>
+              Staff ID
+              <input name="userId" required autoComplete="username" />
+            </label>
+            <label>
+              Password
+              <input
+                type="password"
+                name="password"
+                required
+                autoComplete="current-password"
+              />
+            </label>
+            <label>Authenticator code
+              <input name="otp" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" />
+            </label>
+            <button disabled={busy}>Sign in</button>
+          </form>
+        ) : (
+          <Desk key={JSON.stringify([u.userId,u.role,u.deviceId,u.locations])} u={u} refresh={async () => user(await call("me"))} />
+        )}
+      </main>
+    </>
+  );
+}
+function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
+  const [float, setFloat] = useState(""),
+    [end, setEnd] = useState(""),
+    [closed, close] = useState(false);
+  const { run, alert, busy } = useTask();
+  const cashier = u.role === "CASHIER",
+    admin = u.role === "ADMIN",
+    warehouse = u.role === "WAREHOUSE";
+  const queue =
+    ["REVIEWER", "PACKER"].includes(u.role) || (cashier && loc(u) !== "shop");
+  const [view, tab] = useState(
+    admin
+      ? "Finance"
+      : cashier
+        ? "Checkout"
+        : queue
+          ? "Orders"
+          : warehouse
+            ? "Receive"
+            : "Restock",
+  );
+  if (cashier && !u.activeShiftId && !getPending(u))
+    return (
+      <form
+        className="box narrow"
+        onSubmit={(e) => {
+          e.preventDefault();
+          run(async () => {
+            await call("openShift", {
+              body: {
+                locationId: loc(u),
+                deviceId: u.deviceId,
+                openingCashPaise: paise(float),
+              },
+            });
+            await refresh();
+          });
+        }}
+      >
+        {closed && (
+          <p className="status">
+            Blind count submitted. Await independent review.
+          </p>
+        )}
+        <h1>Open shift</h1>
+        <p>Location · {loc(u)}</p>
+        <Amount label="Opening cash" value={float} set={setFloat} />
+        {alert}
+        <button disabled={busy}>Open shift</button>
+      </form>
+    );
+  const tabs = [
+    ...(admin
+      ? [
+          "Finance",
+          "Staff access",
+          "Pickup review",
+          "Trade",
+          "Supplier ledger",
+          "Booklists",
+          "Economics",
+          "Approvals",
+          "Audit",
+          "Imports",
+          "Search names",
+        ]
+      : []),
+    ...(cashier ? ["Checkout", "Paid pickups", "Return"] : []),
+    ...(warehouse || u.role === "PACKER" ? ["Hand over"] : []),
+    ...(queue ? ["Orders"] : []),
+    ...(warehouse ? ["Receive", "Seal","Packing bench"] : []),
+    ...(admin || warehouse || u.role === "MANAGER" ? ["Stock control"] : []),
+    "Restock",
+    "Import old records",
+    ...(cashier ? ["Close shift"] : []),
+  ];
+  return (
+    <>
+      <div className="row">
+        <h1>{admin ? "Business overview" : loc(u)}</h1>
+        {cashier && <small>Shift · {u.activeShiftId}</small>}
+      </div>
+      <nav className="actions">
+        {tabs.map((v) => (
+          <button
+            key={v}
+            className={view === v ? "" : "light"}
+            aria-pressed={view === v}
+            onClick={() => tab(v)}
+          >
+            {v}
+          </button>
+        ))}
+      </nav>
+      {alert}
+      {cashier && (
+        <div hidden={view !== "Checkout"}>
+          <Counter u={u} />
+        </div>
+      )}
+      {view === "Close shift" && cashier && (
+        <form
+          className="box"
+          onSubmit={(e) => {
+            e.preventDefault();
+            run(async () => {
+              if (getPending(u))
+                throw Error("Resolve the pending checkout first.");
+              await call("closeShift", {
+                id: u.activeShiftId,
+                version: 1,
+                body: { countPaise: paise(end) },
+              });
+              setEnd("");
+              setFloat("");
+              close(true);
+              tab("Checkout");
+              await refresh();
+            });
+          }}
+        >
+          <h2>Blind count</h2>
+          <Amount label="Counted drawer cash" value={end} set={setEnd} />
+          <button disabled={busy}>Submit count and close</button>
+        </form>
+      )}
+      {view === "Orders" && queue && <Queue u={u} />}
+      {view==="Packing bench"&&warehouse&&<Packing location={loc(u)} user={u}/>}
+      {view === "Booklists" && admin && <Curriculum user={u.userId}/>}
+      {view === "Supplier ledger" && admin && <Suppliers user={u.userId}/>}
+      {view === "Trade" && admin && <Trade user={u.userId} />}
+      {view === "Stock control" && <StockDesk user={u} />}
+      {view === "Hand over" && <Handover />}
+      {view === "Paid pickups" && <PaidPickups />}
+      {view === "Pickup review" && admin && <PickupWatch />}
+      {view === "Staff access" && admin && <StaffAccess />}
+      {["Imports","Import old records"].includes(view) && <Imports admin={admin} user={u.userId}/>}
+      {view==="Search names"&&admin&&<Aliases location={loc(u)}/>}
+      {!["Search names","Imports","Import old records"].includes(view) && view !== "Staff access" && view !== "Hand over" &&
+        view !== "Paid pickups" &&
+        view !== "Pickup review" &&
+        view !== "Stock control" &&
+        view !== "Packing bench" && view !== "Booklists" && view !== "Supplier ledger" && view !== "Trade" &&
+        view !== "Orders" &&
+        view !== "Checkout" &&
+        view !== "Close shift" && <Tools key={view} view={view} role={u.role} />}
+      <small>
+        Web checkout accepts cash and manual card tenders. UPI, OCR and
+        assistant services are disabled.
+      </small>
+    </>
+  );
+}
+function PriceChanges({ groups }: { groups: any[] }) {
+  return (
+    <>
+      {groups?.map((g: any) => {
+        const p = g.pricing;
+        if (!p?.rateBps) return null;
+        return (
+          <div key={g.bagId} className="note">
+            <b>
+              {g.bagId} · {p.rateBps / 100}% full-set discount{" "}
+              {p.eligible ? "applied" : "removed"}
+            </b>
+            {p.eligible ? (
+              <p>
+                Saved {money(p.discountPaise)} · Set total {money(p.netPaise)}
+              </p>
+            ) : (
+              <p>
+                Complete set {money(p.fullSetPaise)} · Revised{" "}
+                {money(p.netPaise)} · Net{" "}
+                {p.reductionPaise >= 0 ? "reduction" : "increase"}{" "}
+                {money(Math.abs(p.reductionPaise))}
+              </p>
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+function CounterDiscount({ c, groups }: { c: any; groups?: any[] }) {
+  const loose = groups?.some(
+    (g: any) =>
+      !g.bagId && g.items?.some((i: any) => i.disposition !== "EXCLUDE"),
+  );
+  if (!c || !(c.value > 0) || (!c.eligible && !loose)) return null;
+  return (
+    <div className="note">
+      <b>
+        Counter discount{" "}
+        {c.kind === "PERCENT" ? c.value / 100 + "%" : money(c.value)}{" "}
+        {c.eligible ? "applied" : "not applied"}
+      </b>
+      {c.eligible ? (
+        <p>
+          Saved {money(c.discountPaise)} · Loose items after discount{" "}
+          {money(c.netPaise)}
+        </p>
+      ) : (
+        <p>
+          {c.minimumPaise > 0
+            ? "Loose items below minimum " + money(c.minimumPaise)
+            : "Not applied to these items"}
+        </p>
+      )}
+    </div>
+  );
+}
+function Counter({ u }: { u: User }) {
+  const [term, search] = useState(""),
+    [cursor,page]=useState<string|null>(null),
+    [loaded, set] = useState<Product[]>(),
+    [cart, update] = useState<Line[]>([]),
+    [quote, price] = useState<any>(),
+    [cash, tender] = useState(""),
+    [method, setMethod] = useState<"CASH" | "CARD" | "SPLIT">("CASH"),
+    [card, setCard] = useState(""),
+    [cardRef, setCardRef] = useState(""),
+    [receipt, issue] = useState<any>(),
+    [pending, hold] = useState(() => getPending(u)),
+    [error, fail] = useState("");
+  const [separate, mode] = useState(false);
+  const [bags, setBags] = useState<any[]>([]),
+    [code, scan] = useState("");
+  const [intent, renew] = useState(uid),
+    rev = useRef(0);
+  const { run, busy, alert, setError } = useTask();
+  const searchRevision = useRef(0);
+  useEffect(() => {
+    const revision = ++searchRevision.current;
+    let live = true;
+    set(undefined);
+    page(null);
+    fail("");
+    const t = setTimeout(
+      () =>
+        call("products", { query: { locationId: loc(u), q: term } })
+          .then((x) => {
+            if (live){set(x.items);page(x.nextCursor)}
+          })
+          .catch((e) => {
+            if (live) fail(explain(e));
+          }),
+      180,
+    );
+    return () => {
+      live = false;
+      if (searchRevision.current === revision) searchRevision.current++;
+      clearTimeout(t);
+    };
+  }, [term, receipt]);
+  function clearPay() {
+    tender("");
+    setCard("");
+    setCardRef("");
+    setMethod("CASH");
+  }
+  function adjust(p: Product & { later?: boolean }, n: number) {
+    price(null);
+    clearPay();
+    update((prev) => [
+      ...prev.filter((l) => l.skuId !== p.skuId),
+      ...(n > 0 ? [{ ...p, quantity: n }] : []),
+    ]);
+  }
+  const [saved,setSaved]=useState<any[]>([]);
+  const refreshCarts=async()=>setSaved((await call("heldCarts")).items);
+  useEffect(()=>{refreshCarts().catch(e=>setError(explain(e)))},[u.activeShiftId,receipt]);
+  function draftBody(){
+    return {saleIntentId:intent,shiftId:u.activeShiftId,cartRevision:rev.current+1,
+      fulfilmentMode:separate?"SEPARATE":"IMMEDIATE",
+      groups:[
+        ...bags.map((b,k)=>({groupId:"C"+k,bagId:b.id,items:b.items.map(
+          ({skuId,quantity,disposition}:any)=>({skuId,quantity,disposition}))})),
+        ...(cart.length?[{groupId:"G1",items:cart.map(({skuId,quantity,later})=>({
+          skuId,quantity,disposition:later?"LATER":"HAND_OVER"}))}]:[])
+      ]};
+  }
+  function resetDraft(){
+    setBags([]);update([]);price(null);clearPay();mode(false);
+    renew(uid());rev.current=0;scan("");search("");
+  }
+  function resume(d:any){
+    update(d.groups.filter((g:any)=>!g.bagId).flatMap((g:any)=>g.items.map((i:any)=>({...i,later:i.disposition==="LATER"}))));
+    setBags(d.groups.filter((g:any)=>g.bagId).map((g:any)=>({...g,id:g.bagId})));
+    renew(d.id);rev.current=d.version;mode(d.fulfilmentMode==="SEPARATE");
+    price(null);clearPay();scan("");search("");
+  }
+  function finish(r: any) {
+    setBags([]);
+    mode(false);
+    issue(r);
+    hold(null);
+    localStorage.removeItem(pendingKey(u));
+    update([]);
+    price(null);
+    clearPay();
+    renew(uid());
+    rev.current = 0;
+  }
+  async function post(req: any) {
+    try {
+      finish(await call("checkout", req));
+    } catch (e: any) {
+      if (
+        [
+          "STOCK_CONFLICT",
+          "BAG_CONFLICT",
+          "SHORT_STOCK",
+          "QUOTE_CHANGED",
+          "STALE_VERSION",
+          "QUOTE_EXPIRED",
+          "NO_PICKUP_STAFF",
+          "MODE_MISMATCH",
+        ].includes(e.code)
+      ) {
+        hold(null);
+        localStorage.removeItem(pendingKey(u));
+        price(null);
+        if (!cart.length) update(req.lines || []);
+        mode(!!req.body.reservationConfirmed);
+        setBags(req.bags || []);
+      }
+      throw e;
+    }
+  }
+  useEffect(() => {
+    if (!pending || busy) return;
+    call("command", { id: pending.key })
+      .then((c) => {
+        if (c.result && getPending(u)?.key === pending.key) finish(c.result);
+      })
+      .catch((e) => setError(explain(e)));
+  }, [pending]);
+  if (receipt)
+    return (
+      <div className="box stack" role="status">
+        <span className="tag">Cash receipt · {receipt.paymentStatus}</span>
+        <h2>Invoice {receipt.invoiceNumber}</h2>
+        <small>{receipt.invoiceId}</small>
+        {receipt.fulfilmentStatus === "RESERVED" && (
+          <div className="note">
+            <b>Paid for separate handover</b>
+            {receipt.outstandingLines?.map((x: any, k: number) => (
+              <p key={k}>
+                {x.skuId} · {x.ready} ready · {x.waiting} waiting for stock
+              </p>
+            ))}
+            {receipt.proof ? (
+              <p>
+                Customer pickup code{" "}
+                <strong data-testid="pickup-code">{receipt.proof}</strong>
+              </p>
+            ) : (
+              <p>
+                Open Paid pickups to replace a missing code if this invoice is
+                still pending.
+              </p>
+            )}
+            <small>
+              Give the code privately to the customer. The handover desk
+              verifies the current status. Do not collect again.
+            </small>
+          </div>
+        )}
+        <PriceChanges groups={receipt.groups} />
+        <CounterDiscount c={receipt.counterDiscount} groups={receipt.groups} />
+        <Lines items={receipt.groups?.flatMap((g: any) => g.items)} />
+        <div className="total row">
+          <b>Total {money(receipt.totalPaise)}</b>
+          <b>Change {money(receipt.changePaise)}</b>
+        </div>
+        {receipt.tenders && (
+          <div className="note">
+            {receipt.tenders.map((t: any, k: number) => (
+              <p key={k}>
+                Paid {t.kind === "CARD" ? "Card" : "Cash"} {money(t.amountPaise)}
+                {t.reference ? " · Ref " + t.reference : ""}
+              </p>
+            ))}
+          </div>
+        )}
+        <a
+          className="button"
+          href={
+            "/api/v1/receipts/" + encodeURIComponent(receipt.receiptId) + "/pdf"
+          }
+        >
+          Receipt PDF
+        </a>
+        <button className="light" onClick={() => issue(null)}>
+          Next sale
+        </button>
+      </div>
+    );
+  if (pending)
+    return (
+      <div className="box stack">
+        <h2>Verify checkout</h2>
+        <p className="note">
+          Status unknown. Do not take payment again. Retry the original command
+          only.
+        </p>
+        {alert}
+        <button
+          disabled={busy}
+          onClick={() =>
+            run(async () => {
+              const c = await call("command", { id: pending.key });
+              if (c.result) finish(c.result);
+              else await post(pending);
+            })
+          }
+        >
+          Recover receipt
+        </button>
+      </div>
+    );
+  const preview =
+    cart.reduce((n, l) => n + l.pricePaise * l.quantity, 0) +
+    bags
+      .flatMap((b) => b.items)
+      .reduce(
+        (n, l) =>
+          n + (l.disposition === "EXCLUDE" ? 0 : l.quantity * l.pricePaise),
+        0,
+      );
+  return (
+    <fieldset disabled={busy}>
+      {!!(bags.length||cart.length)&&<div className="actions">
+        <button onClick={()=>run(async()=>{
+          await call("holdCart",{body:draftBody()});resetDraft();await refreshCarts();
+        })}>Hold cart</button>
+        <button className="light" onClick={()=>run(async()=>{
+          if(!confirm("Cancel this draft?"))return;
+          if(saved.some(d=>d.id===intent))
+            await call("cancelCart",{id:intent,version:rev.current,body:{shiftId:u.activeShiftId}});
+          resetDraft();await refreshCarts();
+        })}>Cancel draft</button>
+      </div>}
+      {!bags.length&&!cart.length&&saved.length>0&&<div className="box stack">
+        <h3>Held carts</h3>
+        <small>Stock is not reserved. Review the current price and availability before taking cash.</small>
+        {saved.map(d=><div className="actions" key={d.id}>
+          <button onClick={()=>resume(d)}>Resume {d.groups[0].items[0].title} · {d.id.slice(0,6)}</button>
+          <button className="light" onClick={()=>run(async()=>{
+            if(!confirm("Cancel this held cart?"))return;
+            await call("cancelCart",{id:d.id,version:d.version,body:{shiftId:u.activeShiftId}});
+            await refreshCarts();
+          })}>Cancel held cart</button>
+        </div>)}
+      </div>}
+      <div className="layout">
+        <div className="box stack">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              run(async () => {
+                if (bags.some((b) => b.id === code))
+                  throw Error("Already in this cart");
+                const bag = await call("bag", { id: code });
+                if (bag.used) throw Error("Bag already sold");
+                setBags([
+                  ...bags,
+                  {
+                    ...bag,
+                    items: bag.items.map((l: any) => ({
+                      ...l,
+                      disposition: "HAND_OVER",
+                    })),
+                  },
+                ]);
+                price(null);
+                clearPay();
+                scan("");
+              });
+            }}
+          >
+            <Scanner label="Scan bag" onCode={scan}/>
+            <label>
+              Scan or type bag ID
+              <input
+                value={code}
+                onChange={(e) => scan(e.target.value)}
+                required
+              />
+            </label>
+            <button>Add bag</button>
+          </form>
+          <Scanner label="Scan product" product onCode={search}/>
+          <label>
+            Find a product
+            <input
+              type="search"
+              value={term}
+              onChange={(e) => search(e.target.value)}
+              placeholder="Title, local name, ISBN, barcode or SKU"
+            />
+          </label>
+          {error ? (
+            <p role="alert">{error}</p>
+          ) : !loaded ? (
+            <p>Searching…</p>
+          ) : !loaded.length ? (
+            <p>No matches. Try a different code.</p>
+          ) : (
+            <div>
+              {loaded.map((p) => (
+                <div key={p.skuId} className="line row">
+                  <div className="grow">
+                    {p.suggestion && <small>Similar title or local name · check SKU before adding<br /></small>}
+                    <b>{p.title}</b>
+                    <br />
+                    <small>
+                      {p.skuId} · {money(p.pricePaise)} · {p.available}{" "}
+                      available
+                    </small>
+                  </div>
+                  <button
+                    className="soft"
+                    aria-label={(p.available ? "Add " : "Backorder ") + p.skuId}
+                    onClick={() => {
+                      const old = cart.find((l) => l.skuId === p.skuId);
+                      const later = old?.later || !p.available;
+                      if (later) mode(true);
+                      adjust({ ...p, later }, (old?.quantity || 0) + 1);
+                    }}
+                  >
+                    {p.available ? "+ Add" : "Backorder"}
+                  </button>
+                </div>
+              ))}
+              {cursor&&<button className="light" onClick={()=>run(async()=>{
+                const revision = searchRevision.current;
+                const next=await call("products",{query:{locationId:loc(u),q:term,cursor}});
+                if (revision !== searchRevision.current) return;
+                set([...loaded,...next.items.filter((p:Product)=>!loaded.some(x=>x.skuId===p.skuId))]);page(next.nextCursor);
+              })}>More products</button>}
+            </div>
+          )}
+        </div>
+        <div className="box stack">
+          <h2>Current sale</h2>
+          {!bags.length && !cart.length && (
+            <p className="muted">Add a product to start.</p>
+          )}
+          {bags.map((b, k) => (
+            <div key={b.id} className="stack line">
+              <strong>
+                Child {k + 1} · {b.recipeId} · {b.id}
+              </strong>
+              {b.items.map((i: any) => (
+                <label className="actions" key={i.skuId}>
+                  <input
+                    type="checkbox"
+                    checked={i.disposition === "HAND_OVER"}
+                    onChange={() => {
+                      price(null);
+                      clearPay();
+                      setBags(
+                        bags.map((x) =>
+                          x !== b
+                            ? x
+                            : {
+                                ...x,
+                                items: x.items.map((y: any) =>
+                                  y !== i
+                                    ? y
+                                    : {
+                                        ...y,
+                                        disposition:
+                                          i.disposition === "EXCLUDE"
+                                            ? "HAND_OVER"
+                                            : "EXCLUDE",
+                                      },
+                                ),
+                              },
+                        ),
+                      );
+                    }}
+                  />
+                  {i.quantity} × {i.title} ·{" "}
+                  {i.disposition === "EXCLUDE"
+                    ? "Return to loose bin"
+                    : money(i.quantity * i.pricePaise)}
+                </label>
+              ))}
+              <button
+                className="light"
+                onClick={() => {
+                  price(null);
+                  clearPay();
+                  setBags(bags.filter((x) => x !== b));
+                }}
+              >
+                Remove bag
+              </button>
+            </div>
+          ))}
+          {cart.map((l) => (
+            <div key={l.skuId} className="line stack">
+              <b>{l.title}</b>
+              <label className="actions">
+                <input
+                  type="checkbox"
+                  checked={!!l.later}
+                  onChange={(e) => {
+                    if (e.target.checked) mode(true);
+                    adjust({ ...l, later: e.target.checked }, l.quantity);
+                  }}
+                />
+                Allow prepaid backorder for {l.skuId}
+              </label>
+              <div className="row">
+                <input
+                  className="qty"
+                  type="number"
+                  aria-label={"Quantity " + l.skuId}
+                  min={1}
+                  value={l.quantity}
+                  onChange={(e) =>
+                    adjust(l, Math.max(1, Math.floor(+e.target.value)))
+                  }
+                />
+                <b>{money(l.quantity * l.pricePaise)}</b>
+                <button className="warn" onClick={() => adjust(l, 0)}>
+                  Remove
+                </button>
+              </div>
+            </div>
+          ))}
+          {alert}
+          {!!(bags.length || cart.length) && (
+            <>
+              <div className="total row">
+                <span>
+                  {quote
+                    ? "Due"
+                    : bags.length
+                      ? "Before discounts"
+                      : "Estimate"}
+                </span>
+                <span className="bill">
+                  {money(quote ? quote.totalPaise : preview)}
+                </span>
+              </div>
+              <label>
+                Handover method
+                <select
+                  value={separate ? "SEPARATE" : "IMMEDIATE"}
+                  onChange={(e) => {
+                    mode(e.target.value === "SEPARATE");
+                    price(null);
+                    clearPay();
+                  }}
+                >
+                  <option
+                    value="IMMEDIATE"
+                    disabled={cart.some((l) => l.later)}
+                  >
+                    Give items now
+                  </option>
+                  <option value="SEPARATE">Reserve for another employee</option>
+                </select>
+              </label>
+              {cart.some((l) => l.later) ? (
+                <p className="note">
+                  Prepaid backorder. Confirm that the customer agrees to wait
+                  for unavailable copies. No delivery date is guaranteed.
+                </p>
+              ) : (
+                separate && (
+                  <p className="note">
+                    Collect payment once. Keep the paid items reserved until the
+                    handover desk checks the customer code.
+                  </p>
+                )
+              )}
+              {quote && <PriceChanges groups={quote.groups} />}
+              {quote && <CounterDiscount c={quote.counterDiscount} groups={quote.groups} />}
+              {!quote ? (
+                <button
+                  onClick={() =>
+                    run(async () => {
+                      const next=await call("quote",{body:draftBody()});
+                      rev.current=next.version;price(next);
+                      setSaved(list=>list.map(d=>d.id===intent?{...d,version:next.version}:d));
+                    })
+                  }
+                >
+                  Review sale
+                </button>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    run(async () => {
+                      const total = quote.totalPaise;
+                      let tenders: any[];
+                      if (method === "CASH") {
+                        const amountPaise = paise(cash);
+                        if (amountPaise < total)
+                          throw Error("Collect the full amount first.");
+                        tenders = [{ kind: "CASH", amountPaise }];
+                      } else {
+                        const reference = cardRef.trim();
+                        if (!reference) throw Error("Enter the card reference.");
+                        const cardPaise = paise(card);
+                        if (method === "CARD") {
+                          if (cardPaise !== total)
+                            throw Error("Card payment must equal the total.");
+                          tenders = [
+                            { kind: "CARD", amountPaise: cardPaise, reference },
+                          ];
+                        } else {
+                          if (cardPaise <= 0 || cardPaise >= total)
+                            throw Error("Enter a card amount below the total.");
+                          const cashPaise = paise(cash);
+                          if (cashPaise + cardPaise < total)
+                            throw Error("Collect the full amount first.");
+                          tenders = [
+                            { kind: "CASH", amountPaise: cashPaise },
+                            { kind: "CARD", amountPaise: cardPaise, reference },
+                          ];
+                        }
+                      }
+                      const req = {
+                        version: quote.version,
+                        key: uid(),
+                        body: {
+                          shiftId: u.activeShiftId,
+                          saleIntentId: intent,
+                          quoteId: quote.quoteId,
+                          ...(separate
+                            ? {
+                                reservationConfirmed: true,
+                                ...(quote.warnings.length
+                                  ? { backorderConfirmed: true }
+                                  : {}),
+                              }
+                            : { handoverConfirmed: true }),
+                          tenders,
+                        },
+                        lines: cart,
+                        bags,
+                      };
+                      localStorage.setItem(pendingKey(u), JSON.stringify(req));
+                      hold(req);
+                      await post(req);
+                    });
+                  }}
+                >
+                  {quote.warnings.map((w: string, i: number) => (
+                    <p className="note" key={i}>
+                      {w}
+                    </p>
+                  ))}
+                  {!!quote.warnings.length && (
+                    <label className="actions">
+                      <input type="checkbox" required />
+                      Customer accepts prepaid backorder and uncertain arrival
+                    </label>
+                  )}
+                  <small>Quote expires {stamp(quote.expiresAt)}</small>
+                  <label>
+                    Payment method
+                    <select
+                      value={method}
+                      onChange={(e) =>
+                        setMethod(e.target.value as "CASH" | "CARD" | "SPLIT")
+                      }
+                    >
+                      <option value="CASH">Cash</option>
+                      <option value="CARD">Card</option>
+                      <option value="SPLIT">Split cash and card</option>
+                    </select>
+                  </label>
+                  {method !== "CASH" && (
+                    <>
+                      <Amount label="Card amount" value={card} set={setCard} />
+                      <label>
+                        Card reference
+                        <input
+                          value={cardRef}
+                          onChange={(e) => setCardRef(e.target.value)}
+                          required
+                          maxLength={100}
+                        />
+                      </label>
+                    </>
+                  )}
+                  {method !== "CARD" && (
+                    <Amount label="Cash received" value={cash} set={tender} />
+                  )}
+                  {method !== "CARD" &&
+                    (() => {
+                      let paid = 0,
+                        valid = true;
+                      try {
+                        paid = paise(cash);
+                        if (method === "SPLIT") {
+                          const cardPaise = paise(card);
+                          valid = cardPaise > 0 && cardPaise < quote.totalPaise;
+                          paid += cardPaise;
+                        }
+                      } catch {
+                        return null;
+                      }
+                      return valid && paid > quote.totalPaise ? (
+                        <strong>
+                          Return {money(paid - quote.totalPaise)} change
+                        </strong>
+                      ) : null;
+                    })()}
+                  <label className="actions">
+                    <input type="checkbox" required />
+                    {method === "CASH"
+                      ? quote.warnings.length
+                        ? "I confirm cash received and available items set aside"
+                        : separate
+                          ? "I confirm cash received and items set aside"
+                          : "I confirm cash and handover"
+                      : quote.warnings.length
+                        ? "I confirm payment and available items set aside"
+                        : separate
+                          ? "I confirm payment and items set aside"
+                          : "I confirm payment and handover"}
+                  </label>
+                  <button>
+                    {quote.warnings.length
+                      ? "Collect and record backorder"
+                      : separate
+                        ? "Collect and reserve"
+                        : "Complete sale"}
+                  </button>
+                </form>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </fieldset>
+  );
+}
+function Queue({ u }: { u: User }) {
+  const [items, set] = useState<any[]>(),
+    [error, fail] = useState(""),
+    [result, done] = useState("");
+  const { run, busy, alert, lock } = useTask();
+  const seq = useRef(0);
+  const load = async () => {
+    const n = ++seq.current;
+    try {
+      const q = await call("queue", { id: loc(u) });
+      if (n === seq.current) {
+        set(q.items);
+        fail("");
+      }
+    } catch (e) {
+      fail(explain(e));
+    }
+  };
+  useEffect(() => {
+    load();
+    const t = setInterval(() => {
+      if (!lock.current) load();
+    }, 2000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <fieldset disabled={busy}>
+      <h2>Pickup queue</h2>
+      {alert}
+      {error && (
+        <p role="alert" className="error">
+          Last update failed. {error}
+        </p>
+      )}
+      {result && (
+        <p role="status" className="status">
+          {result}
+        </p>
+      )}
+      {!items
+        ? "Loading…"
+        : !items.length
+          ? "No outstanding orders"
+          : items.map((o) => {
+              function act(op: Operation, body: any = {}) {
+                run(async () => {
+                  done("");
+                  try {
+                    const x = await call(op, {
+                      id: o.id,
+                      body,
+                      version: o.version,
+                    });
+                    done(
+                      o.id +
+                        " · " +
+                        x.state +
+                        (op === "cash"
+                          ? " · Return " + money(x.changePaise)
+                          : ""),
+                    );
+                  } finally {
+                    await load();
+                  }
+                });
+              }
+              return (
+                <div key={o.id + o.version} className="box stack">
+                  <div className="row">
+                    <strong>{o.id}</strong>
+                    <span className="status">{o.state}</span>
+                  </div>
+                  <small>
+                    Placed {stamp(o.createdAt)}{" "}
+                    {o.expiresAt ? "· Deadline " + stamp(o.expiresAt) : ""}
+                  </small>
+                  <h3>
+                    {[o.classLabel, o.language2, o.language3]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </h3>
+                  {!!o.exclude?.length && (
+                    <p className="note">Omit {o.exclude.join(", ")}</p>
+                  )}
+                  <Lines items={o.items?.filter((i: any) => !i.released)} />
+                  {u.role === "REVIEWER" &&
+                    (o.state === "SUBMITTED" ? (
+                      <button onClick={() => act("claim")}>Claim</button>
+                    ) : (
+                      o.state === "IN_REVIEW" && (
+                        <div className="actions">
+                          <details>
+                            <summary>Propose changes</summary>
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                const f = new FormData(e.currentTarget);
+                                act("revise", {
+                                  remove: f.getAll("remove"),
+                                  reason: f.get("reason"),
+                                });
+                              }}
+                            >
+                              <p>
+                                Tick unavailable titles. Leave unchecked to
+                                refresh changed prices. The family must accept a
+                                new quote.
+                              </p>
+                              {o.items.map((i: any) => (
+                                <label key={i.skuId}>
+                                  <input
+                                    type="checkbox"
+                                    name="remove"
+                                    value={i.skuId}
+                                  />
+                                  Remove {i.title}
+                                </label>
+                              ))}
+                              <label>
+                                Reason visible to family
+                                <input required minLength={3} name="reason" />
+                              </label>
+                              <button>Send for consent</button>
+                            </form>
+                          </details>
+                          <button onClick={() => act("approve")}>
+                            Approve and hold
+                          </button>
+                          <button
+                            className="warn"
+                            onClick={() => {
+                              const reason = prompt("Reason for rejection");
+                              if (reason) act("reject", { reason });
+                            }}
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      )
+                    ))}
+                  {u.role === "CASHIER" &&
+                    o.state === "APPROVED" &&
+                    (o.cashDue ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          act("cash", {
+                            amountPaise: paise(
+                              new FormData(e.currentTarget).get(
+                                "paid",
+                              ) as string,
+                            ),
+                          });
+                        }}
+                      >
+                        <b>Due {money(o.totalPaise)}</b>
+                        <label>
+                          Cash received (₹)
+                          <input
+                            name="paid"
+                            type="number"
+                            min={o.totalPaise / 100}
+                            step=".01"
+                            required
+                          />
+                        </label>
+                        <button>Confirm cash</button>
+                      </form>
+                    ) : (
+                      <p>Waiting for customer to select cash.</p>
+                    ))}
+                  {u.role === "PACKER" &&
+                    ["FUNDED", "PART_RELEASED"].includes(o.state) &&
+                    (!o.packed ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          act("pack", {
+                            books: true,
+                            notebooks: true,
+                            stationery: true,
+                          });
+                        }}
+                      >
+                        {["Books", "Notebooks", "Stationery"].map((t) => (
+                          <label className="actions" key={t}>
+                            <input type="checkbox" required />
+                            {t} checked or absent
+                          </label>
+                        ))}
+                        <button>Confirm packing</button>
+                      </form>
+                    ) : (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const f = new FormData(e.currentTarget);
+                          act("handover", {
+                            proof: f.get("proof"),
+                            skuIds: f.getAll("sku"),
+                          });
+                        }}
+                      >
+                        <b>Select items being released now</b>
+                        {o.items
+                          .filter((i: any) => !i.released)
+                          .map((i: any) => (
+                            <label className="actions" key={i.skuId}>
+                              <input
+                                type="checkbox"
+                                name="sku"
+                                value={i.skuId}
+                              />
+                              {i.title}
+                            </label>
+                          ))}
+                        <label>
+                          Pickup code
+                          <input name="proof" autoComplete="off" required />
+                        </label>
+                        <button>Verify and release</button>
+                      </form>
+                    ))}
+                </div>
+              );
+            })}
+    </fieldset>
+  );
+}
+const lists: Record<string, Operation> = {
+  Finance: "report",
+  Restock: "restock",
+  Economics: "economics",
+  Approvals: "requests",
+  Audit: "audit",
+};
+const forms: Record<string, [Operation, string[]]> = {
+  Receive: ["receive", ["skuId", "quantity", "reference"]],
+  Seal: ["seal", ["recipeId", "bagId"]],
+  Return: ["refund", ["invoiceId", "skuId", "quantity", "reason"]],
+};
+function RecordFields({ row }: { row: any }) {
+  return (
+    <div>
+      {Object.entries(row).map(([k, v]) => (
+        <div className="row line" key={k}>
+          <small>{k.replace(/[A-Z]/g, " $&").replaceAll("_", " ")}</small>
+          <strong>
+            {v == null
+              ? "Unknown"
+              : k.endsWith("Paise") ||
+                  [
+                    "sales",
+                    "cost",
+                    "contribution",
+                    "commission",
+                    "expense",
+                    "amount",
+                    "shortage",
+                    "counted",
+                  ].includes(k)
+                ? money(Number(v))
+                : typeof v === "object"
+                  ? JSON.stringify(v)
+                  : String(v)}
+          </strong>
+        </div>
+      ))}
+    </div>
+  );
+}
+function Tools({ view, role }: { view: string; role: string }) {
+  const [data, set] = useState<any>(),
+    { run, busy, alert } = useTask();
+  async function load() {
+    set(await call(lists[view]));
+  }
+  useEffect(() => {
+    if (lists[view]) run(load);
+  }, []);
+  if (forms[view]) {
+    const [op, fields] = forms[view];
+    return (
+      <form
+        className="box"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          const body: any = Object.fromEntries(new FormData(form));
+          if (body.quantity) body.quantity = +body.quantity;
+          run(async () => {
+            set(null);
+            set(await call(op, { body }));
+            form.reset();
+          });
+        }}
+      >
+        <h2>{view}</h2>
+        {fields.map((f) => (
+          <label key={f}>
+            {f.replace(/[A-Z]/g, " $&")}
+            <input name={f} type={f==="quantity"?"number":"text"} min={1} required/>
+          </label>
+        ))}
+        {alert}
+        {op==="refund"&&<p>Use the original invoice and the current drawer at the same location. Keep returned books in inspection. Wait for approval before paying. The request expires in 15 minutes.</p>}
+        <button disabled={busy}>
+          {op === "refund"
+            ? "Request approval"
+            : "Confirm " + view.toLowerCase()}
+        </button>
+        {data && (
+          <div role="status">
+            <b>Recorded</b>
+            <RecordFields row={data} />
+          </div>
+        )}
+      </form>
+    );
+  }
+  const { items, nextCursor, requestId, serverTime, ...summary } = data || {};
+  return (
+    <fieldset disabled={busy}>
+      <div className="row">
+        <h2>{view}</h2>
+        <button className="soft" onClick={() => run(load)}>
+          Refresh
+        </button>
+        {view === "Finance" && (
+          <a className="button" href="/api/v1/reports/shift-control.xlsx">
+            Download Excel
+          </a>
+        )}
+      </div>
+      {alert}
+      {data && !!Object.keys(summary).length && (
+        <div className="box">
+          <RecordFields row={summary} />
+        </div>
+      )}
+      {view === "Restock" && (
+        <><p className="note">Drafts only · No orders placed</p>{["ADMIN","MANAGER"].includes(role)&&<Forecast/>}</>
+      )}
+      {items?.length === 0
+        ? "No records"
+        : items?.map((r: any, i: number) => (
+            <div key={r.id??i} className="box stack">
+              <RecordFields row={r} />
+              {view==="Restock"&&["ADMIN","MANAGER"].includes(role)&&<Planning id={r.id} admin={role==="ADMIN"} reload={load}/>}
+              {view === "Approvals" && (
+                <button
+                  onClick={() =>
+                    run(async () => {
+                      if (confirm("Confirm this exact revision?")) {
+                        await call(
+                          "authorize",
+                          { id: r.id, version: r.version },
+                        );
+                        await load();
+                      }
+                    })
+                  }
+                >
+                  Approve return
+                </button>
+              )}
+            </div>
+          ))}
+    </fieldset>
+  );
+}
+
+function Trade({ user }: { user: string }) {
+  const [data, set] = useState<any>(),
+    { run, alert, busy } = useTask();
+  const load = async () => set(await call("tradeList"));
+  useEffect(() => {
+    run(load);
+  }, []);
+  const confirmPosting = (
+    op: "tradeConfirm" | "verifyCollection",
+    id: string,
+    version: number,
+  ) =>
+    run(async () => {
+      if (
+        confirm(
+          "Have you independently verified the evidence and amount? This posts to the ledger.",
+        )
+      ) {
+        await call(op, { id, version });
+        await load();
+      }
+    });
+  return (
+    <fieldset className="stack" disabled={busy}>
+      <div className="row">
+        <h2>Trade and custody</h2>
+        <button onClick={() => run(load)}>Refresh</button>
+      </div>
+      {alert}
+      <details className="box">
+        <summary>Record delivered order</summary>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const f = e.currentTarget;
+            run(async () => {
+              const body: any = Object.fromEntries(new FormData(f));
+              for (const k of ["unitPaise", "costPaise"])
+                body[k] = paise(body[k]);
+              body.quantity = Number(body.quantity);
+              await call("tradeDraft", { body });
+              f.reset();
+              await load();
+            });
+          }}
+        >
+          <p>
+            Single title · Independent approval required. Direct publisher
+            supply never enters shop stock.
+          </p>
+          <label>
+            Channel
+            <select name="channel">
+              <option>ROUTED</option>
+              <option>SCHOOL</option>
+              <option>WHOLESALE</option>
+            </select>
+          </label>
+          {Object.entries({
+            debtor: "Debtor ID",
+            reference: "Invoice reference",
+            skuId: "SKU",
+            quantity: "Units",
+            unitPaise: "Sale per unit (₹)",
+            costPaise: "Cost per unit (₹)",
+            proof: "Delivery evidence ID",
+            authority: "Collection authority ID or NONE",
+            dueDate: "Due date",
+          }).map(([k, title]) => (
+            <label key={k}>
+              {title}
+              <input
+                required
+                type={k === "dueDate" ? "date" : "text"}
+                name={k}
+              />
+            </label>
+          ))}
+          <button>Submit for review</button>
+        </form>
+      </details>
+      {data?.pending.map((c: any) => (
+        <div className="box" key={c.id}>
+          <h3>
+            {c.kind} · {money(Number(c.amount))}
+          </h3>
+          <RecordFields row={c} />
+          {c.creator !== user && (
+            <button onClick={() => confirmPosting("verifyCollection", c.id, 1)}>
+              Verify settlement
+            </button>
+          )}
+        </div>
+      ))}
+      {data?.items.length === 0 && <p>No trade documents.</p>}
+      {data?.items.map((x: any) => (
+        <div className="box stack" key={x.id}>
+          <h3>
+            {x.debtor} · {x.reference}
+          </h3>
+          <p>
+            {x.channel} · {x.quantity} × {x.sku} · Delivery {x.proof} ·
+            Authority {x.authority}
+          </p>
+          <p>
+            Invoice {money(Number(x.invoice))} · Cost {money(Number(x.cost))} ·
+            Due {String(x.due_date).slice(0, 10)}
+          </p>
+          {!x.confirmed_by ? (
+            x.created_by === user ? (
+              <p>Awaiting independent approval</p>
+            ) : (
+              <button
+                onClick={() => confirmPosting("tradeConfirm", x.id, x.version)}
+              >
+                Approve delivery and post
+              </button>
+            )
+          ) : (
+            <>
+              <p>
+                Outstanding {money(Number(x.outstanding))} · Custody{" "}
+                {money(Number(x.custody))} · Remitted{" "}
+                {money(Number(x.remitted))}
+              </p>
+              <details>
+                <summary>Report settlement</summary>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const form = e.currentTarget;
+                    run(async () => {
+                      const body: any = Object.fromEntries(new FormData(form));
+                      body.amountPaise = paise(body.amountPaise);
+                      await call("collection", {
+                        id: x.id,
+                        version: x.version,
+                        body,
+                      });
+                      form.reset();
+                      await load();
+                    });
+                  }}
+                >
+                  <label>
+                    Action
+                    <select name="kind">
+                      <option value="BANK">Bank receipt</option>
+                      {x.channel === "ROUTED" && x.authority !== "NONE" && (
+                        <>
+                          <option value="COLLECT">Agent collection</option>
+                          <option value="REMIT">Agent remittance</option>
+                        </>
+                      )}
+                    </select>
+                  </label>
+                  <label>
+                    Amount (₹)
+                    <input required name="amountPaise" />
+                  </label>
+                  <label>
+                    Reference
+                    <input required name="reference" />
+                  </label>
+                  <label>
+                    Evidence ID
+                    <input required name="proof" />
+                  </label>
+                  <button>Request verification</button>
+                </form>
+              </details>
+            </>
+          )}
+        </div>
+      ))}
+    </fieldset>
+  );
+}

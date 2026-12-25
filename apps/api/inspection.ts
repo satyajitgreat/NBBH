@@ -1,0 +1,77 @@
+import {type DB,check,uuid} from "./core.js";
+export const inspectionOps=new Set(["inspectionCases","isolateStock","decideInspection","dispatchReturn","receiveRejected","verifyCredit"]);
+export async function inspection(db:DB,op:string,a:any,b:any,id:string,v:number,adjustment?:string){
+  const {one,all,move,post}=db,admin=a.role==="ADMIN";
+  const projection=`id,reference,loc,sku "skuId",quantity,origin,reported_by "reportedBy",reason,
+    state,version,reviewer,outcome,purchase_reference "purchaseReference",publisher,
+    dispatch_reference "dispatchReference",rejected,returned,disposed,outstanding,parcels,rejection_reference "rejectionReference",return_receipt "returnReceipt",created`+(admin?`,certificates,credited,history,decision,credit_reference "creditReference",
+    verified_by "verifiedBy",(cost*quantity)::float8 "valuePaise"`:"");
+  if(op==="inspectionCases")return {items:await all(`select ${projection} from inspection_status
+    where $1 or loc=$2 order by (state in ('INSPECTION','DISPATCHED','RETURN_APPROVED','RETURN_DUE')) desc,created desc limit 200`,admin,a.loc)};
+  const ref=b.reference?.toUpperCase();
+  if(op==="isolateStock"){
+    id=uuid();
+    const product=await one("select cost from products where sku=$1 for share",b.skuId);
+    check(product&&Number(product.cost)>0&&Number.isSafeInteger(Number(product.cost)*b.quantity),"COST_REQUIRED",422);
+    await all(`insert into inspection_cases(id,reference,loc,sku,quantity,cost,origin,reported_by,reason)
+      values($1,$2,$3,$4,$5,$6,$7,$8,$9)`,id,ref,a.loc,b.skuId,b.quantity,product.cost,b.origin,a.uid,b.reason);
+    await move(b.origin==="LOOSE"?a.loc:a.loc+"#inspection",b.skuId,-b.quantity,0,"ISOLATE:"+id);
+    await move("inspection:"+id,b.skuId,b.quantity,0,"ISOLATE:"+id);
+  }else{
+    check(await one("select id from inspection_cases where id=$1 and ($2 or loc=$3) for update",id,admin,a.loc),"FORBIDDEN",403);
+    const c=await one("select * from inspection_status where id=$1",id);
+    check(c.version===v,"STALE_VERSION",412);
+    const value=c.quantity*Number(c.cost),bin="inspection:"+id,transit="publisher:"+id;
+    if(op==="decideInspection"){
+      check(c.state==="INSPECTION","REVIEW_REQUIRED");
+      check(c.reported_by!==a.uid,"INDEPENDENT_REVIEW",403);
+      let purchase=null;
+      if(b.outcome==="RETURN"){
+        const p=await one(`select p.* from procurement h join procurement p on coalesce(p.parent_id,p.id)=h.id
+          where h.reference=$1 and h.parent_id is null and p.sku=$2 and p.destination=$3 and p.matched_at is not null
+          for update of p`,b.purchaseReference?.toUpperCase(),c.sku,c.loc);
+        check(p&&p.valuation_cost===c.cost,"MATCHED_PURCHASE_REQUIRED");
+        await one("select id from publishers where id=$1 for update",p.publisher);
+        const used=await one("select coalesce(sum(quantity-returned),0)::int n from inspection_status where purchase_line=$1",p.id);
+        check(used.n+c.quantity<=p.received,"EXCESS_RETURN");
+        purchase=p.id;
+      }else{
+        await move(bin,c.sku,-c.quantity,0,"DECISION:"+id);
+        if(b.outcome==="RESTOCK")await move(c.loc,c.sku,c.quantity,0,"DECISION:"+id);
+        else await post(c.loc,"DECISION:"+id,"Damage","Inventory",value);
+      }
+      await all("insert into inspection_decisions(case_id,reviewer,outcome,purchase_line,reason) values($1,$2,$3,$4,$5)",id,a.uid,b.outcome,purchase,b.reason);
+    }else if(op==="receiveRejected"){
+      check(c.state==="RETURN_DUE","RETURN_NOT_DUE");
+      check(b.quantity<=c.outstanding,"CHECK_RETURN_QUANTITY",422);
+      await one("select id from publishers where id=$1 for update",c.publisher);
+      const next=uuid();
+      await all(`insert into inspection_cases(id,reference,loc,sku,quantity,cost,origin,reported_by,reason)
+        values($1,$2,$3,$4,$5,$6,'PUBLISHER_RETURN',$7,$8)`,next,ref,c.loc,c.sku,b.quantity,c.cost,a.uid,b.reason);
+      await all("insert into rejection_receipts(case_id,inspection) values($1,$2)",id,next);
+      await move(transit,c.sku,-b.quantity,0,"REJECTED:"+next);
+      await move("inspection:"+next,c.sku,b.quantity,0,"REJECTED:"+next);
+    }else if(op==="dispatchReturn"){
+      check(c.state==="RETURN_APPROVED","RETURN_NOT_APPROVED");
+      await all("insert into publisher_dispatches(case_id,reference,sender) values($1,$2,$3)",id,ref,a.uid);
+      await move(bin,c.sku,-c.quantity,0,"SEND:"+id);
+      await move(transit,c.sku,c.quantity,0,"SEND:"+id);
+    }else{
+      check(c.state==="DISPATCHED","DISPATCH_REQUIRED");
+      check(c.reviewer!==a.uid&&c.sender!==a.uid&&c.reported_by!==a.uid,"INDEPENDENT_REVIEW",403);
+      await one("select id from publishers where id=$1 for update",c.publisher);
+      const units=b.quantity??(c.quantity-c.credited);
+      check(units<=c.quantity-c.credited,"EXCESS_CREDIT");
+      const amount=units*Number(c.cost),seq=c.version-2;
+      check(adjustment||amount===b.creditPaise,"CREDIT_MISMATCH");
+      const source="CREDIT:"+id+(seq===1?"":":"+seq);
+      await all("insert into publisher_credits(case_id,publisher,reference,amount,verified_by,reason,units,seq,adjustment) values($1,$2,$3,$4,$5,$6,$7,$8,$9)",id,c.publisher,ref,b.creditPaise,a.uid,b.reason,units,seq,adjustment);
+      await move(transit,c.sku,-units,0,source);
+      await post(c.loc,source,"Payable","Inventory",amount);
+      const difference=b.creditPaise-amount;
+      if(difference)await post(c.loc,source,difference>0?"Payable":"ReturnVariance",
+        difference>0?"ReturnVariance":"Payable",Math.abs(difference));
+    }
+  }
+  return one(`select ${projection} from inspection_status where id=$1`,id);
+}

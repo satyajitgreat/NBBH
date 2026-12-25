@@ -1,0 +1,12 @@
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!apps/api
+!apps/worker
+!packages
+!database
+!scripts
+!tests/load.mjs
+**/.env*
+**/node_modules

@@ -1,0 +1,9 @@
+{
+  "BudgetName": "NBBH-Mumbai-Monthly",
+  "BudgetType": "COST",
+  "TimeUnit": "MONTHLY",
+  "BudgetLimit": {
+    "Amount": "88",
+    "Unit": "USD"
+  }
+}

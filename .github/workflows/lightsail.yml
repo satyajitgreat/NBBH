@@ -1,0 +1,34 @@
+name: Lightsail staging
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [plan, deploy, health, rollback]
+        required: true
+      release:
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: lightsail-staging
+  cancel-in-progress: false
+jobs:
+  staging:
+    if: github.ref == 'refs/heads/main'
+    environment: lightsail-staging
+    runs-on: [self-hosted, linux, nbbh-staging-control]
+    timeout-minutes: 20
+    steps:
+      - name: Run reviewed host-side release tool via pinned SSH host
+        env:
+          ACTION: ${{ inputs.action }}
+          RELEASE: ${{ inputs.release }}
+          APPROVAL: ${{ vars.APPROVED_MANIFEST_SHA256 }}
+        run: |
+          set -euo pipefail
+          [[ "$ACTION" =~ ^(plan|deploy|health|rollback)$ ]]
+          [[ "$RELEASE" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,80}$ ]]
+          if [[ "$ACTION" == plan ]]; then APPROVAL=plan; else [[ "$APPROVAL" =~ ^[0-9a-f]{64}$ ]]; fi
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes nbbh-staging "cd /opt/nbbh && NBBH_APPROVED_MANIFEST=$APPROVAL node scripts/lightsail.mjs $ACTION staging $RELEASE"

@@ -1,0 +1,64 @@
+e74e7da1636628ddf6dbf306e9b22a6ac666a86d5d6d095588febcc6667829ad
+▲ Next.js 16.5.3 (webpack)
+✓ Running next.config.mjs took 33ms
+- Experiments (use with caution):
+  · cpus: 2
+  ✓ externalDir
+
+  Running TypeScript ...
+  Finished TypeScript in 3.0s ...
+  Creating an optimized production build ...
+✓ Compiled successfully in 3.1s
+  Collecting page data using 2 workers ...
+  Generating static pages using 2 workers (0/3) ...
+✓ Generating static pages using 2 workers (3/3) in 64ms
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (pages)
+┌ ○ /
+├   /_app
+└ ○ /404
+
+○  (Static)  prerendered as static content
+
+▲ Next.js 16.5.3 (webpack)
+✓ Running next.config.mjs took 32ms
+- Experiments (use with caution):
+  · cpus: 2
+  ✓ externalDir
+
+  Running TypeScript ...
+  Finished TypeScript in 2.3s ...
+  Creating an optimized production build ...
+✓ Compiled successfully in 3.3s
+  Collecting page data using 2 workers ...
+  Generating static pages using 2 workers (0/3) ...
+✓ Generating static pages using 2 workers (3/3) in 51ms
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (pages)
+┌ ○ /
+├   /_app
+└ ○ /404
+
+○  (Static)  prerendered as static content
+
+Starting Metro Bundler
+| (node:369) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+| (node:370) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+Android Bundled 2817ms index.js (589 modules)
+
+› android bundles (1):
+_expo/static/js/android/index-5c07d1303732f9c4af9644d65be90a17.hbc (1.81 MB)
+
+› Files (1):
+metadata.json (150 B)
+
+Exported: dist
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+Local bundles created. Docker Engine missing. Image build and promotion blocked.

@@ -1,0 +1,64 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { target } from "../database/target.mjs";
+
+const e = {
+  APP_ENV: "staging", NODE_ENV: "production", DB_ROLE: "app",
+  DB_HOST: "example.ap-south-1.rds.amazonaws.com",
+  STAFF_HOST: "staff.example.org", GUEST_HOST: "guest.example.org",
+};
+const read = p => p.endsWith("ca") ? "-----BEGIN CERTIFICATE-----" : "q".repeat(32);
+test("hosted database requires TLS and scoped role", () => {
+  const { config } = target(e, read);
+  assert.equal(config.ssl.rejectUnauthorized,true);
+  assert.equal(config.database,"nbbh_staging");
+  assert.equal(config.user,"nbbh_staging_app");
+  assert.throws(() => target(e, () => ""));
+});
+for (const [key,value] of Object.entries({
+  DB_HOST:"localhost", DB_ROLE:"master", APP_ENV:"pilot", NODE_ENV:"development",
+  STAFF_HOST:e.GUEST_HOST, GUEST_HOST:"*.example.org", NBBH_DRILL:"disposable",
+  NODE_TLS_REJECT_UNAUTHORIZED:"0", DATABASE_URL:"postgres://postgres/nbbh_local", COMPOSE_LOCAL:"yes",
+})) test("reject unsafe " + key, () => assert.throws(() => target({...e,[key]:value}, read)));
+test("local target stays isolated", () => {
+  const local = DATABASE_URL => target({APP_ENV:"local",DATABASE_URL});
+  assert(!local("postgres://postgres/nbbh_local").hosted);
+  for (const suffix of ["postgres/nbbh_production","remote/nbbh_local","postgres/nbbh_local?host=remote"])
+    assert.throws(() => local("postgres://"+suffix));
+});
+test("staging mirrors production limits and routing", () => {
+  const file = s => readFileSync("compose."+s+".yml","utf8");
+  assert.equal(file("production").replaceAll("production","staging"),file("staging"));
+});
+
+import { assistant } from "./ollama.mjs";
+test("AI stays disabled by default and rejects unauthorised roles", async () => {
+  const a = assistant(null);
+  assert.equal((await a.suggest("CASHIER","pickup")).intent,null);
+  await assert.rejects(a.suggest("GUEST","stock"));
+});
+test("model cannot escalate a cashier", async () => {
+  const a = assistant("local",async () => new Response(JSON.stringify({response:JSON.stringify("reports")})));
+  assert.equal((await a.suggest("CASHIER","reports")).intent,null);
+  assert.equal((await a.suggest("ADMIN","reports")).intent,"reports");
+});
+test("AI outage opens circuit and retries after a minute", async () => {
+  let calls=0, clock=10;
+  const a=assistant("local",async()=>{calls++;throw Error()},()=>clock);
+  for(let i=0;i<4;i++) await a.suggest("ADMIN","stock");
+  assert.equal(calls,3);
+  assert(a.health().open);
+  clock+=60001;
+  await a.suggest("ADMIN","stock");
+  assert.equal(calls,4);
+});
+test("AI accepts one pending request", async () => {
+  let finish;
+  const a=assistant("local",()=>new Promise(resolve=>{finish=resolve}));
+  const first=a.suggest("ADMIN","stock");
+  assert.equal((await a.suggest("ADMIN","stock")).intent,null);
+  finish({ok:false});
+  await first;
+  assert(!a.health().busy);
+});

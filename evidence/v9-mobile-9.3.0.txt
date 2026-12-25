@@ -1,0 +1,14 @@
+Starting Metro Bundler
+Android ./index.js ▓░░░░░░░░░░░░░░░  9.0% (13/51)
+Android ./index.js ▓▓▓▓░░░░░░░░░░░░ 26.0% (134/263)
+Android ./index.js ▓▓▓▓▓▓▓▓▓▓▓░░░░░ 70.5% (377/449)
+Android ./index.js ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░ 97.0% (553/573)
+Android Bundled 16560ms index.js (591 modules)
+
+› android bundles (1):
+_expo/static/js/android/index-a231fef86d0b694d433a4d487d9e3841.hbc (1.85 MB)
+
+› Files (1):
+metadata.json (150 B)
+
+Exported: dist

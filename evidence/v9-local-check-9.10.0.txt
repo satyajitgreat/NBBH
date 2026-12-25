@@ -1,0 +1,16 @@
+Contract 9.10.0 continuation checks · 25 December 2026
+Host: Windows Git Bash with Docker Linux container nbbh-v9-check:local. Node 24.24.0.
+
+PASS  node scripts/generate.mjs --check
+      e01bc57f14af14d3c02cc38562e1fd6905764727a84b805e989dd447099aa1f6
+PASS  tsc --noEmit
+PASS  APP_ENV=test node --test scripts/release.test.mjs tests/unit.mjs
+      34 tests, 34 pass, 0 fail
+
+Focused counter checks: evidence/v9-counter-9.10.0.txt
+Linux regression and restore: evidence/v9-regression-9.10.0.txt
+Local HTTPS: evidence/v9-https-9.10.0.txt
+Android preview export: evidence/v9-preview-9.10.0.txt
+Linux SQLCipher restart: evidence/v9-cipher-9.10.0.txt
+
+Local checks used synthetic data and disposable containers. Hosted gates, physical Android devices, real card terminals, bank settlement and production use remain unverified. Production stays on HOLD.

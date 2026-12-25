@@ -1,0 +1,18 @@
+# Isolated staging rehearsal only. Supply a locally approved Caddy image.
+ARG TEST_BASE=dependencies
+ARG CADDY_IMAGE=caddy:2-alpine
+FROM ${CADDY_IMAGE} AS edge
+FROM node:24.24.0-bookworm-slim AS dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends curl openssl
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit
+FROM ${TEST_BASE}
+USER root
+WORKDIR /app
+COPY --from=edge /usr/bin/caddy /usr/local/bin/caddy
+COPY --chown=node:node . .
+RUN chown node:node /app
+USER node
+ENV APP_ENV=test TEST_EDGE=yes
+CMD ["bash","scripts/hosted-auth-test.sh"]

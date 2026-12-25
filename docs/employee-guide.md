@@ -1,0 +1,125 @@
+# Employee guide for the isolated rehearsal
+
+## Finding a title
+
+Scan the barcode or enter the exact SKU or ISBN. A title or local name can also be used. If the counter labels a result as similar, check its SKU and edition against the physical book before selecting it. A suggestion does not add an item to the bill. Ask for help if the edition is unclear. Use the current quote to check price and availability.
+
+Use only fictional transactions and local accounts assigned by the operator. The test system has no production authorization. Treat all screens and receipts as confidential. Use your own ID. Never copy test credentials into screenshots, tickets or printed guides.
+
+## Catalogue review and search
+
+Use **Import old records** for a new batch. Paste the header `skuId,title,pricePaise,publisher` followed by up to 5,000 new titles. Prices are integer paise. Each edit needs a reason. Compare the latest source before reapplying a conflicting draft. A different administrator who made no edits can publish it under **Imports**. Record physical receipts separately.
+
+Administrators can link a local name or ISBN to a product under **Search names**. Check the location, title and SKU before adding the name. Retire an incorrect link and record why. At checkout, verify the title and price before adding a result.
+
+## Held carts and shared desks
+
+Use **Hold cart** before switching customers. Held carts belong to the current drawer and device. They do not reserve stock. Resume from an empty cart, confirm bag exclusions and quantities, then review the fresh quote. Recheck availability and price before collecting any money. Cancel abandoned drafts before closing. If the screen says **Verify checkout**, recover that receipt before doing anything else.
+
+Sign out before handing over a workstation. Close spreadsheets and remove confidential downloads according to the shop's document handling procedure. The browser cannot remove files saved outside the ERP.
+
+## Open the counter
+
+1. Count cash independently. Match your physical stock, unopened bag IDs, location, internet connection and staff coverage with the dispatch sheet. Record any difference before opening.
+2. Open the staff site at http://127.0.0.1:4101. Sign in and confirm the assigned location. Cashiers enter the opening float in rupees. No active shift means no sale.
+3. Search by title, SKU or barcode. Use manual entry or a keyboard scanner. The browser does not use the camera. For a synthetic shop example use BK1. Add the item and check quantity and availability. Adjust or remove before review.
+4. For sealed school stock, a packing operator uses Seal with a recipe such as A-5-Hindi and a new bag ID. Verify every physical item. At the same location the cashier can add each child's bag by ID. Uncheck declined titles and put them in a separate counted loose bin. Never promise later delivery for a declined line.
+5. Select Review sale. Compare the server total against the items. Enter actual cash tendered, count change, confirm handover and complete once. Check invoice, receipt and change. Open Receipt PDF before starting the next transaction. Browser downloads may remain on shared phones. Use controlled storage and remove the authorized local copy after use.
+
+If the network drops, stop. Never charge twice. Reconnect with the same user, browser and device. Use Recover receipt to query or replay the original request. For a continuing conflict preserve the device and escalate with shift, time and reference. Never clear browser storage or reinstall the phone app. Do not accept a screenshot as payment. UPI is disabled. Browser sales require connectivity. Use the following disconnected procedure only on an enrolled test phone.
+
+## School pickup
+
+- Open http://127.0.0.1:4102/?event=A as the synthetic family. Choose the correct class and language options. Review items, remove optional components and request a quote. Match the quoted class, exclusions and total before accepting. Save the reference and private restore secret separately. Recovery rotates the secret. Never give it to staff.
+- The reviewer claims the order, checks any omissions and approves the exact list before the deadline. Reject with a reason if needed. On conflict refresh and check who holds the order.
+- The customer selects cash after approval. The assigned school cashier uses Orders, matches the full reference, takes cash, records tender and returns change. The customer verifies cash receipt independently. Cash due means unpaid.
+- The packer checks each category and confirms packing. Ask for a newly generated pickup code only when the family is present. Select exactly what is being handed over. Verify and release once. A partial release needs another code for the remainder. On uncertain status stop and check the customer's tracker before trying again. Hold lost-proof cases for independent review.
+- Clear the family session after saving records. Close all windows on shared devices. Outstanding pickups must remain in separately identified custody.
+
+## Other duties
+
+For approved orders use **Stock control → Purchase orders**. Record the actual units against one delivery reference, leaving missing lines blank. Use **Receive** only for a separate authorised intake with no open purchase. Check Restock for draft suggestions. Nothing is ordered automatically.
+
+Follow the [purchasing and inventory procedure](ops/purchasing-and-counts.md) for purchase rate amendments, invoice reversals, negotiated credits, partial returns, certified disposal and reinspection, fresh counts, adjustments, damaged stock, publisher returns and supplier advances. Supplier ledger entries record completed transactions and never transfer money.
+
+Import old records accepts pasted catalogue CSV only. Use the exact header `skuId,title,pricePaise,publisher` with an existing publisher. Stage and retain the returned reference. Another authorized administrator reviews and publishes eligible titles. Do not upload photos, financial documents or private originals.
+
+For a shop return, match the original invoice ID, SKU and quantity. Inspect and segregate the item, record a reason in Return and request independent review at the original location. The original cashier may use a later open shift with enough cash. Keep the drawer open until approval or the 15-minute request expiry. Do not pay before authorized approval. Coordinate cash reimbursement with the approving administrator and preserve evidence.
+
+## Printable close sheet
+
+Date ______ Location ______ Shift ______ Operator ______ Reviewer ______
+
+- [ ] Preserve unsent commands, unresolved pickups, disputes and counted exclusions.
+- [ ] Count sealed bags by ID, loose units by SKU and inspection stock separately.
+- [ ] Count actual drawer cash without viewing expected totals. Record denominations on a separate sheet and enter the total in Close shift.
+- [ ] Independent reviewer compares the first count to receipts, float and returns. Record every variance and transfer of custody. Do not adjust stock or deduct wages automatically.
+- [ ] Close all downloads, sign out and report unresolved differences before reopening.
+
+Variance and follow-up ______ Receiver ______ Signatures ______
+
+## Stock control and changes to school orders
+
+1. Under Stock control, use Dispatch loose stock. Enter the source document reference, SKU, units, destination and expected arrival. Keep the dispatch ID for the receiver.
+2. At the destination, sign in separately. Check the dispatch and physically count units. Enter a fresh receipt reference and the actual quantity. Select Confirm physical receipt. Leave missing units in transit and report the difference. Refresh after a connection loss before trying again.
+3. For Blind stock count, start the SKU, count loose copies and submit once. If stock moved during the count, start again. Ask another authorised person to recount differences. Keep both records.
+4. For a school order change, claim the request, explain the proposed removal or price refresh, then return it to the family. The family compares the new items and total and submits again. Claim the new version and verify the amount before approving. Editing an approved unpaid request releases the existing hold. Recheck availability.
+
+## Prepare booklists and packing labels
+
+Use **Booklists** for manual editing, spreadsheet intake and independent edition review. Use **Packing bench** for shared-stock checks, bulk sealing, printing, lookup, sealed dispatch and receipt, and repacking. Follow the [booklist procedure](ops/booklists-and-packing.md) before replacing an active version, printing labels or conducting a blind seal count. Use **Physical seal counts** in Stock control for two independent observations. Count loose items separately. A camera scan fills the code field. Check the entry before submitting. Manual entry remains available.
+
+After packing, a manager or administrator records an **Independent sample opening** in Stock control. Count every line, confirm the intact seal and enter a new seal ID. The batch stays blocked until the check passes. Before sending a sealed bag, the warehouse requests a dispatch opening for the destination. The reviewer records it the same way. At dispatch and arrival, enter the ID printed on the new physical seal separately from the bag ID. Stop if either ID differs. Follow [booklists and packing](ops/booklists-and-packing.md).
+
+## Check a full-set price
+
+On the web checkout screen add a sealed bag and select Review sale. The amount before review excludes any set discount. A qualifying complete set shows the savings and the new total. Untick a book and review again. The set discount then expires for that bag. Read out the revised price and net difference. If the family changes its mind, tick the book and review again.
+
+For example, a ₹2,250 set with 5% off costs ₹2,137.50. Removing a ₹280 book makes the remaining books cost ₹1,970. The family saves ₹167.50. After successful payment, move the excluded copy into loose stock. Use the receipt to check the net item amounts. If a rate changed during checkout, review the cart again before taking payment.
+
+## Take payment at the counter
+
+On the payment step choose Payment method: Cash, Card or Split cash and card. Cash keeps the Cash received flow and shows Return change before you confirm. Card needs Card amount equal to the total and a Card reference from the slip. Split needs Card amount below the total, Card reference and Cash received. The receipt shows each tender line and the card reference.
+
+An administrator can set a counter discount for loose items. When it applies, Review sale and the receipt show a Counter discount note with the saved amount. If the active rule changes before payment, review the sale again. Sealed bag lines keep their own set discount. Refunds are still paid in cash from the drawer, even when the original sale used a card.
+
+## Paid counter pickup
+
+Use this option for an in-stock sale when another employee will give out the goods. Use Orders for school guest requests.
+
+1. At Checkout, add loose products or sealed bags. Exclude unwanted items. Under Handover method choose Reserve for another employee. Review the total and set aside every included item.
+2. Take payment once (cash, card or split), confirm it and select Collect and reserve. Give the customer the displayed pickup code privately along with the receipt. The code appears on the checkout screen. It is omitted from the PDF. Clear the receipt with Next sale.
+3. If the connection drops, use Recover receipt. Check the original invoice before proceeding. If the code is missing or lost, the original cashier can open Paid pickups, match the customer’s original receipt, enter the reason and replace the code. Give the new code to the customer. The old one stops working.
+4. At the same location, a packer or warehouse employee opens Hand over. Enter the code or use a keyboard scanner. Choose Check pickup. Match the invoice, bag IDs, titles and quantities. No payment is due.
+5. For loose items, enter the quantities actually being collected. Enter zero to leave an item reserved. Leave a bag checked only when the customer will take all its included items. If an item is physically missing, stop and report the discrepancy. Older invoices marked Full pickup only must be collected together.
+6. Compare the selected books with the customer’s request, tick the confirmation and choose Confirm handover. Give out only the quantities on the successful release screen. If stock remains, give the new code privately to the customer. Keep the remaining copies reserved. Never collect cash again for this invoice.
+7. If the result is unclear, check the code again. Already collected this part and Already handed over show a completed release. For the remaining items use the new code. If that code was lost, the original cashier must check the receipt and replace the current code under Paid pickups. Never repeat an issue. If the customer disputes the result, preserve the receipt and ask an administrator to check the issue record. Clear the screen before serving the next customer.
+
+For a synthetic rehearsal use school and packer at A in separate browser profiles. A single browser profile shares sign-in cookies between tabs. At shop use cashier and warehouse. Keep passwords and pickup codes private.
+
+### Taking payment for books that have not arrived
+
+1. Check the location and title. Choose Backorder for an unavailable loose title or select Allow prepaid backorder if the required quantity exceeds free stock. Sealed bags are excluded.
+2. Use Reserve for another employee. Review the amount and explain how many copies are ready and how many must wait. Give no guaranteed date. If the customer declines, remove the waiting copies and review the updated order before collecting payment.
+3. With the customer’s agreement, tick the acceptance box, confirm cash received and choose Collect and record backorder once. Give the customer the receipt and private pickup code.
+4. Check Paid pickups when stock arrives. Warehouse staff must record the actual delivery at the correct location. The system assigns available copies to the oldest paid invoices first. Set those books aside by invoice.
+5. At Hand over, check the current code. If all copies are waiting, keep the code and issue nothing. If some are ready, follow the partial release procedure above. Give the customer a new code after a partial release. Never take a second payment. Refer cancellations and disputes to a supervisor.
+
+### When a paid pickup becomes due
+
+Refresh Paid pickups and check the review time. Refer DUE or ESCALATED invoices to an administrator. Continue to verify the current code and issue only ready items. A review date never cancels an order, ends a reservation or authorises another payment.
+
+## Cash refund for a paid pickup
+
+1. The original cashier opens Paid pickups in an open shift at the original location, including a later shift with sufficient cash. Check the receipt, handovers, remaining amount and goods. Request refund review with a factual reason. The order stays reserved and handover pauses.
+2. An independent ADMIN checks the request in Pickup review. If declined, refresh and resume the usual handover checks. If approved, verify the same invoice and amount before opening any remaining bags.
+3. Count unissued copies and move contents of cancelled bags to the loose bin. Retire those bag IDs. Confirm the count in Paid pickups and submit the cancellation once. Return only the displayed amount, once, and record physical cash custody. Delivered items follow the separate returns procedure.
+4. If the response is lost, do not pay again. Check the original receipt and ask an ADMIN to compare the cancellation entry and drawer. Escalate unresolved cases before closing. A different cashier or a closed shift cannot complete this flow.
+
+## Enrolled phone rehearsal
+
+To prepare for a restart, enable biometric restart on the assigned phone after reserving stock. If the app closes, enter your staff ID and select Resume offline with biometrics. Sign out disables restart. Sign in online to sync. See [restart and lost-phone instructions](ops/recovery-and-access.md).
+
+While connected, use Add loose product for each SKU and quantity. Use Add sealed bag for each bag ID. Reserve up to 100 copies in total and at most ten bags. Separate the allocated stock physically. Check every line before leaving the network. During a disconnection use only this allocation for immediate cash handover. Enter quantities by line and leave other lines blank. Check the total and set savings before taking cash. A partial sale opens the bag and loses its full-set discount. Keep unused copies separate by original bag ID for later sales or return. Never hand the same seal to another counter. Check the provisional receipt and change before the next sale. Stop when the two-hour lease expires, the clock changes or the device reports a mismatch.
+
+Reconnect under the same identity and sync remaining receipts in order. Use Show last 20 synced offline receipts to match local numbers to invoices on this phone. Verify each intact seal ID once. Count loose copies and opened bag leftovers by line, including zero if all copies sold. Confirm the count and close the allocation. If the connection fails during closure, retry the saved return. Never reset or reinstall a phone to clear a queue. On loss, contact the administrator to revoke access and isolate stock and cash.

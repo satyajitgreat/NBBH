@@ -1,0 +1,30 @@
+{
+ "name": "nbbh-counter",
+ "version": "1.0.0",
+ "private": true,
+ "main": "index.js",
+ "scripts": {
+  "start": "expo start",
+  "export": "expo export -p android"
+ },
+ "dependencies": {
+  "expo": "54.0.38",
+  "expo-crypto": "~15.0.8",
+  "expo-secure-store": "~15.0.8",
+  "expo-sqlite": "~16.0.10",
+  "react": "19.1.0",
+  "react-native": "0.81.5"
+ },
+ "devDependencies": {
+  "@types/react": "~19.1.10",
+  "typescript": "~5.9.2"
+ },
+ "overrides": {
+  "glob": "14.0.6",
+  "image-size": "2.0.3",
+  "minimatch": "11.0.21",
+  "plist": "5.0.1",
+  "postcss": "8.5.23",
+  "tar": "8.0.2"
+ }
+}

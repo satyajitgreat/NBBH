@@ -1,0 +1,149 @@
+import { chromium } from "playwright-core";
+import fs from "node:fs";
+import assert from "node:assert/strict";
+const env = process.env.APP_ENV || "test";
+if (!["test", "local"].includes(env))
+  throw Error("Disposable environments only");
+const users = JSON.parse(fs.readFileSync(".local/" + env + "/users.json"));
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
+  args: ["--no-sandbox"],
+});
+const staff = "http://127.0.0.1:4101",
+  guest = "http://127.0.0.1:4102";
+const click = (p, name) => p.getByRole("button", { name, exact: true }).click();
+async function sign(id) {
+  const context = await browser.newContext({
+    viewport: { width: 360, height: 760 },
+    permissions: [],
+  });
+  const p=await context.newPage();
+  p.setDefaultTimeout(8000);
+  await p.goto(staff);
+  await p.getByLabel("Staff ID").fill(id);
+  await p.getByLabel("Password").fill(users[id]);
+  await click(p, "Sign in");
+  await p.getByText("Sign out").waitFor();
+  return p;
+}
+try {
+  const p = await sign("cashier");
+  if (await p.getByLabel(/Opening cash/).count()) {
+    await p.getByLabel(/Opening cash/).fill("0");
+    await click(p, "Open shift");
+  }
+  await p.getByLabel("Find a product").fill("Geograpy");
+  await p.getByText("Similar title or local name · check SKU before adding").waitFor();
+  await p.getByRole("button",{name:"Backorder BK3",exact:true}).waitFor();
+  console.log("PASS browser typo suggestion requires explicit SKU selection");
+  await p.getByLabel("Find a product").fill("BK1");
+  await click(p, "Add BK1");
+  await click(p, "Review sale");
+  await p.getByLabel(/Cash received/).fill("100");
+  await click(p,"Hold cart");
+  await p.getByText("Held carts").waitFor();
+  await p.reload();
+  await p.getByRole("button",{name:/^Resume /}).click();
+  assert.equal(await p.getByLabel(/Cash received/).count(),0);
+  await click(p,"Review sale");
+  assert.equal(await p.getByLabel(/Cash received/).inputValue(),"");
+  await p.getByLabel(/Cash received/).fill("100");
+  await p.getByLabel(/I confirm cash and handover/).check();
+  const checkout = Promise.withResolvers();
+  await p.route("**/api/v1/sales/checkout", async (route) => {
+    try {
+      const res = await route.fetch({ timeout: 10000 });
+      const body = await res.json();
+      await route.abort();
+      checkout.resolve(body);
+    } catch {
+      await route.abort().catch(() => {});
+      checkout.resolve(null);
+    }
+  });
+  await click(p, "Complete sale");
+  const posted = await checkout.promise;
+  assert.ok(posted, "Checkout response was unavailable");
+  await p.getByText("Recover receipt").waitFor();
+  await p.waitForFunction(
+    () => document.querySelector("[role=alert]") !== null,
+  );
+  assert.equal(posted?.totalPaise, 10000);
+  await p.reload();
+  await p
+    .getByText("Invoice " + posted.invoiceNumber, { exact: true })
+    .waitFor();
+  assert.ok(await p.evaluate(() => document.body.scrollWidth <= innerWidth));
+  await click(p, "Next sale");
+  await p.getByLabel("Find a product").fill("BK1");
+  await p
+    .getByText(/BK1 · .* · 1 available/)
+    .first()
+    .waitFor();
+  await click(p, "Sign out");
+  await p.getByLabel("Staff ID").waitFor();
+  const a = await sign("admin");
+  await a
+    .getByText(String(posted.invoiceNumber), { exact: true })
+    .first()
+    .waitFor();
+  const shared=await a.context().newPage();
+  shared.setDefaultTimeout(8000);
+  await shared.goto(staff);
+  await shared.getByText(String(posted.invoiceNumber),{exact:true}).first().waitFor();
+  const [download]=await Promise.all([shared.waitForEvent("download"),shared.getByText("Download Excel").click()]);
+  assert.equal(await download.failure(),null);
+  await download.delete();
+  await click(a,"Search names");
+  await a.getByLabel("Product SKU").fill("BK2");
+  await a.getByLabel("Search text").fill("Local test name");
+  await a.getByLabel("Reason",{exact:true}).fill("Catalogue review");
+  await click(a,"Add search name");
+  await a.getByText(/BK2 · Local test name/).waitFor();
+  await click(a,"Imports");
+  const source="skuId,title,pricePaise,publisher\nTMP94,Proof,10000,P1";
+  await a.getByLabel("Catalogue CSV").fill(source);
+  await click(a,"Stage for review");
+  await a.getByText("Saved revision 1").waitFor();
+  await a.getByLabel("Catalogue CSV").fill(source.replace("10000","12000"));
+  await a.getByLabel("Revision reason").fill("Updated list price");
+  await click(a,"Save revision");
+  await a.getByText("Saved revision 2").waitFor();
+  assert.equal(await a.getByText("Publish import").count(),0);
+  await click(a, "Sign out");
+  await shared.getByLabel("Staff ID").waitFor();
+  await a.getByLabel("Staff ID").fill("cashier");
+  await a.getByLabel("Password").fill(users.cashier);
+  await click(a,"Sign in");
+  await shared.getByLabel("Find a product").waitFor();
+  assert.equal(await shared.getByText(String(posted.invoiceNumber),{exact:true}).count(),0);
+  assert.equal(await shared.getByText("Download Excel").count(),0);
+  assert.equal(await shared.evaluate(async()=> (await fetch("/api/v1/reports/shift-control.xlsx")).status),403);
+  await shared.close();
+  console.log("PASS held cart reload, fresh tender, cross-tab staff switch");
+  console.log(
+    "PASS browser J01 cash checkout, committed response dropped, reload, receipt, stock and administrator",
+  );
+  const g = await browser.newPage({ viewport: { width: 320, height: 740 } });
+  g.setDefaultTimeout(8000);
+  await g.goto(guest + "/?event=A");
+  await g.getByLabel("Class").selectOption({ index: 1 });
+  for (const label of ["Second language", "Third language"])
+    if (await g.getByLabel(label).count())
+      await g.getByLabel(label).selectOption({ index: 1 });
+  await click(g, "Review quote");
+  await g.getByText("Accept this quote and submit").waitFor();
+  assert.ok(await g.evaluate(() => document.body.scrollWidth <= innerWidth));
+  await g.reload();
+  await g.getByText("Accept this quote and submit").waitFor();
+  await g.route("**/api/v1/guest/updates*",route=>route.abort());
+  await g.getByText(/Status unknown/).waitFor();
+  const submit=g.getByRole("button",{name:"Accept this quote and submit"});
+  assert.ok(await submit.isDisabled());
+  await g.unroute("**/api/v1/guest/updates*");
+  await g.getByText(/Status unknown/).waitFor({state:"hidden"});
+  assert.ok(await submit.isEnabled());
+  console.log("PASS guest event, language choice, estimate, reload and interrupted feed recovery");
+} finally {
+  await browser.close();
+}

@@ -1,0 +1,23 @@
+waiting for server to start.... done
+server started
+{"env":"test","migrated":true}
+{"env":"test","migrated":true}
+{"ready":true}✔ Multi-line PO keeps costs private and rejects partial or duplicate invoice coverage (536.536407ms)
+✔ Invoice dispute, separate correction approval, protected history and role-specific documents (705.53814ms)
+✔ Variance requires independent approval, records both directions and preserves evidence (396.628879ms)
+✔ Shortage cannot consume held copies or post a journal on failure (106.739621ms)
+✔ Disagreement and later movements force fresh blind counts (909.61148ms)
+✔ Isolate, release, damage loss, capped publisher dispatch and independent credit (644.684029ms)
+✔ Publisher advance and payment evidence, outstanding credit and concurrent allocation (547.204409ms)
+✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (589.161117ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5217.272438
+{"trade_debt":"0","agent_custody":"0","debt_ledger":"0","custody_ledger":"0","inventory_ledger":"41003000","inventory_value":"41003000","transit_drift":"0","purchase_drift":"0","variance_drift":"0","inspection_drift":"0","pending_inspections":"0","supplier_drift":"0","supplier_advances":"3000","supplier_ledger":"3000","overallocated_advances":"0","supplier_credits_due":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"59","invoices":"0","price_drift":"0","refund_drift":"0","receipts":"0","cash":"0","billed":"0","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"0","advances":"0","owed":"0","pickup_drift":"0","cancellation_drift":"0","pending_pickups":"0","refunds_in_review":"0","pickup_refunds":"0","prepaid_waiting":"0","allocation_drift":"0","quarantined_grants":"0","offline_drift":"0","pending":"0","cash_differences":"0","ok":true}
+waiting for server to shut down.... done
+server stopped

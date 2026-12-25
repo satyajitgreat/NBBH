@@ -1,0 +1,17 @@
+*
+!apps
+apps/mobile
+!scripts
+!packages
+!database
+!tests/hosted-auth.mjs
+!package.json
+!package-lock.json
+!tsconfig.json
+!Caddyfile
+**/.env*
+**/node_modules
+**/.next
+**/dist
+**/*.pem
+**/*.key
