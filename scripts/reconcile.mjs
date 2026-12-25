@@ -22,10 +22,43 @@ try {
  (select (y->>'quantity')::int from jsonb_array_elements(c.counted) y where y->>'skuId'=x->>'skuId' limit 1) counted
  from cases c join bags b on b.id=c.bag cross join lateral jsonb_array_elements(b.items) x
  where c.returned is not null
+), custody as (
+ select * from return_balances
 ), return_moves as (
  select id,sku,'sealed:'||id||'#'||bag loc,-expected units,0 balance from return_lines
- union all select id,sku,'quarantine:'||id,counted,counted from return_lines
- union all select id,sku,'shortage:'||id,expected-counted,expected-counted from return_lines
+ union all select l.id,l.sku,'quarantine:'||l.id,l.counted,coalesce(q.remaining,0)
+ from return_lines l left join custody q on q.transfer_id=l.id and q.sku=l.sku and q.pool='quarantine'
+ union all select l.id,l.sku,'shortage:'||l.id,l.expected-l.counted,coalesce(q.remaining,0)
+ from return_lines l left join custody q on q.transfer_id=l.id and q.sku=l.sku and q.pool='shortage'
+), invalid_custody as (
+ select coalesce(q.transfer_id,x.transfer_id) id
+ from expected_return_tasks x full join custody q using(transfer_id,sku,pool)
+ where x.quantity is distinct from q.quantity or q.remaining<0 or q.proposed>q.remaining
+ or q.quantity<>q.remaining+q.lost+q.restocked+q.damaged+q.pending+q.publisher
+ union all
+ select q.transfer_id from custody q join return_inspections i on i.task=q.id
+ join inspection_status c on c.id=i.inspection
+ left join return_searches h on h.id=i.search
+ left join moves a on a.source='ISOLATE:'||c.id and a.loc=q.bin and a.sku=q.sku
+ left join moves b on b.source='ISOLATE:'||c.id and b.loc='inspection:'||c.id and b.sku=q.sku
+ left join moves d on d.source='DECISION:'||c.id and d.loc='inspection:'||c.id and d.sku=q.sku
+ left join moves r on r.source='DECISION:'||c.id and r.loc=q.origin and r.sku=q.sku
+ where c.loc<>q.origin or c.sku<>q.sku or c.reported_by=c.reviewer
+ or c.origin<>case when q.pool='shortage' then 'RECOVERED' else 'DELIVERY_RETURN' end
+ or (q.pool='shortage')<>(h.id is not null)
+ or a.units is distinct from -c.quantity or a.held<>0 or b.units is distinct from c.quantity or b.held<>0
+ or (c.outcome in ('RESTOCK','WRITE_OFF') and (d.units is distinct from -c.quantity or d.held<>0
+   or (c.outcome='RESTOCK')<>(i.condition='GOOD')))
+ or coalesce(r.units,0)<>case when c.outcome='RESTOCK' then c.quantity else 0 end or r.held<>0
+ union all
+ select q.transfer_id from custody q join return_losses f on f.task=q.id
+ left join return_loss_reviews v on v.loss=f.id
+ left join moves m on m.loc=q.bin and m.sku=q.sku and m.source='RETURN-LOSS:'||f.id
+ left join journal j on j.source='RETURN-LOSS:'||f.id
+ where q.pool<>'shortage' or f.actor=v.reviewer
+ or (v.approved and (m.units is distinct from -f.quantity or m.held<>0 or j.loc is distinct from q.origin
+   or j.amount is distinct from f.quantity*f.cost or j.debit<>'StockVariance' or j.credit<>'Inventory'))
+ or (v.approved is not true and (m.id is not null or j.source is not null))
 ) select
 (select count(*) from cases) rejected_deliveries,
 (select count(*) from cases where returned is null) awaiting_return,
@@ -34,12 +67,26 @@ try {
 (select count(*) from cases c where shipment is not null and received is null
  and not exists(select from delivery_rejections where transfer_id=c.shipment)) replacements_in_transit,
 (select count(*) from cases where received is not null) replacements_acknowledged,
-(select coalesce(sum(counted),0) from return_lines) quarantined_books,
-(select coalesce(sum(expected-counted),0) from return_lines) missing_books,
+(select coalesce(sum(counted),0) from return_lines) original_quarantined_books,
+(select coalesce(sum(expected-counted),0) from return_lines) original_missing_books,
+(select coalesce(sum(remaining),0) from custody where pool='quarantine') quarantined_books,
+(select coalesce(sum(remaining),0) from custody where pool='shortage') missing_books,
+(select coalesce(sum(moved),0) from custody where pool='shortage') recovered_books,
+(select coalesce(sum(pending),0) from custody) return_inspection_books,
+(select coalesce(sum(restocked),0) from custody) return_restocked_books,
+(select coalesce(sum(publisher),0) from custody) return_publisher_books,
+(select coalesce(sum(damaged),0) from custody) return_damaged_books,
+(select coalesce(sum(lost),0) from custody) return_lost_books,
+(select coalesce(sum(proposed),0) from custody) return_loss_review_books,
+(select coalesce(sum(damage_paise),0) from custody) return_damage_paise,
+(select coalesce(sum(loss_paise),0) from custody) return_loss_paise,
+(select count(*) from inspection_cases i where i.origin in ('DELIVERY_RETURN','RECOVERED') and
+ not exists(select from return_inspections ri where ri.inspection=i.id)) orphan_return_inspections,
 (select count(*) from cases c join bags b on b.id=c.bag
  join recipes plan on plan.id=c.expected_recipe
  left join bags n on n.id=c.newbag left join sealed_transfers s on s.id=c.shipment
- where exists(select from sealed_receipts where transfer_id=c.id)
+ where exists(select from invalid_custody where id=c.id)
+ or exists(select from sealed_receipts where transfer_id=c.id)
  or plan.event<>c.origin or (c.kind='WRONG_CLASS')<>(b.recipe<>c.expected_recipe)
  or (c.returned is not null and (c.returned<c.rejected or b.consumed is distinct from 'return:'||c.id
  or b.loc is distinct from 'quarantine:'||c.id or jsonb_array_length(c.counted)<>jsonb_array_length(b.items)
@@ -272,7 +319,7 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
       "price_drift",
       "refund_drift",
       "stock_drift",
-      "transit_drift","seal_drift","seal_check_drift","return_drift",
+      "transit_drift","seal_drift","seal_check_drift","return_drift","orphan_return_inspections",
       "purchase_drift","split_drift","adjustment_drift","rate_drift","disposal_drift","pending_openings","opening_drift","variance_drift","inspection_drift","supplier_drift","overallocated_advances",
       "disputed_invoices",
       "unresolved_counts","unresolved_seals",

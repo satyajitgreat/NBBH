@@ -1,5 +1,14 @@
 import {type DB,check,uuid} from "./core.js";
 export const inspectionOps=new Set(["inspectionCases","isolateStock","decideInspection","dispatchReturn","receiveRejected","verifyCredit"]);
+// The caller resolves custody from its locked record. Clients cannot select a stock bin.
+export async function openInspection(db:DB,a:any,id:string,reference:string,sku:string,quantity:number,origin:string,reason:string,bin:string){
+  const product=await db.one("select cost from products where sku=$1 for share",sku);
+  check(product&&Number(product.cost)>0&&Number.isSafeInteger(Number(product.cost)*quantity),"COST_REQUIRED",422);
+  await db.all(`insert into inspection_cases(id,reference,loc,sku,quantity,cost,origin,reported_by,reason)
+    values($1,$2,$3,$4,$5,$6,$7,$8,$9)`,id,reference,a.loc,sku,quantity,product.cost,origin,a.uid,reason);
+  await db.move(bin,sku,-quantity,0,"ISOLATE:"+id);
+  await db.move("inspection:"+id,sku,quantity,0,"ISOLATE:"+id);
+}
 export async function inspection(db:DB,op:string,a:any,b:any,id:string,v:number,adjustment?:string){
   const {one,all,move,post}=db,admin=a.role==="ADMIN";
   const projection=`id,reference,loc,sku "skuId",quantity,origin,reported_by "reportedBy",reason,
@@ -11,12 +20,7 @@ export async function inspection(db:DB,op:string,a:any,b:any,id:string,v:number,
   const ref=b.reference?.toUpperCase();
   if(op==="isolateStock"){
     id=uuid();
-    const product=await one("select cost from products where sku=$1 for share",b.skuId);
-    check(product&&Number(product.cost)>0&&Number.isSafeInteger(Number(product.cost)*b.quantity),"COST_REQUIRED",422);
-    await all(`insert into inspection_cases(id,reference,loc,sku,quantity,cost,origin,reported_by,reason)
-      values($1,$2,$3,$4,$5,$6,$7,$8,$9)`,id,ref,a.loc,b.skuId,b.quantity,product.cost,b.origin,a.uid,b.reason);
-    await move(b.origin==="LOOSE"?a.loc:a.loc+"#inspection",b.skuId,-b.quantity,0,"ISOLATE:"+id);
-    await move("inspection:"+id,b.skuId,b.quantity,0,"ISOLATE:"+id);
+    await openInspection(db,a,id,ref,b.skuId,b.quantity,b.origin,b.reason,b.origin==="LOOSE"?a.loc:a.loc+"#inspection");
   }else{
     check(await one("select id from inspection_cases where id=$1 and ($2 or loc=$3) for update",id,admin,a.loc),"FORBIDDEN",403);
     const c=await one("select * from inspection_status where id=$1",id);
@@ -25,6 +29,8 @@ export async function inspection(db:DB,op:string,a:any,b:any,id:string,v:number,
     if(op==="decideInspection"){
       check(c.state==="INSPECTION","REVIEW_REQUIRED");
       check(c.reported_by!==a.uid,"INDEPENDENT_REVIEW",403);
+      const linked=await one("select condition from return_inspections where inspection=$1",id);
+      if(linked)check(b.outcome==="RETURN"||(b.outcome==="RESTOCK")===(linked.condition==="GOOD"),"INSPECTION_CONDITION_MISMATCH",422);
       let purchase=null;
       if(b.outcome==="RETURN"){
         const p=await one(`select p.* from procurement h join procurement p on coalesce(p.parent_id,p.id)=h.id

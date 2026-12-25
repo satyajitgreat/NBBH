@@ -12,6 +12,7 @@ import { Dock } from "../Dock";
 import { Fulfilment } from "../Fulfilment";
 import { MobileChecks } from "../MobileHandover";
 import { DeliveryExceptions } from "../DeliveryExceptions";
+import { ReturnInspection } from "../ReturnInspection";
 import { Workflow } from "../Workflow";
 import React, { useEffect, useState, useRef } from "react";
 import { call, Operation } from "../../../packages/api-client";
@@ -177,6 +178,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
             : "Restock",
   );
   const [problem, setProblem] = useState("");
+  const [returnId, focusReturn] = useState("");
   const reportDelivery = (bag:string) => {setProblem(bag); tab("Delivery exceptions")};
   if (cashier && !u.activeShiftId && !getPending(u))
     return (
@@ -209,7 +211,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       </form>
     );
   const tabs = [
-    ...(admin || warehouse || u.role === "MANAGER" ? ["Mobile handover","Delivery exceptions"] : []),
+    ...(admin || warehouse || u.role === "MANAGER" ? ["Mobile handover","Delivery exceptions","Return inspection"] : []),
     ...(admin
       ? [
           "Finance",
@@ -246,7 +248,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
             key={v}
             className={view === v ? "" : "light"}
             aria-pressed={view === v}
-            onClick={() => {setProblem("");tab(v)}}
+            onClick={() => {setProblem("");focusReturn("");tab(v)}}
           >
             {v}
           </button>
@@ -291,7 +293,10 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       {view === "Trade" && admin && <Trade user={u.userId} />}
       {view === "Stock control" && <StockDesk user={u} />}
       {view === "Delivery exceptions" && (admin || warehouse || u.role==="MANAGER") && (
-        <DeliveryExceptions user={u} initial={problem} />
+        <DeliveryExceptions user={u} initial={problem} onInspect={id=>{focusReturn(id);tab("Return inspection")}} />
+      )}
+      {view === "Return inspection" && (admin || warehouse || u.role==="MANAGER") && (
+        <ReturnInspection user={u} initial={returnId} />
       )}
       {view === "Mobile handover" && warehouse && (
         <Fulfilment user={u} receiving mobile onProblem={reportDelivery} />
@@ -314,7 +319,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
         view !== "Paid pickups" &&
         view !== "Pickup review" &&
         view !== "Stock control" && view !== "Carton sorting" &&
-        view !== "Live workflow" && view !== "Mobile handover" && view !== "Delivery exceptions" &&
+        view !== "Live workflow" && view !== "Mobile handover" && view !== "Delivery exceptions" && view !== "Return inspection" &&
         view !== "Packing & dispatch" && view !== "School receiving" &&
         view !== "Packing bench" && view !== "Booklists" && view !== "Supplier ledger" && view !== "Trade" &&
         view !== "Orders" &&

@@ -28,6 +28,8 @@ async function desk({ all }: DB, a: any) {
     `select t.id,t.reference,t.bag "bagId",b.recipe "recipeId",t.origin,t.destination,
  d.expected_recipe expected,d.kind,d.observed,d.reason,d.actor reported,d.created rejected,
  r.counted,r.created returned,r.actor warehouse,r.reference "returnRef",
+ coalesce((select sum(remaining) from return_balances q where q.transfer_id=t.id and q.pool='shortage'),0)::int "missingNow",
+ coalesce((select sum(remaining+pending) from return_balances q where q.transfer_id=t.id),0)::int "inventoryOpen",
  p.bag "newBag",p.created packed,p.actor packer,
  x.shipment,s.created dispatched,s.sender,s.reference "dispatchRef",
  z.received,z.receiver,z.receipt,

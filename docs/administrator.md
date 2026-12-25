@@ -8,7 +8,17 @@ Apply migration `040.sql` through the normal migration runner before starting th
 
 Run `node scripts/reconcile.mjs` with the normal reporting environment. Check `awaiting_return`, `awaiting_replacement`, `replacements_in_transit` and `replacements_acknowledged`. An unreturned bag stays in transit custody and can become overdue. A confirmed warehouse return removes its transit balance without a school receipt. The report checks the original movements, custody locations, independent packing checks, replacement route and matched receipt. Inconsistent records increment `return_drift` or the existing stock and seal checks and fail reconciliation.
 
-Review `quarantined_books` and `missing_books` even when the report passes. These copies remain outside available stock. The missing quantity retains its book value in a separate suspense location pending investigation. A replacement receipt does not authorise restocking, disposal or a write-off. Escalate those decisions separately.
+### Return inspection
+
+Apply migration `041.sql` with the normal migration runner before upgrading the API, report and staff portal together. Migration 041 assigns tasks for existing returns without replaying their stock movements. Every new warehouse return creates an origin-station task per title for each nonzero quarantine or shortage quantity. Operators can split a line into groups of different conditions. The school acknowledgement never releases stock.
+
+In **Return inspection**, administrators can see all stations. Station warehouse users record physical checks, searches and recovery. Managers have read access at their station. Use **Awaiting review** to compare the count evidence, observations and cost before deciding. The operator who submitted an inspection or proposed a loss cannot approve it. A publisher return with a matched purchase still goes through **Stock control → Damage and publisher returns**.
+
+* Release saleable copies to their original station. Approved damage debits Damage and credits Inventory at recorded cost.
+* A recovered copy moves from shortage to inspection once. Declining an unrecovered loss request reopens the search. Approval debits StockVariance and credits Inventory at recorded cost. This records no sale, school receipt or publisher credit.
+* Use **Export inspection CSV** for the current filter. The inventory value and ledger on screen cover all locations. The filtered write-off total includes damage and confirmed missing copies.
+
+Run the existing reconciliation command. `original_quarantined_books` and `original_missing_books` preserve intake counts. `quarantined_books` and `missing_books` report remaining quantities. Review these and `return_inspection_books` even if accounting balances agree. `return_loss_review_books` is included in remaining shortages. `recovered_books` counts movements into inspection and overlaps final outcomes. The final outcomes are `return_restocked_books`, `return_damaged_books`, `return_lost_books` and `return_publisher_books` (handed to the separate publisher process). Amounts are in paise. Investigate nonzero `return_drift` or `orphan_return_inspections` before sign-off.
 
 ## Restock and migration previews
 

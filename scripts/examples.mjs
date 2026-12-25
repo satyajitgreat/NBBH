@@ -47,6 +47,10 @@ export const examples = {
   receiveBag:{bagId:"BAG01",seal:"SEAL100",reference,checked:true},
   rejectDelivery:{bagId:"BAG01",kind:"DAMAGED_SEAL",expected:recipeId,observed:[],reason:"Tamper strip torn",checked:true},
   returnDelivery:{bagId:"BAG01",reference,counted:[{skuId,quantity}],checked:true},
+  searchReturn:{place:"Packing station",reason,checked:true},
+  inspectReturn:{quantity,barcode:"000000000002",condition:"GOOD",reason,checked:true},
+  proposeReturnLoss:{quantity,reason,checked:true},
+  reviewReturnLoss:{loss:"e5fa4798-c3da-4bca-a744-17ff1f64ef44",approved:true,reason,checked:true},
   packReplacement:{recipeId,checked:true},
   beginSeals:{reference},countSeals:{scanned:["BAG01"],reason,checked:true},abandonSeals:{reason},
   disposeClaim:{quantity,reference,reason,certified:true},requestOpening:{bagId:"BAG01",destination},
@@ -153,6 +157,7 @@ export const examples = {
 export const replies = {
   schoolFulfilment: { asOf: "2027-01-02T12:00:00.000Z", plans: [], waiting: [], shipments: [], destinations: [] },
   deliveryDesk:{cases:[],lists:[]},
+  returnInventory:{items:[],valuation:null},
   schoolWorkflow: { asOf: "2027-01-02T12:00:00.000Z", plans: [], bins: [], events: [] },
   setPrices: {
     items: [

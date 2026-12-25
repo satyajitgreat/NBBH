@@ -32,6 +32,8 @@ const entry = z.object({
   returned: stamp.nullable(),
   warehouse: text.nullable(),
   returnRef: text.nullable(),
+  missingNow: z.int().nonnegative(),
+  inventoryOpen: z.int().nonnegative(),
   newBag: text.nullable(),
   packed: stamp.nullable(),
   packer: text.nullable(),

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { issue } from "./deliveries.ts";
+import {condition} from "./returns.ts";
 const deliveryCounts=z.array(z.strictObject({skuId:z.string().min(1).max(100),quantity:z.int().min(0).max(100000)})).max(200);
 const id = z.string().regex(/^[\w.-]{1,100}$/),
   amount = z.int().min(0).max(1e12),
@@ -313,6 +314,11 @@ export const routes: Record<
   sendBag:["A06","sealed-transfers","WAREHOUSE",z.strictObject({bagId:id,seal:id,reference,destination:id,expectedAt:z.iso.datetime({offset:true}),checked:z.literal(true)})],
   receiveBag:["A06","sealed-transfers/{id}/receive","WAREHOUSE",z.strictObject({bagId:id,seal:id,reference,checked:z.literal(true),contentsChecked:z.literal(true).optional()})],
   deliveryDesk:["A06","delivery-exceptions","WAREHOUSE MANAGER ADMIN"],
+  returnInventory:["A04","inventory/returns","WAREHOUSE MANAGER ADMIN"],
+  searchReturn:["A04","inventory/returns/{id}/search","WAREHOUSE",z.strictObject({place:z.string().trim().min(1).max(100),reason,checked:z.literal(true)}),true],
+  inspectReturn:["A04","inventory/returns/{id}/inspect","WAREHOUSE",z.strictObject({quantity,barcode:z.string().trim().min(1).max(150),condition,reason,checked:z.literal(true)}),true],
+  proposeReturnLoss:["A04","inventory/returns/{id}/loss","WAREHOUSE",z.strictObject({quantity,reason,checked:z.literal(true)}),true],
+  reviewReturnLoss:["A04","inventory/returns/{id}/decision",admin,z.strictObject({loss:z.uuid(),approved:z.boolean(),reason,checked:z.literal(true)}),true],
   rejectDelivery:["A06","delivery-exceptions/{id}/reject","WAREHOUSE",z.strictObject({bagId:id,kind:issue,expected:id,observed:deliveryCounts,reason,checked:z.literal(true)})],
   returnDelivery:["A06","delivery-exceptions/{id}/return","WAREHOUSE",z.strictObject({bagId:id,reference,counted:deliveryCounts,checked:z.literal(true)})],
   packReplacement:["A06","delivery-exceptions/{id}/pack","WAREHOUSE",z.strictObject({recipeId:id,checked:z.literal(true)})],

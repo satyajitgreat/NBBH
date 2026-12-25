@@ -552,10 +552,11 @@ export function StockDesk({ user }: { user: User }) {
               {x.dispatchReference&&<p>Dispatched under {x.dispatchReference}</p>}
               {x.history?.map((k:any)=><p key={k.reference}>{k.reference} · {k.units} units · {money(k.amountPaise)} verified by {k.verifiedBy}</p>)}
               {admin&&x.state==="INSPECTION"&&x.reportedBy!==user.userId&&<>
+                {["DELIVERY_RETURN","RECOVERED"].includes(x.origin)?<p>Open Return inspection for the warehouse findings, stock release and damage decisions.</p>:<>
                 <details><summary>Release after inspection</summary>
                   {action("decideInspection","Restore saleable copies",x,["reason"],{outcome:"RESTOCK"})}</details>
                 <details><summary>Record damage loss</summary>
-                  {action("decideInspection","Write off damaged copies",x,["reason"],{outcome:"WRITE_OFF"})}</details>
+                  {action("decideInspection","Write off damaged copies",x,["reason"],{outcome:"WRITE_OFF"})}</details></>}
                 <details><summary>Request publisher return</summary>
                   <p>Use a matched purchase at this location. Dispatch and supplier credit are separate.</p>
                   {action("decideInspection","Approve publisher return",x,["purchaseReference","reason"],{outcome:"RETURN"})}</details>

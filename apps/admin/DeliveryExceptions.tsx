@@ -423,6 +423,8 @@ function exportCases(data: DeliveryDesk) {
       "Receiver",
       "Received UTC",
       "Status",
+      "Copies still missing",
+      "Copies awaiting warehouse action or review",
     ],
   ];
   const tally = (counts: DeliveryCase["counted"]) =>
@@ -458,6 +460,8 @@ function exportCases(data: DeliveryDesk) {
         c.receiver,
         c.received,
         status(c),
+        String(c.missingNow),
+        String(c.inventoryOpen),
       ].map((v) => v ?? ""),
     );
   }
@@ -474,6 +478,7 @@ function exportCases(data: DeliveryDesk) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 function CasePanel({
+  onInspect,
   c,
   user,
   desk,
@@ -482,6 +487,7 @@ function CasePanel({
 }: {
   c: DeliveryCase;
   user: Staff;
+  onInspect: (id:string)=>void;
   desk: DeliveryDesk;
   snapshot: Fulfilment;
   submit: Save;
@@ -524,17 +530,23 @@ function CasePanel({
             <p key={item.skuId}>
               {item.title} · {item.quantity} sent{" "}
               {reported && " · " + reported.quantity + " at school"}{" "}
-              {counted && " · " + counted.quantity + " quarantined"}
+              {counted && " · " + counted.quantity + " counted at return"}
             </p>
           );
         })}
       </div>
       {!!missing.length && (
         <p className="note">
-          Inventory investigation open ·{" "}
+          {c.missingNow ? "Inventory investigation open · "+c.missingNow+" still missing" : "Original shortage accounted for"} ·{" "}
           {missing.map((x) => x.n + " × " + x.title).join(", ")} missing at
           return
         </p>
+      )}
+      {c.returned && (user.role==="ADMIN" || user.locations[0]===c.origin) && (
+        <div className="row">
+          <span>{c.inventoryOpen} copies awaiting warehouse action or review</span>
+          <button type="button" className="light" onClick={()=>onInspect(c.id)}>View return inspection</button>
+        </div>
       )}
       {!c.returned && warehouse && (
         <ReturnBag c={c} original={original} submit={submit} />
@@ -641,9 +653,11 @@ function CasePanel({
 export function DeliveryExceptions({
   user,
   initial,
+  onInspect,
 }: {
   user: Staff;
   initial: string;
+  onInspect: (id:string)=>void;
 }) {
   const [data, set] = useState<{ desk: DeliveryDesk; snapshot: Fulfilment }>();
   const [scan, enter] = useState(initial),
@@ -705,7 +719,7 @@ export function DeliveryExceptions({
       const feedback = {
         rejectDelivery: "School rejection recorded. No receipt issued.",
         returnDelivery:
-          "Warehouse return confirmed. Returned copies are isolated.",
+          "Warehouse return confirmed. Return inspection tasks created.",
         packReplacement: "Replacement packed. Request independent inspection.",
         requestOpening: "Dispatch check requested.",
         sendBag: "Replacement dispatched.",
@@ -851,6 +865,7 @@ export function DeliveryExceptions({
             ))}
           {(!code || prior) && selectedCase && (
             <CasePanel
+              onInspect={onInspect}
               key={(prior || selectedCase).id}
               c={prior || selectedCase}
               desk={desk}

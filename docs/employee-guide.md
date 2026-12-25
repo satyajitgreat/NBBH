@@ -1,5 +1,13 @@
 # Employee guide for the isolated rehearsal
 
+## Inspecting returned books and investigating a shortage
+
+1. Confirm the return at the original packing station. **Delivery exceptions → View return inspection** opens the tasks for this return. **Return inspection** in the staff menu covers all returns at your station. One title can have separate quarantine and missing quantities.
+2. For returned copies, scan or enter the product barcode. If the catalogue has no barcode, enter the SKU shown. Check the edition, binding and pages. Separate damaged copies from saleable copies and submit each group with its actual quantity and findings. Keep the books isolated for independent review.
+3. For missing copies, compare the original dispatch list, school count and warehouse return count. “Not counted” means the school supplied no count. Recount the station and check the picking tray, parcel and dispatch area. Record where you searched and any evidence, such as a matching pick slip. A barcode identifies a title, so verify the return reference separately.
+4. Send recovered copies through inspection against the shortage task. Do not create a new goods receipt. Leave outstanding copies open for another search or request a loss review with your evidence. If a book turns up while a loss is awaiting approval, ask the administrator to decline that request before recording recovery.
+5. After review, refresh balances and check the decision before shelving anything. An approved release restores stock to the original station. Replacement packing and school acknowledgement remain separate. If the connection drops, refresh the task and check the history before submitting again.
+
 ## Rejecting a school delivery and replacing a set
 
 1. At the receiving campus, open **Mobile handover → Receive bags** or **School receiving**. Scan the incoming QR and compare the school, class and contents. Before acknowledging, select **Report a delivery problem**. If the class filter blocks the label, use **Delivery exceptions** and scan the same bag there.

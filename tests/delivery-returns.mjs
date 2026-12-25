@@ -225,6 +225,212 @@ test("Returns preserve custody, permit one matched replacement and reconcile wit
     assert.equal(+done[key] - Number(before[key]), n, key);
 });
 
+test("A mixed return assigns both pools, enforces scope, splits by condition and reconciles one recovered and one lost copy", async () => {
+  const start = report();
+  const recipeId = uuid();
+  await db.query(
+    `insert into recipes(id,event,detail) select $1,event,
+ jsonb_set(detail||jsonb_build_object('recipeId',$1::text),'{items,0,quantity}','4')
+ from recipes where id='A-5-Hindi'`,
+    [recipeId],
+  );
+  const [bag] = (
+    await station("bulkPack", {
+      plans: [{ recipeId, quantity: 1 }],
+      checked: true,
+      reason: "Mixed return custody",
+    })
+  ).items;
+  await verifyPacked(admin, bag.id);
+  const t = await dispatch(bag.id);
+  const [first] = bag.items;
+  const counted = bag.items.map(({ skuId, quantity }) => ({
+    skuId,
+    quantity: skuId === first.skuId ? 2 : quantity,
+  }));
+  await school(
+    "rejectDelivery",
+    {
+      bagId: bag.id,
+      kind: "MISSING_BOOKS",
+      expected: recipeId,
+      observed: counted,
+      reason: "Two copies missing",
+      checked: true,
+    },
+    t,
+  );
+  const body = { bagId: bag.id, counted, reference: uuid(), checked: true },
+    key = uuid();
+  await station("returnDelivery", body, t, key);
+  await station("returnDelivery", body, t, key);
+  const list = async (user) =>
+    (await user("returnInventory")).items.filter((x) => x.transferId === t.id);
+  const get = async (id, user = station) =>
+    (await list(user)).find((x) => x.id === id);
+  assert.equal((await list(other)).length, 0);
+  assert.equal((await list(school)).length, 0);
+  await deny(cash("returnInventory"), "FORBIDDEN");
+  const tasks = await list(station);
+  assert.equal(tasks.length, bag.items.length + 1);
+  const missing = tasks.find((x) => x.pool === "shortage"),
+    held = tasks.find(
+      (x) => x.pool === "quarantine" && x.skuId === first.skuId,
+    );
+  assert.deepEqual(
+    [
+      missing.remaining,
+      missing.expected,
+      missing.observed,
+      missing.counted,
+      held.remaining,
+    ],
+    [2, 4, 2, 2, 2],
+  );
+  const scan = async (row) => ({
+    quantity: 1,
+    condition: "GOOD",
+    checked: true,
+    reason: "Pages and binding intact",
+    barcode: (
+      await db.query("select barcode from products where sku=$1", [row.skuId])
+    ).rows[0].barcode,
+  });
+  const check = await scan(held);
+  const search = {
+    place: "Shelf A5",
+    reason: "Checked both counts and parcel. Found one with matching slip.",
+    checked: true,
+  };
+  await deny(other("inspectReturn", check, held), "FORBIDDEN");
+  await deny(school("searchReturn", search, missing), "FORBIDDEN");
+  await deny(station("inspectReturn", check, missing), "SEARCH_REQUIRED");
+  await deny(station("searchReturn", search, held), "SHORTAGE_REQUIRED");
+  await deny(
+    station("inspectReturn", { ...check, barcode: "wrong" }, held),
+    "WRONG_BOOK",
+  );
+  await deny(
+    station("inspectReturn", { ...check, quantity: 3 }, held),
+    "EXCESS_RETURN_QUANTITY",
+  );
+  const raced = await Promise.allSettled([
+    station("inspectReturn", check, held),
+    station("inspectReturn", check, held),
+  ]);
+  assert.equal(raced.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(
+    raced.find((r) => r.status === "rejected").reason.code,
+    "STALE_VERSION",
+  );
+  const partial = await get(held.id);
+  assert.equal(partial.remaining, 1);
+  assert.equal(partial.inspections[0].valuePaise, null);
+  assert.equal(partial.pending, 1);
+  const bad = { ...check, condition: "DAMAGED", reason: "Pages detached" };
+  await station("inspectReturn", bad, partial);
+  const searchKey = uuid();
+  await station("searchReturn", search, missing, searchKey);
+  await station("searchReturn", search, missing, searchKey);
+  const found = await get(missing.id);
+  assert.equal(found.searches.length, 1);
+  await deny(station("inspectReturn", check, missing), "STALE_VERSION");
+  await deny(
+    station("inspectReturn", { ...check, barcode: "wrong" }, found),
+    "WRONG_BOOK",
+  );
+  const recKey = uuid();
+  await station("inspectReturn", check, found, recKey);
+  await station("inspectReturn", check, found, recKey);
+  let rest = await get(missing.id);
+  assert.equal(rest.remaining, 1);
+  assert.equal(rest.inspections.length, 1);
+  const loss = {
+    reason: "No further copies found after recount",
+    quantity: 1,
+    checked: true,
+  };
+  await station("proposeReturnLoss", loss, rest);
+  rest = await get(missing.id);
+  assert.equal(rest.proposed, 1);
+  assert.equal(rest.held, 1);
+  await deny(station("inspectReturn", check, rest), "LOSS_REVIEW_PENDING");
+  const review = {
+    approved: false,
+    loss: rest.losses[0].id,
+    reason: "Recheck the picking area",
+    checked: true,
+  };
+  await deny(station("reviewReturnLoss", review, rest), "FORBIDDEN");
+  await admin("reviewReturnLoss", review, rest);
+  rest = await get(missing.id);
+  assert.equal(rest.held, 1);
+  assert.equal(rest.proposed, 0);
+  await station(
+    "searchReturn",
+    { ...search, reason: "Second search confirms one short" },
+    rest,
+  );
+  await station("proposeReturnLoss", loss, await get(missing.id));
+  rest = await get(missing.id, admin);
+  const request = rest.losses.find((x) => x.approved === null);
+  const approve = {
+    ...review,
+    loss: request.id,
+    approved: true,
+    reason: "Recount and shortage confirmed",
+  };
+  await admin("reviewReturnLoss", approve, rest);
+  await deny(admin("reviewReturnLoss", approve, rest), "STALE_VERSION");
+  assert.equal((await get(missing.id)).held, 0);
+  for (const row of await list(station))
+    if (row.remaining) await station("inspectReturn", await scan(row), row);
+  const decisions = (await list(admin)).flatMap((x) => x.inspections);
+  const damaged = decisions.find((x) => x.condition === "DAMAGED");
+  const good = { outcome: "RESTOCK", reason: "Checked condition and quantity" };
+  await deny(station("decideInspection", good, damaged), "FORBIDDEN");
+  await deny(
+    admin("decideInspection", good, damaged),
+    "INSPECTION_CONDITION_MISMATCH",
+  );
+  for (const i of decisions)
+    await admin(
+      "decideInspection",
+      { ...good, outcome: i.condition === "GOOD" ? "RESTOCK" : "WRITE_OFF" },
+      i,
+    );
+  assert(
+    (await list(admin)).every(
+      (x) => !x.pending && !x.remaining && x.held === 0,
+    ),
+  );
+  assert.equal((await find(school, t.id)).missingNow, 0);
+  const done = report();
+  for (const field of [
+    "return_drift",
+    "inspection_drift",
+    "stock_drift",
+    "orphan_return_inspections",
+  ])
+    assert.equal(done[field], "0", field);
+  for (const [k, n] of Object.entries({
+    return_restocked_books: 4,
+    return_lost_books: 1,
+    return_damaged_books: 1,
+    recovered_books: 1,
+    missing_books: 0,
+    quarantined_books: 0,
+    return_loss_paise: request.valuePaise,
+    return_damage_paise: damaged.valuePaise,
+  }))
+    assert.equal(+done[k] - Number(start[k]), n, k);
+  assert.equal(
+    +start.inventory_value - Number(done.inventory_value),
+    damaged.valuePaise + request.valuePaise,
+  );
+  assert.equal(done.inventory_value, done.inventory_ledger);
+});
+
 test(
   "Mobile staff reject a torn bag, confirm return and accept only a counted replacement",
   { skip: process.env.NBBH_FULFILMENT_BROWSER !== "yes" },
@@ -241,7 +447,9 @@ test(
       });
       page.setDefaultTimeout(14000);
       page.on("dialog", (d) => d.accept());
-      await page.goto("http://127.0.0.1:4101");
+      await page.goto(
+        "http://127.0.0.1:" + Number(process.env.NBBH_TEST_WEB_PORT || 4101),
+      );
       await page.getByLabel("Staff ID").fill(userId);
       await page.getByLabel("Password").fill(users[userId]);
       await click(page, "Sign in");
@@ -271,7 +479,9 @@ test(
       await click(campus, "Reject delivery");
       await campus.getByText(/School rejection recorded/).waitFor();
       const bench = await staff("bags", "Delivery exceptions");
-      await bench.getByRole("combobox", { name: "Delivery case" }).selectOption(t.id);
+      await bench
+        .getByRole("combobox", { name: "Delivery case" })
+        .selectOption(t.id);
       await bench.getByLabel("Returned bag ID").fill(original.id);
       await bench.getByLabel("Return reference").fill(uuid());
       for (const [i, line] of original.items.entries())
@@ -301,6 +511,47 @@ test(
       await campus.getByText(/Replacement acknowledged ·/).waitFor();
       await click(campus, "Replay case");
       await campus.getByText(/Read-only replay/).waitFor();
+      assert.equal((await find(school, t.id)).seal, shipped.seal);
+      await click(bench, "View return inspection");
+      const task = (await station("returnInventory")).items.find(
+        (x) => x.transferId === t.id,
+      );
+      const selector = (p) =>
+        p.getByRole("combobox", { name: "Inspection task", exact: true });
+      await selector(bench).selectOption(task.id);
+      await bench.getByLabel("Book barcode").fill("wrong");
+      await bench
+        .getByRole("combobox", { name: "Condition", exact: true })
+        .selectOption("GOOD");
+      await bench
+        .getByLabel("Binding, edition and page checks")
+        .fill("Pages complete, clean and saleable");
+      await bench
+        .getByRole("checkbox", { name: /I have these copies/ })
+        .check();
+      await click(bench, "Send for independent review");
+      await bench.getByText(/Book code does not match/).waitFor();
+      const { barcode } = (
+        await db.query("select barcode from products where sku=$1", [
+          task.skuId,
+        ])
+      ).rows[0];
+      await bench.getByLabel("Book barcode").fill(barcode);
+      await click(bench, "Send for independent review");
+      await bench.getByText(/Copies isolated for independent review/).waitFor();
+      const review = await staff("admin", "Return inspection");
+      await selector(review).selectOption(task.id);
+      await review
+        .getByLabel("Independent review notes")
+        .fill("Edition and return reference matched");
+      await review.getByRole("checkbox", { name: /approve release/ }).check();
+      await click(review, "Restore saleable copies");
+      await review.getByText(/Saleable stock restored/).waitFor();
+      assert.equal(
+        (await admin("returnInventory")).items.find((x) => x.id === task.id)
+          .restocked,
+        1,
+      );
       assert.equal((await find(school, t.id)).seal, shipped.seal);
     } finally {
       await browser.close();

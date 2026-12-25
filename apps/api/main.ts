@@ -7,6 +7,7 @@ import {sealCounts,sealOps} from "./sealCounts.js";
 import {adjustments,adjustmentOps} from "./adjustments.js";
 import {packing,packingOps} from "./packing.js";
 import {deliveries,deliveryOps} from "./deliveries.js";
+import {returnOps,returnInventory} from "./returns.js";
 import {curriculum,curriculumOps} from "./curriculum.js";
 import {suppliers,supplierOps} from "./suppliers.js";
 import { inspection,inspectionOps } from "./inspection.js";
@@ -154,7 +155,7 @@ async function handler(req: Request, res: Response) {
       await throttle(db,op==="login" ? "account:"+b.userId : "activate:"+req.ip);
     }
     await all(
-      ["excel","purchasePdf","purchaseExcel","supplierDesk","stockHistory","packingDesk","supplyPlan","dockDesk","schoolFulfilment","schoolWorkflow","deliveryDesk"].includes(op) ? "begin isolation level repeatable read" : "begin",
+      ["excel","purchasePdf","purchaseExcel","supplierDesk","stockHistory","packingDesk","supplyPlan","dockDesk","schoolFulfilment","schoolWorkflow","deliveryDesk","returnInventory"].includes(op) ? "begin isolation level repeatable read" : "begin",
     );
     let result: any;
     const session = async (uid: string) => {
@@ -315,6 +316,7 @@ async function handler(req: Request, res: Response) {
         else if (pickupOps.has(op)) result = await pickup(db, op, a, b, id, v);
         else if(op==="schoolFulfilment")result=await schoolFulfilment(db,a);
         else if(deliveryOps.has(op))result=await deliveries(db,op,a,b,id);
+        else if(returnOps.has(op))result=await returnInventory(db,op,a,b,id,v);
         else if(op==="schoolWorkflow")result=await schoolWorkflow(db,a);
         else if(packingOps.has(op))result=await packing(db,op,a,b,id);
         else if(curriculumOps.has(op))result=await curriculum(db,op,a,b,id,v);
@@ -380,7 +382,7 @@ async function handler(req: Request, res: Response) {
       );
     await all("commit");
     if (["pdf", "excel","purchasePdf","purchaseExcel"].includes(op)) return await sendFile(op, result, res);
-    if (schema || a.role==="ADMIN" || op==="schoolFulfilment" || op==="schoolWorkflow" || op==="deliveryDesk" || result.proof || result.secret || pickupOps.has(op))
+    if (schema || a.role==="ADMIN" || op==="schoolFulfilment" || op==="schoolWorkflow" || op==="deliveryDesk" || op==="returnInventory" || result.proof || result.secret || pickupOps.has(op))
       res.set("Cache-Control", "no-store");
     return res.json({ ...result, requestId: rid, serverTime: new Date() });
   } catch (e: any) {

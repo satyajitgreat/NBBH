@@ -91,6 +91,11 @@ A06,bagTransfers,get,sealed-transfers,WAREHOUSE,9.12.0,Packing,implemented,wareh
 A06,sendBag,post,sealed-transfers,WAREHOUSE,9.12.0,Packing,implemented,warehouse location,refresh stock,curriculum.mjs
 A06,receiveBag,post,sealed-transfers/{id}/receive,WAREHOUSE,9.12.0,Packing,implemented,warehouse location,refresh stock,curriculum.mjs
 A06,deliveryDesk,get,delivery-exceptions,WAREHOUSE MANAGER ADMIN,9.12.0,Delivery exceptions,implemented,campus or packing station,refresh the case and verify custody,delivery-returns.mjs
+A04,returnInventory,get,inventory/returns,WAREHOUSE MANAGER ADMIN,9.12.0,Return inspection,implemented,origin warehouse and independent admin,refresh task and check remaining stock,delivery-returns.mjs
+A04,searchReturn,post,inventory/returns/{id}/search,WAREHOUSE,9.12.0,Return inspection,implemented,origin warehouse and independent admin,refresh task and check remaining stock,delivery-returns.mjs
+A04,inspectReturn,post,inventory/returns/{id}/inspect,WAREHOUSE,9.12.0,Return inspection,implemented,origin warehouse and independent admin,refresh task and check remaining stock,delivery-returns.mjs
+A04,proposeReturnLoss,post,inventory/returns/{id}/loss,WAREHOUSE,9.12.0,Return inspection,implemented,origin warehouse and independent admin,refresh task and check remaining stock,delivery-returns.mjs
+A04,reviewReturnLoss,post,inventory/returns/{id}/decision,ADMIN,9.12.0,Return inspection,implemented,origin warehouse and independent admin,refresh task and check remaining stock,delivery-returns.mjs
 A06,rejectDelivery,post,delivery-exceptions/{id}/reject,WAREHOUSE,9.12.0,Delivery exceptions,implemented,campus or packing station,refresh the case and verify custody,delivery-returns.mjs
 A06,returnDelivery,post,delivery-exceptions/{id}/return,WAREHOUSE,9.12.0,Delivery exceptions,implemented,campus or packing station,refresh the case and verify custody,delivery-returns.mjs
 A06,packReplacement,post,delivery-exceptions/{id}/pack,WAREHOUSE,9.12.0,Delivery exceptions,implemented,campus or packing station,refresh the case and verify custody,delivery-returns.mjs

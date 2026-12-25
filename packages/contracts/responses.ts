@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {deliveryDeskResponse,deliveryResult} from "./deliveries.ts";
+import {returnInventory,returnAction} from "./returns.ts";
 import { fulfilmentResponse } from "./fulfilment.ts";
 import { workflowResponse } from "./workflow.ts";
 const id = z.string(),
@@ -383,6 +384,7 @@ export const responses: Record<string, z.ZodType> = {
     balances:z.array(z.object({loc:id,condition:id,units:qty,held:qty,free:qty,rebuilt:z.int(),rebuiltHeld:z.int()})),
     movements:z.array(z.object({position:id,loc:id,units:z.int(),held:z.int(),source:id,at:date}))}),
   inspectionCases:z.object({items:z.array(inspection)}),
+  returnInventory,searchReturn:returnAction,inspectReturn:returnAction,proposeReturnLoss:returnAction,reviewReturnLoss:returnAction,
   isolateStock:inspection,decideInspection:inspection,dispatchReturn:inspection,verifyCredit:inspection,
   proposeCorrection:purchase, reviewCorrection:purchase,
   signPurchase: purchase,
