@@ -7,7 +7,54 @@ await c.connect();
 try {
   await c.query("begin isolation level repeatable read read only");
   const q = async (s) => (await c.query(s)).rows;
-  const [r] = await q(`select
+  const [r] = await q(`with cases as (
+ select t.id,t.origin,t.destination,t.bag,d.kind,d.expected_recipe,d.created rejected,
+ r.created returned,r.counted,p.bag newbag,p.created packed,x.shipment,
+ s.created dispatched,z.received
+ from delivery_rejections d join sealed_transfers t on t.id=d.transfer_id
+ left join delivery_returns r on r.transfer_id=t.id
+ left join delivery_replacements p on p.transfer_id=t.id
+ left join replacement_dispatches x on x.transfer_id=t.id
+ left join sealed_transfers s on s.id=x.shipment
+ left join sealed_receipts z on z.transfer_id=x.shipment
+), return_lines as (
+ select c.id,c.bag,x->>'skuId' sku,(x->>'quantity')::int expected,
+ (select (y->>'quantity')::int from jsonb_array_elements(c.counted) y where y->>'skuId'=x->>'skuId' limit 1) counted
+ from cases c join bags b on b.id=c.bag cross join lateral jsonb_array_elements(b.items) x
+ where c.returned is not null
+), return_moves as (
+ select id,sku,'sealed:'||id||'#'||bag loc,-expected units,0 balance from return_lines
+ union all select id,sku,'quarantine:'||id,counted,counted from return_lines
+ union all select id,sku,'shortage:'||id,expected-counted,expected-counted from return_lines
+) select
+(select count(*) from cases) rejected_deliveries,
+(select count(*) from cases where returned is null) awaiting_return,
+(select count(*) from cases where returned is not null) warehouse_returns,
+(select count(*) from cases where returned is not null and shipment is null) awaiting_replacement,
+(select count(*) from cases c where shipment is not null and received is null
+ and not exists(select from delivery_rejections where transfer_id=c.shipment)) replacements_in_transit,
+(select count(*) from cases where received is not null) replacements_acknowledged,
+(select coalesce(sum(counted),0) from return_lines) quarantined_books,
+(select coalesce(sum(expected-counted),0) from return_lines) missing_books,
+(select count(*) from cases c join bags b on b.id=c.bag
+ join recipes plan on plan.id=c.expected_recipe
+ left join bags n on n.id=c.newbag left join sealed_transfers s on s.id=c.shipment
+ where exists(select from sealed_receipts where transfer_id=c.id)
+ or plan.event<>c.origin or (c.kind='WRONG_CLASS')<>(b.recipe<>c.expected_recipe)
+ or (c.returned is not null and (c.returned<c.rejected or b.consumed is distinct from 'return:'||c.id
+ or b.loc is distinct from 'quarantine:'||c.id or jsonb_array_length(c.counted)<>jsonb_array_length(b.items)
+ or exists(select from return_lines l where l.id=c.id and (l.counted is null or l.counted not between 0 and l.expected))
+ or exists(select from return_moves m
+   left join moves v on v.loc=m.loc and v.sku=m.sku and v.source='DELIVERY-RETURN:'||m.id
+   left join stock a on a.loc=m.loc and a.sku=m.sku
+   where m.id=c.id and (coalesce(v.units,0)<>m.units or coalesce(a.units,0)<>m.balance or coalesce(a.held,0)<>0 or coalesce(v.held,0)<>0))))
+ or (c.newbag is not null and (n.recipe is distinct from c.expected_recipe or c.packed<c.returned or n.id=c.bag
+   or (c.shipment is null and (n.loc is distinct from c.origin or n.consumed is not null))
+   or not exists(select from sample_members m join bag_samples k on k.id=m.sample where m.bag=n.id and k.stage='PACK')))
+ or (c.shipment is not null and (s.origin<>c.origin or s.destination<>c.destination or s.bag<>c.newbag or c.dispatched<c.packed
+   or not s.seal_required or not exists(select from sample_members m join sample_status k on k.id=m.sample
+     where m.bag=n.id and k.stage='PACK' and k.state='PASSED' and k.recorded<=c.dispatched)))
+ or (c.received is not null and not exists(select from replacement_counts where shipment=c.shipment))) return_drift,
 (select coalesce(sum(outstanding),0) from exposure where confirmed_by is not null) trade_debt,
 (select coalesce(sum(custody),0) from exposure where confirmed_by is not null) agent_custody,
 (select coalesce(sum(case when debit='Receivable' then amount when credit='Receivable' then -amount end),0) from journal) debt_ledger,
@@ -25,11 +72,13 @@ try {
  or (b.actor is not null and (b.actor is distinct from r.receiver or b.matched<>(k.seal is not null)
    or (k.seal is not null and b.seal<>k.seal)))) seal_check_drift,
 (select count(*) from sealed_transfers t join bags b on b.id=t.bag left join sealed_receipts r on r.transfer_id=t.id
- where (r.transfer_id is null) is distinct from (b.loc='sealed:'||t.id)
+ left join delivery_returns w on w.transfer_id=t.id
+ where (r.transfer_id is null and w.transfer_id is null) is distinct from (b.loc='sealed:'||t.id)
  or sender=receiver or exists(select from jsonb_array_elements(b.items) x left join stock s
  on s.loc='sealed:'||t.id||'#'||b.id and s.sku=x->>'skuId'
- where s.units is distinct from case when r.transfer_id is null then (x->>'quantity')::int else 0 end or s.held<>0)) seal_drift,
-(select count(*) from sealed_transfers t where expected_at<now() and not exists(select from sealed_receipts where transfer_id=t.id)) overdue_bags,
+ where s.units is distinct from case when r.transfer_id is null and w.transfer_id is null then (x->>'quantity')::int else 0 end or s.held<>0)) seal_drift,
+(select count(*) from sealed_transfers t where expected_at<now() and not exists(select from sealed_receipts where transfer_id=t.id)
+ and not exists(select from delivery_returns where transfer_id=t.id)) overdue_bags,
 (select count(*) from consignments c left join stock s on s.loc='transit:'||c.id::text and s.sku=c.sku where s.units is distinct from c.quantity-c.received or c.received<>coalesce((select sum(quantity) from receiving_notes where transfer_id=c.id),0)) transit_drift,
 (select count(*) from procurement p where received<>coalesce((select sum(quantity) from receiving_notes where po_id=p.id),0) or (matched_at is not null and not exists(select from current_splits where purchase_id=coalesce(p.parent_id,p.id))) is distinct from exists(select 1 from journal where source=p.id::text||case when p.invoice_generation=0 then '' else ':'||p.invoice_generation end and credit='Payable' and debit='GoodsClearing' and amount=p.quantity*p.unit_cost)) purchase_drift,
 (select count(*) from split_invoices s left join split_matches m on m.invoice_id=s.id
@@ -223,7 +272,7 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
       "price_drift",
       "refund_drift",
       "stock_drift",
-      "transit_drift","seal_drift","seal_check_drift",
+      "transit_drift","seal_drift","seal_check_drift","return_drift",
       "purchase_drift","split_drift","adjustment_drift","rate_drift","disposal_drift","pending_openings","opening_drift","variance_drift","inspection_drift","supplier_drift","overallocated_advances",
       "disputed_invoices",
       "unresolved_counts","unresolved_seals",

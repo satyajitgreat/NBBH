@@ -31,7 +31,7 @@ export function Packing({location,user}:{location:string;user:any}){
     e.preventDefault();
     const form=e.currentTarget,fields=new FormData(form);
     const body={seal:String(fields.get("seal")).trim(),reference:String(fields.get("reference")).trim(),checked:true,
-      ...(shipment?{bagId:String(fields.get("scan")).trim()}:{bagId:bag.id,destination:fields.get("destination"),
+      ...(shipment?{bagId:String(fields.get("scan")).trim(),...(shipment.replacement?{contentsChecked:fields.has("counted")}:{})}:{bagId:bag.id,destination:fields.get("destination"),
         expectedAt:new Date(fields.get("arrival")+":00+05:30").toISOString()})};
     const signature=JSON.stringify([shipment?.id,body]);
     if(intent.current.signature!==signature)intent.current={signature,key:crypto.randomUUID()};
@@ -141,6 +141,7 @@ export function Packing({location,user}:{location:string;user:any}){
             <label>Physical seal ID on arrival<input name="seal" maxLength={100} required/></label>
             <label>Receipt reference<input name="reference" required/></label>
             <label><input required type="checkbox"/> I checked the intact seal on arrival.</label>
+            {x.replacement&&<label><input required type="checkbox" name="counted"/> I counted every replacement title against the school booklist.</label>}
             <button>Receive sealed bag</button>
           </form>}
         </>}

@@ -13,6 +13,7 @@ export async function packing(db:DB,op:string,a:any,b:any,id:string){
   if(op==="packingDesk"){
     const recipes=await all(`select r.id,r.detail,
       (select count(*)::int from bags b where b.recipe=r.id and b.loc=$1 and b.consumed is null and not exists(select from blocked_seals where bag=b.id)
+        and not exists(select from pending_replacements where bag=b.id)
         and not exists(select from stock where loc=$1||'#'||b.id and held>0)) sealed
       from published_recipes r where event=$1 order by r.id`,loc);
     const stock=await all(`select sku,units-held free from stock where loc=$1 and sku in

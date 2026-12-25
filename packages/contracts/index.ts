@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { issue } from "./deliveries.ts";
+const deliveryCounts=z.array(z.strictObject({skuId:z.string().min(1).max(100),quantity:z.int().min(0).max(100000)})).max(200);
 const id = z.string().regex(/^[\w.-]{1,100}$/),
   amount = z.int().min(0).max(1e12),
   quantity = z.int().positive().max(100000),
@@ -309,7 +311,11 @@ export const routes: Record<
   schoolWorkflow:["A06","school-workflow","WAREHOUSE MANAGER ADMIN"],
   bagTransfers:["A06","sealed-transfers","WAREHOUSE"],
   sendBag:["A06","sealed-transfers","WAREHOUSE",z.strictObject({bagId:id,seal:id,reference,destination:id,expectedAt:z.iso.datetime({offset:true}),checked:z.literal(true)})],
-  receiveBag:["A06","sealed-transfers/{id}/receive","WAREHOUSE",z.strictObject({bagId:id,seal:id,reference,checked:z.literal(true)})],
+  receiveBag:["A06","sealed-transfers/{id}/receive","WAREHOUSE",z.strictObject({bagId:id,seal:id,reference,checked:z.literal(true),contentsChecked:z.literal(true).optional()})],
+  deliveryDesk:["A06","delivery-exceptions","WAREHOUSE MANAGER ADMIN"],
+  rejectDelivery:["A06","delivery-exceptions/{id}/reject","WAREHOUSE",z.strictObject({bagId:id,kind:issue,expected:id,observed:deliveryCounts,reason,checked:z.literal(true)})],
+  returnDelivery:["A06","delivery-exceptions/{id}/return","WAREHOUSE",z.strictObject({bagId:id,reference,counted:deliveryCounts,checked:z.literal(true)})],
+  packReplacement:["A06","delivery-exceptions/{id}/pack","WAREHOUSE",z.strictObject({recipeId:id,checked:z.literal(true)})],
   packingDesk:["A06","packing","WAREHOUSE"],
   packingHistory:["A06","packing/{id}/history","WAREHOUSE"],
   bulkPack:["A06","packing","WAREHOUSE",z.strictObject({reason,checked:z.literal(true),

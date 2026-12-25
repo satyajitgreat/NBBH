@@ -29,6 +29,7 @@ const plan = z.object({
   ),
 });
 const waiting = z.object({
+  replacementDestination: text.nullable().optional(),
   id: text,
   recipeId: text,
   site: text,
@@ -42,6 +43,7 @@ const waiting = z.object({
   validUntil: stamp.nullable(),
 });
 const shipment = z.object({
+  replacementFor: text.nullable().optional(),
   id: text,
   bagId: text,
   recipeId: text,
@@ -61,6 +63,7 @@ const shipment = z.object({
   seal: text.nullable(),
 });
 export const fulfilmentResponse = z.object({
+  openExceptions: count.optional(),
   asOf: stamp,
   plans: z.array(plan),
   waiting: z.array(waiting),

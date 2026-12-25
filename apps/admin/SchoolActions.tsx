@@ -89,11 +89,13 @@ export function Receipt({
   rows,
   submit,
   onBegin,
+  onProblem,
 }: {
   plans: Plan[];
   rows: Shipment[];
   submit: Submit;
   onBegin?: () => void;
+  onProblem?: (bag:string)=>void;
 }) {
   const [raw, set] = useState("");
   const code = raw.trim();
@@ -134,6 +136,9 @@ export function Receipt({
             : "No single incoming bag matches these filters. Check the school, class and bag ID."}
         </p>
       )}
+      {code && onProblem && (!prior || selected) && (
+        <button type="button" className="light" onClick={()=>onProblem(code)}>Report a delivery problem</button>
+      )}
       {selected && plan && (
         <form
           className="stack"
@@ -157,6 +162,7 @@ export function Receipt({
               "receiveBag",
               {
                 bagId: code,
+                ...(selected.replacementFor ? {contentsChecked: f.has("complete")} : {}),
                 seal: field(f, "seal"),
                 reference: field(f, "reference"),
                 checked: true,
@@ -189,6 +195,12 @@ export function Receipt({
               </p>
               <Reference value={"IN-" + selected.id} />
               <Seal arrival bagId={code} />
+              {selected.replacementFor && (
+                <label className="row">
+                  <input type="checkbox" required name="complete"/>
+                  I counted every title in the replacement for {selected.replacementFor} against this booklist.
+                </label>
+              )}
               <button>Acknowledge bag</button>
             </>
           )}
@@ -400,9 +412,9 @@ export function Dispatch({
             >
               <label>
                 Receiving location
-                <select name="destination" required defaultValue="">
+                <select name="destination" required defaultValue={bag.replacementDestination??""}>
                   <option value="">Choose school receiving point</option>
-                  {destinations.map((x) => (
+                  {destinations.filter(x=>!bag.replacementDestination||x===bag.replacementDestination).map((x) => (
                     <option key={x}>{x}</option>
                   ))}
                 </select>

@@ -90,6 +90,10 @@ A06,schoolWorkflow,get,school-workflow,WAREHOUSE MANAGER ADMIN,9.12.0,contract
 A06,bagTransfers,get,sealed-transfers,WAREHOUSE,9.12.0,contract
 A06,sendBag,post,sealed-transfers,WAREHOUSE,9.12.0,contract
 A06,receiveBag,post,sealed-transfers/{id}/receive,WAREHOUSE,9.12.0,contract
+A06,deliveryDesk,get,delivery-exceptions,WAREHOUSE MANAGER ADMIN,9.12.0,contract
+A06,rejectDelivery,post,delivery-exceptions/{id}/reject,WAREHOUSE,9.12.0,contract
+A06,returnDelivery,post,delivery-exceptions/{id}/return,WAREHOUSE,9.12.0,contract
+A06,packReplacement,post,delivery-exceptions/{id}/pack,WAREHOUSE,9.12.0,contract
 A06,packingDesk,get,packing,WAREHOUSE,9.12.0,contract
 A06,packingHistory,get,packing/{id}/history,WAREHOUSE,9.12.0,contract
 A06,bulkPack,post,packing,WAREHOUSE,9.12.0,contract

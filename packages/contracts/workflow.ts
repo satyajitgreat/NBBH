@@ -68,6 +68,10 @@ const step = z.discriminatedUnion("kind", [
     verified: z.boolean(),
   }),
   leg.extend({
+    kind: z.enum(["REJECT","RETURN"]),
+    issue: z.enum(["DAMAGED_SEAL","MISSING_BOOKS","WRONG_CLASS"]),
+  }),
+  leg.extend({
     kind: z.literal("DENIED"),
     cause: z.enum(["BAG", "SEAL", "DUPLICATE", "UNKNOWN"]),
   }),

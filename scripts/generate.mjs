@@ -166,6 +166,7 @@ const register=fs.readFileSync("docs/frontend/screens.csv","utf8").trimEnd().spl
 const screens=[register[0],...rows.slice(1).map(row=>{
   const columns=row.split(",").slice(0,6);
   const prior=register.find(line=>line.split(",")[1]===columns[1]);
+  if(columns[3].startsWith("delivery-exceptions"))return [...columns,"Delivery exceptions","implemented","campus or packing station","refresh the case and verify custody","delivery-returns.mjs"].join(",");
   if(columns[3].startsWith("dock/"))return [...columns,"Carton sorting","local pilot","role and receiving site","refresh and check carton","dock.mjs"].join(",");
   if(columns[1]==="schoolFulfilment")return [...columns,"Packing and dispatch / School receiving","local pilot","role and location","refresh transfers before retry","fulfilment.mjs"].join(",");
   if(columns[1]==="schoolWorkflow")return [...columns,"Live workflow and replay","local pilot","role and location","return to live records","fulfilment.mjs"].join(",");

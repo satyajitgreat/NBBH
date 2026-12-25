@@ -417,6 +417,7 @@ export async function sales(
             "BAG_CONFLICT",
           );
           check(!await one("select from blocked_seals where bag=$1",g.bagId),"SAMPLE_PENDING");
+          check(!await one("select from pending_replacements where bag=$1",g.bagId),"WRONG_REPLACEMENT_ROUTE");
           g.recipeId = bag.recipe;
           for(const line of g.items){
             const item=bag.items.find((x:any)=>x.skuId===line.skuId);

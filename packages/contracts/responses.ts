@@ -1,4 +1,5 @@
 import { z } from "zod";
+import {deliveryDeskResponse,deliveryResult} from "./deliveries.ts";
 import { fulfilmentResponse } from "./fulfilment.ts";
 import { workflowResponse } from "./workflow.ts";
 const id = z.string(),
@@ -112,7 +113,7 @@ const adjustment=z.object({id,version,state:id,proposer:id,created:date,reviewer
  snapshot:z.object({kind:id,source:id,reference:id,publisher:id,valuePaise:qty,creditPaise:qty.optional(),reason:id,
  invoiceDate:id.optional(),matched:z.boolean().optional(),purchase:id.optional(),quantity:qty.optional(),
  lines:z.array(z.object({skuId:id,quantity:qty,unitPaise:qty,previousPaise:qty.optional(),received:qty.optional(),through:qty.optional()}))})});
-const sealedTransfer=z.object({id,bagId:id,reference:id,origin:id,destination:id,sender:id,expectedAt:date,
+const sealedTransfer=z.object({id,bagId:id,reference:id,origin:id,destination:id,sender:id,expectedAt:date,replacement:z.boolean().optional(),
  created:date,receipt:id.nullable(),receiver:id.nullable(),received:date.nullable()});
 const sample=z.object({id,stage:id,loc:id,bagId:id,requester:id,destination:id.nullable(),state:id,version,created:date,
  reviewer:id.nullable(),recorded:date.nullable(),seal:id.nullable(),reason:id.nullable(),members:z.array(id),recipeId:id,
@@ -368,6 +369,7 @@ export const responses: Record<string, z.ZodType> = {
   sealCounts:z.object({items:z.array(sealCount)}),beginSeals:sealCount,countSeals:sealCount,abandonSeals:sealCount,
   supplierChanges:z.object({items:z.array(adjustment)}),reverseInvoice:adjustment,negotiateCredit:adjustment,reviewChange:adjustment,
   bagTransfers:z.object({items:z.array(sealedTransfer),destinations:z.array(id)}),sendBag:sealedTransfer,receiveBag:sealedTransfer,
+  deliveryDesk:deliveryDeskResponse,rejectDelivery:deliveryResult,returnDelivery:deliveryResult,packReplacement:deliveryResult,
   bulkPack:z.object({items:z.array(packed)}),breakBag:z.object({items:z.array(packed)}),
   curriculum:z.object({recipes:z.array(z.object({id,eventId:id,detail:booklist,successor:id.nullable()})),proposals:z.array(proposal)}),
   proposeRecipe:proposal,decideRecipe:proposal,

@@ -1,5 +1,15 @@
 # Administrator manual for local verification
 
+## Delivery exceptions and reconciliation
+
+Apply migration `040.sql` through the normal migration runner before starting the updated API, reporting process and staff portal. Existing receipts and sealed transfers retain their IDs. The new workflow covers school sets sent from the booklist's packing station to a receiving location. It uses the existing WAREHOUSE role at each end. Managers see their location and administrators see all cases. The independent opening rules still apply.
+
+**Delivery exceptions** records one rejection per original transfer. Original dispatches remain in history. School totals exclude rejected legs, and the dashboard shows cases still awaiting replacement dispatch separately. Live workflow shows rejection and return events. Packing counts are gross operations, including replacements. A replacement rejected again starts a linked case.
+
+Run `node scripts/reconcile.mjs` with the normal reporting environment. Check `awaiting_return`, `awaiting_replacement`, `replacements_in_transit` and `replacements_acknowledged`. An unreturned bag stays in transit custody and can become overdue. A confirmed warehouse return removes its transit balance without a school receipt. The report checks the original movements, custody locations, independent packing checks, replacement route and matched receipt. Inconsistent records increment `return_drift` or the existing stock and seal checks and fail reconciliation.
+
+Review `quarantined_books` and `missing_books` even when the report passes. These copies remain outside available stock. The missing quantity retains its book value in a separate suspense location pending investigation. A replacement receipt does not authorise restocking, disposal or a write-off. Escalate those decisions separately.
+
 ## Restock and migration previews
 
 Use the [restock procedure](ops/purchasing-and-counts.md#restock-and-incoming-supply) to set local planning targets and interpret the two new workbook tabs. Use the [archive comparison](ops/archive-comparison.md) on isolated exports to reconcile reviewed school aliases and payment summaries. A forecast or archive comparison cannot post entries.

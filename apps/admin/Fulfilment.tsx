@@ -307,10 +307,12 @@ export function Fulfilment({
   user,
   receiving: initialDirection,
   mobile = false,
+  onProblem,
 }: {
   user: Staff;
   receiving: boolean;
   mobile?: boolean;
+  onProblem?: (bag:string)=>void;
 }) {
   const [receiving, direction] = useState(initialDirection);
   const [last, recorded] = useState("");
@@ -449,6 +451,11 @@ export function Fulfilment({
     waiting = scope.flatMap((g) => g.waiting),
     plans = scope.map((g) => g.plan);
   const now = data ? Date.parse(data.asOf) : 0;
+  const openCases = data?.openExceptions && onProblem ? (
+    <button type="button" className="light" disabled={busy} onClick={()=>onProblem("")}>
+      Delivery exceptions awaiting replacement dispatch · {data.openExceptions}
+    </button>
+  ) : null;
   if (mobile && worker) {
     const recent = rows.find((t) => t.id === last);
     const group = recent && scope.find((g) => g.plan.id === recent.recipeId);
@@ -461,6 +468,7 @@ export function Fulfilment({
     };
     return (
       <PhoneDesk location={site}>
+        {openCases}
         <div className="stack" ref={top}>
           <fieldset disabled={busy} className="mh-direction">
             <button
@@ -547,6 +555,7 @@ export function Fulfilment({
                 {receiving ? (
                   <Receipt
                     rows={rows}
+                    onProblem={onProblem}
                     plans={plans}
                     submit={submit}
                     onBegin={clearFeedback}
@@ -602,6 +611,7 @@ export function Fulfilment({
           {warning}
         </p>
       )}
+      {!replay && openCases}
       {!data && !warning && <p role="status">Loading school records…</p>}
       {data &&
         (replay ? (
@@ -720,7 +730,7 @@ export function Fulfilment({
                 key={JSON.stringify([selected, school, q])}
               >
                 {receiving ? (
-                  <Receipt rows={rows} plans={plans} submit={submit} />
+                  <Receipt rows={rows} plans={plans} submit={submit} onProblem={onProblem} />
                 ) : (
                   current?.plan.station && (
                     <>

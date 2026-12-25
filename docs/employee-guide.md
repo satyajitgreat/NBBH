@@ -1,5 +1,16 @@
 # Employee guide for the isolated rehearsal
 
+## Rejecting a school delivery and replacing a set
+
+1. At the receiving campus, open **Mobile handover → Receive bags** or **School receiving**. Scan the incoming QR and compare the school, class and contents. Before acknowledging, select **Report a delivery problem**. If the class filter blocks the label, use **Delivery exceptions** and scan the same bag there.
+2. For a **damaged seal**, keep the bag closed and record what you saw. For **missing books**, enter the number actually found for every title, including zeros. For a **wrong class**, select the intended class from that school's published lists. Enter notes, isolate the bag and choose **Reject delivery**. No receipt is issued.
+3. At the original packing station, open **Delivery exceptions**, select the dispatch and scan the returned bag. Enter a unique return reference. Count each title independently and confirm physical custody. Returned copies go into quarantine. Missing copies stay under investigation.
+4. Check the expected booklist and choose **Pack replacement**. The system uses loose stock and assigns a new bag QR. If the station has insufficient stock, replenish it first. Print the new class label in **Packing & dispatch**.
+5. An independent checker inspects the packing sample in **Mobile handover** or **Stock control**. Refresh the case, scan the new bag, and request its dispatch check. After independent recount and resealing, the requester scans the bag and new seal, enters a dispatch reference and arrival time, and sends it to the original campus.
+6. At school, refresh the case, scan the replacement bag and seal, confirm intact packaging and the count against the booklist, then acknowledge. If the replacement also fails, report the new incoming bag separately. Use **Replay case** to review the sequence or **Export cases** to save the register.
+
+If a response is interrupted, refresh the case before retrying. Never use an acknowledgement to clear a rejected bag.
+
 ## Finding a title
 
 Scan the barcode or enter the exact SKU or ISBN. A title or local name can also be used. If the counter labels a result as similar, check its SKU and edition against the physical book before selecting it. A suggestion does not add an item to the bill. Ask for help if the edition is unclear. Use the current quote to check price and availability.

@@ -80,6 +80,10 @@ function describe(e: Event, index: Index) {
         return e.passed ? "Dispatch check passed" : "Dispatch check failed";
       case "DISPATCH":
         return "Set dispatched";
+      case "REJECT":
+        return "School rejected · " + e.issue.toLowerCase().replaceAll("_", " ");
+      case "RETURN":
+        return "Warehouse return confirmed";
       case "DENIED":
         return {
           BAG: "Wrong bag blocked",
@@ -124,7 +128,7 @@ type RecordLine = ReturnType<typeof describeRecords>[number];
 export function Focus({ row }: { row: RecordLine }) {
   const { e, context, title, details } = row;
   const attention =
-    e.kind === "DENIED" ||
+    e.kind === "DENIED" || e.kind === "REJECT" ||
     ("passed" in e && !e.passed) ||
     (e.kind === "CARTON" && e.exceptions.length > 0) ||
     (e.kind === "RECEIVE" && !e.seal);

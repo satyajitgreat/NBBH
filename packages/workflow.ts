@@ -26,6 +26,8 @@ const stageByKind: Record<Event["kind"], number> = {
   REPACK: 2,
   INSPECT: 3,
   DISPATCH: 3,
+  REJECT: 4,
+  RETURN: 4,
   DENIED: 4,
   RECEIVE: 4,
 };
@@ -127,6 +129,12 @@ export function project(
           lane.sent++;
           total.sent++;
           open.set(e.transfer, e);
+        }
+        break;
+      case "REJECT":
+        if (lane && open.delete(e.transfer)) {
+          lane.sent--;
+          total.sent--;
         }
         break;
       case "DENIED":

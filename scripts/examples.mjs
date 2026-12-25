@@ -45,6 +45,9 @@ export const examples = {
   bulkPack:{reason,checked:true,plans:[{recipeId:"A-5-Hindi",quantity:2}]},
   sendBag:{bagId:"BAG01",seal:"SEAL100",destination,reference,expectedAt,checked:true},
   receiveBag:{bagId:"BAG01",seal:"SEAL100",reference,checked:true},
+  rejectDelivery:{bagId:"BAG01",kind:"DAMAGED_SEAL",expected:recipeId,observed:[],reason:"Tamper strip torn",checked:true},
+  returnDelivery:{bagId:"BAG01",reference,counted:[{skuId,quantity}],checked:true},
+  packReplacement:{recipeId,checked:true},
   beginSeals:{reference},countSeals:{scanned:["BAG01"],reason,checked:true},abandonSeals:{reason},
   disposeClaim:{quantity,reference,reason,certified:true},requestOpening:{bagId:"BAG01",destination},
   checkOpening:{bagId:"BAG01",observed:[{skuId,quantity}],intact:true,seal:"SEAL100",reason,opened:true},
@@ -149,6 +152,7 @@ export const examples = {
 };
 export const replies = {
   schoolFulfilment: { asOf: "2027-01-02T12:00:00.000Z", plans: [], waiting: [], shipments: [], destinations: [] },
+  deliveryDesk:{cases:[],lists:[]},
   schoolWorkflow: { asOf: "2027-01-02T12:00:00.000Z", plans: [], bins: [], events: [] },
   setPrices: {
     items: [

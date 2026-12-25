@@ -11,6 +11,7 @@ import { StockDesk } from "../StockDesk";
 import { Dock } from "../Dock";
 import { Fulfilment } from "../Fulfilment";
 import { MobileChecks } from "../MobileHandover";
+import { DeliveryExceptions } from "../DeliveryExceptions";
 import { Workflow } from "../Workflow";
 import React, { useEffect, useState, useRef } from "react";
 import { call, Operation } from "../../../packages/api-client";
@@ -175,6 +176,8 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
             ? "Receive"
             : "Restock",
   );
+  const [problem, setProblem] = useState("");
+  const reportDelivery = (bag:string) => {setProblem(bag); tab("Delivery exceptions")};
   if (cashier && !u.activeShiftId && !getPending(u))
     return (
       <form
@@ -206,7 +209,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       </form>
     );
   const tabs = [
-    ...(admin || warehouse || u.role === "MANAGER" ? ["Mobile handover"] : []),
+    ...(admin || warehouse || u.role === "MANAGER" ? ["Mobile handover","Delivery exceptions"] : []),
     ...(admin
       ? [
           "Finance",
@@ -243,7 +246,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
             key={v}
             className={view === v ? "" : "light"}
             aria-pressed={view === v}
-            onClick={() => tab(v)}
+            onClick={() => {setProblem("");tab(v)}}
           >
             {v}
           </button>
@@ -287,8 +290,11 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       {view === "Supplier ledger" && admin && <Suppliers user={u.userId}/>}
       {view === "Trade" && admin && <Trade user={u.userId} />}
       {view === "Stock control" && <StockDesk user={u} />}
+      {view === "Delivery exceptions" && (admin || warehouse || u.role==="MANAGER") && (
+        <DeliveryExceptions user={u} initial={problem} />
+      )}
       {view === "Mobile handover" && warehouse && (
-        <Fulfilment user={u} receiving mobile />
+        <Fulfilment user={u} receiving mobile onProblem={reportDelivery} />
       )}
       {view === "Mobile handover" && (admin || u.role === "MANAGER") && (
         <MobileChecks user={u} />
@@ -296,7 +302,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       {view === "Carton sorting" && <Dock user={u}/>}
       {view === "Live workflow" && <Workflow user={u} navigate={tab}/>}
       {(view === "Packing & dispatch" || view === "School receiving") && (
-        <Fulfilment key={view} user={u} receiving={view === "School receiving"} />
+        <Fulfilment key={view} user={u} receiving={view === "School receiving"} onProblem={reportDelivery} />
       )}
       {view === "Hand over" && <Handover />}
       {view === "Paid pickups" && <PaidPickups />}
@@ -308,7 +314,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
         view !== "Paid pickups" &&
         view !== "Pickup review" &&
         view !== "Stock control" && view !== "Carton sorting" &&
-        view !== "Live workflow" && view !== "Mobile handover" &&
+        view !== "Live workflow" && view !== "Mobile handover" && view !== "Delivery exceptions" &&
         view !== "Packing & dispatch" && view !== "School receiving" &&
         view !== "Packing bench" && view !== "Booklists" && view !== "Supplier ledger" && view !== "Trade" &&
         view !== "Orders" &&

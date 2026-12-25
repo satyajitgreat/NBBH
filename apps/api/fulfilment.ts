@@ -18,6 +18,7 @@ export async function schoolFulfilment(
   // subsequently travel again. Never return an outstanding bag's expected seal.
   const shipments = await all(
     `select t.id,t.bag "bagId",g.recipe "recipeId",t.origin,t.destination,t.reference,t.sender,
+ (select orig.reference from replacement_dispatches x join sealed_transfers orig on orig.id=x.transfer_id where x.shipment=t.id) "replacementFor",
  h.created packed,qc.recorded reviewed,t.created sent,t.expected_at "expectedAt",t.seal_required "sealRequired",
  coalesce(o.matched,false) verified,r.receipt,r.receiver,r.received,
  case when r.received is not null and i.matched and o.matched and i.seal=o.seal then i.seal end seal
@@ -26,12 +27,14 @@ export async function schoolFulfilment(
  left join transfer_seal_checks o on o.shipment=t.id and o.stage='SEND'
  left join transfer_seal_checks i on i.shipment=t.id and i.stage='RECEIVE'
  ${history}
- where $1 or t.origin=$2 or t.destination=$2 order by t.created desc,t.id`,
+ where ($1 or t.origin=$2 or t.destination=$2) and not exists(select from delivery_rejections where transfer_id=t.id)
+ order by t.created desc,t.id`,
     admin,
     site,
   );
   const waiting = await all(
     `select g.id,g.recipe "recipeId",g.loc site,h.created packed,qc.recorded reviewed,
+ (select destination from pending_replacements where bag=g.id) "replacementDestination",
  exists(select 1 from stock where loc=g.loc||'#'||g.id and held>0) reserved,
  s.stage,s.state "check",s.requester,s.destination,
  case when s.stage='DISPATCH' and s.state='PASSED' then s.recorded+interval '24 hours' end "validUntil"
@@ -103,6 +106,9 @@ export async function schoolFulfilment(
     waiting,
     shipments,
     destinations,
+    openExceptions: (await all(`select count(*)::int n from delivery_rejections d
+ join sealed_transfers t on t.id=d.transfer_id left join replacement_dispatches x on x.transfer_id=t.id
+ where ($1 or $2 in (t.origin,t.destination)) and x.shipment is null`,admin,site))[0].n,
     asOf: new Date().toISOString(),
   };
 }

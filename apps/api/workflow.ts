@@ -116,6 +116,14 @@ export async function schoolWorkflow(
         seal,
       });
   }
+  const returns = await scoped(`select t.id transfer,t.bag "bagId",g.recipe "recipeId",t.reference,t.origin site,t.destination,
+ d.created as "at",d.actor,d.kind issue,w.actor clerk,w.created returned
+ from sealed_transfers t join delivery_rejections d on t.id=d.transfer_id join bags g on g.id=t.bag
+ left join delivery_returns w on w.transfer_id=t.id where $1 or $2 in (t.origin,t.destination)`);
+  for(const {clerk,returned,...leg} of returns){
+    events.push({...leg,kind:"REJECT",id:"reject/"+leg.transfer});
+    if(returned)events.push({...leg,actor:clerk,at:returned,kind:"RETURN",id:"return/"+leg.transfer});
+  }
   const refused =
     await scoped(`select a.id,a.at,a.actor,t.id transfer,t.bag "bagId",g.recipe "recipeId",t.reference,t.origin site,t.destination,
  case a.reason when 'WRONG_SECURITY_SEAL' then 'SEAL' when 'WRONG_SEAL' then 'BAG' when 'ALREADY_RECEIVED' then 'DUPLICATE' else 'UNKNOWN' end cause
