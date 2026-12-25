@@ -16,7 +16,10 @@ for (const site of [staff,guest]){
 }
 const events=await fetch(guest+'/api/v1/public/events',opts());
 if(!events.ok||!Array.isArray((await events.json()).items))throw Error('Guest API route failed');
-const password=JSON.parse(readFileSync('.local/local/users.json','utf8')).cashier;
+const users=JSON.parse(readFileSync('.local/local/users.json','utf8'));
+const password=users.cashier;
+const drill=!local && process.env.NBBH_DRILL==='disposable';
+const dock=staff+'/api/v1/dock/warehouse/desk';
 const post=async(path,body,token)=> {
  const options=opts();
  return fetch(staff+'/api/v1/'+path,{...options,method:'POST',headers:{...options.headers,'Content-Type':'application/json','Idempotency-Key':randomUUID(),...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});
@@ -31,5 +34,34 @@ try{
  if(!r.ok||(await r.json()).role!=='CASHIER')throw Error('Staff scope failed');
  const restricted=await fetch(staff+'/api/v1/reports/shift-control',o);
  if(restricted.status!==403)throw Error('Cashier should not have report access');
+ if(drill && (await fetch(dock,o)).status!==403)throw Error('Cashier should not have carton access');
 }finally{if(!(await post('logout',{},token)).ok)throw Error('Logout failed')}
 console.log('PASS staff and guest websites, event discovery, sign-in, cashier restrictions and logout');
+if(drill){
+ const session=await post('sessions',{userId:'buyer',password:users.buyer});
+ if(!session.ok)throw Error('Warehouse sign-in failed');
+ const {token}=await session.json();
+ if(!token)throw Error('No warehouse session');
+ try{
+  const o=opts();o.headers.Authorization='Bearer '+token;
+  const response=await fetch(dock,o);
+  if(!response.ok)throw Error('Carton sorting unavailable');
+  const desk=await response.json();
+  if(desk.location!=='warehouse'||!Array.isArray(desk.cartons)||!Array.isArray(desk.bins))
+    throw Error('Unexpected carton desk');
+ }finally{if(!(await post('logout',{},token)).ok)throw Error('Warehouse logout failed')}
+ // A logout queues an event. Wait for the worker before taking the restart snapshot.
+ const {default:pg}=await import('pg');
+ const {target}=await import('../database/target.mjs');
+ const db=new pg.Client(target().config);
+ await db.connect();
+ try{
+  for(let attempt=0; ;attempt++){
+   const pending=await db.query('select 1 from outbox where done is null limit 1');
+   if(!pending.rowCount)break;
+   if(attempt>=40)throw Error('Worker did not finish processing desktop checks');
+   await wait(500);
+  }
+ }finally{await db.end()}
+ console.log('PASS warehouse carton access, cashier restriction and worker processing');
+}
