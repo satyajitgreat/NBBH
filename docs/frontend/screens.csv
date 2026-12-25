@@ -86,6 +86,7 @@ A05,supplyPlan,get,shortages/{id}/plan,ADMIN MANAGER,9.12.0,Restock,implemented,
 A05,revisePlan,post,shortages/{id}/plan,ADMIN,9.12.0,Restock,implemented,local manager or admin read / admin edit,refresh plan,planning.mjs
 A05,restock,get,shortages,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,Restock,browser-exercised,local staff,refresh draft,planning-ui.mjs
 A06,schoolFulfilment,get,school-fulfilment,WAREHOUSE MANAGER ADMIN,9.12.0,Packing and dispatch / School receiving,local pilot,role and location,refresh transfers before retry,fulfilment.mjs
+A06,schoolWorkflow,get,school-workflow,WAREHOUSE MANAGER ADMIN,9.12.0,Live workflow and replay,local pilot,role and location,return to live records,fulfilment.mjs
 A06,bagTransfers,get,sealed-transfers,WAREHOUSE,9.12.0,Packing,implemented,warehouse location,refresh stock,curriculum.mjs
 A06,sendBag,post,sealed-transfers,WAREHOUSE,9.12.0,Packing,implemented,warehouse location,refresh stock,curriculum.mjs
 A06,receiveBag,post,sealed-transfers/{id}/receive,WAREHOUSE,9.12.0,Packing,implemented,warehouse location,refresh stock,curriculum.mjs

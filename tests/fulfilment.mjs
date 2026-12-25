@@ -7,6 +7,7 @@ import { target } from "../database/target.mjs";
 import { call } from "../packages/api-client/index.ts";
 import { chromium } from "playwright-core";
 import { evidence, verifyPacked, verifyDispatch } from "./openings.mjs";
+import { timeline, project } from "../packages/workflow.ts";
 if (process.env.APP_ENV !== "test") throw Error("Synthetic test only");
 const db = new pg.Client(target().config);
 await db.connect();
@@ -37,6 +38,7 @@ test("Packing, dispatch and receipt share a class history without leaking the ex
     ["admin", "bags", "warehouse", "buyer", "manager", "cashier"].map(login),
   );
   await assert.rejects(cash(screen), { status: 403 });
+  await assert.rejects(cash("schoolWorkflow"), { status: 403 });
   await db.query(
     `insert into recipes(id,event,detail) select $1,event,
  detail || jsonb_build_object('recipeId',$1::text,'classLabel',$1::text,'academicYear','2027-28','section','Blue')
@@ -127,6 +129,26 @@ test("Packing, dispatch and receipt share a class history without leaking the ex
     (await recipient(screen)).shipments.find((x) => x.id === ship.id).received,
     null,
   );
+  for (const who of [admin, manager, sender, recipient]) {
+    const flow = await who("schoolWorkflow");
+    const live = flow.events.filter(inClass);
+    assert.equal(live.filter((e) => e.kind === "DISPATCH").length, 1);
+    assert.ok(!JSON.stringify(flow).includes(inspected.seal));
+    assert.ok(!JSON.stringify(flow).includes("pricePaise"));
+    assert.ok(!JSON.stringify(flow).includes("INVALID"));
+    if (who === recipient || who === manager) {
+      assert.ok(!live.some((e) => e.kind === "PACK"));
+      assert.deepEqual(
+        live
+          .filter((e) => e.kind === "DENIED")
+          .map((e) => e.cause)
+          .sort(),
+        ["BAG", "SEAL"],
+      );
+    }
+    if (who === sender) assert.ok(!live.some((e) => e.kind === "DENIED"));
+  }
+  assert.ok(!JSON.stringify(await other("schoolWorkflow")).includes(ref));
   if (browser) await browserReceipt(bag.id, body);
   else {
     const key = uuid();
@@ -167,6 +189,26 @@ test("Packing, dispatch and receipt share a class history without leaking the ex
     leg,
   );
   assert.equal((await other(screen)).shipments.filter(inClass).length, 1);
+  const flow = await admin("schoolWorkflow"),
+    events = timeline(flow).filter(inClass);
+  const progress = (rows) => project(flow.plans, flow.bins, rows);
+  const first = events.findIndex((e) => e.kind === "RECEIVE");
+  assert.ok(first > 0);
+  assert.equal(progress(events.slice(0, first)).open.size, 1);
+  assert.equal(progress(events.slice(0, first)).total.received, 0);
+  assert.equal(progress(events.slice(0, first + 1)).open.size, 0);
+  assert.equal(progress(events).total.packed, 2);
+  assert.equal(progress(events).total.sent, 2);
+  assert.equal(progress(events).total.matched, 2);
+  assert.equal(progress(events).open.size, 0);
+  assert.equal(events.filter((e) => e.kind === "BATCH" && e.passed).length, 1);
+  assert.deepEqual(
+    events.filter((e) => e.kind === "RECEIVE").map((e) => e.seal),
+    [inspected.seal, next.seal],
+  );
+  const origin = await sender("schoolWorkflow");
+  assert.ok(!JSON.stringify(origin).includes(next.seal));
+  assert.ok(!origin.events.some((e) => e.transfer === leg.id));
 });
 
 // Exercise the real staff pages and API in the integration run. The printed
@@ -301,5 +343,46 @@ async function browserReceipt(bagId, body) {
   await click(page, "Back to live");
   await input.fill(bagId);
   await page.getByText("Already received · " + body.reference).waitFor();
+  await click(page, "Live workflow");
+  const desk = page.locator(".wf");
+  await desk.getByLabel("Class and booklist").selectOption(ref);
+  await desk
+    .locator(".wf-focus")
+    .getByText(new RegExp(body.reference))
+    .waitFor();
+  const writes = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST") writes.push(r.url());
+  });
+  const download = page.waitForEvent("download");
+  await click(desk, "Receipts CSV");
+  const receipts = readFileSync(await (await download).path(), "utf8")
+    .trim()
+    .split(/\r?\n/);
+  assert.equal(receipts.length, 2);
+  assert.ok(
+    receipts[1].includes(body.reference) && receipts[1].includes(body.seal),
+  );
+  await click(desk, "Replay workflow");
+  await click(desk, "Dispatch");
+  await desk.getByRole("heading", { name: "Set dispatched" }).waitFor();
+  assert.ok(
+    await desk.getByRole("button", { name: "Receipts CSV" }).isDisabled(),
+  );
+  assert.ok(!(await desk.innerText()).includes(body.seal));
+  await click(desk, "Next");
+  await desk.getByRole("heading", { name: "Wrong bag blocked" }).waitFor();
+  await click(desk, "Previous");
+  await desk.getByLabel("Replay speed").selectOption("4");
+  await click(desk, "Play replay");
+  await desk.getByRole("button", { name: "Restart" }).waitFor();
+  await desk
+    .locator(".wf-focus")
+    .getByText(new RegExp(body.reference))
+    .waitFor();
+  assert.ok(await desk.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  await click(desk, "Back to live");
+  await desk.getByRole("button", { name: "Replay workflow" }).waitFor();
+  assert.deepEqual(writes, []);
   await page.close();
 }

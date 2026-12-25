@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import type { WorkflowPlan } from "../../packages/contracts/workflow";
 import type {
   Plan,
   Shipment,
@@ -7,7 +8,7 @@ import type {
 import { stamp } from "../../packages/ui/shared";
 const QRCode = require("./qr/index.js");
 
-export const classNameFor = (p: Plan) =>
+export const classNameFor = (p: WorkflowPlan) =>
   [
     "Class " + p.classLabel,
     p.section,
@@ -18,7 +19,7 @@ export const classNameFor = (p: Plan) =>
   ]
     .filter(Boolean)
     .join(" · ");
-export const contents = (p: Plan) =>
+export const contents = (p: WorkflowPlan) =>
   p.items
     .map(
       (i) =>
@@ -83,7 +84,7 @@ export function BagQR({ id }: { id: string }) {
     </svg>
   );
 }
-function csvCell(input: unknown) {
+export function csvCell(input: unknown) {
   const raw = String(input ?? "");
   // Spreadsheet software may treat even a quoted cell as a formula.
   const value = /^[\s\u0000-\u001F]*[=+@-]/.test(raw) ? "'" + raw : raw;

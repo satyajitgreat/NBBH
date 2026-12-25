@@ -306,6 +306,7 @@ export const routes: Record<
   }),true],
   restock: ["A05", "shortages", staff],
   schoolFulfilment:["A06","school-fulfilment","WAREHOUSE MANAGER ADMIN"],
+  schoolWorkflow:["A06","school-workflow","WAREHOUSE MANAGER ADMIN"],
   bagTransfers:["A06","sealed-transfers","WAREHOUSE"],
   sendBag:["A06","sealed-transfers","WAREHOUSE",z.strictObject({bagId:id,seal:id,reference,destination:id,expectedAt:z.iso.datetime({offset:true}),checked:z.literal(true)})],
   receiveBag:["A06","sealed-transfers/{id}/receive","WAREHOUSE",z.strictObject({bagId:id,seal:id,reference,checked:z.literal(true)})],

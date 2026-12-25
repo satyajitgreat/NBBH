@@ -5,6 +5,7 @@ import fs from "node:fs";
 import pg from "pg";
 import { call } from "../packages/api-client/index.ts";
 import { allocate } from "../packages/sorting.ts";
+import { project, timeline } from "../packages/workflow.ts";
 import { target } from "../database/target.mjs";
 if (process.env.APP_ENV !== "test") throw Error("Synthetic test only");
 const base = "http://127.0.0.1:" + (process.env.PORT || 4100);
@@ -256,6 +257,33 @@ test("Approved PO → split carton → protected bins → school acknowledgement
     held: start.held + 19,
   });
   const now = await read();
+  const history = await wh("schoolWorkflow");
+  const movement = timeline(history).filter(
+    (e) => e.po === "PO-" + ref || lists.some((bin) => bin.id === e.binId),
+  );
+  const run = project(
+    history.plans,
+    history.bins.filter((x) => lists.some((y) => x.id === y.id)),
+    movement,
+  );
+  assert.deepEqual(
+    movement.map((e) => e.kind),
+    ["LOAD", "CARTON", "SHELF", "PLACE", "PLACE", "RELEASE", "SEND", "ACK"],
+  );
+  assert.equal(movement[1].lr, input.lr);
+  assert.equal(run.total.books, 63);
+  assert.equal(run.total.review, 2);
+  assert.equal(run.total.assigned, 59);
+  assert.equal(run.total.atDock, 0);
+  // The missing components prevent complete sets, even after a bin transfer.
+  assert.equal(run.total.sorted, 0);
+  assert.equal(movement.at(-1).reference, "IN-" + ref);
+  const station = await receiver("schoolWorkflow");
+  assert.ok(
+    station.events.some((e) => e.kind === "ACK" && e.reference === "IN-" + ref),
+  );
+  assert.ok(!station.events.some((e) => e.lr === input.lr));
+  assert.ok(!JSON.stringify(await other("schoolWorkflow")).includes(testSku));
   assert.equal(
     now.bins.find((x) => x.id === b.id).items.find((i) => i.skuId === testSku)
       .sent,

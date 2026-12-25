@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { fulfilmentResponse } from "./fulfilment.ts";
+import { workflowResponse } from "./workflow.ts";
 const id = z.string(),
   qty = z.int().nonnegative(),
   date = z.iso.datetime({ offset: true }),
@@ -189,6 +190,7 @@ const feed=z.object({resetRequired:z.boolean(),nextCursor:id.nullable(),items:z.
 }))});
 export const responses: Record<string, z.ZodType> = {
   schoolFulfilment:fulfilmentResponse,
+  schoolWorkflow:workflowResponse,
   dockDesk:z.object({
     location:id,today:id,
     recipes:z.array(z.object({id,school:id,variant:id})),

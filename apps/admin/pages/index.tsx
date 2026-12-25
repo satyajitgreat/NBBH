@@ -10,6 +10,7 @@ import { PaidPickups, PickupWatch, Handover } from "../Pickup";
 import { StockDesk } from "../StockDesk";
 import { Dock } from "../Dock";
 import { Fulfilment } from "../Fulfilment";
+import { Workflow } from "../Workflow";
 import React, { useEffect, useState, useRef } from "react";
 import { call, Operation } from "../../../packages/api-client";
 import {
@@ -223,7 +224,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
     ...(warehouse || u.role === "PACKER" ? ["Hand over"] : []),
     ...(queue ? ["Orders"] : []),
     ...(warehouse ? ["Receive", "Seal","Packing bench"] : []),
-    ...(admin || warehouse || u.role === "MANAGER" ? ["Stock control","Carton sorting","Packing & dispatch","School receiving"] : []),
+    ...(admin || warehouse || u.role === "MANAGER" ? ["Stock control","Live workflow","Carton sorting","Packing & dispatch","School receiving"] : []),
     "Restock",
     "Import old records",
     ...(cashier ? ["Close shift"] : []),
@@ -285,6 +286,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       {view === "Trade" && admin && <Trade user={u.userId} />}
       {view === "Stock control" && <StockDesk user={u} />}
       {view === "Carton sorting" && <Dock user={u}/>}
+      {view === "Live workflow" && <Workflow user={u} navigate={tab}/>}
       {(view === "Packing & dispatch" || view === "School receiving") && (
         <Fulfilment key={view} user={u} receiving={view === "School receiving"} />
       )}
@@ -298,6 +300,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
         view !== "Paid pickups" &&
         view !== "Pickup review" &&
         view !== "Stock control" && view !== "Carton sorting" &&
+        view !== "Live workflow" &&
         view !== "Packing & dispatch" && view !== "School receiving" &&
         view !== "Packing bench" && view !== "Booklists" && view !== "Supplier ledger" && view !== "Trade" &&
         view !== "Orders" &&

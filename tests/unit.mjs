@@ -1,6 +1,35 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { routes } from "../packages/contracts/index.ts";
+import { project } from "../packages/workflow.ts";
+
+test("Workflow counts 105 complete sets until the last ten maths books arrive", () => {
+  const lists = [
+    ["LV-05-H", 40, "MATH5", "HIN5"],
+    ["LV-06-H", 25, "ENG6", "SCI6"],
+    ["RV-05-B", 30, "MATH5", "BEN5"],
+    ["RV-06-B", 20, "ENG6", "COMP6"],
+  ];
+  const plans = lists.map(([id, , a, b]) => ({
+    id, items: [a, b].map((skuId) => ({ skuId, quantity: 1 })),
+  }));
+  const bins = lists.map(([id, target]) => ({ id, recipeId: id, target }));
+  const place = (binId, skuId, quantity) => ({
+    kind: "PLACE", binId, recipeId: binId, skuId, quantity,
+  });
+  const first = lists.flatMap(([id, n, a, b]) => [
+    place(id, a, id === "RV-05-B" ? 20 : n), place(id, b, n),
+  ]);
+  const extra = place("RV-05-B", "MATH5", 10);
+  const replay = (moves) => project(plans, bins, moves);
+  assert.equal(replay(first).total.sorted, 105);
+  const full = [...first, extra, { ...extra, kind: "SEND" }, { ...extra, kind: "ACK" }];
+  assert.deepEqual(replay(full).lanes.map((l) => l.sorted), [40, 25, 30, 20]);
+  assert.equal(replay(full).total.assigned, 230);
+  assert.equal(replay(full).total.sorted, 115);
+  assert.equal(replay(first).total.sorted, 105);
+});
+
 test("checkout rejects missing acknowledgement and unsupported tender", () => {
   const b = {
     shiftId: "S",

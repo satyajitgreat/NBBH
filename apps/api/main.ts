@@ -12,6 +12,7 @@ import { inspection,inspectionOps } from "./inspection.js";
 import { stockDesk, deskOps } from "./stock.js";
 import {dock,dockOps} from "./dock.js";
 import {schoolFulfilment} from "./fulfilment.js";
+import {schoolWorkflow} from "./workflow.js";
 import { trade } from "./trade.js";
 import "reflect-metadata";
 import { Module } from "@nestjs/common";
@@ -152,7 +153,7 @@ async function handler(req: Request, res: Response) {
       await throttle(db,op==="login" ? "account:"+b.userId : "activate:"+req.ip);
     }
     await all(
-      ["excel","purchasePdf","purchaseExcel","supplierDesk","stockHistory","packingDesk","supplyPlan","dockDesk","schoolFulfilment"].includes(op) ? "begin isolation level repeatable read" : "begin",
+      ["excel","purchasePdf","purchaseExcel","supplierDesk","stockHistory","packingDesk","supplyPlan","dockDesk","schoolFulfilment","schoolWorkflow"].includes(op) ? "begin isolation level repeatable read" : "begin",
     );
     let result: any;
     const session = async (uid: string) => {
@@ -312,6 +313,7 @@ async function handler(req: Request, res: Response) {
           result = await orders(db, op, a, b, id, v);
         else if (pickupOps.has(op)) result = await pickup(db, op, a, b, id, v);
         else if(op==="schoolFulfilment")result=await schoolFulfilment(db,a);
+        else if(op==="schoolWorkflow")result=await schoolWorkflow(db,a);
         else if(packingOps.has(op))result=await packing(db,op,a,b,id);
         else if(curriculumOps.has(op))result=await curriculum(db,op,a,b,id,v);
         else if(sampleOps.has(op))result=await samples(db,op,a,b,id,v);
@@ -376,7 +378,7 @@ async function handler(req: Request, res: Response) {
       );
     await all("commit");
     if (["pdf", "excel","purchasePdf","purchaseExcel"].includes(op)) return await sendFile(op, result, res);
-    if (schema || a.role==="ADMIN" || op==="schoolFulfilment" || result.proof || result.secret || pickupOps.has(op))
+    if (schema || a.role==="ADMIN" || op==="schoolFulfilment" || op==="schoolWorkflow" || result.proof || result.secret || pickupOps.has(op))
       res.set("Cache-Control", "no-store");
     return res.json({ ...result, requestId: rid, serverTime: new Date() });
   } catch (e: any) {
@@ -384,8 +386,8 @@ async function handler(req: Request, res: Response) {
       await c.query("rollback").catch(() => {});
       await c
         .query(
-          "insert into audit(actor,role,loc,device,shift,op,ref,rid,outcome) values($1,$2,$3,$4,$5,$6,$7,$8,'DENIED')",
-          audit(),
+          "insert into audit(actor,role,loc,device,shift,op,ref,rid,outcome,reason) values($1,$2,$3,$4,$5,$6,$7,$8,'DENIED',$9)",
+          [...audit(), op==="receiveBag" && ["WRONG_SECURITY_SEAL","WRONG_SEAL","ALREADY_RECEIVED"].includes(e.code) ? e.code : null],
         )
         .catch(() => {});
     }
