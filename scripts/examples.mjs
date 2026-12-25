@@ -12,6 +12,13 @@ const skuId = "BK1",
   destination = "shop",
   deviceId = "cashier-device";
 export const examples = {
+  addBin:{label:"A-05-H",recipeId,sets:40,due:"2030-05-06"},
+  addLoad:{carrier:"Example Carrier",lr:"LR-27",mode:"PICKUP",eta:expectedAt,cartons:3},
+  checkCarton:{checked:true,lines:[{skuId,quantity}],exceptions:[]},
+  routeStock:{skuId,quantity,carton:null,label:"A-05-H",checked:true},
+  shelfStock:{skuId,quantity,reason,checked:true},
+  releaseBin:{skuId,quantity,reason,label:"A-05-H",checked:true},
+  sendBin:{skuId,quantity,reference,expectedAt,label:"A-05-H",checked:true},
   reviewPickup: { reason, pickupVersion: 1 },
   requestCancellation:{reason},
   decideCancellation:{approve:true,reason},

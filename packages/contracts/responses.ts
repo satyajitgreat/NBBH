@@ -187,6 +187,20 @@ const feed=z.object({resetRequired:z.boolean(),nextCursor:id.nullable(),items:z.
   eventId:id,cursor:id,type:id,aggregateId:id,revision:id,occurredAt:date
 }))});
 export const responses: Record<string, z.ZodType> = {
+  dockDesk:z.object({
+    location:id,today:id,
+    recipes:z.array(z.object({id,school:id,variant:id})),
+    bins:z.array(z.object({id,label:id,school:id,variant:id,recipeId:id,active:z.boolean(),due:id,sets:qty,version,
+      items:z.array(z.object({skuId:id,title:id,edition:id,quantity:qty,placed:qty,sent:qty}))})),
+    orders:z.array(z.object({id,reference:id,publisher:id,version,lines:z.array(z.object({skuId:id,title:id,barcode:id.nullable(),remaining:qty}))})),
+    cartons:z.array(z.object({id,ordinal:version,loadId:id,carrier:id,lr:id,mode:id,eta:date,cartons:version,
+      purchaseId:id,reference:id,checked:date.nullable(),receipt:id.nullable(),lines:z.array(z.object({skuId:id,quantity:qty,staged:qty})),
+      exceptions:z.array(z.object({description:id,quantity:qty}))})),
+    stacks:z.array(z.object({carton:id,skuId:id,units:qty,version})),
+    supply:z.array(z.object({skuId:id,publisher:id,free:qty,incoming:z.array(z.object({quantity:qty,eta:id}))}))
+  }),
+  addBin:z.object({id}), addLoad:z.object({id}), checkCarton:z.object({id,reference:id}),
+  routeStock:z.object({id}), shelfStock:z.object({id}), releaseBin:z.object({id}), sendBin:z.object({id}),
   aliases:z.object({items:z.array(z.object({id,skuId:id,label:id,kind:id,version}))}),
   addAlias:z.object({id,version}),
   retireAlias:z.object({id,retired:z.literal(true)}),

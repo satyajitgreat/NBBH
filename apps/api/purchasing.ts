@@ -130,6 +130,7 @@ export async function purchasing(db:DB,op:string,a:any,b:any,id:string,v:number)
         }
       }
     }else if(op==="acceptGoods"){
+      if(!b.cartonId)check(!await one("select 1 from dock_loads l join dock_cartons c on c.load_id=l.id left join dock_checks x on x.carton=c.id where l.purchase_id=$1 and x.carton is null",id),"USE_CARTON_RECEIPT");
       check(head.creator!==a.uid&&head.approver!==a.uid,"INDEPENDENT_REVIEW",403);
       for(const [i,line] of [...lines].sort((x,y)=>x.skuId.localeCompare(y.skuId)).entries()){
         const p=bySku.get(line.skuId)!;

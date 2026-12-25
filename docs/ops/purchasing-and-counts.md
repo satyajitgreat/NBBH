@@ -16,6 +16,8 @@ This procedure covers the local ERP rehearsal. Keep the physical documents with 
 
 ## Goods received against an order
 
+For a delivery registered in [Carton sorting](carton-sorting.md), check each carton there. Confirming usable copies posts the goods receipt. Never enter those same copies again here. The ordinary receipt is blocked while the order has unchecked cartons.
+
 1. An administrator creates a draft under **Stock control → New purchase order**. Use one publisher, one destination and up to 100 distinct SKUs. Confirm quantity, arrival date and the stored cost for each line. A different administrator checks the draft and approves the terms. A draft has no stock or payable effect. Approval makes the outstanding quantities visible to incoming supply planning. Neither action sends a supplier order.
 2. The warehouse signs in at the destination, enters the delivery reference once and records the quantities physically received. Leave missing lines blank. If any quantity exceeds the open balance, the entire receipt is rejected. Set aside an excess delivery and contact the buyer. Use a new reference for each later delivery. Refresh before retrying an uncertain receipt.
 3. The receiving list and goods receipt history are available as PDF and Excel. Warehouse exports omit values. Administrator exports include costs, supplier billing details and correction decisions. Treat files saved outside the app as confidential.

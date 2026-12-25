@@ -72,6 +72,7 @@ up|verify)
  node --test tests/counter.mjs
  node tests/counter-ui.mjs
  node tests/planning-ui.mjs
+ node --test tests/dock.mjs
  kill -KILL "${pids[1]}"
  wait "${pids[1]}" || true
  node tests/load.mjs

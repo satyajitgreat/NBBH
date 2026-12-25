@@ -10,6 +10,7 @@ import {curriculum,curriculumOps} from "./curriculum.js";
 import {suppliers,supplierOps} from "./suppliers.js";
 import { inspection,inspectionOps } from "./inspection.js";
 import { stockDesk, deskOps } from "./stock.js";
+import {dock,dockOps} from "./dock.js";
 import { trade } from "./trade.js";
 import "reflect-metadata";
 import { Module } from "@nestjs/common";
@@ -150,7 +151,7 @@ async function handler(req: Request, res: Response) {
       await throttle(db,op==="login" ? "account:"+b.userId : "activate:"+req.ip);
     }
     await all(
-      ["excel","purchasePdf","purchaseExcel","supplierDesk","stockHistory","packingDesk","supplyPlan"].includes(op) ? "begin isolation level repeatable read" : "begin",
+      ["excel","purchasePdf","purchaseExcel","supplierDesk","stockHistory","packingDesk","supplyPlan","dockDesk"].includes(op) ? "begin isolation level repeatable read" : "begin",
     );
     let result: any;
     const session = async (uid: string) => {
@@ -316,6 +317,7 @@ async function handler(req: Request, res: Response) {
         else if(adjustmentOps.has(op))result=await adjustments(db,op,a,b,id,v);
         else if(supplierOps.has(op))result=await suppliers(db,op,a,b,id,v);
         else if(inspectionOps.has(op))result=await inspection(db,op,a,b,id,v);
+        else if (dockOps.has(op)) result = await dock(db, op, a, b, id, v);
         else if (deskOps.has(op)) result = await stockDesk(db, op, a, b, id, v);
         else if (["A09", "A10"].includes(group))
           result = await trade(db, op, a, b, id, v);

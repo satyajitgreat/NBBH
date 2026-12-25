@@ -29,6 +29,7 @@ export async function stockDesk(
   b: any,
   id: string,
   v: number,
+  fromStagedBin = false,
 ) {
   const { one, all, move, post } = db,
     admin = a.role === "ADMIN",
@@ -150,7 +151,7 @@ export async function stockDesk(
     check(product, "UNKNOWN_SKU", 422);
     const source = uuid();
     check(b.destination !== loc, "SAME_LOCATION", 422);
-    await move(loc, b.skuId, -b.quantity, 0, source);
+    await move(loc, b.skuId, -b.quantity, fromStagedBin ? -b.quantity : 0, source);
     await move("transit:" + source, b.skuId, b.quantity, 0, source);
     return one(
       `insert into consignments(id,reference,sku,origin,destination,expected_at,sender,quantity) values($1,$2,$3,$4,$5,$6,$7,$8) returning ${shipment}`,

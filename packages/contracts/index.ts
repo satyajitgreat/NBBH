@@ -71,6 +71,24 @@ export const routes: Record<
     true,
   ],
   stockDesk: ["A04", "inventory/desk", "WAREHOUSE MANAGER ADMIN"],
+  dockDesk:["A04","dock/{id}/desk","WAREHOUSE ADMIN MANAGER"],
+  addBin:["A04","dock/{id}/bins",admin,z.strictObject({
+    label:z.string().regex(/^[A-Za-z0-9-]{1,16}$/),recipeId:id,sets:z.int().min(1).max(10000),due:z.iso.date()
+  })],
+  addLoad:["A04","dock/{id}/loads","ADMIN WAREHOUSE",z.strictObject({
+    carrier:z.string().trim().min(1).max(90),lr:z.string().trim().min(1).max(80),mode:z.enum(["DELIVERY","PICKUP"]),
+    eta:z.iso.datetime({offset:true}),cartons:z.int().min(1).max(500)
+  }),true],
+  checkCarton:["A04","dock/{id}/check","WAREHOUSE",z.strictObject({
+    checked:z.literal(true),lines:z.array(z.strictObject({skuId,quantity})).max(100),
+    exceptions:z.array(z.strictObject({description:reason,quantity})).max(100)
+  }),true],
+  routeStock:["A04","dock/{id}/place","WAREHOUSE",z.strictObject({
+    skuId,quantity,carton:z.uuid().nullable(),label:id,checked:z.literal(true)
+  }),true],
+  shelfStock:["A04","dock/{id}/shelf","WAREHOUSE",z.strictObject({skuId,quantity,reason,checked:z.literal(true)}),true],
+  releaseBin:["A04","dock/{id}/release","WAREHOUSE",z.strictObject({skuId,quantity,reason,label:id,checked:z.literal(true)}),true],
+  sendBin:["A04","dock/{id}/transfer","WAREHOUSE",z.strictObject({skuId,quantity,reference,label:id,expectedAt:z.iso.datetime({offset:true}),checked:z.literal(true)}),true],
   dispatch: [
     "A04",
     "transfers",
