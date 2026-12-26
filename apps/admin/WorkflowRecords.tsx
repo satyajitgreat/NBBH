@@ -6,6 +6,11 @@ import type {
 } from "../../packages/contracts/workflow";
 import { recipeOf, stageOf, stages, type Lane } from "../../packages/workflow";
 import { stamp } from "../../packages/ui/shared";
+import {
+  receiptCells,
+  receiptColumns,
+  type TrainingReceipt,
+} from "../../packages/training";
 import { BagQR, classNameFor, csvCell } from "./SchoolRecords";
 
 export function indexRecords(data: Workflow) {
@@ -164,7 +169,7 @@ export function describeRecords(events: Event[], index: Index) {
   return events.map((e, i) => ({ e, i, ...describe(e, index) }));
 }
 type RecordLine = ReturnType<typeof describeRecords>[number];
-export function Focus({ row }: { row: RecordLine }) {
+export function Focus({ row, caption }: { row: RecordLine; caption?: string }) {
   const { e, context, title, details } = row;
   const attention =
     e.kind === "DENIED" ||
@@ -180,7 +185,8 @@ export function Focus({ row }: { row: RecordLine }) {
         <span className="tag">
           {stages[stageOf(e)]} · {stamp(e.at)}
         </span>
-        <h2>{title}</h2>
+        <h2>{caption || title}</h2>
+        {caption && <p>Latest event · {title}</p>}
         <p>{context}</p>
         <p className="wf-ref">{join(details, e.actor)}</p>
       </div>
@@ -326,18 +332,27 @@ export function exportReceipts(rows: RecordLine[], asOf: string) {
           : "Onward",
     ]);
   }
-  const url = URL.createObjectURL(
-    new Blob(
-      [
-        "\uFEFF",
-        cells.map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n",
-      ],
-      { type: "text/csv;charset=utf-8" },
-    ),
+  downloadCSV(cells, "NBBH-receipts-" + asOf.slice(0, 10) + ".csv");
+}
+export function downloadTrainingReceipts(rows: TrainingReceipt[]) {
+  downloadCSV(
+    [receiptColumns, ...rows.map(receiptCells)],
+    "NBBH-training-" + rows.length + "-receipts.csv",
   );
+}
+function downloadCSV(cells: unknown[][], name: string) {
+  const csv =
+    cells.map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
+  downloadFile(
+    new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }),
+    name,
+  );
+}
+export function downloadFile(file: Blob, name: string) {
+  const url = URL.createObjectURL(file);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "NBBH-receipts-" + asOf.slice(0, 10) + ".csv";
+  a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }

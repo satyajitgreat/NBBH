@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { routes } from "../packages/contracts/index.ts";
-import { project } from "../packages/workflow.ts";
+import { project, timeline } from "../packages/workflow.ts";
+import { prepareReplay, receiptCells, receiptColumns } from "../packages/training.ts";
+import { trainingResponse } from "../packages/contracts/training.ts";
 import QR from "../apps/admin/qr/index.js";
 import Blocks from "../apps/admin/qr/QRRSBlock.js";
 import decode from "jsqr";
@@ -157,6 +159,102 @@ test("V07 inbound conversion never doubles demand", () => {
 import { mock } from "../scripts/mock.mjs";
 import { call, fingerprint } from "../packages/api-client/index.ts";
 import { createHash } from "node:crypto";
+test("Eastern Carrier recording matches all 17 checkpoints, 115 receipts and the original report", () => {
+  const read = (name) =>
+    JSON.parse(readFileSync("apps/api/training/" + name + ".json"));
+  const saved = {
+    workflow: read("eastern-carrier"),
+    report: read("reconciliation"),
+  };
+  const { workflow, report, receipts } = prepareReplay(
+    trainingResponse.parse(saved),
+  );
+  assert.deepEqual(report, saved.report);
+  const events = timeline(workflow);
+  assert.equal(new Set(events.map((e) => e.id)).size, 497);
+  for (const s of report.steps) {
+    const { total: t, open } = project(
+      workflow.plans,
+      workflow.bins,
+      events.slice(0, s.count),
+    );
+    assert.deepEqual(
+      [
+        t.cartons,
+        t.books,
+        t.assigned,
+        t.sorted,
+        t.packed,
+        t.sent,
+        t.received,
+        t.matched,
+        open.size,
+        t.review,
+      ],
+      [
+        s.cartons,
+        s.books,
+        s.placed,
+        s.ready,
+        s.packed,
+        s.sent,
+        s.ack,
+        s.matched,
+        s.open,
+        s.exceptions,
+      ],
+      s.tag,
+    );
+  }
+  const csv =
+    "\uFEFF" +
+    [receiptColumns, ...receipts.map(receiptCells)]
+      .map((row) => row.map((cell) => JSON.stringify(cell)).join(","))
+      .join("\r\n") +
+    "\r\n";
+  const hash = (x) => createHash("sha256").update(x).digest("hex");
+  assert.equal(
+    hash(csv),
+    "05b7c0a4ac1449f6fcd285ef695d888e5a0b963ff0eb149504c7298c1b4495d9",
+  );
+  assert.equal(
+    hash(JSON.stringify(saved.report, null, 2)),
+    "8a56eab6b6c850c6ebcd1fe173dbdd2e6c251b3688193442fff1138910885069",
+  );
+  assert.deepEqual(
+    report.totals.map((g) => g.matched),
+    [40, 25, 30, 20],
+  );
+  assert.equal(report.controls.ok, true);
+  assert.equal(report.controls.bank_reconciled, true);
+  assert.equal(report.controls.purchase_payable, "0");
+  assert.equal(report.controls.inventory_value, "4370000");
+  assert.equal(
+    report.controls.inventory_ledger,
+    report.controls.inventory_value,
+  );
+  for (const edit of [
+    (e) => {
+      e.seal = null;
+    },
+    (e) => {
+      e.bagId = "wrong-bag";
+    },
+    (e) => {
+      e.destination = "other-school";
+    },
+    (e) => {
+      e.reference = "wrong-dispatch";
+    },
+    (e) => {
+      e.receipt = receipts[0].receipt.receipt;
+    },
+  ]) {
+    const copy = structuredClone(saved);
+    edit(copy.workflow.events.at(-1));
+    assert.throws(() => prepareReplay(copy), /training records/);
+  }
+});
 import { responses } from "../packages/contracts/responses.ts";
 test("OpenAPI request examples and generated screen register match all operations", () => {
   const raw = readFileSync("packages/contracts/openapi.yaml");

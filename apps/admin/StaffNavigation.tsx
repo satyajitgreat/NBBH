@@ -29,6 +29,7 @@ const groups = [
     "Warehouse",
     [
       "Live workflow",
+      "Eastern Carrier replay",
       "Carton sorting",
       "Stock control",
       "Restock",

@@ -477,6 +477,7 @@ export const routes: Record<
     approve:z.boolean(),reason,checked:z.literal(true)
   })],
   schoolWorkflow:["A06","school-workflow","WAREHOUSE MANAGER ADMIN"],
+  trainingReplay:["A06","training/eastern-carrier","WAREHOUSE MANAGER ADMIN"],
   bagTransfers:["A06","sealed-transfers","WAREHOUSE"],
   sendBag:["A06","sealed-transfers","WAREHOUSE",z.strictObject({bagId:id,seal:id,reference,destination:id,expectedAt:z.iso.datetime({offset:true}),checked:z.literal(true)})],
   receiveBag:["A06","sealed-transfers/{id}/receive","WAREHOUSE",z.strictObject({bagId:id,seal:id,reference,checked:z.literal(true),contentsChecked:z.literal(true).optional()})],
