@@ -58,7 +58,10 @@ export async function schoolFulfilment(
  case when $1 or r.event=$2 then coalesce((select min(coalesce(s.units-s.held,0)/(x->>'quantity')::int)
  from jsonb_array_elements(r.detail->'items') x left join stock s on s.loc=r.event and s.sku=x->>'skuId'),0) else 0 end buildable
  from recipes r join school_logistics e on e.id=r.event left join published_recipes p on p.id=r.id
- where r.id=any($3::text[]) or (($1 or r.event=$2) and p.id is not null and e.logistics)
+ where r.id=any($3::text[]) or (($1 or r.event=$2) and e.logistics and (p.id is not null or exists(
+   select from delivery_rejections d join delivery_returns v using(transfer_id)
+   join sealed_transfers t on t.id=d.transfer_id where d.expected_recipe=r.id and t.origin=r.event
+   and not exists(select from delivery_replacements x where x.transfer_id=d.transfer_id))))
  order by e.name,r.detail->>'classLabel',r.id`,
     admin,
     site,

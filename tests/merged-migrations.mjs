@@ -53,13 +53,13 @@ try {
     const rows = (
       await db.query("select name,hash from migrations order by name")
     ).rows;
-    assert.ok(rows.length >= 78);
-    for (let i = 1; i <= 78; i++)
+    assert.ok(rows.length >= 79);
+    for (let i = 1; i <= 79; i++)
       assert.deepEqual(rows[i - 1], { name: name(i), hash: digest(i) });
     console.log(
       "PASS",
       branch,
-      "upgrade and repeat migration preserve original table and all 78 hashes",
+      "upgrade and repeat migration preserve original table and all 79 hashes",
     );
   }
 } finally {

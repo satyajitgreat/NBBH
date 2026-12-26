@@ -3,7 +3,7 @@ import {availableBag,queuePacking} from "./samples.js";
 import {sealed} from "./sealed.js";
 import {dispatchPolicy} from "./schoolRoutes.js";
 export const packingOps=new Set(["bagTransfers","sendBag","receiveBag","packingDesk","bulkPack","breakBag","packingHistory"]);
-export async function packing(db:DB,op:string,a:any,b:any,id:string){
+export async function packing(db:DB,op:string,a:any,b:any,id:string,replacementFor?:string){
   if(["bagTransfers","sendBag","receiveBag"].includes(op))return sealed(db,op,a,b,id);
   const {one,all,move}=db,loc=a.loc;
   if(op==="packingHistory"){
@@ -42,7 +42,14 @@ export async function packing(db:DB,op:string,a:any,b:any,id:string){
   check(plans.reduce((n:number,x:any)=>n+x.quantity,0)<=50,"PACK_LIMIT",422);
   const required=new Map<string,number>();
   for(const plan of plans){
-    const recipe=await one("select detail from published_recipes where id=$1 and event=$2",plan.recipeId,loc);
+    // Only the return service supplies a transfer ID. Keep the exact list approved for this claim.
+    const recipe=replacementFor ? await one(
+      "select r.detail from recipes r join delivery_rejections d on d.expected_recipe=r.id "+
+      "join delivery_returns v on v.transfer_id=d.transfer_id join sealed_transfers t on t.id=d.transfer_id "+
+      "where r.id=$1 and r.event=$2 and t.origin=$2 and d.transfer_id=$3 and $4 "+
+      "and not exists(select from delivery_replacements p where p.transfer_id=d.transfer_id)",
+      plan.recipeId,loc,replacementFor,op==="bulkPack"&&plans.length===1&&plan.quantity===1
+    ) : await one("select detail from published_recipes where id=$1 and event=$2",plan.recipeId,loc);
     check(recipe,"INVALID_RECIPE",422);
     for(const x of recipe.detail.items)
       required.set(x.skuId,(required.get(x.skuId)??0)+x.quantity*plan.quantity);

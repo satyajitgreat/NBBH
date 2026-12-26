@@ -247,6 +247,7 @@ export async function deliveries(
       reason: "Replacement for " + t.reference,
     },
     "",
+    id,
   );
   const bagId = result.items[0].id;
   await all(

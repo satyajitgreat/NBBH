@@ -350,6 +350,11 @@ export async function sales(
     }
     case "holdCart":
     case "quote": {
+      const groupIds=b.groups.map((g:any)=>g.groupId);
+      const bagIds=b.groups.map((g:any)=>g.bagId).filter(Boolean);
+      check(new Set(groupIds).size===groupIds.length,"DUPLICATE_GROUP",422);
+      check(new Set(bagIds).size===bagIds.length,"DUPLICATE_BAG",422);
+      const looseDemand=new Map<string,number>();
       check(a.shift === b.shiftId, "SHIFT_REQUIRED", 403);
       await all(
         "select pg_advisory_xact_lock(hashtextextended($1,1))",
@@ -441,8 +446,11 @@ export async function sales(
           check(p.costed, "COST_MISSING", 422);
           delete p.costed;
           Object.assign(i, p);
-          if (i.disposition === "HAND_OVER")
-            check(p.available >= i.quantity, "STOCK_CONFLICT");
+          if (i.disposition === "HAND_OVER") {
+            const need=i.quantity+(g.bagId ? 0 : looseDemand.get(i.skuId) ?? 0);
+            check(p.available >= need, "STOCK_CONFLICT");
+            if (!g.bagId) looseDemand.set(i.skuId,need);
+          }
         }
         if (g.bagId) {
           const rule = await one(

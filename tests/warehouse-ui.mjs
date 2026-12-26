@@ -316,7 +316,7 @@ try {
   guest.setDefaultTimeout(8000);
   await guest.goto("http://127.0.0.1:4102/?event=B");
   await guest.getByLabel("Class").selectOption("Class96");
-  await guest.getByText(/2 × Geography.*School edition/).waitFor();
+  await guest.getByText("2 × Geography · School edition",{exact:true}).waitFor();
   await click(guest,"Review quote");
   await guest.getByText("Accept this quote and submit").waitFor();
   console.log("PASS browser curriculum approval, published edition and guest quantity");

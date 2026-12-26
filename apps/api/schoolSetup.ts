@@ -116,6 +116,7 @@ export async function schoolSetup(
     body.approve,
     body.reason,
   );
+  if(body.approve) await all("select register_school_terms($1)",id);
   return {
     id,
     status: body.approve

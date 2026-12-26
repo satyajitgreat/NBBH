@@ -152,6 +152,15 @@ test("Returns preserve custody, permit one matched replacement and reconcile wit
       station("packReplacement", { ...action, recipeId: uuid() }, t),
       "INVALID_REPLACEMENT_CLASS",
     );
+    if (kind==="WRONG_CLASS") {
+      const newer = uuid();
+      await db.query("insert into recipes select $1,event,detail || jsonb_build_object('recipeId',$1::text) from recipes where id=$2",[newer,expected]);
+      await db.query("insert into recipe_replacements values ($1,$2)",[expected,newer]);
+      await deny(station("bulkPack",{plans:[{recipeId:expected,quantity:1}],checked:true,reason:"Another batch"}),"INVALID_RECIPE");
+      await deny(station("packReplacement",{...action,recipeId:newer},t),"INVALID_REPLACEMENT_CLASS");
+      const plan=(await station("schoolFulfilment")).plans.find(p=>p.id===expected);
+      assert.ok(plan && !plan.active && plan.buildable>0);
+    }
     const race = await Promise.allSettled([
       station("packReplacement", action, t),
       station("packReplacement", action, t),

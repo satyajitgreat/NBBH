@@ -2,6 +2,7 @@
 # On a dedicated Linux VM, from a clean checkout of the reviewed revision.
 set -euo pipefail
 umask 077
+export GIT_OPTIONAL_LOCKS=0
 [[ $EUID -eq 0 && -f compose.gce.yml && -f Dockerfile ]]
 export NBBH_RELEASE=$(git rev-parse --verify HEAD)
 [[ "$NBBH_RELEASE" =~ ^[a-f0-9]{40}$ && -z "$(git status --porcelain)" ]]
