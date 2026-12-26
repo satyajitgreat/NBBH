@@ -350,6 +350,30 @@ test("counter discount rounds half up, stays deterministic and respects minimum"
     ],
   );
 });
+test("a capped line redistributes only excess paise, including on a repeated quote", () => {
+  const lines = [
+    {skuId:"A",quantity:100,pricePaise:2},
+    {skuId:"B",quantity:1,pricePaise:10000},
+  ];
+  const rule = {id:"fixed",kind:"AMOUNT",value:6000,minimumPaise:0};
+  for (let i=0; i<2; i++) {
+    const quote = priceCounter(lines, rule);
+    assert.equal(quote.discountPaise, 6000);
+    assert.equal(quote.netPaise, 4200);
+    assert.deepEqual(lines.map(x=>x.discountPaise), [100,5900]);
+  }
+  for (let price=1; price<=9; price++) {
+    for (let value=0; value<=1400; value+=7) {
+      const items = [{skuId:"X",quantity:101,pricePaise:price},
+        {skuId:"B",quantity:17,pricePaise:3},{skuId:"A",quantity:2,pricePaise:160}];
+      const total = items.reduce((s,i)=>s+i.quantity*i.pricePaise,0);
+      const quote = priceCounter(items,{...rule,value});
+      assert.equal(quote.discountPaise, Math.min(value,total-120));
+      assert.ok(items.every(i=>i.netPaise>=i.quantity));
+      assert.equal(items.reduce((s,i)=>s+returnValue([i],0,i.quantity),0),total-quote.discountPaise);
+    }
+  }
+});
 test("residual paise stay deterministic and partial returns sum to line net", () => {
   const lines = ["B", "A"].map((skuId) => ({
     skuId,

@@ -279,6 +279,9 @@ export async function sales(
         coalesce(rebuilt,0) rebuilt,coalesce(reserved,0) "rebuiltHeld",
         case when loc like 'transit:%' or loc like 'sealed:%' then 'Transfer'
              when loc like 'publisher:%' then 'Publisher return'
+      when loc like 'replacement:%' then 'Replacement inspection'
+      when loc like 'shortage:%' then 'Missing under investigation'
+      when loc like 'quarantine:%' then 'Return quarantine'
              when loc like 'inspection:%' or loc like '%#inspection' then 'Inspection'
              when strpos(loc,'#')>0 then 'Bag' else 'Loose' end condition
       from actual full join ledger using(loc) order by loc`,id);

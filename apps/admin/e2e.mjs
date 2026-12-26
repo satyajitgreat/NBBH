@@ -124,7 +124,8 @@ try {
   console.log(
     "PASS browser J01 cash checkout, committed response dropped, reload, receipt, stock and administrator",
   );
-  const g = await browser.newPage({ viewport: { width: 320, height: 740 } });
+  const family = await browser.newContext({ viewport: { width: 320, height: 740 } });
+  const g = await family.newPage();
   g.setDefaultTimeout(8000);
   await g.goto(guest + "/?event=A");
   await g.getByLabel("Class").selectOption({ index: 1 });
@@ -153,7 +154,7 @@ try {
   assert.ok(await g.getByRole("button",{name:"Start another order"}).isDisabled());
   assert.equal(await g.locator(".private b").count(),1);
   assert.ok(await g.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  const sibling = await g.context().newPage();
+  const sibling = await family.newPage();
   sibling.setDefaultTimeout(8000);
   await sibling.goto(guest + "/?event=B");
   await sibling.getByRole("combobox", {name:"Class",exact:true}).selectOption("5");
