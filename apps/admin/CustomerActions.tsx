@@ -270,6 +270,11 @@ export function CustomerActions({
                         </label>
                       </fieldset>
                     ))}
+                    {current?.stock_from && (
+                      <p>
+                        Replacement stock will be issued from {current.stock_from} under the original route.
+                      </p>
+                    )}
                     <Replacement />
                   </>
                 ) : refund ? (

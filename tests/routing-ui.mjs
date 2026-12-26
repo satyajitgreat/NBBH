@@ -167,7 +167,13 @@ try {
   await terms.getByLabel("Agent remittance").check();
   await terms.getByLabel("Documented publisher adjustment").check();
   await terms.locator("input[type=file]").setInputFiles(file("contract"));
-  await click(terms, "Submit route agreement");
+  assert(await terms.getByLabel("Agent remittance").isChecked());
+  const [submission] = await Promise.all([
+    a.waitForResponse(r => r.request().method() === "POST" &&
+      r.url().endsWith("/route-agreements/proposals")),
+    click(terms, "Submit route agreement"),
+  ]);
+  assert.equal(submission.status(), 200, (await submission.json()).code);
   await a.getByText(/PAPER59 .*PENDING/).waitFor();
   await click(c, "Refresh agreements");
   await c.getByLabel("Review agreement PAPER59").fill("Confirmed signature");

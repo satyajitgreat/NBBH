@@ -12,7 +12,10 @@ left join lateral (
 ) a on true where ($1::text is null or p.sku=$1) order by p.sku,p.loc`,
     sku,
   )) {
-    if (row.free > 0 && !row.id && !row.waiting) continue;
+    // A title can be below its free-stock target before its last copy sells.
+    // Never discard existing drafts, which must also refresh back to zero.
+    if (row.free > 0 && !row.id && !row.waiting &&
+        (row.target == null || row.free + row.timely >= row.target)) continue;
     const avail = surplus.get(row.sku) ?? row.spare;
     const { need, transfer, purchase } =
       row.target == null

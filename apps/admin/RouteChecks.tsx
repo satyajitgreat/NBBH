@@ -151,7 +151,7 @@ export function RouteChecks({
     <details
       className="box"
       onToggle={(e) => {
-        if (e.currentTarget.open) run(load);
+        if (e.target === e.currentTarget && e.currentTarget.open) run(load);
       }}
     >
       <summary>Representative checks and historical publishers</summary>

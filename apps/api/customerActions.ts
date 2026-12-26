@@ -247,7 +247,7 @@ export async function customerActions(
       check(!window.expired || b.exception, "EXCEPTION_REASON_REQUIRED", 422);
       let replacement = null;
       if (b.replacement) {
-        const t = await one("select debtor,channel from trade where id=$1", id);
+        const t = await one("select debtor,channel,stock_from,authority from trade where id=$1", id);
         const prices = await all(
           "select sku,cost from products where sku=any($1) order by sku for share",
           b.replacement.lines.map((l: any) => l.skuId),
@@ -255,8 +255,10 @@ export async function customerActions(
         const next = {
           ...b.replacement,
           reference: b.replacement.reference.toUpperCase(),
-          ...t,
-          authority: "NONE",
+          debtor: t.debtor,
+          channel: t.channel,
+          stockFrom: t.stock_from,
+          authority: t.authority ?? "NONE",
           lines: b.replacement.lines.map((l: any) => ({
             ...l,
             costPaise: Number(prices.find((p) => p.sku === l.skuId)?.cost),
@@ -355,7 +357,13 @@ export async function customerActions(
         id,
       );
       if (terms?.replacement) {
-        const sale = terms.replacement;
+        // Older pending proposals did not retain the physical route.
+        // The locked original invoice owns the issuing site and authority.
+        const sale = {
+          ...terms.replacement,
+          stockFrom: invoice.stock_from,
+          authority: invoice.authority ?? "NONE",
+        };
         const maker = { uid: x.maker };
         const balance = await one(
           "select remaining,version from customer_balances where id=$1",

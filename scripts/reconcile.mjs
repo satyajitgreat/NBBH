@@ -191,6 +191,7 @@ try {
 (select count(*) from requisition_status r
  left join requisition_events approval on approval.requisition=r.id and approval.version=2 and approval.state='APPROVED'
  left join procurement p on p.id=r.purchase_id left join consignments c on c.id=r.shipment_id
+ left join purchase_costs pc on pc.purchase=r.purchase_id
  left join lateral (select sc.snapshot from purchase_amendments pa join supplier_changes sc on sc.id=pa.proposal
  where pa.purchase_id=p.id order by pa.revision desc limit 1) latest on true
  where (r.state in ('APPROVED','CONVERTED') and (approval.actor is null or approval.actor=r.maker))
@@ -198,6 +199,10 @@ try {
   ((r.kind='PURCHASE' and (p.sku,p.quantity,p.destination,p.publisher,p.creator,p.approver,p.expected_at,p.reference)
    is distinct from (r.sku,coalesce(nullif((latest.snapshot#>>'{lines,0,quantity}')::int,0),(latest.snapshot#>>'{lines,0,previousQuantity}')::int,r.quantity),r.destination,r.publisher,r.maker,approval.actor,
       coalesce((latest.snapshot->>'expectedAt')::timestamptz,(latest.snapshot->>'previousExpectedAt')::timestamptz,r.expected_at),'REQ-'||r.number))
+  or (r.kind='PURCHASE' and r.evidence ? 'pricing' and
+   (pc.term,pc.quoted,pc.standard,pc.list_price,pc.quantity) is distinct from
+   ((r.evidence#>>'{pricing,term}')::uuid,r.unit_cost,(r.evidence#>>'{pricing,standard}')::bigint,
+     (r.evidence#>>'{pricing,list}')::bigint,r.quantity))
   or (r.kind='TRANSFER' and (c.sku,c.quantity,c.destination,c.origin,c.sender,c.expected_at,c.reference)
    is distinct from (r.sku,r.quantity,r.destination,'warehouse'::text,r.actor,r.expected_at,'REQ-'||r.number))))) requisition_drift,
 (select count(*) from trade t where exists(select from delivery_cartons c where c.invoice_id=t.id)
@@ -304,11 +309,14 @@ try {
 (select count(*) from customer_action_status a join return_terms rt on rt.action_id=a.id
  left join return_policies p on p.id=rt.policy_id left join policy_reviews pr on pr.policy_id=p.id
  left join exchange_postings e on e.action_id=a.id left join trade t on t.id=e.trade_id
+ left join trade original on original.id=a.invoice_id
  left join customer_balances d on d.id=e.application left join customer_splits s on s.document_id=d.id and s.trade_id=e.trade_id
  where (p.id is not null and (pr.approved is distinct from true or p.maker=pr.reviewer or
  ((a.created at time zone 'Asia/Kolkata')::date>rt.deadline and (not p.allow_exception or rt.exception is null))))
  or ((a.state='POSTED' and rt.replacement is not null)<>(e.action_id is not null))
  or (e.action_id is not null and (t.confirmed_by is null or t.reference is distinct from rt.replacement->>'reference'
+ or (t.channel,t.stock_from) is distinct from (original.channel,original.stock_from)
+ or (original.stock_from is not null and t.authority is distinct from original.authority)
  or t.invoice is distinct from (rt.replacement->>'invoice')::bigint or t.debtor is distinct from rt.replacement->>'debtor'
  or e.applied<>coalesce(s.amount,0) or (e.applied>0 and (d.source_id is distinct from a.credit_note or d.state is distinct from 'POSTED'))))) exchange_drift,
 (select count(*) from customer_action_status a left join customer_documents d on d.id=a.document_id

@@ -417,7 +417,7 @@ export const responses: Record<string, z.ZodType> = {
   proposeReturnPolicy:workRef,reviewReturnPolicy:workRef,importBankStatement:workRef,reviewBankRow:workRef,
   returnPolicies:z.object({items:z.array(workRef.extend({reference:id,debtor:id,days:qty,effective:id,allowException:z.boolean(),maker:id,reason:id,state:id,reviewer:id.nullable(),decision:id.nullable()}))}),
   correctExpense:workRef,matchSettlement:workRef,proposeCommission:workRef,requestPeriodClose:workRef,reviewAccounting:workRef,
-  schoolRegister:z.object({schools:z.array(id),days:z.array(z.object({school:id,day:id,sunday:z.boolean(),classes:z.array(qty),full:qty,partial:qty,loose:qty,cash:qty,card:qty,refunds:qty,cancellations:qty}))}),
+  schoolRegister:z.object({schools:z.array(id),days:z.array(z.object({school:id,day:id,sunday:z.boolean(),classes:z.array(qty),byClass:z.array(z.object({label:id,full:qty,partial:qty})),full:qty,partial:qty,loose:qty,cash:qty,card:qty,refunds:qty,cancellations:qty}))}),
   financialBooks:z.object({start:id.nullable(),end:id.nullable(),location:id.nullable(),accounts:z.array(z.object({name:id,kind:id,opening:z.int(),debit:qty,credit:qty,closing:z.int()})),entries:z.array(z.object({id,source:id,loc:id,date:id,debit:id,credit:id,amount:qty})),profit:z.int(),assets:z.int(),liabilities:z.int(),equity:z.int(),cashOpening:z.int(),cashChange:z.int(),cashClosing:z.int()}),
   requestCommissionPayment:workRef,reviewCommissionPayment:workRef,finishCommissionPayment:workRef,
   changeCommission:workRef,decideCommissionChange:workRef,linkSchool:workRef,decideSchoolLink:workRef,

@@ -114,14 +114,14 @@ try {
   await c.getByText("SHOP · BANK · APPROVED", { exact: true }).waitFor();
   console.log("PASS browser independent account and rail mapping");
   await c.getByText("Match journal entries and fees").click();
-  await c.getByLabel(/PART-300/).check();
+  await c.getByRole("checkbox", { name: /PART-300/ }).check();
   assert.equal(
     await c
       .getByRole("button", { name: "Verify grouped settlement" })
       .isEnabled(),
     false,
   );
-  await c.getByLabel(/PART-700/).check();
+  await c.getByRole("checkbox", { name: /PART-700/ }).check();
   await c.getByLabel("Bank fee INR").fill("0.25");
   await c
     .getByLabel("Settlement evidence", { exact: true })
@@ -211,15 +211,28 @@ try {
   await c.getByText(/Bank corrections · 1 pending/).click();
   await c.getByLabel("Bank correction review").fill("Merchant advice checked");
   await click(c, "Approve match reversal");
-  await c.getByText(/DEPOSIT-UI.*REVERSED/).waitFor();
+  // A pending correction also displays DEPOSIT-UI above the REVERSED
+  // filter option. Only the statement row proves the review committed.
+  const reversed = (p) => p.getByText("DEPOSIT-UI · REVERSED", { exact: true }).waitFor();
+  await c.getByText("UNDO-UI · APPROVED", { exact: true }).waitFor();
+  await reversed(c);
   console.log("PASS browser undo grouped settlement and compensate its fee");
   await refresh(a);
-  await a.getByText("Unmatched bank book", { exact: true }).click();
-  const journal = a
-    .locator("article")
-    .filter({ hasText: "PART-700" })
-    .filter({ hasText: "Correct journal mapping" });
-  await journal.getByText("Correct journal mapping").click();
+  await reversed(a);
+  const released = (await api("admin", "bankDesk")).unmatched.find(
+    (j) => j.reference === "PART-700",
+  );
+  assert.deepEqual(
+    [released?.account, released?.rail, released?.amountPaise, released?.grossPaise],
+    ["SHOP", "BANK", 700, 700],
+  );
+  const bookToggle = a.getByText("Unmatched bank book", { exact: true });
+  if (!(await bookToggle.evaluate((s) => s.parentElement.open))) await bookToggle.click();
+  const journal = a.getByRole("article", {
+    name: `Unmatched journal PART-700 · ${released.journalId}`, exact: true,
+  });
+  await journal.waitFor();
+  await journal.getByText("Correct journal mapping", {exact: true}).click();
   await journal.getByLabel("Correct account alias").fill("Store");
   await journal.getByLabel("Correct rail").selectOption("UPI");
   await journal.getByLabel("Correction reference").fill("REMAP-UI");
@@ -231,7 +244,7 @@ try {
     .getByLabel("Bank correction review")
     .fill("Verified terminal statement");
   await click(c, "Approve mapping correction");
-  await c.getByText(/REMAP-UI.*APPROVED/).waitFor();
+  await c.getByText("REMAP-UI · APPROVED", { exact: true }).waitFor();
   console.log("PASS browser reviewed account and rail correction");
   await api("admin", "importBankStatement", {
     account: "Store",
@@ -249,7 +262,7 @@ try {
   await refresh(c);
   const part = c.locator("article").filter({ hasText: "PARTIAL-UI" });
   await part.getByText("Match journal entries and fees").click();
-  await part.getByLabel(/PART-700/).check();
+  await part.getByRole("checkbox", { name: /PART-700/ }).check();
   await part.getByLabel(/Apply from journal/).fill("2");
   await part.getByLabel("Settlement evidence").fill("First part of deposit");
   await click(part, "Verify split settlement");

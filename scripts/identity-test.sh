@@ -43,5 +43,5 @@ case "${1:-identity}" in
   counter) node --test --test-concurrency=1 tests/counter.mjs ;;
   *) echo "Unknown local test suite" >&2; exit 2 ;;
 esac
-sleep 2
+node scripts/wait-test-outbox.mjs
 node scripts/reconcile.mjs

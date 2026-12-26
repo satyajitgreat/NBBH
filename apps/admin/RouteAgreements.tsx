@@ -160,7 +160,7 @@ export function RouteAgreements({
     <details
       className="box"
       onToggle={(e) => {
-        if (e.currentTarget.open) run(load);
+        if (e.target === e.currentTarget && e.currentTarget.open) run(load);
       }}
     >
       <summary>Route agreements and direct payables</summary>
@@ -210,7 +210,7 @@ export function RouteAgreements({
               debtor: "School account ID",
               authority: "Route authority",
               representative: "Representative ID",
-              reference: "Agreement reference",
+              reference: "Route agreement reference",
               proof: "Agreement evidence",
               reason: "Agreement reason",
             }).map(([name, label]) => (

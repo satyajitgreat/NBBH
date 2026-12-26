@@ -36335,6 +36335,33 @@
                               "maximum": 9007199254740991
                             }
                           },
+                          "byClass": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "label": {
+                                  "type": "string"
+                                },
+                                "full": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "partial": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "label",
+                                "full",
+                                "partial"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
                           "full": {
                             "type": "integer",
                             "minimum": 0,
@@ -36376,6 +36403,7 @@
                           "day",
                           "sunday",
                           "classes",
+                          "byClass",
                           "full",
                           "partial",
                           "loose",

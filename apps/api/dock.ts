@@ -29,10 +29,10 @@ async function desk(db: DB, loc: string, admin: boolean) {
     : [];
   const orders = await all(
     `select h.id,h.reference,h.publisher,h.version,
-    json_agg(json_build_object('skuId',p.sku,'title',k.title,'barcode',k.barcode,'remaining',p.quantity-p.received)
+    json_agg(json_build_object('skuId',p.sku,'title',k.title,'barcode',k.barcode,'remaining',case when h.cancelled_at is null then p.quantity-p.received else 0 end)
       order by p.sku) lines from procurement h join procurement p on coalesce(p.parent_id,p.id)=h.id
     join products k on k.sku=p.sku where h.parent_id is null and h.approver is not null and h.destination=$1
-    and (h.matched_at is null or exists(select 1 from dock_loads d join dock_cartons c on c.load_id=d.id
+    and ((h.matched_at is null and h.cancelled_at is null) or exists(select 1 from dock_loads d join dock_cartons c on c.load_id=d.id
       left join dock_checks x on x.carton=c.id where d.purchase_id=h.id and x.carton is null))
     group by h.id order by h.created desc`,
     loc,
@@ -168,6 +168,7 @@ export async function dock(
       id,
     );
     check(h && (admin || h.destination === loc), "FORBIDDEN", 403);
+    check(!h.cancelled_at, "ORDER_CANCELLED");
     check(h.version === v, "STALE_VERSION", 412);
     check(
       await one(

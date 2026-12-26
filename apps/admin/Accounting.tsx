@@ -13,7 +13,7 @@ export function Accounting({ user }: { user: string }) {
     <details
       className="box"
       onToggle={(e) => {
-        if (e.currentTarget.open) run(load);
+        if (e.target === e.currentTarget && e.currentTarget.open) run(load);
       }}
     >
       <summary>School commissions and period close</summary>

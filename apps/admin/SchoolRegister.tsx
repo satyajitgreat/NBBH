@@ -6,35 +6,39 @@ export function SchoolRegister() {
   const [report, set] = useState<any>(),
     [schools, options] = useState<string[]>([]);
   const { run, busy, alert } = useTask();
-  const load = (query: Record<string, string>) =>
-    run(async () => {
+  const filters = React.useRef<HTMLFormElement>(null);
+  const load = () => {
+    if (!filters.current || busy) return;
+    const query: Record<string, string> = {};
+    new FormData(filters.current).forEach((v, k) => {
+      if (v) query[k] = String(v);
+    });
+    return run(async () => {
       const data = await call("schoolRegister", { query });
       options(data.schools);
       set({ ...data, query });
     });
+  };
   return (
     <details
       className="box"
       onToggle={(e) => {
-        if (e.currentTarget.open && !report) void load({});
+        if (e.target === e.currentTarget && e.currentTarget.open && !report) void load();
       }}
     >
       <summary>School register</summary>
       <form
+        ref={filters}
         className="row"
         onChange={() => set(undefined)}
         onSubmit={(e) => {
           e.preventDefault();
-          const query: Record<string, string> = {};
-          new FormData(e.currentTarget).forEach((v, k) => {
-            if (v) query[k] = String(v);
-          });
-          void load(query);
+          void load();
         }}
       >
         <label>
           School event
-          <select name="location">
+          <select disabled={busy} name="location">
             <option value="">All schools</option>
             {schools.map((x) => (
               <option key={x}>{x}</option>
@@ -43,11 +47,11 @@ export function SchoolRegister() {
         </label>
         <label>
           From date (IST)
-          <input type="date" name="start" />
+          <input disabled={busy} type="date" name="start" />
         </label>
         <label>
           Through date (IST)
-          <input type="date" name="end" />
+          <input disabled={busy} type="date" name="end" />
         </label>
         <button disabled={busy}>Load school register</button>
       </form>
@@ -94,7 +98,19 @@ export function SchoolRegister() {
                 <tbody>
                   {report.days.map((d: any) => (
                     <tr key={JSON.stringify([d.school, d.day])}>
-                      <td>{d.school}</td>
+                      <td>
+                        {d.school}
+                        {d.byClass.length > 0 && (
+                          <details>
+                            <summary>Class breakdown</summary>
+                            <ul>
+                              {d.byClass.map((g: any) => (
+                                <li key={g.label}>Class {g.label} · {g.full} full · {g.partial} partial</li>
+                              ))}
+                            </ul>
+                          </details>
+                        )}
+                      </td>
                       <td>
                         {d.day}
                         {d.sunday ? " · Sunday" : ""}

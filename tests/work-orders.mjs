@@ -154,6 +154,11 @@ test("approved supplier cancellation removes inbound, prevents receipt and keeps
   assert.equal(item.state, "CANCELLED");
   assert.equal(item.remaining, 0);
   assert.equal(item.quantity, 4);
+  const dock = await admin("dockDesk", {}, { id: "shop" });
+  assert(!dock.orders.some((order) => order.id === po.id));
+  await assert.rejects(warehouse("addLoad", {
+    carrier: "Eastern Carrier", lr: "EC-CANCEL-42", mode: "PICKUP", cartons: 1, eta: days(1),
+  }, item), { code: "ORDER_CANCELLED" });
   assert.equal(
     await read("select * from scheduled_supply where sku='BK21'"),
     undefined,
@@ -167,6 +172,26 @@ test("approved supplier cancellation removes inbound, prevents receipt and keeps
     { code: "ORDER_CANCELLED" },
   );
 });
+test("a carrier load registered during cancellation review must be resolved first", async () => {
+  const draft = await admin("purchase", {
+    reference: "PO-OPEN-LR", skuId: "BK21", quantity: 2,
+    destination: "shop", publisher: "P22", expectedAt: days(3),
+  });
+  const po = await controller("signPurchase", {}, draft);
+  const cancel = { reference: "CAN-OPEN-LR", reason, cancel: true, expectedAt: null, lines: [] };
+  const proposed = await admin("amendPurchase", cancel, po);
+  const load = await warehouse("addLoad", {
+    carrier: "Eastern Carrier", lr: "EC-OPEN-42", mode: "PICKUP", cartons: 1, eta: days(1),
+  }, po);
+  await assert.rejects(controller("reviewChange", approve, proposed), { code: "RESOLVE_CARTONS_FIRST" });
+  const carton = (await admin("dockDesk", {}, { id: "shop" })).cartons.find((c) => c.loadId === load.id);
+  await warehouse("checkCarton", {
+    checked: true, lines: [], exceptions: [{ description: "Torn cover", quantity: 2 }],
+  }, { id: carton.id, version: po.version });
+  await assert.rejects(controller("reviewChange", approve, proposed), { code: "RESOLVE_CARTONS_FIRST" });
+  assert.equal((await read("select cancelled_at from procurement where id=$1", po.id)).cancelled_at, null);
+});
+
 const quote = {
   reference: "QUOTE-41",
   debtor: "School-A",
