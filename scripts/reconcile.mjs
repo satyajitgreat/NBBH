@@ -371,6 +371,7 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
     or i.uid<>g.uid or i.loc<>g.loc or i.shift<>g.shift or (g.lines is null and i.total<>g.price*s.quantity)
     or r.amount is distinct from i.total or r.shift is distinct from g.shift
     or (g.lines is null and (m.units is distinct from -s.quantity or m.held is distinct from -s.quantity))))) offline_drift,
+ (select count(*) from school_route_drift) school_route_drift,
  (select count(*) from offline_return_drift) offline_return_drift,
  (select count(*) from offline_return_checks where sample is not null) offline_seal_matches,
  (select count(*) from offline_return_checks where sample is null) offline_bag_only,
@@ -384,7 +385,7 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
     (!process.argv.includes("--require-dock-clear") ||
       [r.open_carton_exceptions,r.unchecked_cartons,r.awaiting_sort].every(x=>Number(x)===0)) &&
     [
-      "dock_issue_drift",
+      "dock_issue_drift","school_route_drift",
       "dock_sort_drift",
       "pickup_drift","cancellation_drift","allocation_drift","offline_drift","offline_return_drift",
       "price_drift",

@@ -64,6 +64,11 @@ export function Packing({location,user}:{location:string;user:any}){
   const tasks=(desk?.samples??[]).filter((x:any)=>bag&&x.members.includes(bag.id));
   const awaiting=tasks.some((x:any)=>["PENDING","INVESTIGATE"].includes(x.state));
   const dispatchPassed=tasks.some((x:any)=>x.stage==="DISPATCH"&&x.state==="PASSED");
+  function changeBag(value:string){
+    inspect(undefined);show([]);setRoute("");enter(value);
+  }
+  const destinations=bag?.destinations??desk?.transfers.destinations??[];
+  const blocked=tasks.some((x:any)=>x.stage==="DISPATCH"&&x.state==="PASSED"&&!destinations.includes(x.destination));
   const passed=!!route&&tasks.some((x:any)=>x.stage==="DISPATCH"&&x.state==="PASSED"&&x.destination===route&&x.requester===user.userId);
   function submit(e:React.FormEvent<HTMLFormElement>,prior?:any){
     e.preventDefault();
@@ -92,8 +97,8 @@ export function Packing({location,user}:{location:string;user:any}){
       run(async()=>{const current=await call("packingHistory",{id});inspect(current);
         if(!current.used&&/^[a-f0-9-]{36}$/i.test(current.id))show([current])});
     }}>
-      <Scanner label="Scan packing label" onCode={id=>{inspect(undefined);show([]);enter(id)}}/>
-      <label>Scan or enter bag ID<input name="bag" value={lookup} onChange={e=>enter(e.target.value)} required/></label><button>Check bag</button>
+      <Scanner label="Scan packing label" onStart={()=>changeBag("")} onCode={changeBag}/>
+      <label>Scan or enter bag ID<input name="bag" value={lookup} onChange={e=>changeBag(e.target.value)} required/></label><button>Check bag</button>
     </form>
     {bag&&<div className="box stack">
       <b>{bag.id} · {bag.used?"Retired":"Sealed"}</b>
@@ -103,9 +108,11 @@ export function Packing({location,user}:{location:string;user:any}){
       {awaiting&&<p>An independent sample opening is pending. A manager or administrator records it under Stock control → Independent sample openings before this bag can be used or sent.</p>}
       {!bag.used&&desk&&!awaiting&&<details>
         <summary>Transfer sealed bag</summary>
+        {bag.routeState==="TRAINING"&&<p className="note">Training only · No approved receiving points for this school yet.</p>}
+        {blocked||!destinations.length?<p className="note">Dispatch paused. Check the school’s receiving points and staffing. Cancel outdated checks in Stock control.</p>:
         <form className="stack" onSubmit={e=>ship(e,passed)}>
           <label>Send to<select name="destination" required value={route} onChange={e=>setRoute(e.target.value)}><option value="">Choose warehouse</option>
-            {desk.transfers.destinations.map((x:string)=><option key={x} value={x}>{x}</option>)}</select></label>
+            {destinations.map((x:string)=><option key={x} value={x}>{x}</option>)}</select></label>
           {passed?<>
             <label>Physical seal ID at dispatch<input name="seal" maxLength={100} required/></label>
             <label>Dispatch reference<input name="reference" required/></label>
@@ -116,7 +123,7 @@ export function Packing({location,user}:{location:string;user:any}){
             <p>A manager or administrator must open a sample for this destination and pass it before dispatch.</p>
             <button>Request sample opening</button>
           </>}
-        </form>
+        </form>}
       </details>}
       {!bag.used&&!awaiting&&!dispatchPassed&&<form className="stack" onSubmit={e=>submit(e,bag)}>
         <label>After opening<select name="recipeId"><option value="">Return to loose stock</option>
@@ -136,13 +143,15 @@ export function Packing({location,user}:{location:string;user:any}){
         {x.received?<p>Received {x.receipt} · {x.receiver} · {stamp(x.received)}</p>:<>
           <strong>{Date.parse(x.expectedAt)<Date.now()?"Overdue":"Due"} {stamp(x.expectedAt)}</strong>
           {x.destination===location&&<form className="stack" onSubmit={e=>transfer(e,x)}>
-            <Scanner label="Scan delivery label" onCode={id=>arrivals(prev=>({...prev,[x.id]:id}))}/>
+            <Scanner label="Scan delivery label" onStart={()=>arrivals(prev=>({...prev,[x.id]:""}))} onCode={id=>arrivals(prev=>({...prev,[x.id]:id}))}/>
             <label>Scan incoming bag<input name="scan" value={incoming[x.id]??""} onChange={e=>arrivals({...incoming,[x.id]:e.target.value})} required/></label>
+            <div key={incoming[x.id]??""} className="stack">
             <label>Physical seal ID on arrival<input name="seal" maxLength={100} required/></label>
             <label>Receipt reference<input name="reference" required/></label>
             <label><input required type="checkbox"/> I checked the intact seal on arrival.</label>
             {x.replacement&&<label><input required type="checkbox" name="counted"/> I counted every replacement title against the school booklist.</label>}
             <button>Receive sealed bag</button>
+            </div>
           </form>}
         </>}
       </article>)}

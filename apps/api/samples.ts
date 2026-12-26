@@ -1,4 +1,5 @@
 import {randomInt} from "node:crypto";
+import {authoriseRoute} from "./schoolRoutes.js";
 import {type DB,check,uuid} from "./core.js";
 export const sampleOps=new Set(["sampleDesk","requestOpening","checkOpening","cancelOpening"]);
 
@@ -29,6 +30,7 @@ export async function samples(db:DB,op:string,a:any,b:any,id:string,v:number){
   if(op==="requestOpening"){
     const bag=await availableBag(db,b.bagId,a.loc,b.destination);
     check(b.destination!==a.loc&&await one("select from users where active and role='WAREHOUSE' and loc=$1",b.destination),"RECEIVER_REQUIRED",422);
+    await authoriseRoute(db,bag.recipe,a.loc,b.destination);
     check(!await one("select from stock where loc=$1 and held>0",a.loc+"#"+bag.id),"BAG_RESERVED");
     id=uuid();
     await all("insert into bag_samples(id,stage,loc,selected,requester,destination) values($1,'DISPATCH',$2,$3,$4,$5)",id,a.loc,bag.id,a.uid,b.destination);

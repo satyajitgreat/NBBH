@@ -47,6 +47,8 @@ export const examples = {
   closeShift: { countPaise: amountPaise },
   receive: { skuId, quantity, reference },
   bulkPack:{reason,checked:true,plans:[{recipeId:"A-5-Hindi",quantity:2}]},
+  proposeSchoolRoute:{school:"A",previous:null,destinations:["shop"],reason,checked:true},
+  decideSchoolRoute:{approve:true,reason,checked:true},
   sendBag:{bagId:"BAG01",seal:"SEAL100",destination,reference,expectedAt,checked:true},
   receiveBag:{bagId:"BAG01",seal:"SEAL100",reference,checked:true},
   rejectDelivery:{bagId:"BAG01",kind:"DAMAGED_SEAL",expected:recipeId,observed:[],reason:"Tamper strip torn",checked:true},

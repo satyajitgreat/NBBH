@@ -1,12 +1,14 @@
 import type { DB } from "./core.js";
+import { dispatchPolicy } from "./schoolRoutes.js";
 import type { Fulfilment } from "../../packages/contracts/fulfilment.js";
 
 // A recipe is a specific published school, class and language version. Never
 // group by display name or infer the receiving location from a bin label.
 export async function schoolFulfilment(
-  { all }: DB,
+  db: DB,
   actor: { role: string; loc: string },
 ): Promise<Fulfilment> {
+  const { all } = db;
   const admin = actor.role === "ADMIN",
     site = actor.loc;
   const history = `left join packing_history h on h.bag=g.id and h.action='PACK'
@@ -92,20 +94,15 @@ export async function schoolFulfilment(
       ),
     }),
   );
-  const destinations =
+  const routing =
     actor.role === "WAREHOUSE" && plans.some((p) => p.station)
-      ? (
-          await all(
-            "select distinct loc from users where role='WAREHOUSE' and active and loc<>$1 order by loc",
-            site,
-          )
-        ).map((r) => r.loc)
-      : [];
+      ? await dispatchPolicy(db,site)
+      : { destinations: [] };
   return {
     plans,
     waiting,
     shipments,
-    destinations,
+    ...routing,
     openExceptions: (await all(`select count(*)::int n from delivery_rejections d
  join sealed_transfers t on t.id=d.transfer_id left join replacement_dispatches x on x.transfer_id=t.id
  where ($1 or $2 in (t.origin,t.destination)) and x.shipment is null`,admin,site))[0].n,

@@ -8,6 +8,7 @@ import type {
 } from "../../packages/contracts/fulfilment";
 import { explain, stamp, useTask } from "../../packages/ui/shared";
 import { Pack, Dispatch, Receipt, type Submit } from "./SchoolActions";
+import { ReceivingPoints } from "./ReceivingPoints";
 import { HandoverProgress, PhoneDesk, TransferResult } from "./MobileHandover";
 import {
   ClassRecords,
@@ -381,6 +382,10 @@ export function Fulfilment({
         if (mobile && (op === "sendBag" || op === "receiveBag"))
           recorded(result.id);
       } catch (e: any) {
+        if (e.code === "SCHOOL_DESTINATION_NOT_APPROVED") {
+          await refresh();
+          throw Error("This receiving point is no longer approved for the school. Keep the bag at the station and check the route.");
+        }
         if (e.code === "WRONG_SECURITY_SEAL")
           throw Error("Seal mismatch. Set this bag aside. No stock was moved.");
         if (e.code === "ALREADY_RECEIVED") {
@@ -562,6 +567,7 @@ export function Fulfilment({
                   />
                 ) : (
                   <Dispatch
+                    routeState={data.routeState}
                     waiting={waiting}
                     plans={plans}
                     user={user.userId}
@@ -612,6 +618,7 @@ export function Fulfilment({
         </p>
       )}
       {!replay && openCases}
+      {admin && !receiving && !replay && <ReceivingPoints user={user.userId} />}
       {!data && !warning && <p role="status">Loading school records…</p>}
       {data &&
         (replay ? (
@@ -737,6 +744,7 @@ export function Fulfilment({
                       <Pack plan={current.plan} submit={submit} />
                       {!!waiting.length && (
                         <Dispatch
+                          routeState={data.routeState}
                           waiting={waiting}
                           plans={plans}
                           destinations={data.destinations}

@@ -80,6 +80,8 @@ test("upgrade requests fresh consent only for unreserved requests and preserves 
     await migrate(47);
     await migrate(48);
     await migrate(49);
+    await migrate(50);
+    assert.equal((await db.query("select * from school_route_drift")).rowCount,0);
     assert.equal((await db.query("select * from offline_return_drift")).rowCount,0);
     assert.ok((await db.query("select to_regclass('orders_family_recent') idx")).rows[0].idx);
     assert.equal((await db.query("select count(*)::int total from procurement where school_draft")).rows[0].total,0);

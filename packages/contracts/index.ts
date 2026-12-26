@@ -350,6 +350,13 @@ export const routes: Record<
   }),true],
   restock: ["A05", "shortages", staff],
   schoolFulfilment:["A06","school-fulfilment","WAREHOUSE MANAGER ADMIN"],
+  schoolRoutes:["A06","admin/school-routes",admin],
+  proposeSchoolRoute:["A06","admin/school-routes",admin,z.strictObject({
+    school:id,previous:z.uuid().nullable(),destinations:ids,reason,checked:z.literal(true)
+  })],
+  decideSchoolRoute:["A06","admin/school-routes/{id}/decision",admin,z.strictObject({
+    approve:z.boolean(),reason,checked:z.literal(true)
+  })],
   schoolWorkflow:["A06","school-workflow","WAREHOUSE MANAGER ADMIN"],
   bagTransfers:["A06","sealed-transfers","WAREHOUSE"],
   sendBag:["A06","sealed-transfers","WAREHOUSE",z.strictObject({bagId:id,seal:id,reference,destination:id,expectedAt:z.iso.datetime({offset:true}),checked:z.literal(true)})],

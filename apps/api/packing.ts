@@ -1,6 +1,7 @@
 import {type DB,check,uuid,sort} from "./core.js";
 import {availableBag,queuePacking} from "./samples.js";
 import {sealed} from "./sealed.js";
+import {dispatchPolicy} from "./schoolRoutes.js";
 export const packingOps=new Set(["bagTransfers","sendBag","receiveBag","packingDesk","bulkPack","breakBag","packingHistory"]);
 export async function packing(db:DB,op:string,a:any,b:any,id:string){
   if(["bagTransfers","sendBag","receiveBag"].includes(op))return sealed(db,op,a,b,id);
@@ -8,7 +9,8 @@ export async function packing(db:DB,op:string,a:any,b:any,id:string){
   if(op==="packingHistory"){
     const bag=await one('select id,recipe "recipeId",items,consumed is not null used from bags where id=$1 and loc=$2',id,loc);
     check(bag,"NOT_FOUND",404);
-    return {...bag,events:await all("select action,replacement,actor,reason,created from packing_history where bag=$1 order by created",id)};
+    const origin=await one("select event from recipes where id=$1",bag.recipeId);
+    return {...bag,...(origin?.event===loc?await dispatchPolicy(db,loc):{}),events:await all("select action,replacement,actor,reason,created from packing_history where bag=$1 order by created",id)};
   }
   if(op==="packingDesk"){
     const recipes=await all(`select r.id,r.detail,

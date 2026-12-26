@@ -196,6 +196,13 @@ const feed=z.object({resetRequired:z.boolean(),nextCursor:id.nullable(),items:z.
 }))});
 export const responses: Record<string, z.ZodType> = {
   schoolFulfilment:fulfilmentResponse,
+  schoolRoutes:z.object({
+    sites:z.array(id),requireApproval:z.boolean(),
+    schools:z.array(z.object({id,name:id,routeId:id.nullable(),destinations:z.array(id)})),
+    requests:z.array(z.object({id,school:id,destinations:z.array(id),proposer:id,reason:id,created:date,
+      reviewer:id.nullable(),approved:z.boolean().nullable(),reviewNote:id.nullable(),decided:date.nullable()}))
+  }),
+  proposeSchoolRoute:status,decideSchoolRoute:status,
   schoolWorkflow:workflowResponse,
   proposeDockIssue:z.object({id}),
   reviewDockIssue:z.object({id,receipt:id.nullable()}),
@@ -383,7 +390,7 @@ export const responses: Record<string, z.ZodType> = {
   acknowledge: transfer,
   purchase,
   packingDesk:z.object({recipes:z.array(z.object({id,detail:booklist,sealed:qty,buildable:qty})),stock:z.array(z.object({sku:id,free:qty}))}),
-  packingHistory:packed.extend({used:z.boolean(),events:z.array(z.object({action:id,replacement:id.nullable(),actor:id,reason:id,created:date}))}),
+  packingHistory:packed.extend({used:z.boolean(),destinations:z.array(id).optional(),routeState:id.optional(),events:z.array(z.object({action:id,replacement:id.nullable(),actor:id,reason:id,created:date}))}),
   disposeClaim:adjustment,sampleDesk:z.object({items:z.array(sample)}),requestOpening:sample,checkOpening:sample,cancelOpening:sample,
   rejectClaim:adjustment,receiveRejected:inspection,changeRate:adjustment,
   sealCounts:z.object({items:z.array(sealCount)}),beginSeals:sealCount,countSeals:sealCount,abandonSeals:sealCount,

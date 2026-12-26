@@ -84,6 +84,7 @@ up|verify)
  node --test tests/family-access.mjs
  NBBH_FULFILMENT_BROWSER=yes node --test tests/fulfilment.mjs
  NBBH_FULFILMENT_BROWSER=yes node --test tests/delivery-returns.mjs
+ node --test tests/school-routes.mjs
  kill -KILL "${pids[1]}"
  wait "${pids[1]}" || true
  node tests/load.mjs
