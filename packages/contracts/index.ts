@@ -168,7 +168,7 @@ export const routes: Record<
   ]),true],
   supplierEntry:["A11","admin/supplier-ledger",admin,z.discriminatedUnion("kind",[
     z.strictObject({...supplierFields,kind:z.literal("ADVANCE"),publisher:id}),
-    z.strictObject({...supplierFields,kind:z.literal("PAYMENT"),purchaseReference:id}),
+    z.strictObject({...supplierFields,kind:z.literal("PAYMENT"),purchaseReference:id,expectedInvoice:z.string().min(1).max(500).optional()}),
     z.strictObject({...supplierFields,kind:z.literal("ALLOCATE"),purchaseReference:id,advanceReference:id})
   ])],
   supplierDecision:["A11","admin/supplier-ledger/{id}/decision",admin,z.strictObject({approve:z.boolean(),verified:z.boolean(),reason}),true],

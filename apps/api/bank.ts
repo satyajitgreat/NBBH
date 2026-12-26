@@ -76,7 +76,7 @@ export const bankTotals = ({ one }: DB) =>
   one(`select statement_paise::float8 "statementPaise",bank_paise::float8 "bankPaise",
   matched,open_debits "openDebits",open_payments "openPayments",invalid from supplier_bank_control`);
 export const openPayments = `select e.reference,e.publisher,e.amount::float8 "amountPaise",b.invoice
-  from posted_supplier_entries e left join purchase_balances b on b.id=e.purchase_id
+  from posted_supplier_entries e left join supplier_payment_documents b on b.entry_id=e.id
   where e.kind in ('ADVANCE','PAYMENT') and not exists(
   select from supplier_bank_status d where d.entry_id=e.id and d.state='MATCHED')
   order by e.created,e.reference`;

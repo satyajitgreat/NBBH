@@ -13788,6 +13788,18 @@
                           "reason": {
                             "type": "string"
                           },
+                          "paymentInvoice": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "documentSource": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "purchaseReference": {
                             "type": [
                               "string",
@@ -14098,6 +14110,11 @@
                       "purchaseReference": {
                         "type": "string",
                         "pattern": "^[\\w.-]{1,100}$"
+                      },
+                      "expectedInvoice": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
                       }
                     },
                     "required": [
@@ -14192,6 +14209,18 @@
                     },
                     "reason": {
                       "type": "string"
+                    },
+                    "paymentInvoice": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "documentSource": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "purchaseReference": {
                       "type": [
@@ -15533,6 +15562,18 @@
                     },
                     "reason": {
                       "type": "string"
+                    },
+                    "paymentInvoice": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "documentSource": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "purchaseReference": {
                       "type": [

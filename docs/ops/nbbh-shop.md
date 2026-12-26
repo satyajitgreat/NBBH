@@ -1,6 +1,6 @@
 # NBBH pilot for nbbh.shop
 
-Run this build against synthetic records. Follow the [local setup](../../README.md#run-locally) to install dependencies, run the migrations through 046 and start PostgreSQL, the API, worker and both web apps. Keep the local database, demo credentials and recovery secrets private.
+Run this build against synthetic records. Follow the [local setup](../../README.md#run-locally) to install dependencies, run the migrations through 047 and start PostgreSQL, the API, worker and both web apps. Keep the local database, demo credentials and recovery secrets private.
 
 ## Family collection
 
@@ -39,6 +39,8 @@ date_ist,reference,counterparty,direction,amount_paise,currency,invoice
 3. An administrator other than the importer and payment proposer checks the journal, amount, supplier, invoice and reference. If dates differ, verify the reason. A decision records evidence. It cannot create another payment. An incorrect unreviewed line can be voided independently, then reimported under a new statement reference. Reviewed lines and review notes are retained.
 4. Search the statement history with **Include reviewed lines**. Global totals stay independent of the search. **Finance → Download Excel** includes supplier balances, statement evidence and unmatched payments. Monetary columns labelled INR use rupees. Fields ending in Paise on the Control sheet use integer paise.
 5. With the environment configured for the intended isolated database, run `node scripts/reconcile.mjs --require-bank-match`. Require zero differences, no unmatched payments, no unresolved debits and a valid ERP reconciliation. Ordinary reconciliation reports unmatched bank items without requiring the bank statement to be complete.
+
+For a split purchase, use the exact **Payment invoices** shown on the supplier entry. Additional matched invoices can change the purchase balance without changing an earlier payment. In the workbook, **PROPOSAL** means the invoice list was saved at entry. **REVIEW** means an earlier bank decision agrees with the ERP invoice history. **MIGRATION** means the invoice list was captured during upgrade and needs checking against the original voucher. The system never uses the bank description alone as invoice evidence.
 
 ## Host configuration and release
 

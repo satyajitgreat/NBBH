@@ -86,6 +86,91 @@ const journal = async () =>
       "select count(*)::int n,coalesce(sum(amount),0) total from journal",
     )
   ).rows[0];
+test("A second split invoice does not change a bank match for the first invoice", async () => {
+  const skuId = "BK204",
+    publisher = "P100";
+  const purchaseReference = prefix + "-PO",
+    reference = prefix + "-PART";
+  const order = await maker("purchase", {
+    skuId,
+    publisher,
+    destination: "shop",
+    quantity: 2,
+    reference: purchaseReference,
+    expectedAt: new Date(Date.now() + 86400000).toISOString(),
+  });
+  const signed = await checker("signPurchase", {}, order);
+  const received = await wh(
+    "acceptGoods",
+    { quantity: 2, reference: prefix + "-GR" },
+    signed,
+  );
+  const bill = (suffix, po) =>
+    maker(
+      "splitInvoice",
+      {
+        reference: prefix + suffix,
+        invoiceDate: "2026-12-10",
+        lines: [{ skuId, unitPaise: 7000, quantity: 1 }],
+      },
+      po,
+    );
+  const first = await bill("-ONE", received);
+  const request = {
+    kind: "PAYMENT",
+    reference,
+    purchaseReference,
+    amountPaise: 7000,
+    reason,
+  };
+  await assert.rejects(
+    maker("supplierEntry", { ...request, expectedInvoice: prefix + "-WRONG" }),
+    { code: "INVOICE_LIST_CHANGED" },
+  );
+  const payment = await maker("supplierEntry", {
+    ...request,
+    expectedInvoice: prefix + "-ONE",
+  });
+  assert.equal(payment.paymentInvoice, prefix + "-ONE");
+  assert.equal(payment.documentSource, "PROPOSAL");
+  await checker(
+    "supplierDecision",
+    { approve: true, verified: true, reason },
+    payment,
+  );
+  await maker(
+    "importBankStatement",
+    payload(debit(reference, 7000, publisher, prefix + "-ONE")),
+  );
+  const get = async () =>
+    (await maker("supplierBank", {}, { query: { q: reference } })).lines[0];
+  const row = await get();
+  assert.equal(row.state, "READY");
+  await checker("reviewBankDebit", review(payment), { id: row.id, version: 1 });
+  assert.equal((await get()).state, "MATCHED");
+  await bill("-TWO", first);
+  const ledger = await maker("supplierDesk");
+  const current = ledger.orders.find((x) => x.reference === purchaseReference);
+  assert.equal(current.balancePaise, 7000);
+  assert.equal(current.invoice, prefix + "-ONE, " + prefix + "-TWO");
+  const after = await get();
+  assert.equal(after.state, "MATCHED");
+  assert.equal(after.entryInvoice, prefix + "-ONE");
+  await assert.rejects(
+    db.query(
+      "update supplier_payment_documents set invoice='CHANGED' where entry_id=$1",
+      [payment.id],
+    ),
+    /Posted evidence/,
+  );
+  const wb = new Excel.Workbook();
+  await wb.xlsx.load(Buffer.from(await (await maker("excel")).arrayBuffer()));
+  const rowEvidence = wb
+    .getWorksheet("Supplier bank")
+    .getSheetValues()
+    .find((x) => x?.[2] === reference);
+  assert.deepEqual(rowEvidence.slice(16, 18), [prefix + "-ONE", "PROPOSAL"]);
+});
 test("Statements require admin rights, exact format, positive INR debits and unique references", async () => {
   const ref = prefix + "-BAD";
   const line = debit(ref);

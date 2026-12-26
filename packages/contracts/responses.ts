@@ -107,6 +107,7 @@ const packed=z.object({id,recipeId:id,items:booklist.shape.items});
 const proposal=z.object({id,eventId:id,previous:id.nullable(),proposer:id,reason:id,detail:booklist,created:date,
  reviewer:id.nullable(),decision:id.nullable(),approved:z.boolean().nullable(),version});
 const supplierEntry=z.object({id,reference:id,publisher:id,kind:id,amountPaise:qty,proposer:id,reason:id,
+  paymentInvoice:id.nullable().optional(),documentSource:id.nullable().optional(),
   purchaseReference:id.nullable(),advanceReference:id.nullable(),created:date,reviewer:id.nullable(),decision:id.nullable(),state:id,version});
 const sealResult=z.object({count:qty,missing:z.array(id),unexpected:z.array(id)});
 const sealCount=z.object({id,loc:id,reference:id,counter:id,reviewer:id.nullable(),state:id,version,reason:id.nullable(),
