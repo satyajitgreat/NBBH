@@ -211,10 +211,14 @@ try {
   await c.getByText(/Bank corrections · 1 pending/).click();
   await c.getByLabel("Bank correction review").fill("Merchant advice checked");
   await click(c, "Approve match reversal");
-  await c.getByText(/DEPOSIT-UI.*REVERSED/).waitFor();
+  // A pending correction also displays DEPOSIT-UI above the REVERSED
+  // filter option. Only the statement row proves the review committed.
+  const reversed = (p) => p.getByText("DEPOSIT-UI · REVERSED", { exact: true }).waitFor();
+  await c.getByText("UNDO-UI · APPROVED", { exact: true }).waitFor();
+  await reversed(c);
   console.log("PASS browser undo grouped settlement and compensate its fee");
   await refresh(a);
-  await a.getByText(/DEPOSIT-UI.*REVERSED/).waitFor();
+  await reversed(a);
   const released = (await api("admin", "bankDesk")).unmatched.find(
     (j) => j.reference === "PART-700",
   );
@@ -240,7 +244,7 @@ try {
     .getByLabel("Bank correction review")
     .fill("Verified terminal statement");
   await click(c, "Approve mapping correction");
-  await c.getByText(/REMAP-UI.*APPROVED/).waitFor();
+  await c.getByText("REMAP-UI · APPROVED", { exact: true }).waitFor();
   console.log("PASS browser reviewed account and rail correction");
   await api("admin", "importBankStatement", {
     account: "Store",
