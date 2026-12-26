@@ -70,8 +70,14 @@ export function Header({
     </header>
   );
 }
+const guidance: Record<string, string> = {
+  RESOLVE_CARTONS_FIRST: "Check every carton and resolve outstanding discrepancies before cancelling this order.",
+  ORDER_CANCELLED: "This order was cancelled. Refresh the dock and check the purchase reference.",
+  REQUISITION_PRICE_CHANGED: "Publisher terms changed. Supersede this request and submit a new one at the current price.",
+};
 export const explain = (e: any) =>
-  [e.code, e.message, e.requestId].filter(Boolean).join(" · ") ||
+  [e.code, guidance[e.code] ?? (e.message !== e.code ? e.message : ""), e.requestId]
+    .filter(Boolean).join(" · ") ||
   "Connection lost. Verify status before retrying.";
 export function useTask() {
   const [busy, setBusy] = useState(false),

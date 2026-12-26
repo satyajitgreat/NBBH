@@ -215,12 +215,20 @@ try {
   console.log("PASS browser undo grouped settlement and compensate its fee");
   await refresh(a);
   await a.getByText(/DEPOSIT-UI.*REVERSED/).waitFor();
-  await a.getByText("Unmatched bank book", { exact: true }).click();
-  const journal = a
-    .locator("article")
-    .filter({ hasText: "PART-700" })
-    .filter({ hasText: "Correct journal mapping" });
-  await journal.getByText("Correct journal mapping").click();
+  const released = (await api("admin", "bankDesk")).unmatched.find(
+    (j) => j.reference === "PART-700",
+  );
+  assert.deepEqual(
+    [released?.account, released?.rail, released?.amountPaise, released?.grossPaise],
+    ["SHOP", "BANK", 700, 700],
+  );
+  const bookToggle = a.getByText("Unmatched bank book", { exact: true });
+  if (!(await bookToggle.evaluate((s) => s.parentElement.open))) await bookToggle.click();
+  const journal = a.getByRole("article", {
+    name: `Unmatched journal PART-700 · ${released.journalId}`, exact: true,
+  });
+  await journal.waitFor();
+  await journal.getByText("Correct journal mapping", {exact: true}).click();
   await journal.getByLabel("Correct account alias").fill("Store");
   await journal.getByLabel("Correct rail").selectOption("UPI");
   await journal.getByLabel("Correction reference").fill("REMAP-UI");

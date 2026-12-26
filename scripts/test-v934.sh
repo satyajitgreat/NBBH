@@ -50,7 +50,20 @@ fi
 node scripts/wait-test-outbox.mjs
 node scripts/reconcile.mjs
 RUN
-  ); then failed+=("$suite"); fi
+  ); then
+    failed+=("$suite")
+    continue
+  fi
+  # Reopen a cold copy, then check both individual documents and all ledgers.
+  case "$suite" in
+    cash-custody) fixture=custody ;;
+    exchange-bank) fixture=exchange ;;
+    accounting|attribution|bank-changes|costing|profit|shift-control|routing|fulfilment|customer-actions|receivables) fixture=$suite ;;
+    *) continue ;;
+  esac
+  if ! (cd "$work" && bash scripts/test-fulfilment-recovery.sh "$fixture" --restore-only); then
+    failed+=("$suite-recovery")
+  fi
 done
 if (( ${#failed[@]} )); then
   echo "Failed suites: ${failed[*]}" >&2

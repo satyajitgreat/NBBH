@@ -358,7 +358,11 @@ function Bank({ user }: { user: string }) {
         <details>
           <summary>Unmatched bank book</summary>
           {desk.unmatched.map((r: any) => (
-            <article className="box stack" key={r.journalId}>
+            <article
+                className="box stack"
+                key={r.journalId}
+                aria-label={`Unmatched journal ${r.reference} · ${r.journalId}`}
+              >
               {r.account ? r.account + " · " + r.rail : "Unmapped"} · Journal{" "}
               {r.journalId} · {r.date} · {r.reference} · {r.direction} Remaining{" "}
               {money(r.amountPaise)} of {money(r.grossPaise)}

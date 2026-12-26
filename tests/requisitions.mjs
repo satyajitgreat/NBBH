@@ -132,9 +132,10 @@ test("review, reject, supersede stale requests and convert only once with partia
   await assert.rejects(manager("requisitions"), { status: 403 });
 });
 test("warehouse conversion requires source staff and protects the five-copy floor", async () => {
-  await db.query(
-    "insert into shortages(loc,sku,need) values('shop','BK5',19) on conflict do nothing",
-  );
+  // The worker must raise this shortage with one sellable copy still on hand.
+  const early = await wait("BK5", (x) => x.need === 19);
+  assert.equal(early.transfer, 8);
+  assert.equal(early.purchase, 12);
   const row = await setup("BK5");
   assert.equal(row.transfer, 8);
   const req = await submit(row, "TRANSFER");

@@ -191,6 +191,7 @@ try {
 (select count(*) from requisition_status r
  left join requisition_events approval on approval.requisition=r.id and approval.version=2 and approval.state='APPROVED'
  left join procurement p on p.id=r.purchase_id left join consignments c on c.id=r.shipment_id
+ left join purchase_costs pc on pc.purchase=r.purchase_id
  left join lateral (select sc.snapshot from purchase_amendments pa join supplier_changes sc on sc.id=pa.proposal
  where pa.purchase_id=p.id order by pa.revision desc limit 1) latest on true
  where (r.state in ('APPROVED','CONVERTED') and (approval.actor is null or approval.actor=r.maker))
@@ -198,6 +199,10 @@ try {
   ((r.kind='PURCHASE' and (p.sku,p.quantity,p.destination,p.publisher,p.creator,p.approver,p.expected_at,p.reference)
    is distinct from (r.sku,coalesce(nullif((latest.snapshot#>>'{lines,0,quantity}')::int,0),(latest.snapshot#>>'{lines,0,previousQuantity}')::int,r.quantity),r.destination,r.publisher,r.maker,approval.actor,
       coalesce((latest.snapshot->>'expectedAt')::timestamptz,(latest.snapshot->>'previousExpectedAt')::timestamptz,r.expected_at),'REQ-'||r.number))
+  or (r.kind='PURCHASE' and r.evidence ? 'pricing' and
+   (pc.term,pc.quoted,pc.standard,pc.list_price,pc.quantity) is distinct from
+   ((r.evidence#>>'{pricing,term}')::uuid,r.unit_cost,(r.evidence#>>'{pricing,standard}')::bigint,
+     (r.evidence#>>'{pricing,list}')::bigint,r.quantity))
   or (r.kind='TRANSFER' and (c.sku,c.quantity,c.destination,c.origin,c.sender,c.expected_at,c.reference)
    is distinct from (r.sku,r.quantity,r.destination,'warehouse'::text,r.actor,r.expected_at,'REQ-'||r.number))))) requisition_drift,
 (select count(*) from trade t where exists(select from delivery_cartons c where c.invoice_id=t.id)

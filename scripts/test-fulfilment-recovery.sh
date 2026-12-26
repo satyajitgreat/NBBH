@@ -2,10 +2,16 @@
 # Run in the disposable Linux test image with a clean workspace.
 set -euo pipefail
 umask 077
-[[ "$APP_ENV" == test && ! -e .local/test ]]
+[[ "$APP_ENV" == test ]]
 suite=${1:-fulfilment}
 [[ "$suite" == routing || "$suite" == fulfilment || "$suite" == receivables || "$suite" == customer-actions || "$suite" == profit || "$suite" == attribution || "$suite" == shift-control || "$suite" == custody || "$suite" == bank-changes || "$suite" == costing || "$suite" == accounting || "$suite" == exchange ]]
-bash scripts/identity-test.sh "$suite"
+if [[ ${2:-} == --restore-only ]]; then
+  # Reuse only the stopped, private fixture from the same CI case.
+  [[ "$PWD" == */.local/v934-* && -e .local/test/data/PG_VERSION ]]
+else
+  [[ $# -le 1 && ! -e .local/test ]]
+  bash scripts/identity-test.sh "$suite"
+fi
 test ! -e .local/test/data/postmaster.pid
 export PATH="$PWD/node_modules/@embedded-postgres/linux-x64/native/bin:$PATH"
 copy=$(mktemp -d "$PWD/.local/fulfilment-recovery-XXXXXX")
@@ -20,6 +26,7 @@ const db = new pg.Client({connectionString:process.env.DATABASE_URL});
 await db.connect();
 try {
   if(process.env.SUITE==="routing"){
+    assert.equal((await db.query("select from trade t where t.reference='WH-SWAP59' and t.stock_from='warehouse' and t.authority='AGENT59' and not exists(select from route_payables p where p.trade_id=t.id)")).rowCount,1);
     assert.equal((await db.query("select from procurement where reference='CANCEL59' and quantity=0 and cancelled_quantity=2 and matched_at is not null")).rowCount,1);
     assert.equal((await db.query("select from trade t join exposure e using(id) where t.reference='ROUTE59' and t.stock_from='warehouse' and e.custody=1000 and e.outstanding=16000")).rowCount,1);
     assert.equal((await db.query("select from collection_reviews where approved")).rowCount,6);
