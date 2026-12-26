@@ -179,6 +179,7 @@ const screens=[register[0],...rows.slice(1).map(row=>{
   if(columns[3].startsWith("inventory/returns"))return [...columns,"Return inspection","implemented","origin warehouse and independent admin","refresh task and check remaining stock","delivery-returns.mjs"].join(",");
   if(columns[3].startsWith("dock/"))return [...columns,"Carton sorting","local pilot","role and receiving site","refresh and check carton","dock.mjs"].join(",");
   if(columns[1]==="schoolFulfilment")return [...columns,"Packing and dispatch / School receiving","local pilot","role and location","refresh transfers before retry","fulfilment.mjs"].join(",");
+  if(["publisherDirectory","checkImport","publish"].includes(columns[1]))return [...columns,"Catalogue imports","implemented","independent admin","check current revision and publisher codes","catalogue-intake.mjs"].join(",");
   if(columns[3].startsWith("admin/school-setup"))return [...columns,"School setup","implemented","two administrators","refresh school setup","school-setup.mjs"].join(",");
   if(columns[3].startsWith("admin/school-routes"))return [...columns,"Receiving points","implemented","two administrators","refresh school routes","school-routes.mjs"].join(",");
   if(columns[1]==="schoolWorkflow")return [...columns,"Live workflow and replay","local pilot","role and location","return to live records","fulfilment.mjs"].join(",");

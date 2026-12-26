@@ -84,6 +84,9 @@ test("upgrade requests fresh consent only for unreserved requests and preserves 
     await migrate(51);
     await migrate(52);
     await migrate(53);
+    await migrate(54);
+    assert.equal((await db.query("select * from catalogue_entries")).rowCount,0);
+    assert.equal((await db.query("select * from publisher_profiles")).rowCount,0);
     assert.equal((await db.query("select * from school_readiness")).rowCount,0);
     assert.equal((await db.query("select id from events where active except select id from family_events")).rowCount,0);
     assert.equal((await db.query("select * from blind_count_drift")).rowCount,0);

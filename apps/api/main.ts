@@ -160,7 +160,7 @@ async function handler(req: Request, res: Response) {
       await throttle(db,op==="login" ? "account:"+b.userId : "activate:"+req.ip);
     }
     await all(
-      ["report","excel","purchasePdf","purchaseExcel","supplierDesk","supplierBank","stockHistory","packingDesk","supplyPlan","dockDesk","schoolFulfilment","schoolRoutes","schoolSetup","schoolWorkflow","deliveryDesk","returnInventory"].includes(op) ? "begin isolation level repeatable read" : "begin",
+      ["report","excel","purchasePdf","purchaseExcel","supplierDesk","supplierBank","stockHistory","packingDesk","supplyPlan","dockDesk","schoolFulfilment","schoolRoutes","schoolSetup","checkImport","publisherDirectory","schoolWorkflow","deliveryDesk","returnInventory"].includes(op) ? "begin isolation level repeatable read" : "begin",
     );
     let result: any;
     const session = async (uid: string) => {
@@ -327,7 +327,7 @@ async function handler(req: Request, res: Response) {
             "excel",
             "audit",
             "economics",
-            "stage", "reviseImport", "importHistory",
+            "stage", "reviseImport", "importHistory", "checkImport", "publisherDirectory",
             "imports",
             "publish",
             "refund",

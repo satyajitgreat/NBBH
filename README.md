@@ -2,7 +2,7 @@
 
 ERP solution for NBBH
 
-**[nbbh.shop pilot](docs/ops/nbbh-shop.md)** · School registration and intake, family orders for siblings, carrier updates, carton exceptions, school shortages, draft purchasing, approved school receiving points, offline bag returns and supplier bank checks. Run migrations through 053 before starting this build. Finance shows school receipts, returns and dock status alongside supplier balances. Public launch remains on hold.
+**[nbbh.shop pilot](docs/ops/nbbh-shop.md)** · School registration and intake, family orders for siblings, carrier updates, carton exceptions, school shortages, draft purchasing, approved school receiving points, offline bag returns and supplier bank checks. Run migrations through 054 before starting this build. Finance shows school receipts, returns and dock status alongside supplier balances. Public launch remains on hold.
 
 **[Carton sorting and procurement](docs/ops/carton-sorting.md)** · After migration 039, open **Carton sorting** in the staff web app to plan school and class bins, check incoming cartons against approved orders and review shortages. Use synthetic data for the pilot.
 

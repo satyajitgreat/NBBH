@@ -1,62 +1,351 @@
-import React,{useEffect,useState} from "react";
-import {call} from "../../packages/api-client";
-import {useTask} from "../../packages/ui/shared";
+import React, { useEffect, useState } from "react";
+import { call } from "../../packages/api-client";
+import { useTask } from "../../packages/ui/shared";
+import {
+  CatalogueCheck,
+  PublisherDirectory,
+  basic,
+  full,
+  advice,
+  type Check,
+} from "./CatalogueCheck";
 
-type Revision={version:number;original:string;reason:string;author:string;hash:string};
-type Review={id:string;posted:boolean;items:Revision[]};
-export function Imports({user,admin}:{user:string;admin:boolean}){
-  const [list,setList]=useState<{id:string;uid:string;version:number;items:unknown[]}[]>([]);
-  const [review,show]=useState<Review>(),[csv,setCsv]=useState(""),[reason,setReason]=useState("");
-  const [base,setBase]=useState(0),[message,notify]=useState("");
-  const {busy,run,alert}=useTask();
-  const load=async()=>setList((await call("imports")).items);
-  useEffect(()=>{run(load)},[]);
-  const latest=review?.items[0];
-  const dirty=review?csv!==review.items.find(x=>x.version===base)?.original:!!csv;
-  async function open(id:string,retain=false){
-    const data:Review=await call("importHistory",{id});
+type Revision = {
+  version: number;
+  original: string;
+  reason: string;
+  author: string;
+  hash: string;
+};
+type Review = { id: string; posted: boolean; items: Revision[] };
+export function Imports({ user, admin }: { user: string; admin: boolean }) {
+  const [list, setList] = useState<
+    { id: string; uid: string; version: number; items: unknown[] }[]
+  >([]);
+  const [review, show] = useState<Review>(),
+    [csv, setCsv] = useState(""),
+    [reason, setReason] = useState("");
+  const [base, setBase] = useState(0),
+    [message, notify] = useState("");
+  const [plan, check] = useState<Check>(),
+    [confirmed, confirmTerms] = useState(false);
+  const [generation, refreshDirectory] = useState(0);
+  const { busy, run, alert } = useTask();
+  const load = async () => setList((await call("imports")).items);
+  useEffect(() => {
+    run(load);
+  }, []);
+  const latest = review?.items[0];
+  const dirty = review
+    ? csv !== review.items.find((x) => x.version === base)?.original
+    : !!csv;
+  async function open(id: string, retain = false) {
+    const data: Review = await call("importHistory", { id });
+    check(undefined);
+    confirmTerms(false);
+    notify("");
     show(data);
-    if(!retain){setCsv(data.items[0].original);setBase(data.items[0].version);setReason("")}
+    if (!retain) {
+      setCsv(data.items[0].original);
+      setBase(data.items[0].version);
+      setReason("");
+    }
+    if (admin && !data.posted) {
+      const review: Check = await call("checkImport", { id });
+      if (review.version !== data.items[0].version)
+        throw Error(
+          "Revision changed. Open this batch again to see the latest source.",
+        );
+      check(review);
+    }
   }
-  function discard(){return !dirty||confirm("Discard unsaved changes?")}
-  return <fieldset className="box stack" disabled={busy}>
-    <h2>Catalogue imports</h2>
-    <p>Stage up to 5,000 new titles. An independent administrator must approve the exact revision. Receiving stock is a separate step.</p>
-    <button onClick={()=>{if(discard()){show(undefined);setCsv("");setReason("");notify("")}}}>New import</button>
-    {list.map(x=><button key={x.id} onClick={()=>{if(discard()) run(()=>open(x.id))}}>
-      Review {x.uid} · {x.items.length} titles · v{x.version} · {x.id.slice(0,8)}
-    </button>)}
-    {review && latest && <>
-      <h3>Revision {latest.version} {review.posted?"· Published":""}</h3>
-      {review.items.map(r=><details key={r.version}>
-        <summary>v{r.version} · {r.author} · {r.reason}</summary>
-        <small style={{overflowWrap:"anywhere"}}>{r.hash}</small>
-        <textarea readOnly aria-label={"Source "+r.version} rows={6} value={r.original}/>
-      </details>)}
-    </>}
-    <label>Catalogue CSV
-      <textarea rows={8} placeholder="skuId,title,pricePaise,publisher" value={csv} onChange={e=>setCsv(e.target.value)}/>
-    </label>
-    {review&&<label>Revision reason<input value={reason} onChange={e=>setReason(e.target.value)}/></label>}
-    {alert}
-    {message&&<p role="status">{message}</p>}
-    {!review?.posted&&<button disabled={!csv||!dirty||!!review&&(reason.trim().length<3||base!==latest?.version)}
-      onClick={()=>run(async()=>{
-        notify("");
-        try{
-          const saved=review?await call("reviseImport",{id:review.id,version:base,body:{csv,reason}}):await call("stage",{body:{csv}});
-          await open(saved.id);await load();notify("Saved revision "+saved.version);
-        }catch(e:any){
-          if(review&&e.status===412){await open(review.id,true);notify("Another operator changed this batch. Your text is preserved. Compare the latest source before reapplying.");return}
-          throw e;
-        }
-      })}>{review?"Save revision":"Stage for review"}</button>}
-    {review&&latest&&!review.posted&&base!==latest.version&&<button onClick={()=>{if(confirm("Use your draft as a correction to revision "+latest.version+"?"))setBase(latest.version)}}>Reapply my draft to latest revision</button>}
-    {admin&&review&&latest&&!review.posted&&!review.items.some(x=>x.author===user)&&
-      <button disabled={dirty||base!==latest.version} onClick={()=>run(async()=>{
-        if(!confirm("Publish revision "+latest.version+"?"))return;
-        const result=await call("publish",{id:review.id,version:latest.version});
-        show(undefined);setCsv("");setReason("");notify("Published "+result.posted+" titles");await load();
-      })}>Publish import</button>}
-  </fieldset>
+  function discard() {
+    return !dirty || confirm("Discard unsaved changes?");
+  }
+  return (
+    <fieldset className="box stack" disabled={busy}>
+      <h2>Catalogue imports</h2>
+      <p>
+        Stage up to 5,000 titles per file. An administrator who took no part in
+        editing must approve the exact revision. Receive stock separately.
+      </p>
+      {admin && (
+        <PublisherDirectory
+          key={generation}
+          open={(id) => {
+            if (discard()) run(() => open(id));
+          }}
+        />
+      )}
+      <div className="actions">
+        <button
+          onClick={() => {
+            if (discard()) {
+              show(undefined);
+              check(undefined);
+              confirmTerms(false);
+              setCsv("");
+              setReason("");
+              notify("");
+            }
+          }}
+        >
+          New import
+        </button>
+        <button className="light" onClick={() => run(load)}>
+          Refresh batches
+        </button>
+        <a
+          download={
+            admin ? "NBBH-publisher-catalogue.csv" : "NBBH-title-list.csv"
+          }
+          href={
+            "data:text/csv;charset=utf-8," +
+            encodeURIComponent("\uFEFF" + (admin ? full : basic) + "\r\n")
+          }
+        >
+          Download CSV template
+        </a>
+      </div>
+      {admin ? (
+        <p>
+          Use the complete template to register a publisher, add titles or fill
+          missing costs on unused titles. Use the same publisher code and name
+          on every line for that publisher. Use books, notebooks or stationery
+          for the category.
+        </p>
+      ) : (
+        <p>
+          Use the four-column template. An administrator must complete purchase
+          costs and barcodes separately.
+        </p>
+      )}
+      <small>
+        Enter whole paise, for example 19000 for ₹190. Format barcodes as text
+        to keep leading zeroes. Save the file as UTF-8.
+      </small>
+      {list.map((x) => (
+        <button
+          key={x.id}
+          onClick={() => {
+            if (discard()) run(() => open(x.id));
+          }}
+        >
+          Review {x.uid} · {x.items.length} titles · v{x.version} ·{" "}
+          {x.id.slice(0, 8)}
+        </button>
+      ))}
+      {review && latest && (
+        <>
+          <h3>
+            Revision {latest.version} {review.posted ? "· Published" : ""}
+          </h3>
+          {review.items.map((r) => (
+            <details key={r.version}>
+              <summary>
+                v{r.version} · {r.author} · {r.reason}
+              </summary>
+              <small style={{ overflowWrap: "anywhere" }}>{r.hash}</small>
+              <textarea
+                readOnly
+                aria-label={"Source " + r.version}
+                rows={6}
+                value={r.original}
+              />
+            </details>
+          ))}
+        </>
+      )}
+      {!review?.posted && (
+        <label>
+          Choose a CSV file
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            onChange={(e) => {
+              const file = e.currentTarget.files?.[0];
+              e.currentTarget.value = "";
+              if (!file || !discard()) return;
+              run(async () => {
+                if (file.size > 1500000)
+                  throw Error(
+                    "Split this file into smaller batches below 1.5 MB.",
+                  );
+                const source = new TextDecoder("utf-8", { fatal: true }).decode(
+                  await file.arrayBuffer(),
+                );
+                if (
+                  source.length > 1200000 ||
+                  new Blob([JSON.stringify({ csv: source })]).size > 1500000
+                )
+                  throw Error("Split this file into smaller batches.");
+                confirmTerms(false);
+                setCsv(source);
+                notify(
+                  "Loaded " + file.name + ". Check the contents before saving.",
+                );
+              });
+            }}
+          />
+        </label>
+      )}
+      <label>
+        Catalogue CSV
+        <textarea
+          rows={8}
+          readOnly={review?.posted}
+          placeholder={admin ? full : basic}
+          value={csv}
+          onChange={(e) => {
+            confirmTerms(false);
+            setCsv(e.target.value);
+          }}
+        />
+      </label>
+      {review && !review.posted && (
+        <label>
+          Revision reason
+          <input value={reason} onChange={(e) => setReason(e.target.value)} />
+        </label>
+      )}
+      {alert}
+      {message && <p role="status">{message}</p>}
+      {!review?.posted && (
+        <button
+          disabled={
+            !csv ||
+            !dirty ||
+            (!!review && (reason.trim().length < 3 || base !== latest?.version))
+          }
+          onClick={() =>
+            run(async () => {
+              notify("");
+              try {
+                const saved = review
+                  ? await call("reviseImport", {
+                      id: review.id,
+                      version: base,
+                      body: { csv, reason },
+                    })
+                  : await call("stage", { body: { csv } });
+                await open(saved.id);
+                await load();
+                notify("Saved revision " + saved.version);
+              } catch (e: any) {
+                if (review && e.status === 412) {
+                  await open(review.id, true);
+                  notify(
+                    "Another operator changed this batch. Your text is preserved. Compare the latest source before reapplying.",
+                  );
+                  return;
+                }
+                if (advice[e.code]) throw Error(advice[e.code]);
+                throw e;
+              }
+            })
+          }
+        >
+          {review ? "Save revision" : "Stage for review"}
+        </button>
+      )}
+      {review && latest && !review.posted && base !== latest.version && (
+        <button
+          onClick={() => {
+            if (
+              confirm(
+                "Use your draft as a correction to revision " +
+                  latest.version +
+                  "?",
+              )
+            )
+              setBase(latest.version);
+          }}
+        >
+          Reapply my draft to latest revision
+        </button>
+      )}
+      {admin &&
+        review &&
+        latest &&
+        !review.posted &&
+        !dirty &&
+        base === latest.version && (
+          <>
+            <button
+              className="light"
+              onClick={() => run(() => open(review.id))}
+            >
+              Refresh catalogue checks
+            </button>
+            {plan && plan.version === latest.version && (
+              <>
+                <CatalogueCheck key={plan.reviewKey} plan={plan} />
+                {review.items.some((x) => x.author === user) ? (
+                  <p>A different administrator must publish this batch.</p>
+                ) : (
+                  !plan.issueCount && (
+                    <>
+                      <label className="actions">
+                        <input
+                          type="checkbox"
+                          checked={confirmed}
+                          onChange={(e) => confirmTerms(e.target.checked)}
+                        />
+                        I verified the publisher codes, prices and{" "}
+                        {plan.extended
+                          ? "purchase costs and barcodes"
+                          : "title list"}{" "}
+                        against the source.
+                      </label>
+                      <button
+                        disabled={!confirmed}
+                        onClick={() =>
+                          run(async () => {
+                            if (
+                              !confirm(
+                                "Publish revision " +
+                                  latest.version +
+                                  " with " +
+                                  plan.rows.length +
+                                  " titles?",
+                              )
+                            )
+                              return;
+                            try {
+                              const result = await call("publish", {
+                                id: review.id,
+                                version: latest.version,
+                                body: { reviewKey: plan.reviewKey },
+                              });
+                              show(undefined);
+                              check(undefined);
+                              confirmTerms(false);
+                              setCsv("");
+                              setReason("");
+                              notify(
+                                "Published " +
+                                  result.posted +
+                                  " titles. No stock has been received.",
+                              );
+                              refreshDirectory((n) => n + 1);
+                              await load();
+                            } catch (e: any) {
+                              confirmTerms(false);
+                              if (advice[e.code]) throw Error(advice[e.code]);
+                              throw e;
+                            }
+                          })
+                        }
+                      >
+                        Publish import
+                      </button>
+                    </>
+                  )
+                )}
+              </>
+            )}
+          </>
+        )}
+    </fieldset>
+  );
 }

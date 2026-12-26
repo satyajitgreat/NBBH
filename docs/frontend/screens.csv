@@ -180,7 +180,9 @@ A03,stage,post,imports,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,Ca
 A03,imports,get,imports,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,Catalogue review,implemented,owner or admin,retain draft on conflict,erp.mjs
 A03,reviseImport,post,imports/{id}/revisions,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,Import review,implemented,owner or admin,retain draft on conflict,erp.mjs
 A03,importHistory,get,imports/{id}/history,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,Import review,implemented,owner or admin,retain draft on conflict,erp.mjs
-A03,publish,post,imports/{id}/post,ADMIN,9.12.0,Catalogue review,implemented,owner or admin,retain draft on conflict,erp.mjs
+A03,checkImport,get,imports/{id}/check,ADMIN,9.12.0,Catalogue imports,implemented,independent admin,check current revision and publisher codes,catalogue-intake.mjs
+A03,publisherDirectory,get,admin/publishers,ADMIN,9.12.0,Catalogue imports,implemented,independent admin,check current revision and publisher codes,catalogue-intake.mjs
+A03,publish,post,imports/{id}/post,ADMIN,9.12.0,Catalogue imports,implemented,independent admin,check current revision and publisher codes,catalogue-intake.mjs
 A11,refund,post,returns,CASHIER,9.12.0,Returns,connected-unverified,refuse outside role,refresh authoritative state,pending
 A13,requests,get,approvals,ADMIN,9.12.0,Returns,connected-unverified,refuse outside role,refresh authoritative state,pending
 A13,authorize,post,approvals/{id}/confirm,ADMIN,9.12.0,Returns,connected-unverified,refuse outside role,refresh authoritative state,pending

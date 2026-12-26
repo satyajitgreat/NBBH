@@ -86,6 +86,7 @@ up|verify)
  NBBH_FULFILMENT_BROWSER=yes node --test tests/delivery-returns.mjs
  node --test tests/school-routes.mjs
  node --test tests/school-setup.mjs
+ node --test tests/catalogue-intake.mjs
  kill -KILL "${pids[1]}"
  wait "${pids[1]}" || true
  node tests/load.mjs

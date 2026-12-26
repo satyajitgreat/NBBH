@@ -314,16 +314,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       {view === "Staff access" && admin && <StaffAccess />}
       {["Imports","Import old records"].includes(view) && <Imports admin={admin} user={u.userId}/>}
       {view==="Search names"&&admin&&<Aliases location={loc(u)}/>}
-      {!["Search names","Imports","Import old records"].includes(view) && view !== "Staff access" && view !== "Hand over" &&
-        view !== "Paid pickups" &&
-        view !== "Pickup review" &&
-        view !== "Stock control" && view !== "Carton sorting" &&
-        view !== "Live workflow" && view !== "Mobile handover" && view !== "Delivery exceptions" && view !== "Return inspection" &&
-        view !== "Packing & dispatch" && view !== "School receiving" &&
-        view !== "Packing bench" && view !== "Booklists" && view !== "Supplier ledger" && view !== "Bank reconciliation" && view !== "Trade" &&
-        view !== "Orders" &&
-        view !== "Checkout" &&
-        view !== "Close shift" && <Tools key={view} view={view} role={u.role} navigate={tab}/>}
+      {(Object.hasOwn(lists,view) || Object.hasOwn(forms,view)) && <Tools key={view} view={view} role={u.role} navigate={tab}/>}
       <small className="no-print">
         Web checkout accepts cash and manual card tenders. UPI, OCR and
         assistant services are disabled.

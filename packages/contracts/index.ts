@@ -615,7 +615,9 @@ export const routes: Record<
   imports: ["A03", "imports", staff],
   reviseImport: ["A03","imports/{id}/revisions",staff,z.strictObject({csv:z.string().max(1200000),reason}),true],
   importHistory: ["A03","imports/{id}/history",staff],
-  publish: ["A03", "imports/{id}/post", admin, z.strictObject({}), true],
+  checkImport: ["A03", "imports/{id}/check", admin],
+  publisherDirectory: ["A03", "admin/publishers", admin],
+  publish: ["A03", "imports/{id}/post", admin, z.strictObject({reviewKey:z.string().regex(/^[a-f0-9]{64}$/).optional()}), true],
   refund: [
     "A11",
     "returns",

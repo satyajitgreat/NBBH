@@ -11,8 +11,9 @@ export async function curriculum(db:DB,op:string,a:any,b:any,id:string,v:number)
     proposals:await all(readDraft+" order by (x.draft is null) desc,d.created desc")
   };
   async function materialize(items:any[]){
-    const products=await all("select sku,title,category,price from products where sku=any($1) order by sku for share",items.map(x=>x.skuId));
+    const products=await all("select sku,title,category,price,cost from products where sku=any($1) order by sku for share",items.map(x=>x.skuId));
     check(products.length===items.length,"CHECK_RECIPE_SKUS",422);
+    check(products.every(p=>p.cost!=null),"CATALOGUE_COST_MISSING",422);
     const bySku=new Map(products.map(p=>[p.sku,p]));
     return items.map(({skuId,quantity,edition,optional})=>{
       const p=bySku.get(skuId)!;

@@ -247,6 +247,13 @@ export const responses: Record<string, z.ZodType> = {
   importHistory:z.object({id,posted:z.boolean(),items:z.array(z.object({version,author:id,hash:id,original:id,reason:id}))}),
   imports:z.object({items:z.array(z.object({id,uid:id,hash:id,version,items:z.array(z.object({skuId:id,title:id,pricePaise:id,publisher:id}))}))}),
   publish:z.object({id,posted:version}),
+  checkImport:z.object({version,extended:z.boolean(),additions:qty,completions:qty,issueCount:qty,reviewKey:id,
+    rows:z.array(z.object({skuId:id,title:id,pricePaise:id,publisher:id,publisherName:id.optional(),category:id.optional(),
+      costPaise:id.optional(),barcode:id.optional()})),
+    issues:z.array(z.object({skuId:id,reason:id})),
+    publishers:z.array(z.object({code:id,name:id,action:z.enum(["CREATE","NAME","EXISTING"])}))}),
+  publisherDirectory:z.object({items:z.array(z.object({id,name:id.nullable(),titles:qty,incomplete:qty,
+    batch:id.nullable(),reviewer:id.nullable(),created:date.nullable()}))}),
   setPrices: z.object({
     items: z.array(
       z.object({

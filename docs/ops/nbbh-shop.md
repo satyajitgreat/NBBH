@@ -1,6 +1,14 @@
 # NBBH pilot for nbbh.shop
 
-Run this build against synthetic records. Follow the [local setup](../../README.md#run-locally) to install dependencies, run the migrations through 053 and start PostgreSQL, the API, worker and both web apps. Keep the local database, demo credentials and recovery secrets private.
+Run this build against synthetic records. Follow the [local setup](../../README.md#run-locally) to install dependencies, run the migrations through 054 and start PostgreSQL, the API, worker and both web apps. Keep the local database, demo credentials and recovery secrets private.
+
+## Register publishers and books
+
+1. In **Administration → Imports**, open **Publisher directory**. Check the code and name. An administrator can download the full CSV template and choose a UTF-8 file or paste CSV. A title list from a non-administrator uses four columns and requires an existing publisher.
+2. The full header is `skuId,title,pricePaise,publisher,publisherName,category,costPaise,barcode`. Enter one row per title. Use `books`, `notebooks` or `stationery`. Enter positive whole paise and keep barcodes as text. For a book listed at ₹150 and purchased for ₹95, enter 15000 and 9500. Keep the supplier code consistent with purchase orders and statement entries.
+3. Stage the file. Review the proposed publishers, any code collisions, list prices and costs. A second administrator who did not edit the batch must verify the source and publish the current revision. Publisher registration and title publication succeed together. No books enter stock at this step.
+4. For titles originally entered with only four columns, submit a separate full file with the same SKU, title, selling price, publisher and category. The completion process only accepts unused records with both cost and barcode missing. It cannot change an existing valuation. A published title needs a cost before staff can add it to a new booklist.
+5. Use a published SKU in **Booklists** or a purchase order. Receiving staff can check the printed code against the approved purchase lines before counting cartons.
 
 ## Register a school
 
@@ -84,6 +92,10 @@ date_ist,reference,counterparty,direction,amount_paise,currency,invoice
 For a split purchase, use the exact **Payment invoices** shown on the supplier entry. Additional matched invoices can change the purchase balance without changing an earlier payment. In the workbook, **PROPOSAL** means the invoice list was saved at entry. **REVIEW** means an earlier bank decision agrees with the ERP invoice history. **MIGRATION** means the invoice list was captured during upgrade and needs checking against the original voucher. The system never uses the bank description alone as invoice evidence.
 
 ## Host configuration and release
+
+### Verify an empty installation
+
+Use a separate, disposable `nbbh_test` database, with no fixtures or existing staff. The test refuses an occupied database. Set `APP_ENV=test` and a random 32-byte hex `NBBH_TEST_MFA_KEY` for both the test and API. Use the normal build, run migrations without `--seed`, then start the test API and worker. Run `node --test tests/empty-shop.mjs`. This standalone check uses an in-memory mailbox and creates temporary users with two-factor authentication. It exercises school and publisher registration, a class list, a two-copy carton, one sealed school handover, one family collection and a simulated ₹190 supplier settlement. It requires a clear dock, school acknowledgement and a bank match at completion. Keep the regular seeded test environment separate.
 
 ### Moving between Windows and Linux
 

@@ -180,6 +180,8 @@ A03,stage,post,imports,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,co
 A03,imports,get,imports,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,contract
 A03,reviseImport,post,imports/{id}/revisions,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,contract
 A03,importHistory,get,imports/{id}/history,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,contract
+A03,checkImport,get,imports/{id}/check,ADMIN,9.12.0,contract
+A03,publisherDirectory,get,admin/publishers,ADMIN,9.12.0,contract
 A03,publish,post,imports/{id}/post,ADMIN,9.12.0,contract
 A11,refund,post,returns,CASHIER,9.12.0,contract
 A13,requests,get,approvals,ADMIN,9.12.0,contract
