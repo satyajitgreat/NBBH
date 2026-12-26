@@ -54,7 +54,7 @@ export function Suppliers({user}:{user:string}){
       {data.orders.map((o:any)=><section className="box stack" key={o.reference}>
         <b>{o.publisher} · {o.reference} · {o.invoice}</b>
         <span>Invoice {money(o.billedPaise)} · Credits {money(o.creditedPaise)} · Applied {money(o.paidPaise)}</span>
-        {o.returnPending&&<p>Payments paused until the publisher credit is verified.</p>}
+        {o.returnPending&&<p>Payments paused until the publisher return is settled.</p>}
         <strong>{o.balancePaise<0?"Credit due from publisher":"Outstanding"} {money(Math.abs(o.balancePaise))}</strong>
       </section>)}
       <h3>Advances</h3>

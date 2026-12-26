@@ -1,5 +1,12 @@
 # Employee guide for the isolated rehearsal
 
+## Publisher returns from school deliveries
+
+1. In **Return inspection**, record the book condition and quantity. Keep damaged copies separate. Ask the reviewer to check the matched purchase before writing off a book.
+2. Once approved, enter the consignment reference at physical handover. Keep the dispatch slip. Use **Show tasks → Publisher claims** to follow the return.
+3. For a like-for-like replacement, choose **Receive publisher replacement**. Enter the publisher parcel reference, count, scan the barcode and check the edition. Keep copies together by condition. A second person reviews the parcel before release. Redispatch a rejected parcel only when it physically leaves the station.
+4. For a credit note, give the invoice, note and dispatch slip to accounts. Do not receive another book against a credited copy. The school acknowledgement stays on the school delivery.
+
 ## Inspecting returned books and investigating a shortage
 
 1. Confirm the return at the original packing station. **Delivery exceptions → View return inspection** opens the tasks for this return. **Return inspection** in the staff menu covers all returns at your station. One title can have separate quarantine and missing quantities.

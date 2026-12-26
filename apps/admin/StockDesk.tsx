@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import {SealCounts} from "./SealCounts";
 import {SampleOpenings} from "./SampleOpenings";
 import {StockHistory} from "./StockHistory";
+import {PublisherClaim, claimOpen} from "./PublisherClaim";
 import { call, Operation } from "../../packages/api-client";
 import { money, stamp, useTask } from "../../packages/ui/shared";
 type User = { userId: string; role: string; locations: string[] };
@@ -140,7 +141,7 @@ export function StockDesk({ user }: { user: User }) {
               "Request a new blind count without changing stock?"))return;
             if(body.creditPaise!=null)body.creditPaise=Number(body.creditPaise);
             if(["decideInspection","dispatchReturn","verifyCredit","receiveRejected","rejectClaim"].includes(op)&&
-              !confirm(label+" · "+(body.quantity??row.rejected??(op==="rejectClaim"?row.quantity-row.credited:row.quantity))+" × "+row.skuId+" · "+row.reference+"?"))return;
+              !confirm(label+" · "+(body.quantity??row.rejected??(op==="rejectClaim"?claimOpen(row):row.quantity))+" × "+row.skuId+" · "+row.reference+"?"))return;
             if (body.expectedAt)
               body.expectedAt = new Date(
                 body.expectedAt + ":00+05:30",
@@ -551,6 +552,15 @@ export function StockDesk({ user }: { user: User }) {
               {x.purchaseReference&&<p>Publisher {x.publisher} · Order {x.purchaseReference}</p>}
               {x.dispatchReference&&<p>Dispatched under {x.dispatchReference}</p>}
               {x.history?.map((k:any)=><p key={k.reference}>{k.reference} · {k.units} units · {money(k.amountPaise)} verified by {k.verifiedBy}</p>)}
+              {x.claim&&<PublisherClaim row={x} user={user} stockDesk save={(op,row,body)=>{
+                run(async()=>{
+                  notice("");
+                  try {
+                    const result=await call(op,{id:row.id,version:row.version,body});
+                    notice("Publisher return · "+result.state.replaceAll("_"," "));
+                  } finally { await load(); }
+                });
+              }}/>}
               {admin&&x.state==="INSPECTION"&&x.reportedBy!==user.userId&&<>
                 {["DELIVERY_RETURN","RECOVERED"].includes(x.origin)?<p>Open Return inspection for the warehouse findings, stock release and damage decisions.</p>:<>
                 <details><summary>Release after inspection</summary>
@@ -578,7 +588,7 @@ export function StockDesk({ user }: { user: User }) {
                 <Disposal row={x} run={run} load={load}/>
               </details>}
               {admin&&x.state==="DISPATCHED"&&<details><summary>Supplier refused claim</summary>
-                <p>Apply any accepted credit first. A second administrator must verify refusal of the remaining {x.quantity-x.credited} copies.</p>
+                <p>Apply any accepted credit first. A second administrator must verify refusal of the remaining {claimOpen(x)} copies.</p>
                 {action("rejectClaim","Submit supplier refusal",x,["reference","reason"])}
               </details>}
               {admin&&x.state==="DISPATCHED"&&<details><summary>Negotiated credit</summary>
@@ -587,7 +597,7 @@ export function StockDesk({ user }: { user: User }) {
               </details>}
               {admin&&x.state==="DISPATCHED"&&(x.reviewer===user.userId?
                 <p>Another administrator must verify the credit.</p>:<>
-                  <p>{x.quantity-x.credited} units awaiting credit. Enter the units on this note and their exact value.</p>
+                  <p>{claimOpen(x)} units awaiting credit. Enter the units on this note and their exact value.</p>
                   {action("verifyCredit","Apply verified credit",x,["reference","quantity","creditPaise","reason"])}
                 </>)}
             </section>)}

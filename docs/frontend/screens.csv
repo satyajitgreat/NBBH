@@ -41,6 +41,9 @@ A04,isolateStock,post,inventory/inspections,WAREHOUSE,9.12.0,Damage and returns,
 A04,decideInspection,post,inventory/inspections/{id}/decision,ADMIN,9.12.0,Damage and returns,implemented,role and location,refresh case,procurement.mjs
 A04,dispatchReturn,post,inventory/inspections/{id}/dispatch,WAREHOUSE,9.12.0,Damage and returns,implemented,role and location,refresh case,procurement.mjs
 A04,verifyCredit,post,inventory/inspections/{id}/credit,ADMIN,9.12.0,Damage and returns,implemented,role and location,refresh case,procurement.mjs
+A04,receivePublisherReplacement,post,inventory/inspections/{id}/replacements,WAREHOUSE,9.12.0,Publisher returns,implemented,station receipt and independent admin review,refresh claim and verify parcel,settlement.mjs
+A04,reviewPublisherReplacement,post,inventory/inspections/{id}/replacements/review,ADMIN,9.12.0,Publisher returns,implemented,station receipt and independent admin review,refresh claim and verify parcel,settlement.mjs
+A04,resendPublisherReplacement,post,inventory/inspections/{id}/replacements/resend,WAREHOUSE,9.12.0,Publisher returns,implemented,station receipt and independent admin review,refresh claim and verify parcel,settlement.mjs
 A04,purchasePdf,get,procurement/{id}/document.pdf,ADMIN WAREHOUSE,9.12.0,Order documents and corrections,implemented,role and destination,refresh order,procurement.mjs
 A04,purchaseExcel,get,procurement/{id}/document.xlsx,ADMIN WAREHOUSE,9.12.0,Order documents and corrections,implemented,role and destination,refresh order,procurement.mjs
 A04,proposeCorrection,post,procurement/{id}/corrections,ADMIN,9.12.0,Order documents and corrections,implemented,role and destination,refresh order,procurement.mjs

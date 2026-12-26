@@ -41,6 +41,9 @@ A04,isolateStock,post,inventory/inspections,WAREHOUSE,9.12.0,contract
 A04,decideInspection,post,inventory/inspections/{id}/decision,ADMIN,9.12.0,contract
 A04,dispatchReturn,post,inventory/inspections/{id}/dispatch,WAREHOUSE,9.12.0,contract
 A04,verifyCredit,post,inventory/inspections/{id}/credit,ADMIN,9.12.0,contract
+A04,receivePublisherReplacement,post,inventory/inspections/{id}/replacements,WAREHOUSE,9.12.0,contract
+A04,reviewPublisherReplacement,post,inventory/inspections/{id}/replacements/review,ADMIN,9.12.0,contract
+A04,resendPublisherReplacement,post,inventory/inspections/{id}/replacements/resend,WAREHOUSE,9.12.0,contract
 A04,purchasePdf,get,procurement/{id}/document.pdf,ADMIN WAREHOUSE,9.12.0,contract
 A04,purchaseExcel,get,procurement/{id}/document.xlsx,ADMIN WAREHOUSE,9.12.0,contract
 A04,proposeCorrection,post,procurement/{id}/corrections,ADMIN,9.12.0,contract

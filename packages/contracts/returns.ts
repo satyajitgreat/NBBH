@@ -17,6 +17,56 @@ const reviewed = history.extend({
   decided: stamp.nullable(),
   valuePaise: number.nullable(),
 });
+export const publisherClaim = z
+  .object({
+    publisher: text,
+    order: text,
+    dispatch: text.nullable(),
+    replaced: number,
+    checking: number,
+    credited: number,
+    transit: number,
+    returned: number,
+    disposed: number,
+    replacements: z.array(
+      z.object({
+        id: text,
+        reference: text,
+        quantity: number,
+        barcode: text,
+        receiver: text,
+        received: stamp,
+        reason: text,
+        reviewer: text.nullable(),
+        approved: z.boolean().nullable(),
+        decision: text.nullable(),
+        reviewed: stamp.nullable(),
+        redispatch: text.nullable(),
+        sender: text.nullable(),
+        sent: stamp.nullable(),
+      }),
+    ),
+    accounts: z
+      .object({
+        invoice: text.nullable(),
+        billedPaise: number,
+        creditedPaise: number,
+        paidPaise: number,
+        balancePaise: number,
+        notes: z.array(
+          z.object({
+            reference: text,
+            units: number,
+            amountPaise: number,
+            verifiedBy: text,
+            reason: text,
+          }),
+        ),
+      })
+      .nullable(),
+  })
+  .nullable();
+export type PublisherClaim = z.infer<typeof publisherClaim>;
 const task = z.object({
   id: text,
   transferId: text,
@@ -50,6 +100,7 @@ const task = z.object({
       reference: text,
       condition,
       state: text,
+      claim: publisherClaim,
       version: number,
       barcode: text,
       search: text.nullable(),
@@ -61,7 +112,14 @@ const task = z.object({
 });
 export const returnInventory = z.object({
   items: z.array(task),
-  valuation: z.object({ inventory: number, ledger: number }).nullable(),
+  valuation: z
+    .object({
+      inventory: number,
+      ledger: number,
+      payable: number,
+      payableLedger: number,
+    })
+    .nullable(),
 });
 export const returnAction = z.object({ id: text, taskId: text });
 export type ReturnTask = z.infer<typeof task>;

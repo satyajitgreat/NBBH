@@ -1,7 +1,7 @@
 import {type DB,check,uuid} from "./core.js";
 export const supplierOps=new Set(["supplierDesk","supplierEntry","supplierDecision"]);
 const heldForReturn=`exists(select from inspection_status s join procurement p on p.id=s.purchase_line
- where coalesce(p.parent_id,p.id)=b.id and s.state in ('RETURN_APPROVED','DISPATCHED','RETURN_DUE'))`;
+ where coalesce(p.parent_id,p.id)=b.id and s.state in ('RETURN_APPROVED','DISPATCHED','RETURN_DUE','REPLACEMENT_REVIEW','REPLACEMENT_REJECTED'))`;
 const entryQuery=`select e.id,e.reference,e.publisher,e.kind,e.amount::float8 "amountPaise",e.proposer,e.reason,
  p.reference "purchaseReference",a.reference "advanceReference",e.created,d.reviewer,d.reason decision,
  case when d.approved then 'POSTED' when d.approved=false then 'DECLINED' else 'PENDING' end state,

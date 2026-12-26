@@ -29,7 +29,10 @@ async function desk({ all }: DB, a: any) {
  d.expected_recipe expected,d.kind,d.observed,d.reason,d.actor reported,d.created rejected,
  r.counted,r.created returned,r.actor warehouse,r.reference "returnRef",
  coalesce((select sum(remaining) from return_balances q where q.transfer_id=t.id and q.pool='shortage'),0)::int "missingNow",
- coalesce((select sum(remaining+pending) from return_balances q where q.transfer_id=t.id),0)::int "inventoryOpen",
+ (coalesce((select sum(remaining+pending) from return_balances q where q.transfer_id=t.id),0)
+ +coalesce((select sum(c.quantity-c.replaced-c.credited-c.returned-c.disposed)
+   from return_tasks q join return_inspections l on l.task=q.id join inspection_status c on c.id=l.inspection
+   where q.transfer_id=t.id and c.outcome='RETURN'),0))::int "inventoryOpen",
  p.bag "newBag",p.created packed,p.actor packer,
  x.shipment,s.created dispatched,s.sender,s.reference "dispatchRef",
  z.received,z.receiver,z.receipt,

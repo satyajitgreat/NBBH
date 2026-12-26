@@ -553,6 +553,153 @@ test(
         1,
       );
       assert.equal((await find(school, t.id)).seal, shipped.seal);
+      // The two other titles in the same rejected bag take different publisher routes.
+      const accounts = await staff("controller", "Return inspection");
+      const signer = await login("controller");
+      const watch = async (page, id) => {
+        await click(page, "Refresh balances");
+        await selector(page).selectOption(id);
+      };
+      const remaining = (await station("returnInventory")).items.filter(
+        (x) => x.transferId === t.id && x.remaining,
+      );
+      assert.equal(remaining.length, 2);
+      for (const [index, line] of remaining.entries()) {
+        const { barcode, publisher, cost } = (
+          await db.query(
+            "select barcode,publisher,cost from products where sku=$1",
+            [line.skuId],
+          )
+        ).rows[0];
+        const reference = uuid(),
+          quantity = 1;
+        const order = await admin("purchase", {
+          publisher,
+          reference,
+          destination: line.origin,
+          expectedAt: new Date(Date.now() + 86400000).toISOString(),
+          lines: [{ skuId: line.skuId, quantity }],
+        });
+        const signed = await signer("signPurchase", {}, order);
+        const gr = await station(
+          "acceptGoods",
+          { quantity, reference: uuid() },
+          signed,
+        );
+        await admin(
+          "matchInvoice",
+          {
+            quantity,
+            reference: uuid(),
+            unitPaise: Number(cost),
+            invoiceDate: "2026-12-02",
+          },
+          gr,
+        );
+        await station(
+          "inspectReturn",
+          {
+            quantity,
+            barcode,
+            condition: "DAMAGED",
+            checked: true,
+            reason: "Torn binding",
+          },
+          line,
+        );
+        await watch(review, line.id);
+        await review
+          .getByText("Request publisher return", { exact: true })
+          .click();
+        await review
+          .getByLabel("Matched purchase order reference")
+          .fill(reference);
+        await review
+          .getByLabel("Reason for publisher return")
+          .fill("Damaged on arrival");
+        await review
+          .getByRole("checkbox", { name: /verified the purchase/ })
+          .check();
+        await click(review, "Approve publisher return");
+        await review.getByText(/Publisher return approved/).waitFor();
+        await watch(bench, line.id);
+        await bench
+          .getByLabel("Return consignment reference", { exact: true })
+          .fill(uuid());
+        await bench
+          .getByRole("checkbox", { name: /handed these copies/ })
+          .check();
+        await click(bench, "Confirm publisher dispatch");
+        await bench.getByText(/Return dispatched/).waitFor();
+        const before = report();
+        if (index === 0) {
+          await bench
+            .getByText("Receive publisher replacement", { exact: true })
+            .click();
+          await bench.getByLabel("Replacement receipt reference").fill(uuid());
+          await bench
+            .getByLabel("Replacement barcode or unbarcoded SKU")
+            .fill(barcode);
+          await bench
+            .getByLabel("Edition, condition and publisher slip")
+            .fill("Current edition, sealed parcel");
+          await bench
+            .getByRole("checkbox", { name: /counted the parcel/ })
+            .check();
+          await click(bench, "Hold replacement for review");
+          await bench.getByText(/Replacement isolated/).waitFor();
+          assert.equal(report().publisher_replacement_drift, "0");
+          await watch(accounts, line.id);
+          await accounts.getByLabel("Replacement decision").selectOption("yes");
+          await accounts
+            .getByLabel("Independent replacement checks")
+            .fill("Correct edition and intact pages");
+          await accounts
+            .getByRole("checkbox", { name: /checked the receipt/ })
+            .check();
+          await click(accounts, "Record replacement decision");
+          await accounts.getByText(/Replacement released/).waitFor();
+        } else {
+          await watch(accounts, line.id);
+          await accounts
+            .getByText("Verify publisher credit note", { exact: true })
+            .click();
+          await accounts.getByLabel("Credit note reference").fill(uuid());
+          await accounts
+            .getByLabel("Verified credit in paise")
+            .fill(String(cost));
+          await accounts
+            .getByLabel("Invoice and credit evidence")
+            .fill("Matched supplier note");
+          await accounts
+            .getByRole("checkbox", { name: /verified this note/ })
+            .check();
+          await click(accounts, "Apply publisher credit");
+          await accounts.getByText(/Publisher credit posted/).waitFor();
+        }
+        const after = report(),
+          delta = index ? Number(cost) : 0;
+        assert.equal(
+          +before.inventory_value - Number(after.inventory_value),
+          delta,
+        );
+        assert.equal(
+          +before.purchase_payable - Number(after.purchase_payable),
+          delta,
+        );
+        assert.equal(after.purchase_payable, after.purchase_ledger);
+        assert.equal(after.inventory_value, after.inventory_ledger);
+        assert.equal(after.publisher_replacement_drift, "0");
+        assert.equal(after.inspection_drift, "0");
+        assert.equal(after.return_drift, "0");
+        const local = (await station("returnInventory")).items.find(
+          (x) => x.id === line.id,
+        ).inspections[0];
+        assert.equal(local.claim.accounts, null);
+        assert.equal(local.state, index ? "CREDITED" : "REPLACED");
+        assert.equal((await find(school, t.id)).seal, shipped.seal);
+      }
+      assert.equal((await find(admin, t.id)).inventoryOpen, 0);
     } finally {
       await browser.close();
     }

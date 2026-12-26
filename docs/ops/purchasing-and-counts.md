@@ -58,7 +58,13 @@ Stop movement for the affected SKU. Record its location, physical count ID, time
 
 The warehouse separates loose or returned copies by condition, records one case per intended outcome and labels the physical bin with its case reference. An administrator checks the copies and either restores them, records damage loss or approves a return against a matched purchase at this location. Damaged inventory is expensed only at write-off.
 
-For returns the warehouse records the dispatch reference at handover. The copies stay in publisher transit until a different administrator verifies each supplier credit note. Enter its credited units and amount in paise. Use the ordinary credit action for exact cost. Outstanding copies stay in publisher transit and further payment remains on hold until every copy is credited, returned or covered by an approved disposal certificate. The original reviewer cannot verify that credit. A mismatched amount requires separate review. Retain the note, dispatch slip and purchase evidence for accounts. Approval and dispatch do not reduce the payable. The ledger shows a credit due if earlier payments exceed the revised invoice balance.
+### Publisher replacements and credit notes
+
+1. On a school return, open **Return inspection → Request publisher return**. Enter a matched order for the original station, SKU and recorded cost. Verify available quantities and approve the claim. The warehouse records the consignment reference at handover. Approval pauses payments on the purchase. Dispatch moves the copies into publisher transit. Both steps preserve the original payable.
+2. For same-title, same-edition replacements, use **Receive publisher replacement** at the original station. Enter a unique parcel reference, count, barcode (or SKU if unbarcoded) and findings. Submit one parcel at a time and keep it isolated. The ERP reserves these units against the claim and blocks settlement changes during review.
+3. A different administrator from the return approver, reporter, dispatcher and receiver checks the replacement. Release only verified copies to saleable stock. A rejected parcel stays isolated until the warehouse records a new outbound consignment. Then the quantity returns to publisher transit. A replacement creates no new purchase, payment or credit.
+4. For an exact-cost credit, an independent administrator verifies the supplier note and records its reference, units and total in paise. For example, a ₹190 copy requires 19000 paise. The entry debits Payable and credits Inventory. Keep the note, dispatch slip and purchase evidence for accounts. For an amount different from cost, follow the negotiated credit process below.
+5. Process partial deliveries or credits only for outstanding units. The final state is REPLACED for a full exchange, CREDITED for full credit or SETTLED for a combination. For refused claims, use the refusal procedure below. Further payments remain on hold until every copy on that order is accounted for. The ledger shows a credit due if earlier payments exceed the revised invoice balance.
 
 ### Negotiated credits
 
@@ -68,7 +74,7 @@ For two copies costing ₹70 each with an agreed note of ₹115, inventory falls
 
 ### Supplier refusal and reinspection
 
-1. Record all accepted credits first. On the dispatched case, the administrator who approved the return can open **Supplier refused claim**. Enter the refusal letter reference and reason. The refusal covers all remaining uncredited units.
+1. Record all accepted credits and replacements first. On the dispatched case, the administrator who approved the return can open **Supplier refused claim**. Enter the refusal letter reference and reason. The refusal covers the remaining units in publisher transit.
 2. A different administrator verifies the refusal against the supplier's evidence under **Supplier adjustments**. The return approver, reporter and dispatcher cannot verify the refusal. The case becomes RETURN_DUE. Its payable stays unchanged and the payment hold continues.
 3. On physical arrival, the destination warehouse opens **Receive rejected copies**. Count only the copies in this parcel. Enter its unique receipt reference and put the copies in a separate inspection bin. Each parcel gets a new PUBLISHER_RETURN inspection. Compare its reference and quantity against the original case. Follow up outstanding copies with the supplier. Never use a loose receipt to settle a refused claim.
 4. The original case remains RETURN_DUE until every refused copy is accounted for. RETURN_RECEIVED means all refused copies came back. Each parcel can be inspected independently. Only a verified supplier credit reduces the payable. A fresh inspection decision is required before resale, damage loss or resubmission.
@@ -83,7 +89,7 @@ Use this only when the publisher keeps or destroys the refused copies and sends 
 
 ## Supplier balances
 
-Use **Supplier ledger** to record a completed bank debit or allocate an existing advance. The app cannot initiate a transfer. Enter amounts in integer paise, with a unique bank or allocation reference and an evidence note. Do not enter banking credentials. Only independently verified entries post. The purchase creator and goods receiver cannot approve its payment. A pending return blocks payment and allocation until the credit is verified. Decline a stale proposal with a reason and recheck the current balance before submitting a replacement.
+Use **Supplier ledger** to record a completed bank debit or allocate an existing advance. The app cannot initiate a transfer. Enter amounts in integer paise, with a unique bank or allocation reference and an evidence note. Do not enter banking credentials. Only independently verified entries post. The purchase creator and goods receiver cannot approve its payment. A pending return blocks payment and allocation until the claim is settled. Decline a stale proposal with a reason and recheck the current balance before submitting a replacement.
 
 ## Local controls
 

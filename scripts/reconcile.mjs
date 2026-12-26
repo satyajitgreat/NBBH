@@ -75,6 +75,13 @@ try {
 (select coalesce(sum(pending),0) from custody) return_inspection_books,
 (select coalesce(sum(restocked),0) from custody) return_restocked_books,
 (select coalesce(sum(publisher),0) from custody) return_publisher_books,
+(select coalesce(sum(replaced),0) from inspection_status) publisher_replaced_books,
+(select coalesce(sum(checking),0) from inspection_status) publisher_replacement_review_books,
+(select coalesce(sum(credited),0) from inspection_status) publisher_credited_books,
+(select coalesce(sum(amount),0) from publisher_credits) publisher_credit_paise,
+(select coalesce(sum(quantity-credited-replaced-checking-returned-disposed),0) from inspection_status
+ where dispatch_reference is not null) publisher_transit_books,
+(select coalesce(sum(quantity),0) from inspection_status where state='RETURN_APPROVED') publisher_awaiting_dispatch_books,
 (select coalesce(sum(damaged),0) from custody) return_damaged_books,
 (select coalesce(sum(lost),0) from custody) return_lost_books,
 (select coalesce(sum(proposed),0) from custody) return_loss_review_books,
@@ -161,8 +168,18 @@ try {
  left join stock i on i.loc='inspection:'||c.id and i.sku=c.sku
  left join stock t on t.loc='publisher:'||c.id and t.sku=c.sku
  where coalesce(i.units,0)<>case when c.state in ('INSPECTION','RETURN_APPROVED') then c.quantity else 0 end
- or coalesce(t.units,0)<>case when c.state in ('DISPATCHED','RETURN_DUE') then c.quantity-c.credited-c.returned-c.disposed else 0 end
- or c.outstanding<0 or (c.rejected is not null and c.quantity<>c.credited+c.rejected)
+ or coalesce(t.units,0)<>case when c.dispatch_reference is not null then c.quantity-c.credited-c.replaced-c.checking-c.returned-c.disposed else 0 end
+ or c.outstanding<0 or (c.rejected is not null and c.quantity<>c.credited+c.replaced+c.rejected)
+ or c.credited+c.replaced+c.checking+c.disposed+c.returned>c.quantity
+ or (c.outcome='RETURN' and not exists(select from procurement p where p.id=c.purchase_line
+      and p.sku=c.sku and p.destination=c.loc and p.matched_at is not null and p.valuation_cost=c.cost))
+ or (c.dispatch_reference is not null and (
+   not exists(select from moves where source='SEND:'||c.id and sku=c.sku and loc='inspection:'||c.id and units=-c.quantity and held=0)
+   or not exists(select from moves where source='SEND:'||c.id and sku=c.sku and loc='publisher:'||c.id and units=c.quantity and held=0)))
+ or exists(select from publisher_credits k where k.case_id=c.id and (k.publisher<>c.publisher
+   or k.verified_by in (c.reviewer,c.sender,c.reported_by) or not exists(select from moves m
+    where m.source='CREDIT:'||c.id||case when k.seq=1 then '' else ':'||k.seq end
+     and m.sku=c.sku and m.loc='publisher:'||c.id and m.units=-coalesce(k.units,c.quantity) and m.held=0)))
  or (c.state='WRITTEN_OFF') is distinct from exists(select from journal j where source='DECISION:'||c.id and j.loc=c.loc and debit='Damage' and credit='Inventory' and j.amount=c.cost*c.quantity)
  or exists(select from publisher_credits k where k.case_id=c.id and not exists(select from journal j
  where j.source='CREDIT:'||c.id||case when k.seq=1 then '' else ':'||k.seq end and j.loc=c.loc and debit='Payable' and credit='Inventory' and j.amount=c.cost*coalesce(k.units,c.quantity)))
@@ -172,6 +189,20 @@ try {
    or (k.amount<>coalesce(k.units,c.quantity)*c.cost and not exists(select from supplier_changes q join supplier_change_reviews d
      on q.id=d.request_id where q.id=k.adjustment and q.case_id=c.id and d.approved and (snapshot->>'creditPaise')::bigint=k.amount))))
  or c.credited>c.quantity ) inspection_drift,
+(select count(*) from publisher_replacements r join inspection_status c on c.id=r.case_id
+ left join replacement_reviews v on v.receipt=r.id left join replacement_resends s on s.receipt=r.id
+ left join stock b on b.sku=c.sku and b.loc='replacement:'||r.id
+ where r.publisher<>c.publisher or v.reviewer in (r.receiver,c.sender,c.reported_by,c.reviewer)
+ or (s.receipt is not null and v.approved is distinct from false)
+ or coalesce(b.units,0)<>case when v.approved or s.receipt is not null then 0 else r.quantity end
+ or not exists(select from moves where source='EXCHANGE:'||r.id and sku=c.sku and loc='publisher:'||c.id and units=-r.quantity and held=0)
+ or not exists(select from moves where source='EXCHANGE:'||r.id and sku=c.sku and loc='replacement:'||r.id and units=r.quantity and held=0)
+ or exists(select from (values ('ACCEPT-EXCHANGE:'||r.id, c.loc, v.approved is true),
+    ('RESEND-EXCHANGE:'||r.id, 'publisher:'||c.id, s.receipt is not null)) x(src,dest,posted)
+   where x.posted<>exists(select from moves where source=x.src and loc=x.dest and sku=c.sku and units=r.quantity and held=0)
+   or x.posted<>exists(select from moves where source=x.src and loc='replacement:'||r.id and sku=c.sku and units=-r.quantity and held=0))
+ or exists(select from journal where source in ('EXCHANGE:'||r.id,'ACCEPT-EXCHANGE:'||r.id,'RESEND-EXCHANGE:'||r.id))
+) publisher_replacement_drift,
 (select count(*) from supplier_changes q left join supplier_change_reviews d on q.id=d.request_id
  where q.proposer=d.reviewer or (coalesce(d.approved,false) and q.snapshot->>'kind'='REVERSAL' and (snapshot->>'matched')::boolean)
  is distinct from exists(select from journal where source='REVERSAL:'||q.id and debit='Payable' and credit='GoodsClearing'
@@ -189,7 +220,7 @@ try {
  select split_part(source,':',2) line,sum(case when debit='PurchaseVariance' then amount else -amount end) variance
  from journal where (source like 'GRV:%' or source like 'RATE:%') and (debit='PurchaseVariance' or credit='PurchaseVariance')
  group by 1) v on v.line=p.id::text where coalesce(v.variance,0)<>p.received*(p.unit_cost-p.valuation_cost)) rate_drift,
-(select count(*) from inspection_status where state in ('INSPECTION','DISPATCHED','RETURN_APPROVED','RETURN_DUE')) pending_inspections,
+(select count(*) from inspection_status where state in ('INSPECTION','DISPATCHED','RETURN_APPROVED','RETURN_DUE','REPLACEMENT_REVIEW','REPLACEMENT_REJECTED')) pending_inspections,
 (select count(*) from supplier_entries e left join supplier_decisions d on d.entry=e.id
  left join procurement p on p.id=e.purchase_id left join available_advances a on a.id=e.advance_id
  where d.reviewer=e.proposer or (d.approved and (p.creator=d.reviewer or p.publisher<>e.publisher or
@@ -320,7 +351,7 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
       "refund_drift",
       "stock_drift",
       "transit_drift","seal_drift","seal_check_drift","return_drift","orphan_return_inspections",
-      "purchase_drift","split_drift","adjustment_drift","rate_drift","disposal_drift","pending_openings","opening_drift","variance_drift","inspection_drift","supplier_drift","overallocated_advances",
+      "purchase_drift","split_drift","adjustment_drift","rate_drift","disposal_drift","pending_openings","opening_drift","variance_drift","inspection_drift","publisher_replacement_drift","supplier_drift","overallocated_advances",
       "disputed_invoices",
       "unresolved_counts","unresolved_seals",
       "overdue_transfers","overdue_bags",

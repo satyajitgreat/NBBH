@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {deliveryDeskResponse,deliveryResult} from "./deliveries.ts";
-import {returnInventory,returnAction} from "./returns.ts";
+import {returnInventory,returnAction,publisherClaim} from "./returns.ts";
 import { fulfilmentResponse } from "./fulfilment.ts";
 import { workflowResponse } from "./workflow.ts";
 const id = z.string(),
@@ -124,7 +124,7 @@ const inspection=z.object({id,reference:id,loc:id,skuId:id,quantity:qty,origin:i
   state:id,version,reviewer:id.nullable(),outcome:id.nullable(),purchaseReference:id.nullable(),publisher:id.nullable(),
   dispatchReference:id.nullable(),created:date,decision:id.nullable().optional(),creditReference:id.nullable().optional(),
   credited:qty.optional(),history:z.array(z.object({reference:id,units:qty,amountPaise:qty,verifiedBy:id,reason:id})).nullable().optional(),
-  returned:qty,disposed:qty,outstanding:qty,parcels,certificates:parcels.optional(),
+  returned:qty,disposed:qty,outstanding:qty,parcels,certificates:parcels.optional(),claim:publisherClaim,
   rejected:qty.nullable().optional(),rejectionReference:id.nullable().optional(),returnReceipt:id.nullable().optional(),
   verifiedBy:id.nullable().optional(),valuePaise:qty.optional()});
 const purchase = z.object({
@@ -386,6 +386,7 @@ export const responses: Record<string, z.ZodType> = {
   inspectionCases:z.object({items:z.array(inspection)}),
   returnInventory,searchReturn:returnAction,inspectReturn:returnAction,proposeReturnLoss:returnAction,reviewReturnLoss:returnAction,
   isolateStock:inspection,decideInspection:inspection,dispatchReturn:inspection,verifyCredit:inspection,
+  receivePublisherReplacement:inspection,reviewPublisherReplacement:inspection,resendPublisherReplacement:inspection,
   proposeCorrection:purchase, reviewCorrection:purchase,
   signPurchase: purchase,
   acceptGoods: purchase,

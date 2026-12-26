@@ -1,5 +1,6 @@
 import {type DB,check,uuid} from "./core.js";
-export const inspectionOps=new Set(["inspectionCases","isolateStock","decideInspection","dispatchReturn","receiveRejected","verifyCredit"]);
+import {claimProjection,replacement,replacementOps} from "./publisher.js";
+export const inspectionOps=new Set(["inspectionCases","isolateStock","decideInspection","dispatchReturn","receiveRejected","verifyCredit",...replacementOps]);
 // The caller resolves custody from its locked record. Clients cannot select a stock bin.
 export async function openInspection(db:DB,a:any,id:string,reference:string,sku:string,quantity:number,origin:string,reason:string,bin:string){
   const product=await db.one("select cost from products where sku=$1 for share",sku);
@@ -13,10 +14,11 @@ export async function inspection(db:DB,op:string,a:any,b:any,id:string,v:number,
   const {one,all,move,post}=db,admin=a.role==="ADMIN";
   const projection=`id,reference,loc,sku "skuId",quantity,origin,reported_by "reportedBy",reason,
     state,version,reviewer,outcome,purchase_reference "purchaseReference",publisher,
-    dispatch_reference "dispatchReference",rejected,returned,disposed,outstanding,parcels,rejection_reference "rejectionReference",return_receipt "returnReceipt",created`+(admin?`,certificates,credited,history,decision,credit_reference "creditReference",
+    dispatch_reference "dispatchReference",rejected,returned,disposed,outstanding,parcels,rejection_reference "rejectionReference",return_receipt "returnReceipt",created,
+    ${claimProjection(admin?"true":"false")} claim`+(admin?`,certificates,credited,history,decision,credit_reference "creditReference",
     verified_by "verifiedBy",(cost*quantity)::float8 "valuePaise"`:"");
-  if(op==="inspectionCases")return {items:await all(`select ${projection} from inspection_status
-    where $1 or loc=$2 order by (state in ('INSPECTION','DISPATCHED','RETURN_APPROVED','RETURN_DUE')) desc,created desc limit 200`,admin,a.loc)};
+  if(op==="inspectionCases")return {items:await all(`select ${projection} from inspection_status c
+    where $1 or loc=$2 order by (state in ('INSPECTION','DISPATCHED','RETURN_APPROVED','RETURN_DUE','REPLACEMENT_REVIEW','REPLACEMENT_REJECTED')) desc,created desc limit 200`,admin,a.loc)};
   const ref=b.reference?.toUpperCase();
   if(op==="isolateStock"){
     id=uuid();
@@ -26,7 +28,9 @@ export async function inspection(db:DB,op:string,a:any,b:any,id:string,v:number,
     const c=await one("select * from inspection_status where id=$1",id);
     check(c.version===v,"STALE_VERSION",412);
     const value=c.quantity*Number(c.cost),bin="inspection:"+id,transit="publisher:"+id;
-    if(op==="decideInspection"){
+    if(replacementOps.has(op)){
+      await replacement(db,op,a,b,c);
+    }else if(op==="decideInspection"){
       check(c.state==="INSPECTION","REVIEW_REQUIRED");
       check(c.reported_by!==a.uid,"INDEPENDENT_REVIEW",403);
       const linked=await one("select condition from return_inspections where inspection=$1",id);
@@ -38,7 +42,7 @@ export async function inspection(db:DB,op:string,a:any,b:any,id:string,v:number,
           for update of p`,b.purchaseReference?.toUpperCase(),c.sku,c.loc);
         check(p&&p.valuation_cost===c.cost,"MATCHED_PURCHASE_REQUIRED");
         await one("select id from publishers where id=$1 for update",p.publisher);
-        const used=await one("select coalesce(sum(quantity-returned),0)::int n from inspection_status where purchase_line=$1",p.id);
+        const used=await one("select coalesce(sum(quantity-returned-replaced),0)::int n from inspection_status where purchase_line=$1",p.id);
         check(used.n+c.quantity<=p.received,"EXCESS_RETURN");
         purchase=p.id;
       }else{
@@ -66,9 +70,9 @@ export async function inspection(db:DB,op:string,a:any,b:any,id:string,v:number,
       check(c.state==="DISPATCHED","DISPATCH_REQUIRED");
       check(c.reviewer!==a.uid&&c.sender!==a.uid&&c.reported_by!==a.uid,"INDEPENDENT_REVIEW",403);
       await one("select id from publishers where id=$1 for update",c.publisher);
-      const units=b.quantity??(c.quantity-c.credited);
-      check(units<=c.quantity-c.credited,"EXCESS_CREDIT");
-      const amount=units*Number(c.cost),seq=c.version-2;
+      const units=b.quantity??(c.quantity-c.credited-c.replaced);
+      check(units<=c.quantity-c.credited-c.replaced,"EXCESS_CREDIT");
+      const amount=units*Number(c.cost),seq=(c.history?.length??0)+1;
       check(adjustment||amount===b.creditPaise,"CREDIT_MISMATCH");
       const source="CREDIT:"+id+(seq===1?"":":"+seq);
       await all("insert into publisher_credits(case_id,publisher,reference,amount,verified_by,reason,units,seq,adjustment) values($1,$2,$3,$4,$5,$6,$7,$8,$9)",id,c.publisher,ref,b.creditPaise,a.uid,b.reason,units,seq,adjustment);
@@ -79,5 +83,5 @@ export async function inspection(db:DB,op:string,a:any,b:any,id:string,v:number,
         difference>0?"ReturnVariance":"Payable",Math.abs(difference));
     }
   }
-  return one(`select ${projection} from inspection_status where id=$1`,id);
+  return one(`select ${projection} from inspection_status c where id=$1`,id);
 }

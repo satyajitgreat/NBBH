@@ -3,9 +3,15 @@ import type { ReturnTask as Task } from "../../packages/contracts/returns";
 import { call } from "../../packages/api-client";
 import { money, stamp, useTask } from "../../packages/ui/shared";
 import { Scanner } from "./Scanner";
+import {
+  PublisherClaim,
+  claimOpen,
+  type PublisherAction,
+} from "./PublisherClaim";
 import { csvCell } from "./SchoolRecords";
 type User = { role: string; userId: string; locations: string[] };
 type Action =
+  | PublisherAction
   | "searchReturn"
   | "inspectReturn"
   | "proposeReturnLoss"
@@ -27,7 +33,8 @@ const sum = (
     | "publisher"
     | "quantity",
 ) => items.reduce((s, t) => s + t[key], 0);
-const pending = (t: Task) => t.remaining + t.pending;
+const pending = (t: Task) =>
+  t.remaining + t.pending + t.inspections.reduce((n, i) => n + claimOpen(i), 0);
 const label = (t: Task) => (t.pool === "shortage" ? "Missing" : "Quarantine");
 function exportRows(items: Task[]) {
   const rows = [
@@ -55,6 +62,13 @@ function exportRows(items: Task[]) {
       "Inspections",
       "Loss decisions",
       "Write-off paise",
+      "Publisher order and dispatch",
+      "Replaced",
+      "Credited",
+      "Claim pending",
+      "Replacement receipts and decisions",
+      "Verified credits (paise)",
+      "Order balances (paise, per order)",
     ],
   ];
   for (const t of items) {
@@ -124,6 +138,60 @@ function exportRows(items: Task[]) {
         cost.some((n) => n === null)
           ? ""
           : cost.reduce<number>((s, n) => s + (n ?? 0), 0),
+        t.inspections
+          .flatMap((i) =>
+            i.claim
+              ? [
+                  [i.claim.publisher, i.claim.order, i.claim.dispatch].join(
+                    " · ",
+                  ),
+                ]
+              : [],
+          )
+          .join(" | "),
+        t.inspections.reduce((n, i) => n + (i.claim?.replaced ?? 0), 0),
+        t.inspections.reduce((n, i) => n + (i.claim?.credited ?? 0), 0),
+        t.inspections.reduce((n, i) => n + claimOpen(i), 0),
+        t.inspections
+          .flatMap(
+            (i) =>
+              i.claim?.replacements.map((p) =>
+                [
+                  p.reference,
+                  p.quantity,
+                  p.received,
+                  p.receiver,
+                  p.reason,
+                  p.reviewed,
+                  p.reviewer,
+                  p.decision,
+                  p.approved === null
+                    ? "Pending"
+                    : p.approved
+                      ? "Released"
+                      : "Rejected",
+                  p.redispatch,
+                ].join(" · "),
+              ) ?? [],
+          )
+          .join(" | "),
+        t.inspections
+          .flatMap(
+            (i) =>
+              i.claim?.accounts?.notes.map((n) =>
+                [n.reference, n.units, n.amountPaise, n.verifiedBy].join(" · "),
+              ) ?? [],
+          )
+          .join(" | "),
+        [
+          ...new Set(
+            t.inspections.flatMap((i) =>
+              i.claim?.accounts
+                ? [i.claim.order + " · " + i.claim.accounts.balancePaise]
+                : [],
+            ),
+          ),
+        ].join(" | "),
       ].map(String),
     );
   }
@@ -334,7 +402,7 @@ function Findings({
         </div>
       ))}
       {t.inspections.map((i) => (
-        <div className="sf-highlight stack" key={i.id}>
+        <div className="sf-highlight stack" key={i.id + ":" + i.version}>
           <b>
             {i.quantity} × {t.title} · {i.state.replaceAll("_", " ")}
           </b>
@@ -350,33 +418,61 @@ function Findings({
               {i.reviewer} · {i.decision} · {stamp(i.decided!)}
             </p>
           )}
+          {i.claim && <PublisherClaim user={user} row={i} save={save} />}
           {admin && i.state === "INSPECTION" && i.actor !== user.userId && (
-            <form
-              className="stack"
-              onSubmit={(e) => {
-                e.preventDefault();
-                save("decideInspection", i, {
-                  outcome: i.condition === "GOOD" ? "RESTOCK" : "WRITE_OFF",
-                  reason: new FormData(e.currentTarget).get("reason"),
-                });
-              }}
-            >
-              {reason("Independent review notes")}
-              {check(
-                i.condition === "GOOD"
-                  ? "I verified the copies and approve release to the originating station."
-                  : "I verified the damage and approve the inventory write-off.",
-              )}
-              <button>
-                {i.condition === "GOOD"
-                  ? "Restore saleable copies"
-                  : "Write off damaged copies"}
-              </button>
-              <small>
-                For a matched publisher return, use Stock control → Damage and
-                publisher returns.
-              </small>
-            </form>
+            <>
+              <details>
+                <summary>Request publisher return</summary>
+                <form
+                  className="stack"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const f = new FormData(e.currentTarget);
+                    save("decideInspection", i, {
+                      outcome: "RETURN",
+                      purchaseReference: f.get("purchaseReference"),
+                      reason: f.get("reason"),
+                    });
+                  }}
+                >
+                  <p>
+                    Use the matched order for this station and title. The
+                    supplier payment will pause until settlement.
+                  </p>
+                  <label>
+                    Matched purchase order reference
+                    <input name="purchaseReference" maxLength={100} required />
+                  </label>
+                  {reason("Reason for publisher return")}
+                  {check(
+                    "I verified the purchase, title and quantity for this claim.",
+                  )}
+                  <button>Approve publisher return</button>
+                </form>
+              </details>
+              <form
+                className="stack"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  save("decideInspection", i, {
+                    outcome: i.condition === "GOOD" ? "RESTOCK" : "WRITE_OFF",
+                    reason: new FormData(e.currentTarget).get("reason"),
+                  });
+                }}
+              >
+                {reason("Independent review notes")}
+                {check(
+                  i.condition === "GOOD"
+                    ? "I verified the copies and approve release to the originating station."
+                    : "I verified the damage and approve the inventory write-off.",
+                )}
+                <button>
+                  {i.condition === "GOOD"
+                    ? "Restore saleable copies"
+                    : "Write off damaged copies"}
+                </button>
+              </form>
+            </>
           )}
         </div>
       ))}
@@ -445,7 +541,12 @@ export function ReturnInspection({
 }) {
   const [data, set] = useState<{
       items: Task[];
-      valuation: { inventory: number; ledger: number } | null;
+      valuation: {
+        inventory: number;
+        ledger: number;
+        payable: number;
+        payableLedger: number;
+      } | null;
     }>(),
     [scope, filter] = useState(initial),
     [query, search] = useState(""),
@@ -485,6 +586,14 @@ export function ReturnInspection({
         });
       } catch (e: any) {
         if (e.status === 409 || e.status === 412) await load();
+        if (e.code === "MATCHED_PURCHASE_REQUIRED")
+          throw Error(
+            "Use a matched purchase for this SKU, station and recorded cost.",
+          );
+        if (e.code === "CREDIT_MISMATCH")
+          throw Error(
+            "Verify the total in paise. Use Stock control for a negotiated amount.",
+          );
         if (e.code === "WRONG_BOOK")
           throw Error(
             "Book code does not match this title. Check the label and edition.",
@@ -505,10 +614,22 @@ export function ReturnInspection({
           reviewReturnLoss: body.approved
             ? "Loss recorded at inventory cost."
             : "Request declined. Continue the search.",
+          dispatchReturn: "Return dispatched. Payment remains on hold.",
+          receivePublisherReplacement:
+            "Replacement isolated for independent review.",
+          reviewPublisherReplacement: body.approved
+            ? "Replacement released to saleable stock. Invoice amount unchanged."
+            : "Replacement held for redispatch.",
+          resendPublisherReplacement:
+            "Rejected parcel sent back. The claim remains open.",
+          verifyCredit:
+            "Publisher credit posted to inventory and accounts payable.",
           decideInspection:
-            body.outcome === "RESTOCK"
-              ? "Saleable stock restored."
-              : "Damage posted at inventory cost.",
+            body.outcome === "RETURN"
+              ? "Publisher return approved. Awaiting physical dispatch."
+              : body.outcome === "RESTOCK"
+                ? "Saleable stock restored."
+                : "Damage posted at inventory cost.",
         }[op],
       );
       await load();
@@ -521,7 +642,10 @@ export function ReturnInspection({
         (!scope || x.transferId === scope) &&
         (status === "all" ||
           (status === "open" && pending(x) > 0) ||
-          (status === "review" && x.pending + x.proposed > 0) ||
+          (status === "review" &&
+            (x.pending + x.proposed > 0 ||
+              x.inspections.some((i) => i.state === "REPLACEMENT_REVIEW"))) ||
+          (status === "publisher" && x.publisher > 0) ||
           (status === "missing" && x.pool === "shortage") ||
           (status === "done" && !pending(x))) &&
         [
@@ -532,7 +656,17 @@ export function ReturnInspection({
           x.title,
           x.origin,
           "Class " + x.grade,
-          ...x.inspections.map((i) => i.reference),
+          ...x.inspections.flatMap((i) => [
+            i.reference,
+            i.claim?.order,
+            i.claim?.publisher,
+            i.claim?.dispatch,
+            ...(i.claim?.replacements.flatMap((p) => [
+              p.reference,
+              p.redispatch,
+            ]) ?? []),
+            ...(i.claim?.accounts?.notes.map((n) => n.reference) ?? []),
+          ]),
         ]
           .join(" ")
           .toLowerCase()
@@ -547,6 +681,28 @@ export function ReturnInspection({
     setError("");
   }
   const valuation = data?.valuation;
+  const claims = items.flatMap((t) => t.inspections).filter((i) => i.claim);
+  const totals = claims.reduce(
+    (s, i) => {
+      const c = i.claim!;
+      s.open += claimOpen(i);
+      s.transit += c.transit;
+      s.checking += c.checking;
+      s.replaced += c.replaced;
+      s.credited += c.credited;
+      s.creditPaise +=
+        c.accounts?.notes.reduce((amount, n) => amount + n.amountPaise, 0) ?? 0;
+      return s;
+    },
+    {
+      open: 0,
+      transit: 0,
+      checking: 0,
+      replaced: 0,
+      credited: 0,
+      creditPaise: 0,
+    },
+  );
   const expense = items.reduce(
     (sum, x) =>
       sum +
@@ -615,6 +771,7 @@ export function ReturnInspection({
                 <option value="open">Open tasks</option>
                 <option value="missing">Shortage history</option>
                 <option value="review">Awaiting review</option>
+                <option value="publisher">Publisher claims</option>
                 <option value="done">Processed</option>
               </select>
             </label>
@@ -655,14 +812,16 @@ export function ReturnInspection({
               recovered
             </p>
             <p>
-              {sum(items, "damaged")} damaged · {sum(items, "lost")} confirmed
-              lost · {sum(items, "publisher")} routed to publisher returns
+              {sum(items, "damaged")} written off for damage ·{" "}
+              {sum(items, "lost")} confirmed lost · {sum(items, "publisher")}{" "}
+              routed to publisher returns
               {valuation && " · Write-offs " + money(expense)}
             </p>
             {valuation && (
               <div
                 className={
-                  valuation.inventory === valuation.ledger
+                  valuation.inventory === valuation.ledger &&
+                  valuation.payable === valuation.payableLedger
                     ? "sf-highlight"
                     : "note"
                 }
@@ -670,6 +829,25 @@ export function ReturnInspection({
                 <b>All locations</b> · Stock {money(valuation.inventory)} ·
                 Ledger {money(valuation.ledger)} · Difference{" "}
                 {money(valuation.inventory - valuation.ledger)}
+                <p>
+                  Supplier balances {money(valuation.payable)} · Payables ledger{" "}
+                  {money(valuation.payableLedger)} · Difference{" "}
+                  {money(valuation.payable - valuation.payableLedger)}
+                </p>
+              </div>
+            )}
+            {claims.length > 0 && (
+              <div>
+                <b>Publisher claims for these tasks</b>
+                <p>
+                  {totals.open} copies open · {totals.transit} in transit ·{" "}
+                  {totals.checking} held for replacement checks
+                </p>
+                <p>
+                  {totals.replaced} replaced · {totals.credited} credited
+                  {valuation &&
+                    " · Verified credit " + money(totals.creditPaise)}
+                </p>
               </div>
             )}
             {items.some((x) => x.held !== x.remaining) && (

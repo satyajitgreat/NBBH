@@ -12,11 +12,22 @@ Run `node scripts/reconcile.mjs` with the normal reporting environment. Check `a
 
 Apply migration `041.sql` with the normal migration runner before upgrading the API, report and staff portal together. Migration 041 assigns tasks for existing returns without replaying their stock movements. Every new warehouse return creates an origin-station task per title for each nonzero quarantine or shortage quantity. Operators can split a line into groups of different conditions. The school acknowledgement never releases stock.
 
-In **Return inspection**, administrators can see all stations. Station warehouse users record physical checks, searches and recovery. Managers have read access at their station. Use **Awaiting review** to compare the count evidence, observations and cost before deciding. The operator who submitted an inspection or proposed a loss cannot approve it. A publisher return with a matched purchase still goes through **Stock control → Damage and publisher returns**.
+In **Return inspection**, administrators can see all stations. Station warehouse users record physical checks, searches and recovery. Managers have read access at their station. Use **Awaiting review** to compare the count evidence, observations and cost before deciding. The operator who submitted an inspection or proposed a loss cannot approve it. Use **Request publisher return** on an inspection with a matched purchase before deciding on a write-off.
 
 * Release saleable copies to their original station. Approved damage debits Damage and credits Inventory at recorded cost.
 * A recovered copy moves from shortage to inspection once. Declining an unrecovered loss request reopens the search. Approval debits StockVariance and credits Inventory at recorded cost. This records no sale, school receipt or publisher credit.
 * Use **Export inspection CSV** for the current filter. The inventory value and ledger on screen cover all locations. The filtered write-off total includes damage and confirmed missing copies.
+
+### Publisher settlement
+
+Apply migration `042.sql` through the normal migration runner before updating the API, report and staff portal together. It preserves previous credit, refusal and disposal records. Existing written-off cases stay closed.
+
+Use **Return inspection → Show tasks → Publisher claims** for books returned by schools. Find the school, SKU, order, dispatch, parcel or credit reference. **Stock control → Damage and publisher returns** also covers loose stock and refused claims. The matched order balance covers all lines, so count it once per order when using the CSV. Financial details are available to administrators only.
+
+* An approved exchange restores like-for-like copies at the original station. It leaves the amount payable unchanged. A credit at cost reduces both the payable and inventory. Do not record a write-off as well.
+* Review the [publisher procedure](ops/purchasing-and-counts.md#publisher-replacements-and-credit-notes) and **Supplier ledger** before authorizing payment. Other unresolved claims on the same purchase keep payment paused.
+* Run `node scripts/reconcile.mjs`. Check `publisher_awaiting_dispatch_books`, `publisher_transit_books`, `publisher_replacement_review_books`, `publisher_replaced_books`, `publisher_credited_books` and `publisher_credit_paise`. The publisher figures cover all inspection sources. `return_publisher_books` counts original school copies routed to publishers, including closed cases.
+* Compare `inventory_value` with `inventory_ledger` and `purchase_payable` with `purchase_ledger`. Inspect any nonzero `inspection_drift`, `publisher_replacement_drift`, `return_drift` or `supplier_drift` before closing. Open claims can reconcile while the supplier response is pending.
 
 Run the existing reconciliation command. `original_quarantined_books` and `original_missing_books` preserve intake counts. `quarantined_books` and `missing_books` report remaining quantities. Review these and `return_inspection_books` even if accounting balances agree. `return_loss_review_books` is included in remaining shortages. `recovered_books` counts movements into inspection and overlaps final outcomes. The final outcomes are `return_restocked_books`, `return_damaged_books`, `return_lost_books` and `return_publisher_books` (handed to the separate publisher process). Amounts are in paise. Investigate nonzero `return_drift` or `orphan_return_inspections` before sign-off.
 

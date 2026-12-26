@@ -44,7 +44,7 @@ export async function adjustments(db:DB,op:string,a:any,b:any,id:string,v:number
       const c=await one("select * from inspection_status where id=$1",target);
       check(c&&c.version===version,"STALE_VERSION",412);
       check(c.state==="DISPATCHED","DISPATCH_REQUIRED");
-      const quantity=c.quantity-c.credited;
+      const quantity=c.quantity-c.credited-c.replaced;
       if(review){
         check(![c.reviewer,c.sender,c.reported_by].includes(a.uid),"INDEPENDENT_REVIEW",403);
         await one("select id from publishers where id=$1 for update",c.publisher);
@@ -63,7 +63,7 @@ export async function adjustments(db:DB,op:string,a:any,b:any,id:string,v:number
         await one("select id from inspection_cases where id=$1 for update",id);
         const c=await one("select * from inspection_status where id=$1",id);
         check(c&&c.version===v,"STALE_VERSION",412);
-        check(c.state==="DISPATCHED"&&b.quantity<=c.quantity-c.credited,"EXCESS_CREDIT");
+        check(c.state==="DISPATCHED"&&b.quantity<=c.quantity-c.credited-c.replaced,"EXCESS_CREDIT");
         const valuePaise=b.quantity*Number(c.cost);
         check(valuePaise!==b.creditPaise,"USE_STANDARD_CREDIT");
         const snapshot={...b,reference:b.reference.toUpperCase(),source:c.reference,publisher:c.publisher,

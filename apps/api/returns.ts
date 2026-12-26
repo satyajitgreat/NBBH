@@ -1,5 +1,6 @@
 import { check, type DB, uuid } from "./core.js";
 import { openInspection } from "./inspection.js";
+import { claimProjection } from "./publisher.js";
 
 export const returnOps = new Set([
   "returnInventory",
@@ -24,6 +25,7 @@ async function queue(db: DB, a: any) {
  coalesce((select jsonb_agg(jsonb_build_object(
  'id',c.id,'reference',c.reference,'quantity',c.quantity,'barcode',l.barcode,'condition',l.condition,'search',l.search,
  'actor',c.reported_by,'created',c.created,'reason',c.reason,'state',c.state,'version',c.version,
+ 'claim',${claimProjection("$1")},
  'reviewer',c.reviewer,'decision',c.decision,'decided',v.decided,'valuePaise',case when $1 then c.quantity*c.cost end)
  order by c.created,c.id)
  from return_inspections l join inspection_status c on c.id=l.inspection
@@ -47,6 +49,10 @@ async function queue(db: DB, a: any) {
     a.role === "ADMIN"
       ? await db.one(`select
  (select coalesce(sum(units*cost),0)::float8 from stock join products using(sku)) inventory,
+ (select coalesce(sum(balance),0)::float8 from purchase_balances) payable,
+ (select coalesce(sum(case when credit='Payable' then amount else -amount end),0)::float8 from journal
+   where (credit='Payable' or debit='Payable') and (debit='GoodsClearing' or source like 'SUPPLIER:%'
+     or source like 'CREDIT:%' or source like 'REVERSAL:%')) "payableLedger",
  (select coalesce(sum(case when debit='Inventory' then amount when credit='Inventory' then -amount else 0 end),0)::float8 from journal) ledger`)
       : null;
   return { items, valuation };
