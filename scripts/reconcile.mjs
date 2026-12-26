@@ -1,5 +1,7 @@
 import pg from "pg";
 import { target } from "../database/target.mjs";
+const flags = new Set(["--require-bank-match","--require-dock-clear","--require-school-clear"]);
+if (process.argv.slice(2).some(arg => !flags.has(arg))) throw Error("Unknown reconciliation option");
 const managed = ["staging", "production"].includes(process.env.APP_ENV);
 if (managed && process.env.DB_ROLE !== "report") throw Error("Invalid report role");
 const c = new pg.Client(target().config);
@@ -380,10 +382,11 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
   const bank_reconciled = Number(r.bank_match_drift)===0 &&
     Number(r.unresolved_bank_debits)===0 && Number(r.unreconciled_supplier_payments)===0 &&
     r.supplier_statement_paise===r.supplier_bank_paise;
-  const ok = Number(r.bank_match_drift)===0 &&
+  const [physical] = await q("select * from physical_control");
+  const ok = physical.consistentCounts && Number(r.bank_match_drift)===0 &&
     (!process.argv.includes("--require-bank-match") || bank_reconciled) &&
-    (!process.argv.includes("--require-dock-clear") ||
-      [r.open_carton_exceptions,r.unchecked_cartons,r.awaiting_sort].every(x=>Number(x)===0)) &&
+    (!process.argv.includes("--require-dock-clear") || physical.dockClear) &&
+    (!process.argv.includes("--require-school-clear") || (physical.handoverComplete && physical.returnsClear)) &&
     [
       "dock_issue_drift","school_route_drift",
       "dock_sort_drift",
@@ -411,7 +414,7 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
     r.cash === r.journal_cash &&
     r.card_receipts === r.card_journal &&
     r.advances === r.owed;
-  console.log(JSON.stringify({ ...r, bank_reconciled, ok }));
+  console.log(JSON.stringify({ ...r, physical, bank_reconciled, ok }));
   if (!ok) process.exitCode = 1;
   await c.query("commit");
 } finally {

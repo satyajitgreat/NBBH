@@ -25,6 +25,7 @@ coalesce(sum(case when debit='COGS' then amount when credit='COGS' then -amount 
 coalesce((select sum(card) from receipts),0)::float8 "cardPaise",
 coalesce((select json_agg(y) from (select id,loc,uid cashier,closed,counted::float8, (opening+coalesce((select sum(amount-card) from receipts r where r.shift=s.id),0)-coalesce((select sum(f.amount) from return_drawers f where f.refund_shift=s.id and f.approved is not null),0)-coalesce((select sum(c.amount) from pos_cancellations c where c.shift=s.id),0)-counted)::float8 shortage from shifts s where counted is not null order by s.closed desc,s.id)y),'[]') counts from journal`);
     summary.bank=await bankTotals(db);
+    summary.physical=await one("select * from physical_control");
     summary.supplier=await one(`select coalesce(sum(greatest(balance,0)),0)::float8 "payablePaise",
       coalesce(sum(greatest(-balance,0)),0)::float8 "creditPaise",
       (select coalesce(sum(balance),0)::float8 from available_advances) "advancePaise" from purchase_balances`);
@@ -331,6 +332,7 @@ export async function sendFile(op: string, result: any, res: Response) {
       controls.addRow([k, result[k]]);
     for (const [key,value] of Object.entries(result.supplier)) controls.addRow(["supplier."+key,value]);
     for (const [key,value] of Object.entries(result.bank)) controls.addRow(["bank."+key,value]);
+    for (const [key,value] of Object.entries(result.physical)) controls.addRow(["physical."+key,value]);
     addRegisters(wb, result.register);
     res.attachment("controls.xlsx");
     res.send(await wb.xlsx.writeBuffer());

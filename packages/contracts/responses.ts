@@ -406,6 +406,13 @@ export const responses: Record<string, z.ZodType> = {
   report:z.object({
     salesPaise:z.int(),costPaise:z.int(),cashPaise:z.int(),cardPaise:qty,reservedPickupPaise:qty,
     supplier:z.object({payablePaise:qty,creditPaise:qty,advancePaise:qty}),bank:bankControl,
+    physical:z.object({
+      attempts:qty, originals:qty, rejections:qty, inTransit:qty, acknowledged:qty, verified:qty,
+      replacementsReceived:qty, awaitingReturn:qty, awaitingReplacement:qty,
+      quarantined:qty, missing:qty, inspecting:qty, publisherCases:qty,
+      cartons:qty, unchecked:qty, openCartons:qty, openCopies:qty, toPlace:qty,
+      consistentCounts:z.boolean(),handoverComplete:z.boolean(),returnsClear:z.boolean(),dockClear:z.boolean()
+    }),
     counts:z.array(z.object({id,loc:id,counted:qty,shortage:z.int(),cashier:id,closed:date.nullable()})),
     items:z.array(z.object({invoiceNumber:id,totalPaise:qty,locationId:id,postedAt:date,separatePickup:id.nullable()}))
   }),

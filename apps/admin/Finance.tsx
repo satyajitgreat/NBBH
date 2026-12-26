@@ -6,6 +6,30 @@ type FinanceReport = {
   cashPaise: number;
   costPaise: number;
   reservedPickupPaise: number;
+  physical: {
+    attempts: number;
+    originals: number;
+    rejections: number;
+    inTransit: number;
+    acknowledged: number;
+    verified: number;
+    replacementsReceived: number;
+    awaitingReturn: number;
+    awaitingReplacement: number;
+    quarantined: number;
+    missing: number;
+    inspecting: number;
+    publisherCases: number;
+    cartons: number;
+    unchecked: number;
+    openCartons: number;
+    openCopies: number;
+    toPlace: number;
+    consistentCounts: boolean;
+    handoverComplete: boolean;
+    returnsClear: boolean;
+    dockClear: boolean;
+  };
   bank: {
     statementPaise: number;
     bankPaise: number;
@@ -32,6 +56,132 @@ type FinanceReport = {
   }[];
   serverTime: string;
 };
+function PhysicalControls({
+  data: p,
+  navigate,
+}: {
+  data: FinanceReport["physical"];
+  navigate: (name: string) => void;
+}) {
+  const receiving = p.inTransit + p.awaitingReturn + p.awaitingReplacement;
+  return (
+    <article className="box stack">
+      <div className="row">
+        <h3>School deliveries and stock</h3>
+        <button className="soft" onClick={() => navigate("Live workflow")}>
+          View workflow
+        </button>
+      </div>
+      <small>
+        All locations since the first dispatch. Each replacement fulfils an
+        existing set. Later stock transfers between sites are excluded from
+        school totals.
+      </small>
+      {!p.consistentCounts && (
+        <p role="alert" className="error">
+          Dispatch and receipt counts disagree. Check the transfer history
+          before closing.
+        </p>
+      )}
+      <div className="line stack">
+        <div className="row">
+          <b>School handover</b>
+          <span className={p.handoverComplete ? "status" : "note"}>
+            {!p.attempts
+              ? "No dispatches"
+              : p.handoverComplete
+                ? "Acknowledged"
+                : "Review required"}
+          </span>
+        </div>
+        <strong>
+          {p.acknowledged} of {p.originals} dispatched sets acknowledged ·{" "}
+          {p.verified} seals verified
+        </strong>
+        <small>
+          {p.attempts} dispatch attempts · {p.rejections} rejected ·{" "}
+          {p.replacementsReceived} replacements received
+        </small>
+        {!!receiving && (
+          <p>
+            {p.inTransit} in transit · {p.awaitingReturn} awaiting return ·{" "}
+            {p.awaitingReplacement} awaiting replacement dispatch
+          </p>
+        )}
+        {p.verified !== p.acknowledged && (
+          <p className="note">
+            Check seal evidence for {p.acknowledged - p.verified} receipts in
+            Transfer history.
+          </p>
+        )}
+        <div className="row">
+          <button
+            className="light"
+            onClick={() => navigate("School receiving")}
+          >
+            Receipts by school and class
+          </button>
+          <button
+            className="light"
+            onClick={() => navigate("Delivery exceptions")}
+          >
+            Review rejections
+          </button>
+        </div>
+      </div>
+      <div className="line stack">
+        <div className="row">
+          <b>Returned books</b>
+          <span className={p.returnsClear ? "status" : "note"}>
+            {p.returnsClear ? "No open returns" : "Review required"}
+          </span>
+        </div>
+        <small>
+          {p.quarantined} in quarantine · {p.missing} missing · {p.inspecting}{" "}
+          awaiting inspection decisions · {p.publisherCases} open publisher
+          cases linked to returns
+        </small>
+        <div className="row">
+          <button
+            className="light"
+            onClick={() => navigate("Return inspection")}
+          >
+            Review returned books
+          </button>
+        </div>
+      </div>
+      <div className="line stack">
+        <div className="row">
+          <b>Incoming cartons</b>
+          <span className={p.dockClear ? "status" : "note"}>
+            {!p.cartons
+              ? "No cartons"
+              : p.dockClear
+                ? "Dock clear"
+                : "Review required"}
+          </span>
+        </div>
+        <small>
+          {p.cartons - p.unchecked} of {p.cartons} checked · {p.toPlace} copies
+          awaiting placement
+        </small>
+        {p.openCartons > 0 && (
+          <p className="note">
+            {p.openCopies} {p.openCopies === 1 ? "copy" : "copies"} in{" "}
+            {p.openCartons} {p.openCartons === 1 ? "carton" : "cartons"}{" "}
+            awaiting review. Check the handback or recount evidence in Carton
+            exceptions.
+          </p>
+        )}
+        <div className="row">
+          <button className="light" onClick={() => navigate("Carton sorting")}>
+            Review incoming cartons
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
 export function Finance({
   report: r,
   navigate,
@@ -133,6 +283,13 @@ export function Finance({
           </button>
         </article>
       </div>
+      {r.physical ? (
+        <PhysicalControls data={r.physical} navigate={navigate} />
+      ) : (
+        <p className="note">
+          Delivery and dock status unavailable. Refresh before closing.
+        </p>
+      )}
       <div className="row box">
         <div>
           <h3>Reserved for pickup</h3>

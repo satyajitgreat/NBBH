@@ -53274,6 +53274,138 @@
                       ],
                       "additionalProperties": false
                     },
+                    "physical": {
+                      "type": "object",
+                      "properties": {
+                        "attempts": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "originals": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "rejections": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "inTransit": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "acknowledged": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "verified": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "replacementsReceived": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "awaitingReturn": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "awaitingReplacement": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "quarantined": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "missing": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "inspecting": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "publisherCases": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "cartons": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "unchecked": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "openCartons": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "openCopies": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "toPlace": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "consistentCounts": {
+                          "type": "boolean"
+                        },
+                        "handoverComplete": {
+                          "type": "boolean"
+                        },
+                        "returnsClear": {
+                          "type": "boolean"
+                        },
+                        "dockClear": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "attempts",
+                        "originals",
+                        "rejections",
+                        "inTransit",
+                        "acknowledged",
+                        "verified",
+                        "replacementsReceived",
+                        "awaitingReturn",
+                        "awaitingReplacement",
+                        "quarantined",
+                        "missing",
+                        "inspecting",
+                        "publisherCases",
+                        "cartons",
+                        "unchecked",
+                        "openCartons",
+                        "openCopies",
+                        "toPlace",
+                        "consistentCounts",
+                        "handoverComplete",
+                        "returnsClear",
+                        "dockClear"
+                      ],
+                      "additionalProperties": false
+                    },
                     "counts": {
                       "type": "array",
                       "items": {
@@ -53376,6 +53508,7 @@
                     "reservedPickupPaise",
                     "supplier",
                     "bank",
+                    "physical",
                     "counts",
                     "items"
                   ],

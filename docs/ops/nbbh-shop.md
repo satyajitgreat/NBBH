@@ -1,6 +1,6 @@
 # NBBH pilot for nbbh.shop
 
-Run this build against synthetic records. Follow the [local setup](../../README.md#run-locally) to install dependencies, run the migrations through 050 and start PostgreSQL, the API, worker and both web apps. Keep the local database, demo credentials and recovery secrets private.
+Run this build against synthetic records. Follow the [local setup](../../README.md#run-locally) to install dependencies, run the migrations through 051 and start PostgreSQL, the API, worker and both web apps. Keep the local database, demo credentials and recovery secrets private.
 
 ## Family collection
 
@@ -39,6 +39,20 @@ Update the phone and server together. A phone with an older build must finish sy
 3. Keep a damaged bag aside for inspection. A rejected return leaves the allocation reserved. If the phone loses the response, choose **Retry stock return** to replay the saved request. A definitive count or seal rejection allows fresh entry.
 4. If an account is revoked, open **Staff access**. Reconstruct the unsynced receipts first. Enter ID and seal observations only for bags remaining intact after all those sales. Another administrator checks the cash, copies, receipts and observations before closing the allocation. If older pending evidence lacks a required observation, decline it and resubmit after a physical check.
 5. In reconciliation, `offline_seal_matches` counts confirmed serials. `offline_bag_only` counts physical bag ID observations without serials on file. `offline_return_drift` must be zero. Closed allocations from before migration 049 are excluded from these new requirements.
+
+## Check school receipts, returns and incoming stock
+
+Open **Finance → School deliveries and stock**. The figures cover recorded dispatches across all locations. They start when a bag leaves its school packing station. Compare the result with the planned quantities under **Live workflow** before declaring that an entire order has shipped. A school can acknowledge every dispatched set while some planned sets have yet to leave.
+
+- **School handover** counts one original set per first dispatch. A rejected bag still needs a return and replacement. In the 115-set rehearsal there are 119 attempts, 4 rejections, 115 acknowledged sets and 115 verified seals. The 4 replacement receipts are included in the 115. Follow **Receipts by school and class** for the breakdown.
+- **Returned books** tracks physical copies still in quarantine, missing or under inspection. Any linked publisher claim stays open until its decision is complete. These controls stay separate from the school receipt.
+- **Incoming cartons** tracks unchecked cartons, pieces awaiting placement and exceptions. In the exercise, two extra torn copies on carton 2 of LR EC-KOL-2048 still need independent review. Record a handback or recount only when staff have the corresponding evidence.
+
+The workbook's **Control** tab includes the same totals under `physical.`. Use **Transfer history** for onward movements between sites. Use the command below to require verified school handovers, resolution of linked returns and a supplier bank match. Add `--require-dock-clear` to require a clear receiving dock as well. Each requirement applies to the entire database. A mismatched report fails even without optional flags. A bank match alone does not settle a separate payable.
+
+```sh
+node scripts/reconcile.mjs --require-school-clear --require-bank-match
+```
 
 ## Supplier settlement
 

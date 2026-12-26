@@ -91,7 +91,13 @@ const verdict = (id, lineNo, approve) => ({
   reason,
 });
 test("Set-aside carton pieces stay outside inventory until independently accounted for", async () => {
+  const initial = (await maker("report")).physical;
   const id = await arrival();
+  const arrived = (await maker("report")).physical;
+  assert.equal(arrived.openCopies,initial.openCopies+3);
+  assert.equal(arrived.openCartons,initial.openCartons+1);
+  assert.equal(arrived.toPlace,initial.toPlace+2);
+  assert.equal(arrived.dockClear,false);
   const get = async (lineNo) =>
     (await wh("dockDesk", loc)).issues.find(
       (x) => x.carton === id && x.lineNo === lineNo,
@@ -184,6 +190,9 @@ test("Set-aside carton pieces stay outside inventory until independently account
   );
   const book = new Excel.Workbook();
   await book.xlsx.load(Buffer.from(await (await maker("excel")).arrayBuffer()));
+  const controls = Object.fromEntries(book.getWorksheet("Control").getSheetValues().slice(1).map(r=>[r[1],r[2]]));
+  assert.equal(controls["physical.openCopies"],initial.openCopies);
+  assert.equal(controls["physical.openCartons"],initial.openCartons);
   const rows = book
     .getWorksheet("Carton exceptions")
     .getSheetValues()

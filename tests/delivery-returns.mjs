@@ -69,6 +69,7 @@ const ack = (t) => ({
 test("Returns preserve custody, permit one matched replacement and reconcile without acknowledging the rejected original", async () => {
   await deny(cash("deliveryDesk"), "FORBIDDEN");
   for (const kind of ["DAMAGED_SEAL", "MISSING_BOOKS", "WRONG_CLASS"]) {
+    const start = (await admin("report")).physical;
     const recipeId = ids[0],
       expected = ids[Number(kind === "WRONG_CLASS")];
     const [bag] = (
@@ -109,6 +110,10 @@ test("Returns preserve custody, permit one matched replacement and reconcile wit
       );
     const key = uuid();
     const first = await school("rejectDelivery", issue, t, key);
+    const rejected = (await admin("report")).physical;
+    assert.equal(rejected.awaitingReturn,start.awaitingReturn+1);
+    assert.equal(rejected.handoverComplete,false);
+    assert.equal(rejected.consistentCounts,true);
     assert.deepEqual(
       await school("rejectDelivery", issue, t, key).then(({ id, bagId }) => ({
         id,
@@ -138,6 +143,10 @@ test("Returns preserve custody, permit one matched replacement and reconcile wit
       "COUNT_EVERY_LINE",
     );
     await station("returnDelivery", handback, t);
+    const returned = (await admin("report")).physical;
+    assert.equal(returned.awaitingReturn,start.awaitingReturn);
+    assert.equal(returned.awaitingReplacement,start.awaitingReplacement+1);
+    assert.equal(returned.returnsClear,false);
     await deny(station("returnDelivery", handback, t), "ALREADY_RETURNED");
     await deny(
       station("packReplacement", { ...action, recipeId: uuid() }, t),
@@ -168,6 +177,10 @@ test("Returns preserve custody, permit one matched replacement and reconcile wit
       "WRONG_REPLACEMENT_ROUTE",
     );
     const next = await dispatch(bagId);
+    const moving = (await admin("report")).physical;
+    assert.equal(moving.inTransit,start.inTransit+1);
+    assert.equal(moving.awaitingReplacement,start.awaitingReplacement);
+    assert.equal(moving.originals,start.originals+1);
     assert.ok(
       !JSON.stringify(await school("deliveryDesk")).includes(next.seal),
     );
@@ -182,6 +195,12 @@ test("Returns preserve custody, permit one matched replacement and reconcile wit
       "WRONG_SECURITY_SEAL",
     );
     await school("receiveBag", receipt, next);
+    const received = (await admin("report")).physical;
+    assert.equal(received.attempts,start.attempts+2);
+    assert.equal(received.replacementsReceived,start.replacementsReceived+1);
+    assert.equal(received.acknowledged,start.acknowledged+1);
+    assert.equal(received.verified,start.verified+1);
+    assert.equal(received.consistentCounts,true);
     await deny(school("receiveBag", receipt, next), "ALREADY_RECEIVED");
     await deny(
       school("rejectDelivery", { ...issue, bagId }, next),
@@ -222,6 +241,8 @@ test("Returns preserve custody, permit one matched replacement and reconcile wit
   assert(history.filter(x=>x[16]==="REJECTED").every(x=>!x[18] && x[25]));
   assert.equal(history.find(x=>x[22]==="WRONG_CLASS")[23],"6");
   const done = report();
+  assert.deepEqual(done.physical,(await admin("report")).physical);
+  assert.equal(done.physical.returnsClear,false);
   for (const key of [
     "return_drift",
     "seal_drift",
