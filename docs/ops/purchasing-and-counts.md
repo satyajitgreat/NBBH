@@ -10,7 +10,24 @@ Open **Restock** at the affected location. Each row is a draft. Nothing is reser
 4. Refresh after recalculation. Review recent changes and draft revisions. Confirm availability with the warehouse before acting. Recheck timing after a deadline passes. The background sweep can take up to 15 minutes when there is no activity.
 5. In the administrator controls workbook, compare **Restock drafts** and **Incoming supply** using the draft ID and revision. Check REFRESH rows again after recalculation. SET TARGET indicates a missing target. Projected free includes proposed transfers and purchases and excludes uncertain supply. For example, 15 needed with a minimum of 19 and a pack of six produces a purchase suggestion of 24 and nine excess copies. No draft is a supplier instruction.
 
-Keep supplier approval and physical receiving in their existing workflows. Recheck recent orders before placing a new one. Draft conversion is not automated.
+## Requisition review and conversion
+
+1. In **Restock**, an administrator opens the local supply plan, sets a future deadline, saves and refreshes after recalculation. Open **Request supply** and choose the proposed warehouse transfer or supplier purchase. Enter an arrival in Indian Standard Time no later than the deadline and give a reason. Submit one source at a time. For a mixed requirement, dispatch the transfer first, then refresh before requesting the residual purchase.
+2. Select **Refresh requisitions**. A different administrator compares the numbered slip with the order, incoming references and current demand. Check the supplier, unit cost, pack excess and expected delivery. The PDF is for internal review. Use Excel for text outside the printable ASCII range. Either format may be out of date after another employee acts.
+3. Record a decision reason. Reject an incorrect proposal. If stock, policy, a delivery or the deadline changed, refresh the draft and mark the old request superseded. Cancel an unconverted request when it is no longer required. A stale or cancelled request cannot place an order.
+4. For **PURCHASE**, the approving administrator chooses **Create approved purchase order** after checking the terms again. The REQ number becomes the purchase reference. The original requester is the maker and the reviewer is the signatory. This records internal authorization. It does not transmit anything to a supplier. Receive and match the order using Stock control.
+5. For **TRANSFER**, staff at the source warehouse open **Restock** and refresh approved dispatches. Check the actual books before confirming dispatch. Dispatch moves loose copies into transit. The destination records a separate receipt. The source queue excludes supplier costs, decision notes and financial exports.
+6. Refresh to see the linked document, received and remaining quantities. A late delivery stays visible for follow-up. Do not use cancellation to undo a converted order. Check the actual purchase or shipment before submitting replacement demand. A linked document is not proof of receipt.
+
+## Change an approved supplier order
+
+Open **Stock control → Purchase orders → Change supplier commitment**. Enter the revised total for each SKU including copies already received, a new arrival in Indian Standard Time, the supplier document reference and a reason. The administrator reviewing the request sees both the previous and revised quantity and arrival. Use the existing rate review for price changes.
+
+A different administrator checks the supplier evidence in **Supplier adjustments** and approves or declines within 24 hours. If a receipt, invoice or other change intervenes, decline the outdated proposal and review the latest order before preparing another. The change cannot remove a physical receipt or bypass an unresolved bill, payment or linked return.
+
+For a supplier cancellation, use the full cancellation checkbox only before any receipt or invoice. Keep the original document. Cancellation closes receiving and removes the outstanding supply from planning. For a partially delivered line, the revised total can equal the amount received. Before invoicing, set selected unreceived lines to zero to remove them permanently. Keep at least one positive line. The existing purchase reference remains valid even when the first line is cancelled. Receive and invoice only active quantities. Adjustments do not automatically send messages to suppliers.
+
+Refresh the original restock draft after the worker runs. Another approved delivery can still cover part of the shortage. Compare the resulting need before requesting replacement supply.
 
 This procedure covers the local ERP rehearsal. Keep the physical documents with the warehouse lead and financial evidence with the accounts lead. Use only fictional evidence during tests.
 

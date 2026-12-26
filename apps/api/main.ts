@@ -1,3 +1,12 @@
+import {attribution} from "./attribution.js";
+import {saleCosts} from "./saleCosts.js";
+import {tradeLinks} from "./tradeLinks.js";
+import {commissionControl} from "./commissionControl.js";
+import {schoolProfit} from "./profit.js";
+import {schoolRegister} from "./schoolRegister.js";
+import {shiftControl} from "./shiftControl.js";
+import {custody} from "./custody.js";
+import {costOps,costing} from "./costing.js";
 import { activate, authenticate, staff, throttle, verifySession } from "./identity.js";
 import { offline } from "./offline.js";
 import { pickup, pickupOps } from "./pickup.js";
@@ -10,6 +19,16 @@ import {curriculum,curriculumOps} from "./curriculum.js";
 import {suppliers,supplierOps} from "./suppliers.js";
 import { inspection,inspectionOps } from "./inspection.js";
 import { stockDesk, deskOps } from "./stock.js";
+import { requisition } from "./requisition.js";
+import { workOrders,workOps } from "./workOrders.js";
+import {financialBooks} from "./books.js";
+import {accountingOps,accounting} from "./accounting.js";
+import {financeOps,finance} from "./finance.js";
+import { actionOps, customerActions } from "./customerActions.js";
+import { settlementOps, settlements } from "./settlements.js";
+import {routeCheck} from "./routeChecks.js";
+import {routeAgreement} from "./routeAgreements.js";
+import {collectionChange} from "./collectionChanges.js";
 import { trade } from "./trade.js";
 import "reflect-metadata";
 import { Module } from "@nestjs/common";
@@ -150,7 +169,7 @@ async function handler(req: Request, res: Response) {
       await throttle(db,op==="login" ? "account:"+b.userId : "activate:"+req.ip);
     }
     await all(
-      ["excel","purchasePdf","purchaseExcel","supplierDesk","stockHistory","packingDesk","supplyPlan"].includes(op) ? "begin isolation level repeatable read" : "begin",
+      ["routeChecks","routeAgreements","collectionDesk","saleCosts","tradeSchools","schoolDirectory","schoolProfit","profitExcel","accountingDesk","attributionDesk","schoolRegister","schoolExcel","excel","financialExcel","settlementExcel","creditPickExcel","challanExcel","creditQuoteExcel","packingSlipExcel","requisitionPdf","requisitionExcel","purchasePdf","purchaseExcel","supplierDesk","stockHistory","packingDesk","supplyPlan"].includes(op) ? "begin isolation level repeatable read" : "begin",
     );
     let result: any;
     const session = async (uid: string) => {
@@ -261,7 +280,7 @@ async function handler(req: Request, res: Response) {
         if(["allocateOffline","offlineStatus","syncOffline","returnOffline"].includes(op))
           check(a.paired,"PAIRED_DEVICE_REQUIRED",403);
         check(roles.split(" ").includes(a.role), "FORBIDDEN", 403);
-        if (a.role === "CASHIER" && (schema || op === "heldCarts" || op === "me" || op === "offlineStatus"))
+        if (a.role === "CASHIER" && (schema || op === "cashDesk" || op === "heldCarts" || op === "me" || op === "offlineStatus"))
           a.shift = (
             await one(
               "select id from shifts where uid=$1 and closed is null" +
@@ -305,7 +324,9 @@ async function handler(req: Request, res: Response) {
           result=await staff(db,op,a,b,id);
         } else if (["allocateOffline","offlineStatus","syncOffline","returnOffline","offlineReview","requestRecovery","decideRecovery"].includes(op)) {
           result=await offline(db,op,a,b,id,key);
-        } else if (op==="guestUpdates") result=await sales(db,op,a,b,id,v,key,req.query);
+        } else if (["correctDeposit","decideDepositCorrection","requestPayout","reviewPayout","finishPayout","investigateShift","signShift"].includes(op)) result=await shiftControl(db,op,a,b,id,v);
+        else if (["depositCash","reviewDeposit","cashDesk","offerCash","signCash","recountCash"].includes(op)) result=await custody(db,op,a,b,id,v);
+        else if (op==="guestUpdates") result=await sales(db,op,a,b,id,v,key,req.query);
         else if (["A16", "A17", "A18"].includes(group))
           result = await orders(db, op, a, b, id, v);
         else if (pickupOps.has(op)) result = await pickup(db, op, a, b, id, v);
@@ -317,6 +338,23 @@ async function handler(req: Request, res: Response) {
         else if(supplierOps.has(op))result=await suppliers(db,op,a,b,id,v);
         else if(inspectionOps.has(op))result=await inspection(db,op,a,b,id,v);
         else if (deskOps.has(op)) result = await stockDesk(db, op, a, b, id, v);
+        else if(["saleCosts","requestSaleCost","reviewSaleCost"].includes(op))result=await saleCosts(db,op,a.uid,b,id,v);
+        else if(["tradeSchools","proposeTradeLink","reviewTradeLink"].includes(op))result=await tradeLinks(db,op,a.uid,b,id,v);
+        else if(["changeCommission","decideCommissionChange","schoolDirectory","linkSchool","decideSchoolLink"].includes(op))result=await commissionControl(db,op,a.uid,b,id,v);
+        else if(op==="schoolProfit"||op==="profitExcel")result=await schoolProfit(db,req.query,op==="profitExcel");
+        else if(op==="schoolRegister"||op==="schoolExcel")result=await schoolRegister(db,req.query,op==="schoolExcel");
+        else if(op==="financialBooks"||op==="financialExcel")result=await financialBooks(db,req.query);
+        else if(["attributionDesk","addCostBill","reviewCostBill","proposeCostPlan","reviewCostPlan"].includes(op))result=await attribution(db,op,a,b,id,v);
+        else if(costOps.has(op))result=await costing(db,op,a,b,id,v);
+        else if(accountingOps.has(op))result=await accounting(db,op,a,b,id,v);
+        else if(financeOps.has(op))result=await finance(db,op,a,b,id,v);
+        else if(actionOps.has(op))result=await customerActions(db,op,a,b,id,v);
+        else if(settlementOps.has(op))result=await settlements(db,op,a,b,id,v);
+        else if(workOps.has(op))result=await workOrders(db,op,a,b,id,v);
+        else if (group==="A05"&&op.toLowerCase().includes("requisition"))result=await requisition(db,op,a,b,id,v);
+        else if(["routeChecks","checkRepresentative","mapRoutePublisher","reviewRouteCheck"].includes(op))result=await routeCheck(db,op,a.uid,b,id,v);
+        else if(["routeAgreements","proposeRouteTerms","reviewRouteTerms"].includes(op))result=await routeAgreement(db,op,a.uid,b,id,v);
+        else if(["disputeRoute","resolveRoute","collectionDesk","declineCollection","reverseCollection","reviewCollectionReversal"].includes(op))result=await collectionChange(db,op,a.uid,b,id,v);
         else if (["A09", "A10"].includes(group))
           result = await trade(db, op, a, b, id, v);
         else if (
@@ -364,14 +402,14 @@ async function handler(req: Request, res: Response) {
       check(parsed.success, "RESPONSE_CONTRACT", 500);
       result = parsed.data;
     }
-    if (schema || a.role === "ADMIN" || ["purchasePdf","purchaseExcel"].includes(op))
+    if (schema || a.role === "ADMIN" || ["packingSlipExcel","purchasePdf","purchaseExcel"].includes(op))
       await all(
         "insert into audit(actor,role,loc,device,shift,op,ref,rid,outcome,reason) values($1,$2,$3,$4,$5,$6,$7,$8,'OK',$9)",
         ...audit(),
         b.reason,
       );
     await all("commit");
-    if (["pdf", "excel","purchasePdf","purchaseExcel"].includes(op)) return await sendFile(op, result, res);
+    if (["pdf", "excel","profitExcel","schoolExcel","financialExcel","settlementExcel","creditPickExcel","challanExcel","creditQuoteExcel","packingSlipExcel","requisitionPdf","requisitionExcel","purchasePdf","purchaseExcel"].includes(op)) return await sendFile(op, result, res);
     if (schema || a.role==="ADMIN" || result.proof || result.secret || pickupOps.has(op))
       res.set("Cache-Control", "no-store");
     return res.json({ ...result, requestId: rid, serverTime: new Date() });
@@ -389,7 +427,7 @@ async function handler(req: Request, res: Response) {
       e.status ??
       (e.name === "ZodError" || e.code === "22P02"
         ? 422
-        : e.code === "23505"
+        : ["23505","P9047"].includes(e.code)
           ? 409
           : 500);
     if (status === 500)
@@ -399,7 +437,7 @@ async function handler(req: Request, res: Response) {
       : status === 422
         ? "INVALID_INPUT"
         : status === 409
-          ? "DUPLICATE"
+          ? e.code==="P9047"?"PERIOD_CLOSED":"DUPLICATE"
           : "OUTCOME_UNKNOWN";
     if (!res.headersSent)
       res.status(status).json({

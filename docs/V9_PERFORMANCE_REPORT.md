@@ -1,3 +1,11 @@
+# Contract 9.14.0 local regression
+
+The [synthetic load run](../evidence/v9-regression-9.14.0.txt) used four staff sessions. At concurrency 50, search p95 was 109 ms and checkout p95 was 215 ms. At concurrency 100, search p95 was 151 ms and checkout p95 was 312 ms. Neither stage recorded an error. These timings describe the local fixture and cannot establish hosted capacity.
+
+# Contract 9.13.0 local regression
+
+The [regression drill](../evidence/v9-regression-9.13.0.txt) used four staff sessions. At concurrency 50, search p95 was 163 ms and checkout p95 was 293 ms. At concurrency 100, search p95 was 177 ms and checkout p95 was 444 ms. Those stages recorded zero errors. The stopped test cluster restored in 558 ms with matching controls. This measures a local synthetic run with no in-flight writes. Hosted capacity and live recovery remain unverified.
+
 # Contract 9.12.0 catalogue query plans
 
 Measured the SQL selected by the actual products handler using EXPLAIN ANALYZE and 5,000 synthetic products. The [initial run](../evidence/v9-catalogue-baseline-9.12.0.txt) calculated title trigrams during each search. The [revised run](../evidence/v9-catalogue-9.12.0.txt) used a generated column and materialized scores. The broad query matched 4,996 candidate titles. Its ranking statement took 640.249 ms initially and 51.840 ms after the change. For the narrower Geograpy query the same step took 11.413 ms initially and 17.993 ms after the change. Exact SKU and barcode queries used bitmap indexes and took 0.083 and 0.076 ms in the revised run.

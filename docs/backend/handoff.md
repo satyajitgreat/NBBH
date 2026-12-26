@@ -1,6 +1,184 @@
-# Current contract 9.12.0
+# Current contract 9.33.0
 
-SHA-256 60fce7c3325a6ba8883c6dc9dd41a23800e9544f49a0e964b8415f7d32dc62c2. The register contains 145 operations on 131 paths. Apply migrations 037 and 038 after 036 before starting the matching worker, API and clients. Preserve recovery and delivery events, biometric preferences, protected device state and the SQLCipher ledger through upgrades. Keep the prior release away from pending recovery and invitation attempts.
+SHA-256 ade2597a969ef1d382e15296252ad1fdfc0014e2b0f250262cc2224fe1f15073. The register contains 257 operations on 239 paths. Apply 061 after migration 060 before starting the matching worker, API and clients. Preserve recovery and delivery events, biometric preferences, protected device state and the SQLCipher ledger through upgrades. Keep the prior release away from pending recovery and invitation attempts.
+
+## Evidence and publisher review upgrade
+
+Stop writers and verify a restorable 060 backup. Apply migration 061 once. Confirm service read and insert privileges on route_checks and route_findings and read access to route_identities, mapped_route_lines, route_payables and current_route_terms. Check the report role separately. Use matching clients and roll back binaries and database together.
+
+All direct invoice lines present at upgrade require review before new publisher set-offs. Version 060 did not distinguish historical catalogue backfills from newer snapshots. A confirmed mapping creates a separate record and advances the invoice version. Correcting a publisher requires clearing the old publisher's pending or unreversed set-offs on that invoice. A confirmation of the same publisher preserves existing settlements. Neither action changes the original invoice cost or posts money.
+
+Existing approved agreements retain their history but lack verified identity and document binding. Establish the representative, then file a new agreement revision. Decline obsolete pending reports and proposals. Disabled, expired and replaced identity records stop authorising settlements. A new reviewed identity never automatically reactivates an old agreement. A previously recorded correction can still be reviewed.
+
+The browser uses Web Crypto in a secure context to compare SHA-256 fingerprints of independently selected files. Only the fingerprint, issuer, document date, references and review metadata go to the service. The API trusts the submitted fingerprint. Issuer confirmation, signature inspection and original retention remain operational responsibilities. Validate access to the approved source archive before release.
+
+## Agreement and allocation upgrade
+
+Stop writes and verify a recovery copy. Apply 060 with the table owner. The transaction pauses the trade line update guard while it records the current catalogue publisher for pre-upgrade lines, then restores the guard. Compare that mapping with original supplier invoices before approving further adjustments. New lines record their publisher on insertion. Legacy single-publisher adjustments and pending, declined and posted reversal portions migrate from the original instrument. No signed authority is inferred from legacy references.
+
+Confirm runtime read and insert rights on route_terms, route_decisions, publisher_offsets and publisher_undos. Check read access to current_route_terms, route_offsets and route_payables. Run reconciliation on a copy and investigate publisher_offset_drift before reopening. Roll back the database and matching binaries together.
+
+Register a school and authority pair before agent activity. A new decision supersedes the prior revision immediately. Expiry uses the Indian calendar through the stated day. An empty method list suspends activity. A representative change requires a separate authority. Pending instruments tied to superseded or unconfigured terms require decline and fresh evidence. Approved journals and their correction path remain available. BANK with authority NONE continues to support direct payments. No automatic transfer or settlement is enabled.
+
+## Routed inventory, instruments and purchase lines
+
+Stop writers, verify a restorable backup and confirm migration 058. Apply 059 once. Check access to collection_events, exposure, credit_picks, return_capacity, bank_book and disputed_routes. The service needs read and insert rights on collection_declines, collection_reversals, collection_reviews, route_disputes and route_resolutions. Confirm migration ownership, runtime grants and reconciliation on a restored copy before reopening. Roll back with the matching database and binaries together.
+
+Existing ROUTED invoices and quotations retain direct delivery. A stockFrom value of warehouse or shop on a new routed order determines the stock ledger throughout fulfilment and inspection. A verified collection without a journal remains visible at its recorded time. Reversal requires the original journal. Investigate missing posting evidence separately. Signed collection events include approved reversals on their journal date. Retain the zero-quantity purchase row, its cancelled_quantity and its reviewed amendment even if it identifies the whole order.
+
+Dispute creation and resolution lock the invoice. An open case suspends new instrument reports and verification. Independent resolution records evidence without a posting. Corrections remain available. Verified publisher set-off requires approved terms, confirmed custody and available direct payable for each selected publisher. Keep automatic settlement disabled. Verify live agreement scope before using this method.
+
+## Split sourcing and delivery evidence
+
+Pause writes, verify the backup and check 057 before upgrading. Migration 058 keeps whole-line links, reconstructs their existing per-purchase balances in supplier_carry without changing prior adjustments, and stops if those balances do not reconcile by history ID. Check read grants for supplier_parts, supplier_carry, supplier_change_totals, delivery_balance and delivery_evidence. Review the new allocation evidence column and publisher terms flag with the deployment role.
+
+The requestSaleCost parts array replaces the entire allocation and records the return sequence. Use the purchase field for single-source links. A delivery source is required when multiple handovers await archival costs. Approval rechecks source evidence and quantities. The API and workbook support channel and completeness filters. See [operator instructions](../administrator.md#splitting-a-sale-between-suppliers) and [reconciliation](../ops/accounting.md#split-cost-reconciliation).
+
+## Supplier links, journal repairs and historical reporting
+
+Stop writers, verify a backup and confirm migration 056 before applying 057. Check access to the new reporting views and profit_cutoff function, read and insert grants for sale_cost_requests, sale_cost_reviews and supplier_adjustments, and usage on the adjustment sequence, and the extended unallocated_sales view. Deploy matching clients and server together. No automatic cost links or repair entries are created. Compare event totals before and after upgrading.
+
+The school-profit API and workbook accept an optional ISO timestamp with offset in asOf. The transaction-local cutoff applies only to the reporting views. Check current and historical results, pending approvals and [reconciliation](../ops/accounting.md#supplier-costs-and-reviewed-repairs) after restore. Preserve approvals and their journal sources when recovering.
+
+## Recovery receipt corrections and school credit
+
+Before 056 stop writers, save a verified backup and confirm migration 055 is intact. Deploy matching workers, API, clients and reports. Check grants for commission_receipts, trade_links, trade_link_reviews, active_trade_links, school_accounts, school_invoices, school_trade_entries, retail_profitability_entries and the rebuilt profitability views. The migration extends commission_changes, preserves original recovery IDs and derives current receipt amounts from approved decisions. Verify bank candidates before and after adopting the new views.
+
+No trade balances move on upgrade. All trade accounts and invoices start outside school totals. Link school accounts using verified school codes, then link each confirmed invoice to an event. Existing postings retain their location and dates. Check trade_school_drift, commission_change_drift, commission_overpaid and school_link_drift after restore. Compare event profitability to the selected journal sources and the school supplies workbook.
+
+## Commission adjustments and school identity
+
+Before 055 pause writers, verify a stopped backup and check historical commission proofs for case-insensitive duplicates. The migration seeds commission_proofs from paid transfers and retains every original voucher. Deploy matching workers, API and clients together. Verify view and trigger grants, then compare commission_positions with journal pairs, outstanding bank claims and the prior approved balances. Check commission_change_drift, school_link_drift, commission_payment_drift and commission_overpaid after restore. An overpayment requires review even when the drift checks pass.
+
+No school identities are inferred during migration. All events start unlinked. Approve the official school code, name and academic start year for each event before using cross-year results. Report scopes use the latest approved directory and include its reference in the workbook. Preserve historical workbooks when a mapping changes.
+
+## Commission vouchers and event profit
+
+Before 054 pause writers and verify a stopped backup. The migration preserves accounting_requests and the original approval records. It renames the previous accounting_register view to accounting_base, adds a new accounting_register, fee_versions, commission_transfers and profitability_entries, and updates bank_book to use bank evidence on commission debits. Recheck API and reporting grants on the new views and tables. Use matching worker, API, clients and reports. Older writers do not understand supersession and must stay stopped.
+
+Historical approvals retain their original accruals. When the payee is missing, the first commission voucher requires an explicit beneficiary. A second administrator must check the historical agreement before authorizing. Approval binds that beneficiary, including after a cancelled transfer. Check commission_payment_drift, revision_drift and commission_drift after restore. Review commission_overpaid separately. It reports paise requiring recovery after adjustments.
+
+## Expense attribution
+
+Pause writers and verify a stopped backup before 053. Check historical paid receipts for case-insensitive proof collisions before seeding expense_proofs. Verify grants for the new views, tables, proof triggers and purchase and publisher row locks. Existing paid vouchers linked to an event default to direct costs. Other payments stay in the unassigned pool. No legacy freight or invoice lineage is inferred. Review changes in quantities, rates and credits before replacing an approved allocation. Deploy matching API, worker and clients. Check bill_drift, credit_attribution_drift, cost_plan_drift and unallocated_expenses after restore. The last reports paise and may be nonzero.
+
+## Expense vouchers and shift review
+
+Take a verified stopped backup and pause writers before migration 052. Roll out the migration, API, worker and clients together. Existing closed shifts have no inferred signatures. Review the historical queue separately. Verify app and report grants for payout, shift review and deposit correction tables and views. No change to native ledger storage.
+
+Cash requests and receipts lock the paying shift. A pending request and an approved unpaid voucher both reserve refund capacity. A paid voucher reduces expected cash. A declined or cancelled voucher releases the hold. A count or review changes the review version. The signature uses the current expected amount and latest count, including the exact signed difference. Review and sign-off never post a balancing adjustment. A bank unmatch on a signed safe deposit appends REOPEN. The shift needs another check once the new deposit is matched.
+
+Inspect payout_drift, deposit_correction_drift and signoff_drift. Check first_count_differences, open_investigations, signed_variances and unsigned_shifts separately. A nonzero cash_differences value remains a reconciliation failure even when an administrator signed the difference. The operational checklist is in [cash custody](../administrator.md#cash-custody).
+
+## Cash custody and principal corrections
+
+Pause writers and take a verified stopped backup. Apply 051 and upgrade all clients together. Shift closure and recovery submissions now require denomination details. Preserve old counts without inventing pieces. Decline and resubmit any pending recovery based on a total alone. Historical full reversals copy their original invoice allocations into reversal_splits. Inspect posted_splits for net invoice balances and customer_register for remaining principal. Do not use the original payment amount as the next reversal limit.
+
+A safe drop or transfer has no profit or loss effect. The sender’s available refund capacity reserves pending offers. Only signed receipts affect expected drawers. A bank deposit consumes whole accepted drops at one location and posts once after independent approval. Review deposit_drift, cash_handover_drift, drawer_count_drift, cash_differences and bank_reversal_drift after upgrade and restore. Recounts do not erase first-count differences. See the [cash procedure](../administrator.md#cash-custody).
+
+## Partial allocation and bank corrections
+
+Before applying 050 take a stopped backup and verify its restore. Existing claims consume the full journal value when their portion is null. Inspect current_routes for the latest approved assignment, live_bank_claims for active allocations and bank_remaining for the unused amount. Retain historical routes, reviews and claims for audit. After upgrade and restore require overclaimed, bank_undo_drift, bank_reversal_drift, route_drift, fee_drift and settlement_drift to be zero.
+
+A reviewed unmatch releases the portions for that statement and offsets its fee or fee refund at the current posting date. Reverse dependent matches first. Route changes require a fully unused journal and a second administrator. Merchant reversals require posted compensating entries and a fully matched original receipt. See the [operator procedure](../administrator.md#grouped-deposits-and-payouts).
+
+## Mapping, fee posting and original costs
+
+Take and verify a stopped backup before migration. Migration 048 takes the account alias and rail for existing matches from their statement batches. Each new bank journal needs approved mapping before it can match. Retain the initial assignment when approving a correction. A fee-bearing match writes BankFees / Bank and links that journal to the row in bank_fees in the same transaction. Exclude these charges from subsequent matches. Confirm the app role can insert on new tables and use the cost_history sequence. Check that the reporting role can read them. Verify route_drift, fee_drift, historical_cost_drift and cost_return_drift after migration and after restore.
+
+New retail lines preserve cost independently of the customer document. The migration reconstructs pickup lines with recorded reservation costs and unambiguous single-SKU sales with a divisible COGS journal. Migration 049 exposes older mixed invoices for documented recovery, including full legacy pickups. Approval records allocations against the original journal without posting again. Do not infer missing costs from current catalogue prices. Review unresolved cases before returns. Pre-upgrade grants lack a historical cost snapshot. Complete those grants before cutover where feasible.
+
+Test with `bash scripts/test-fulfilment-recovery.sh costing` in an isolated test workspace. Review the [mapping and cost procedures](../administrator.md#publisher-terms-and-cost-history) and [valuation policy](../ops/accounting.md#cost-sources-and-payment-fees). Publisher terms are selected for new orders only. Verify MRP, edition and quantity tier against actual supplier evidence.
+
+## Grouped settlements, accounting and financial statements
+
+Rehearse 047 with writers stopped and a verified backup. The migration backfills bank_claims for prior approved matches. It preserves all prior journal entries. Before resuming sales, review and approve the applicable school agreements. The old event percentage no longer triggers new entries. Check access to the new views, bank_claims, accounting_requests, accounting_reviews, expense_corrections and commission_activity, including sequence usage. Confirm the application can lock the journal during close and the report role can run reconciliation. Rehearse privileges in staging.
+
+Run `bash scripts/test-fulfilment-recovery.sh accounting` only on disposable test data. Check period_drift, correction_drift, settlement_drift, agreement_drift and commission_drift on restore. A close checks the pair count, total paise and maximum journal ID again under a table lock. The journal trigger rejects backdating and existing immutability rules protect old entries. No down migration or reopen path is supplied.
+
+See the [administrator instructions](../administrator.md#school-commissions-and-period-close) and [posting matrix](../ops/accounting.md). The two financial reports accept optional start, end and location filters. Date boundaries are inclusive in Asia/Kolkata. The XLSX and JSON handlers use the same journal computation. Unknown accounts stop generation pending classification.
+
+## Return policies, exchanges and statement verification
+
+Rehearse 046 with a stopped backup before enabling writers. Grant API inserts on return_policies, policy_reviews, return_terms, exchange_postings, bank_batches, bank_rows and bank_reviews. Confirm the reporting role can read the new views. The migration leaves legacy actions intact. No dated agreement is inferred from historical invoices.
+
+Policy selection uses the latest approved effective date no later than the original trade record date in Asia/Kolkata. The last eligible date includes the full local day. Intake saves policy, deadline and any permitted late justification. Existing pending requests retain their intake terms. Later agreements do not change them.
+
+The optional replacement object on receiveCustomerReturn supplies a reference, delivery evidence, due date, SKU quantities and unit selling prices in paise. The server supplies book costs and original customer and channel. Independent approval posts the return, credit note, new invoice and application together. The credit check accounts for only the portion of the replacement not covered by usable credit. Prior debt is reduced first. A failed stock, credit or cost check rolls back all effects.
+
+Statement verification uses the existing bank journal. A single-entry match requires independent approval and one unused journal with the same reference, direction, paise and reversal link. A fee-free match does not post a journal. The approved account alias and payment rail must match the statement. Check the date and merchant evidence manually. For UPI reversals the referenced incoming row must agree on account and rail and be dated no later than the reversal. Match the posted reversal principal less any confirmed return of charges. Ambiguous results stay unresolved. Decline a malformed row before importing its corrected replacement with a fresh batch reference. Never import account credentials.
+
+Run `APP_ENV=test bash scripts/test-fulfilment-recovery.sh exchange` on clean synthetic data. Run `node tests/finance-ui.mjs` with a separately seeded local test API, worker and built staff browser. See the [statement procedure](../administrator.md#bank-and-upi-reconciliation).
+
+## Physical returns, bank refunds and settlement reversals
+
+Pause writers and rehearse migration 045 on a restored copy. Compare outstanding debt and unused funds before reopening. Grant the service role the required inserts on customer_actions, action_reviews and refund_results, plus access to the new views. Use read-only access for reporting. Older writers cannot interpret the new authorization holds and reversal history.
+
+Customer actions use the original invoice or settlement revision at submission. The action has its own revision for review and refund completion. Use one idempotency key per command. The API locks the affected source records, then rechecks eligibility at approval. Rejected requests and posted documents retain their references. Return evidence must identify one physical intake per invoice.
+
+| Stage | Inventory or ledger effect |
+| --- | --- |
+| Physical intake pending | Register inspection evidence. No saleable units or credit yet. |
+| Return accepted | Move accepted units to shop and damaged units to shop#inspection. Debit Inventory and credit COGS at original cost. Issue a linked customer note for the remaining net value of the returned copies. |
+| Refund authorized | Reserve unused funds. They remain in the liability ledger until payment is recorded. |
+| Refund completed | Debit CustomerFunds or CustomerCredits and credit Bank. A cancelled unpaid request releases the reservation with no journal. |
+| Settlement reversed | Post opposite entries against a new action ID, remove the reversed splits from exposure and preserve the original journal. Reversing an allocation restores the parent balance. |
+
+Run `APP_ENV=test bash scripts/test-fulfilment-recovery.sh customer-actions` in a clean disposable Linux image. Reconciliation checks physical movements, cost, quantities, linked credit, refund payments and compensating journals. A cash payout, reversal of a legacy representative collection or reversal of physical custody requires a different workflow.
+
+## Customer payments, account balances and credit notes
+
+Pause writers and take a restorable backup. Migration 044 preserves legacy collections, preloads case-insensitive bank references and updates exposure in place. Confirm API access to the new tables, triggers, identity sequence and views. Confirm read-only reporting access. Rehearse on a restored copy and compare per-invoice outstanding balances before enabling traffic. Older code cannot interpret the new subledger.
+
+The settlementDesk lists all customer documents for administrators. customerReceipt records a single bank transaction with zero to 100 invoice allocations. customerCreditNote uses the invoice revision and positive, unique SKU adjustments. No title may receive more than the original billed amount across approved notes. applyCustomerBalance needs a posted receipt or note and its current revision. A pending application reserves no funds. Each proposal requires reviewSettlement by a different administrator. A reviewer can decline a stale proposal even after another payment wins. Rejected documents retain their references. Keep the same idempotency key for retries of a command.
+
+| Approved event | Debit | Credit |
+| --- | --- | --- |
+| Full bank receipt | Bank | CustomerFunds |
+| Full customer note | SalesAllowances | CustomerCredits |
+| Amount applied, immediately or later | Original CustomerFunds or CustomerCredits account | Receivable |
+
+A verified commercial adjustment reduces the original invoice up to its outstanding debt. Excess stays on the customer's account. These entries do not return inventory, reimburse cash, verify representative custody or amend tax returns. Confirm accounting and statutory treatment before live use.
+
+Run `APP_ENV=test bash scripts/test-fulfilment-recovery.sh receivables` in a clean disposable image. This runs the payment tests and migration fixture, then checks balances and an unposted application on an isolated copy. Run `bash scripts/test-work-orders.sh` after a verified test build to cover the staff UI. Reconciliation verifies posted splits, source balances, invoice debt, SKU caps and liability journals.
+
+## Partial stock commitments, wholesale cartons and exceptions
+
+Pause writers before migration 043. Back up and restore a copy first. Confirm the report role can read credit_exceptions, credit_relief, credit_allocations, credit_picks and delivery_cartons. Only the API needs inserts on the new tables. The migration records earlier physical holds as full allocations at revision zero. It does not replay stock movements. Never run older writers against partial allocations.
+
+The version on the quote controls every action. Retain each idempotency key on retries. reserveCredit accepts optional lines of skuId and quantity. A first hold checks the full debtor exposure. Later calls add physical copies without increasing financial exposure. Omitting lines reserves all unallocated copies. Omitting delivery lines still means delivering all outstanding units, which fails if any are unallocated. Routed orders never accept stock allocations.
+
+requestCreditException records the maximum additional amount in paise, a reason and expiry. reviewCreditException requires another administrator. An approved exception is usable only when the first reservation is made. The locked debtor check takes the smaller actual excess and refuses to extend a debtor already above the ordinary limit. The original credit limit remains unchanged. Posting a held invoice converts exposure to debt. Repaying or releasing that order reduces its remaining coverage. No new order may borrow the grant.
+
+deliverCreditQuote accepts an optional cartons array for WHOLESALE. Each carton has a unique reference and positive SKU quantities. Quantities summed across cartons must equal the submitted lines exactly. The API writes all carton IDs, the delivery and the unconfirmed invoice in one transaction. The challan and administrator register read the saved manifest.
+
+Run `APP_ENV=test bash scripts/identity-test.sh cartons` in a clean local test image. Run the [recovery rehearsal](#grouped-packing-reservations-and-delivery) on separate data.
+
+## Grouped packing, reservations and delivery
+
+Pause writers and take a backup. Migration 042 links previously delivered quotes to their original invoices without inventing holds. Confirm read access to credit_holds, credit_deliveries, credit_reserved and credit_remaining, plus API inserts on the two tables. Keep earlier API versions offline after migration. They ignore pending commitments.
+
+requestPacking accepts the original recipeId and target or a plans array containing those fields. Revisions apply to the group as a whole. reserveCredit holds the order after acceptance. deliverCreditQuote automatically reserves an accepted order if necessary. Omit lines to invoice the remaining balance or supply skuId and quantity pairs for a partial shipment. Every delivery needs a distinct invoice reference and proof. The returned version belongs to the order. Use the invoice's own version for tradeConfirm. Read deliveries for all invoices, including the final invoice also exposed by invoiceId.
+
+Run `APP_ENV=test bash scripts/test-fulfilment-recovery.sh` on a clean Linux test workspace. It runs the fulfilment suite, copies the stopped test database into a separate directory, checks the remaining copy, credit and unposted invoice on port 55433 and reconciles the restored database. Run the work and supply suites on separate fresh clusters. Reconcile stock movements, releases, quoted rates, quantity ceilings and confirmed trade totals before continuing.
+
+## Packing requisitions, supplier amendments and credit quotes
+
+Pause writers during the migration. Rehearse with a copy of the actual schema and confirm scoped access to work_requests, work_decisions, request_bags, current_requests, purchase_amendments and the new identity sequence. Confirm the reporting role can read these records. Test the updated incoming_lines view with cancellations. Prior releases do not interpret cancelled orders correctly.
+
+Packing and quotation requests use the current request version for If-Match. New decisions are immutable. Submit a unique request reference and keep the idempotency key through retries. Packing approval does not guarantee stock. Sealing recomputes ready bags, required editions and component availability. One approved batch creates one set of physical identifiers with an independent sample task. Quote acceptance requires a unique purchase order per debtor. An accepted order can be delivered after the offer expires. Delivery creates an unconfirmed trade document. Confirming it separately checks stock and credit exposure.
+
+A supplier amendment uses the current purchase version, the existing supplier review queue and a unique supplier evidence reference upon approval. Full cancellation requires no receipts and no outstanding billing. A quantity amendment includes all lines and their revised totals. Existing payments, linked returns or unresolved bills can prevent an amendment. Historical requests retain initial quantities. The linked purchase shows its current commitment. See the [operating guide](../ops/purchasing-and-counts.md#change-an-approved-supplier-order).
+
+Run APP_ENV=test bash scripts/identity-test.sh work on a clean disposable cluster. Use the supply suite on a separate fresh cluster for the linked cancellation drill. After the standard build and verification run bash scripts/test-work-orders.sh to exercise staff workflows and downloads on separate data.
+
+## Requisitions and delivered credit sales
+
+Pause writers during migration. Migration 039 backfills one immutable line per legacy trade invoice. It stops on non-integral historical unit rates. Investigate the source documents in that case. Old single-title payloads remain valid. Multi-line requests carry lines with skuId, quantity, unitPaise and costPaise. The header SKU is null for multi-line invoices. Consumers must read lines. Invoice and cost are totals in paise. The existing credit check serializes confirmations for a debtor.
+
+Migration 040 adds numbered requests and append-only decisions. Grant scoped access to the new tables, views and identity sequence before hosted use. Submit with the shortage revision in If-Match and the plan version in the request. Review and conversion use the request version. Write requests require idempotency keys. The worker and conversion share one calculation. Conversion locks the affected item and stock, checks the live proposal and posts one linked document in the same transaction. Approved transfers still require source dispatch. See the [operating procedure](../ops/purchasing-and-counts.md#requisition-review-and-conversion).
+
+Run APP_ENV=test bash scripts/identity-test.sh supply in an untouched isolated test workspace for the purchase, transfer, credit and legacy upgrade cases. The standard browser run uses a separate database and also tests the independent reviewer.
 
 ## Search and replenishment
 

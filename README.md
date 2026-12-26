@@ -2,7 +2,7 @@
 
 ERP solution for NBBH
 
-> **V9 continuation · contract 9.12.0 · production HOLD**  
+> **V9 continuation · contract 9.33.0 · production HOLD**
 > [Progress and evidence](NBBH-Progress-V9.md) · [Booklists and packing](docs/ops/booklists-and-packing.md) · [Purchasing and counts](docs/ops/purchasing-and-counts.md) · [Lightsail staging](docs/V9_DEPLOYMENT_GUIDE.md) · [Release gates](docs/V9_PRODUCTION_READINESS.md) · [Android and staging tests](docs/ops/staging-and-android-tests.md). The original V8 notes below remain applicable to local use. Existing ECS deployment steps refer to the optional profile.
 
 # NAVIN BHARATI BOOK HOUSE ERP V8

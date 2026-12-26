@@ -1,3 +1,6 @@
+import {recordCount,clearHandovers} from "./custody.js";
+import {recordCosts} from "./costing.js";
+import {commission} from "./accounting.js";
 import {availableBag,queuePacking} from "./samples.js";
 import { reserve } from "./pickup.js";
 import { priceCounter, priceSet } from "../../packages/discount.js";
@@ -45,6 +48,8 @@ export async function sales(
       check(!(await one("select 1 from pending_pickup_refunds where paying_shift=$1",id)),"REFUND_UNDER_REVIEW");
       check(!(await one("select 1 from return_drawers where refund_shift=$1 and approved is null and expires>now()",id)),"REFUND_UNDER_REVIEW");
       check(!(await one("select 1 from offline_grants where shift=$1 and state<>'CLOSED'",id)),"OFFLINE_RECONCILIATION_REQUIRED");
+      await clearHandovers(db,id);
+      await recordCount(db,id,a.uid,1,b.pieces,"First count",b.countPaise);
       await all(
         "update shifts set counted=$2,closed=now() where id=$1",
         id,
@@ -208,7 +213,7 @@ export async function sales(
       b.reference = b.reference.toUpperCase();
       check(
         !(await one(
-          "select 1 from procurement where sku=$1 and destination=$2 and approver is not null and received<quantity",
+          "select 1 from procurement where sku=$1 and destination=$2 and approver is not null and cancelled_at is null and received<quantity",
           b.skuId,
           l,
         )),
@@ -589,6 +594,7 @@ export async function sales(
         unitCost: number;
       }[] = [];
       const delta = new Map<string, number>();
+      const historical:any[]=[];
       let cost = 0;
       for (const g of [...groups].sort((x, y) =>
         String(x.bagId).localeCompare(String(y.bagId)),
@@ -624,6 +630,7 @@ export async function sales(
           );
           const included = i.disposition !== "EXCLUDE";
           if (included) cost += Number(p.cost) * i.quantity;
+          if(included&&!separate)historical.push({sku:i.skuId,units:i.quantity,cost:p.cost,edition:i.edition});
           if (separate && included) {
             i.pickupLine = holds.length + 1;
             holds.push({
@@ -698,6 +705,8 @@ export async function sales(
         );
       if (card)
         await post(l, invoiceId, "Bank", separate ? "Advances" : "Sales", card);
+      if (!separate) await recordCosts(db,invoiceId,invoiceId,historical,"COUNTER");
+      if (!separate) await commission(db,l,invoiceId,invoiceId,groups);
       if (!separate) await post(l, invoiceId, "COGS", "Inventory", cost);
       return {
         invoiceId,

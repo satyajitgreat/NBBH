@@ -36,6 +36,7 @@ jobs:
           APP_ENV=test bash scripts/identity-test.sh
           ./ops verify --env test
           bash scripts/test-sale.sh
+          bash scripts/test-work-orders.sh
           ./ops restore-drill --env recovery --release ci-${{ github.sha }}
           git diff --exit-code -- packages/contracts packages/api-client
           npm exec -- tsc --noEmit

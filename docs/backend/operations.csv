@@ -1,146 +1,258 @@
 group,operationId,method,path,roles,revision,status
-A07,setPrices,get,admin/set-prices,ADMIN,9.12.0,contract
-A07,proposePrice,post,admin/set-prices,ADMIN,9.12.0,contract
-A07,decidePrice,post,admin/set-prices/{id}/decision,ADMIN,9.12.0,contract
-A04,stockDesk,get,inventory/desk,WAREHOUSE MANAGER ADMIN,9.12.0,contract
-A04,dispatch,post,transfers,WAREHOUSE,9.12.0,contract
-A04,acknowledge,post,transfers/{id}/receive,WAREHOUSE,9.12.0,contract
-A04,countStart,post,counts,WAREHOUSE MANAGER,9.12.0,contract
-A04,countSubmit,post,counts/{id}/submit,WAREHOUSE MANAGER,9.12.0,contract
-A04,countReview,post,counts/{id}/review,MANAGER ADMIN,9.12.0,contract
-A04,disposeClaim,post,inventory/inspections/{id}/disposal,ADMIN,9.12.0,contract
-A06,sampleDesk,get,sample-openings,WAREHOUSE MANAGER ADMIN,9.12.0,contract
-A06,requestOpening,post,sample-openings,WAREHOUSE,9.12.0,contract
-A06,checkOpening,post,sample-openings/{id}/inspect,MANAGER ADMIN,9.12.0,contract
-A06,cancelOpening,post,sample-openings/{id}/cancel,WAREHOUSE ADMIN,9.12.0,contract
-A04,rejectClaim,post,inventory/inspections/{id}/rejection,ADMIN,9.12.0,contract
-A04,receiveRejected,post,inventory/inspections/{id}/returned,WAREHOUSE,9.12.0,contract
-A04,changeRate,post,procurement/{id}/rate,ADMIN,9.12.0,contract
-A06,sealCounts,get,seal-counts,WAREHOUSE MANAGER ADMIN,9.12.0,contract
-A06,beginSeals,post,seal-counts,WAREHOUSE MANAGER,9.12.0,contract
-A06,countSeals,post,seal-counts/{id}/reading,WAREHOUSE MANAGER ADMIN,9.12.0,contract
-A06,abandonSeals,post,seal-counts/{id}/abandon,ADMIN,9.12.0,contract
-A04,supplierChanges,get,admin/supplier-changes,ADMIN,9.12.0,contract
-A04,negotiateCredit,post,inventory/inspections/{id}/negotiation,ADMIN,9.12.0,contract
-A04,reverseInvoice,post,procurement/{id}/reversals,ADMIN,9.12.0,contract
-A04,reviewChange,post,admin/supplier-changes/{id}/review,ADMIN,9.12.0,contract
-A11,supplierDesk,get,admin/supplier-ledger,ADMIN,9.12.0,contract
-A11,supplierEntry,post,admin/supplier-ledger,ADMIN,9.12.0,contract
-A11,supplierDecision,post,admin/supplier-ledger/{id}/decision,ADMIN,9.12.0,contract
-A04,stockHistory,get,admin/inventory/{id}/history,ADMIN,9.12.0,contract
-A04,inspectionCases,get,inventory/inspections,ADMIN WAREHOUSE,9.12.0,contract
-A04,isolateStock,post,inventory/inspections,WAREHOUSE,9.12.0,contract
-A04,decideInspection,post,inventory/inspections/{id}/decision,ADMIN,9.12.0,contract
-A04,dispatchReturn,post,inventory/inspections/{id}/dispatch,WAREHOUSE,9.12.0,contract
-A04,verifyCredit,post,inventory/inspections/{id}/credit,ADMIN,9.12.0,contract
-A04,purchasePdf,get,procurement/{id}/document.pdf,ADMIN WAREHOUSE,9.12.0,contract
-A04,purchaseExcel,get,procurement/{id}/document.xlsx,ADMIN WAREHOUSE,9.12.0,contract
-A04,proposeCorrection,post,procurement/{id}/corrections,ADMIN,9.12.0,contract
-A04,reviewCorrection,post,procurement/{id}/corrections/review,ADMIN,9.12.0,contract
-A04,resolveCount,post,counts/{id}/resolve,ADMIN,9.12.0,contract
-A04,purchase,post,procurement,ADMIN,9.12.0,contract
-A04,signPurchase,post,procurement/{id}/approve,ADMIN,9.12.0,contract
-A04,acceptGoods,post,procurement/{id}/receive,WAREHOUSE,9.12.0,contract
-A04,splitInvoice,post,procurement/{id}/invoices,ADMIN,9.12.0,contract
-A04,matchInvoice,post,procurement/{id}/match,ADMIN,9.12.0,contract
-A13,serviceEvents,get,admin/events,ADMIN,9.12.0,contract
-A13,eventSwitch,post,admin/events/{id}/status,ADMIN,9.12.0,contract
-A09,tradeList,get,trade,ADMIN,9.12.0,contract
-A09,tradeDraft,post,trade,ADMIN,9.12.0,contract
-A09,tradeConfirm,post,trade/{id}/confirm,ADMIN,9.12.0,contract
-A10,collection,post,trade/{id}/collections,ADMIN,9.12.0,contract
-A10,verifyCollection,post,collections/{id}/verify,ADMIN,9.12.0,contract
-A01,activate,post,staff/activate,PUBLIC,9.12.0,contract
-A01,inviteStaff,post,admin/staff/invite,ADMIN,9.12.0,contract
-A01,staffAccess,get,admin/staff,ADMIN,9.12.0,contract
-A01,manageStaff,post,admin/staff/{id},ADMIN,9.12.0,contract
-A08,allocateOffline,post,offline/grants,CASHIER,9.12.0,contract
-A08,offlineStatus,get,offline/current,CASHIER,9.12.0,contract
-A08,deviceCheck,post,offline/check,PUBLIC,9.12.0,contract
-A01,stepUp,post,sessions/verify,ADMIN,9.12.0,contract
-A08,requestRecovery,post,admin/offline/{id}/recovery,ADMIN,9.12.0,contract
-A08,decideRecovery,post,admin/recovery/{id}/decision,ADMIN,9.12.0,contract
-A08,offlineReview,get,admin/offline,ADMIN,9.12.0,contract
-A08,syncOffline,post,offline/grants/{id}/sales,CASHIER,9.12.0,contract
-A08,returnOffline,post,offline/grants/{id}/return,CASHIER,9.12.0,contract
-A01,login,post,sessions,PUBLIC,9.12.0,contract
-A01,logout,post,logout,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,contract
-A01,me,get,me,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,contract
-A01,openShift,post,shifts,CASHIER,9.12.0,contract
-A12,closeShift,post,shifts/{id}/close,CASHIER,9.12.0,contract
-A02,aliases,get,admin/catalogue/aliases,ADMIN,9.12.0,contract
-A02,addAlias,post,admin/catalogue/aliases,ADMIN,9.12.0,contract
-A02,retireAlias,post,admin/catalogue/aliases/{id}/retire,ADMIN,9.12.0,contract
-A02,products,get,products,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,contract
-A04,availability,get,inventory/availability,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,contract
-A04,receive,post,receipts-of-goods,WAREHOUSE,9.12.0,contract
-A05,supplyPlan,get,shortages/{id}/plan,ADMIN MANAGER,9.12.0,contract
-A05,revisePlan,post,shortages/{id}/plan,ADMIN,9.12.0,contract
-A05,restock,get,shortages,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,contract
-A06,bagTransfers,get,sealed-transfers,WAREHOUSE,9.12.0,contract
-A06,sendBag,post,sealed-transfers,WAREHOUSE,9.12.0,contract
-A06,receiveBag,post,sealed-transfers/{id}/receive,WAREHOUSE,9.12.0,contract
-A06,packingDesk,get,packing,WAREHOUSE,9.12.0,contract
-A06,packingHistory,get,packing/{id}/history,WAREHOUSE,9.12.0,contract
-A06,bulkPack,post,packing,WAREHOUSE,9.12.0,contract
-A06,breakBag,post,packing/{id}/open,WAREHOUSE,9.12.0,contract
-A06,curriculum,get,admin/curriculum,ADMIN,9.12.0,contract
-A06,proposeRecipe,post,admin/curriculum,ADMIN,9.12.0,contract
-A06,decideRecipe,post,admin/curriculum/{id}/decision,ADMIN,9.12.0,contract
-A06,seal,post,bags,WAREHOUSE,9.12.0,contract
-A06,bag,get,bags/{id},ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,contract
-A07,heldCarts,get,sales/held,CASHIER,9.12.0,contract
-A07,holdCart,post,sales/held,CASHIER,9.12.0,contract
-A07,cancelCart,post,sales/held/{id}/cancel,CASHIER,9.12.0,contract
-A07,quote,post,sales/quotes,CASHIER,9.12.0,contract
-A07,counterDiscounts,get,admin/counter-discounts,ADMIN,9.12.0,contract
-A07,proposeCounterDiscount,post,admin/counter-discounts,ADMIN,9.12.0,contract
-A07,decideCounterDiscount,post,admin/counter-discounts/{id}/decision,ADMIN,9.12.0,contract
-A07,checkout,post,sales/checkout,CASHIER,9.12.0,contract
-A07,pickupWatch,get,admin/pickup-watch,ADMIN,9.12.0,contract
-A07,reviewPickup,post,admin/pickup-watch/{id},ADMIN,9.12.0,contract
-A07,myPickups,get,sales/pickups,CASHIER,9.12.0,contract
-A07,requestCancellation,post,sales/pickups/{id}/refund-request,CASHIER,9.12.0,contract
-A07,decideCancellation,post,admin/pickup-refunds/{id}/decision,ADMIN,9.12.0,contract
-A07,cancelPickup,post,sales/pickups/{id}/cancel,CASHIER,9.12.0,contract
-A07,replacePickup,post,sales/pickups/{id}/replace,CASHIER,9.12.0,contract
-A07,inspectPickup,post,sales/pickups/check,PACKER WAREHOUSE,9.12.0,contract
-A07,issuePickup,post,sales/pickups/{id}/issue,PACKER WAREHOUSE,9.12.0,contract
-A08,command,get,commands/{id},ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,contract
-A07,invoice,get,invoices/{id},ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,contract
-A07,pdf,get,receipts/{id}/pdf,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,contract
-A07,recovery,get,sales/intents/{id}/recovery,CASHIER,9.12.0,contract
-A08,updates,get,events,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,contract
-A12,report,get,reports/shift-control,ADMIN,9.12.0,contract
-A12,excel,get,reports/shift-control.xlsx,ADMIN,9.12.0,contract
-A13,audit,get,audit,ADMIN,9.12.0,contract
-A20,economics,get,admin/school-results,ADMIN,9.12.0,contract
-A16,events,get,public/events,PUBLIC,9.12.0,contract
-A16,catalogue,get,public/events/{id}/catalogue,PUBLIC,9.12.0,contract
-A16,guestSession,post,guest/sessions,PUBLIC,9.12.0,contract
-A16,draft,post,guest/orders,GUEST,9.12.0,contract
-A16,estimate,post,guest/orders/{id}/quotes,GUEST,9.12.0,contract
-A16,submit,post,guest/orders/{id}/submit,GUEST,9.12.0,contract
-A16,withdraw,post,guest/orders/{id}/withdraw,GUEST,9.12.0,contract
-A16,recover,post,guest/recover,PUBLIC,9.12.0,contract
-A16,guestUpdates,get,guest/updates,GUEST,9.12.0,contract
-A16,track,get,guest/orders/{id},GUEST,9.12.0,contract
-A17,queue,get,events/{id}/orders,REVIEWER CASHIER PACKER,9.12.0,contract
-A17,claim,post,orders/{id}/claim,REVIEWER,9.12.0,contract
-A17,approve,post,orders/{id}/approve,REVIEWER,9.12.0,contract
-A17,revise,post,orders/{id}/revise,REVIEWER,9.12.0,contract
-A16,amend,post,guest/orders/{id}/amend,GUEST,9.12.0,contract
-A17,reject,post,orders/{id}/reject,REVIEWER,9.12.0,contract
-A18,tender,post,guest/orders/{id}/tender,GUEST,9.12.0,contract
-A18,cash,post,orders/{id}/cash,CASHIER,9.12.0,contract
-A18,pack,post,orders/{id}/pack,PACKER,9.12.0,contract
-A18,proof,post,guest/orders/{id}/proof,GUEST,9.12.0,contract
-A18,handover,post,fulfilments/{id}/handover,PACKER,9.12.0,contract
-A03,stage,post,imports,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,contract
-A03,imports,get,imports,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,contract
-A03,reviseImport,post,imports/{id}/revisions,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,contract
-A03,importHistory,get,imports/{id}/history,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,contract
-A03,publish,post,imports/{id}/post,ADMIN,9.12.0,contract
-A11,refund,post,returns,CASHIER,9.12.0,contract
-A13,requests,get,approvals,ADMIN,9.12.0,contract
-A13,authorize,post,approvals/{id}/confirm,ADMIN,9.12.0,contract
+A07,setPrices,get,admin/set-prices,ADMIN,9.33.0,contract
+A07,proposePrice,post,admin/set-prices,ADMIN,9.33.0,contract
+A07,decidePrice,post,admin/set-prices/{id}/decision,ADMIN,9.33.0,contract
+A04,stockDesk,get,inventory/desk,WAREHOUSE MANAGER ADMIN,9.33.0,contract
+A04,dispatch,post,transfers,WAREHOUSE,9.33.0,contract
+A04,acknowledge,post,transfers/{id}/receive,WAREHOUSE,9.33.0,contract
+A04,countStart,post,counts,WAREHOUSE MANAGER,9.33.0,contract
+A04,countSubmit,post,counts/{id}/submit,WAREHOUSE MANAGER,9.33.0,contract
+A04,countReview,post,counts/{id}/review,MANAGER ADMIN,9.33.0,contract
+A04,disposeClaim,post,inventory/inspections/{id}/disposal,ADMIN,9.33.0,contract
+A06,sampleDesk,get,sample-openings,WAREHOUSE MANAGER ADMIN,9.33.0,contract
+A06,requestOpening,post,sample-openings,WAREHOUSE,9.33.0,contract
+A06,checkOpening,post,sample-openings/{id}/inspect,MANAGER ADMIN,9.33.0,contract
+A06,cancelOpening,post,sample-openings/{id}/cancel,WAREHOUSE ADMIN,9.33.0,contract
+A04,rejectClaim,post,inventory/inspections/{id}/rejection,ADMIN,9.33.0,contract
+A04,receiveRejected,post,inventory/inspections/{id}/returned,WAREHOUSE,9.33.0,contract
+A04,amendPurchase,post,procurement/{id}/amend,ADMIN,9.33.0,contract
+A05,packingRequests,get,packing-requests,ADMIN WAREHOUSE,9.33.0,contract
+A05,requestPacking,post,packing-requests,WAREHOUSE,9.33.0,contract
+A05,packingDecision,post,packing-requests/{id}/review,ADMIN,9.33.0,contract
+A05,fulfilPacking,post,packing-requests/{id}/seal,WAREHOUSE,9.33.0,contract
+A05,cancelPacking,post,packing-requests/{id}/cancel,ADMIN WAREHOUSE,9.33.0,contract
+A09,creditQuoteExcel,get,credit-quotes/{id}/quotation.xlsx,ADMIN,9.33.0,contract
+A05,packingSlipExcel,get,packing-requests/{id}/slip.xlsx,ADMIN WAREHOUSE,9.33.0,contract
+A09,creditQuotes,get,credit-quotes,ADMIN,9.33.0,contract
+A09,quoteCredit,post,credit-quotes,ADMIN,9.33.0,contract
+A09,quoteDecision,post,credit-quotes/{id}/review,ADMIN,9.33.0,contract
+A09,acceptCreditQuote,post,credit-quotes/{id}/accept,ADMIN,9.33.0,contract
+A09,cancelCreditQuote,post,credit-quotes/{id}/cancel,ADMIN,9.33.0,contract
+A09,creditPickExcel,get,credit-quotes/{id}/pick.xlsx,ADMIN,9.33.0,contract
+A09,challanExcel,get,credit-deliveries/{id}/challan.xlsx,ADMIN,9.33.0,contract
+A09,requestCreditException,post,credit-quotes/{id}/exceptions,ADMIN,9.33.0,contract
+A09,reviewCreditException,post,credit-quotes/{id}/exceptions/review,ADMIN,9.33.0,contract
+A09,reserveCredit,post,credit-quotes/{id}/reserve,ADMIN,9.33.0,contract
+A09,releaseCredit,post,credit-quotes/{id}/release,ADMIN,9.33.0,contract
+A09,deliverCreditQuote,post,credit-quotes/{id}/delivery,ADMIN,9.33.0,contract
+A04,changeRate,post,procurement/{id}/rate,ADMIN,9.33.0,contract
+A06,sealCounts,get,seal-counts,WAREHOUSE MANAGER ADMIN,9.33.0,contract
+A06,beginSeals,post,seal-counts,WAREHOUSE MANAGER,9.33.0,contract
+A06,countSeals,post,seal-counts/{id}/reading,WAREHOUSE MANAGER ADMIN,9.33.0,contract
+A06,abandonSeals,post,seal-counts/{id}/abandon,ADMIN,9.33.0,contract
+A04,supplierChanges,get,admin/supplier-changes,ADMIN,9.33.0,contract
+A04,negotiateCredit,post,inventory/inspections/{id}/negotiation,ADMIN,9.33.0,contract
+A04,reverseInvoice,post,procurement/{id}/reversals,ADMIN,9.33.0,contract
+A04,reviewChange,post,admin/supplier-changes/{id}/review,ADMIN,9.33.0,contract
+A11,supplierDesk,get,admin/supplier-ledger,ADMIN,9.33.0,contract
+A11,supplierEntry,post,admin/supplier-ledger,ADMIN,9.33.0,contract
+A11,supplierDecision,post,admin/supplier-ledger/{id}/decision,ADMIN,9.33.0,contract
+A04,stockHistory,get,admin/inventory/{id}/history,ADMIN,9.33.0,contract
+A04,inspectionCases,get,inventory/inspections,ADMIN WAREHOUSE,9.33.0,contract
+A04,isolateStock,post,inventory/inspections,WAREHOUSE,9.33.0,contract
+A04,decideInspection,post,inventory/inspections/{id}/decision,ADMIN,9.33.0,contract
+A04,dispatchReturn,post,inventory/inspections/{id}/dispatch,WAREHOUSE,9.33.0,contract
+A04,verifyCredit,post,inventory/inspections/{id}/credit,ADMIN,9.33.0,contract
+A04,purchasePdf,get,procurement/{id}/document.pdf,ADMIN WAREHOUSE,9.33.0,contract
+A04,purchaseExcel,get,procurement/{id}/document.xlsx,ADMIN WAREHOUSE,9.33.0,contract
+A04,proposeCorrection,post,procurement/{id}/corrections,ADMIN,9.33.0,contract
+A04,reviewCorrection,post,procurement/{id}/corrections/review,ADMIN,9.33.0,contract
+A04,resolveCount,post,counts/{id}/resolve,ADMIN,9.33.0,contract
+A04,purchase,post,procurement,ADMIN,9.33.0,contract
+A04,signPurchase,post,procurement/{id}/approve,ADMIN,9.33.0,contract
+A04,acceptGoods,post,procurement/{id}/receive,WAREHOUSE,9.33.0,contract
+A04,splitInvoice,post,procurement/{id}/invoices,ADMIN,9.33.0,contract
+A04,matchInvoice,post,procurement/{id}/match,ADMIN,9.33.0,contract
+A13,serviceEvents,get,admin/events,ADMIN,9.33.0,contract
+A13,eventSwitch,post,admin/events/{id}/status,ADMIN,9.33.0,contract
+A09,returnPolicies,get,return-policies,ADMIN,9.33.0,contract
+A09,proposeReturnPolicy,post,return-policies,ADMIN,9.33.0,contract
+A09,reviewReturnPolicy,post,return-policies/{id}/review,ADMIN,9.33.0,contract
+A11,correctExpense,post,accounting/corrections,ADMIN,9.33.0,contract
+A12,financialBooks,get,reports/financial-books,ADMIN,9.33.0,contract
+A12,schoolRegister,get,reports/school-register,ADMIN,9.33.0,contract
+A12,schoolExcel,get,reports/school-register.xlsx,ADMIN,9.33.0,contract
+A12,financialExcel,get,reports/financial-books.xlsx,ADMIN,9.33.0,contract
+A11,accountingDesk,get,accounting,ADMIN,9.33.0,contract
+A11,changeCommission,post,accounting/commission-vouchers/{id}/changes,ADMIN,9.33.0,contract
+A11,decideCommissionChange,post,accounting/commission-changes/{id}/review,ADMIN,9.33.0,contract
+A20,saleCosts,get,reports/sale-costs,ADMIN,9.33.0,contract
+A20,requestSaleCost,post,reports/sale-costs/requests,ADMIN,9.33.0,contract
+A20,reviewSaleCost,post,reports/sale-costs/requests/{id}/review,ADMIN,9.33.0,contract
+A20,tradeSchools,get,reports/trade-schools,ADMIN,9.33.0,contract
+A20,proposeTradeLink,post,reports/trade-schools/links,ADMIN,9.33.0,contract
+A20,reviewTradeLink,post,reports/trade-schools/links/{id}/review,ADMIN,9.33.0,contract
+A20,schoolDirectory,get,reports/school-directory,ADMIN,9.33.0,contract
+A20,linkSchool,post,reports/events/{id}/school,ADMIN,9.33.0,contract
+A20,decideSchoolLink,post,reports/school-links/{id}/review,ADMIN,9.33.0,contract
+A20,schoolProfit,get,reports/school-profit,ADMIN,9.33.0,contract
+A20,profitExcel,get,reports/school-profit.xlsx,ADMIN,9.33.0,contract
+A11,requestCommissionPayment,post,accounting/commission-vouchers,ADMIN,9.33.0,contract
+A11,reviewCommissionPayment,post,accounting/commission-vouchers/{id}/review,ADMIN,9.33.0,contract
+A11,finishCommissionPayment,post,accounting/commission-vouchers/{id}/finish,ADMIN,9.33.0,contract
+A11,proposeCommission,post,accounting/agreements,ADMIN,9.33.0,contract
+A11,requestPeriodClose,post,accounting/periods,ADMIN,9.33.0,contract
+A11,reviewAccounting,post,accounting/{id}/review,ADMIN,9.33.0,contract
+A11,splitBankMatch,post,bank-statements/rows/{id}/allocate,ADMIN,9.33.0,contract
+A11,correctBankMap,post,bank-statements/journals/{id}/correct,ADMIN,9.33.0,contract
+A11,undoBankMatch,post,bank-statements/rows/{id}/undo,ADMIN,9.33.0,contract
+A11,reviewBankChange,post,bank-statements/changes/{id}/review,ADMIN,9.33.0,contract
+A11,matchSettlement,post,bank-statements/rows/{id}/settle,ADMIN,9.33.0,contract
+A20,allocateLegacyCost,post,costs/allocations,ADMIN,9.33.0,contract
+A20,reviewLegacyCost,post,costs/allocations/{id}/review,ADMIN,9.33.0,contract
+A20,attributionDesk,get,costs/attribution,ADMIN,9.33.0,contract
+A20,addCostBill,post,costs/bills,ADMIN,9.33.0,contract
+A20,reviewCostBill,post,costs/bills/{id}/review,ADMIN,9.33.0,contract
+A20,proposeCostPlan,post,costs/sources/{id}/plans,ADMIN,9.33.0,contract
+A20,reviewCostPlan,post,costs/plans/{id}/review,ADMIN,9.33.0,contract
+A20,costDesk,get,costs,ADMIN,9.33.0,contract
+A20,proposePublisherTerm,post,costs/terms,ADMIN,9.33.0,contract
+A20,reviewPublisherTerm,post,costs/terms/{id}/review,ADMIN,9.33.0,contract
+A11,mapBankEntries,post,bank-statements/mappings,ADMIN,9.33.0,contract
+A11,reviewBankMap,post,bank-statements/mappings/{id}/review,ADMIN,9.33.0,contract
+A11,bankDesk,get,bank-statements,ADMIN,9.33.0,contract
+A11,importBankStatement,post,bank-statements,ADMIN,9.33.0,contract
+A11,reviewBankRow,post,bank-statements/rows/{id}/review,ADMIN,9.33.0,contract
+A09,customerActions,get,customer-actions,ADMIN,9.33.0,contract
+A09,receiveCustomerReturn,post,trade/{id}/returns,ADMIN,9.33.0,contract
+A09,requestDisbursement,post,customer-settlements/{id}/refund,ADMIN,9.33.0,contract
+A09,requestSettlementReversal,post,customer-settlements/{id}/reverse,ADMIN,9.33.0,contract
+A09,reviewCustomerAction,post,customer-actions/{id}/review,ADMIN,9.33.0,contract
+A09,finishCustomerRefund,post,customer-actions/{id}/finish,ADMIN,9.33.0,contract
+A09,settlementDesk,get,customer-settlements,ADMIN,9.33.0,contract
+A09,settlementExcel,get,customer-settlements/{id}/document.xlsx,ADMIN,9.33.0,contract
+A09,customerReceipt,post,customer-settlements/receipts,ADMIN,9.33.0,contract
+A09,applyCustomerBalance,post,customer-settlements/{id}/apply,ADMIN,9.33.0,contract
+A09,customerCreditNote,post,trade/{id}/credit-notes,ADMIN,9.33.0,contract
+A09,reviewSettlement,post,customer-settlements/{id}/review,ADMIN,9.33.0,contract
+A10,routeChecks,get,route-checks,ADMIN,9.33.0,contract
+A10,checkRepresentative,post,route-checks/representative,ADMIN,9.33.0,contract
+A10,mapRoutePublisher,post,route-checks/publisher,ADMIN,9.33.0,contract
+A10,reviewRouteCheck,post,route-checks/{id}/review,ADMIN,9.33.0,contract
+A10,routeAgreements,get,route-agreements,ADMIN,9.33.0,contract
+A10,proposeRouteTerms,post,route-agreements/proposals,ADMIN,9.33.0,contract
+A10,reviewRouteTerms,post,route-agreements/{id}/review,ADMIN,9.33.0,contract
+A10,disputeRoute,post,trade/{id}/disputes,ADMIN,9.33.0,contract
+A10,resolveRoute,post,trade/disputes/{id}/resolution,ADMIN,9.33.0,contract
+A10,collectionDesk,get,collections/history,ADMIN,9.33.0,contract
+A10,declineCollection,post,collections/{id}/decline,ADMIN,9.33.0,contract
+A10,reverseCollection,post,collections/{id}/reversals,ADMIN,9.33.0,contract
+A10,reviewCollectionReversal,post,collection-reversals/{id}/decision,ADMIN,9.33.0,contract
+A09,tradeList,get,trade,ADMIN,9.33.0,contract
+A09,tradeDraft,post,trade,ADMIN,9.33.0,contract
+A09,tradeConfirm,post,trade/{id}/confirm,ADMIN,9.33.0,contract
+A10,collection,post,trade/{id}/collections,ADMIN,9.33.0,contract
+A10,verifyCollection,post,collections/{id}/verify,ADMIN,9.33.0,contract
+A01,activate,post,staff/activate,PUBLIC,9.33.0,contract
+A01,inviteStaff,post,admin/staff/invite,ADMIN,9.33.0,contract
+A01,staffAccess,get,admin/staff,ADMIN,9.33.0,contract
+A01,manageStaff,post,admin/staff/{id},ADMIN,9.33.0,contract
+A08,allocateOffline,post,offline/grants,CASHIER,9.33.0,contract
+A08,offlineStatus,get,offline/current,CASHIER,9.33.0,contract
+A08,deviceCheck,post,offline/check,PUBLIC,9.33.0,contract
+A01,stepUp,post,sessions/verify,ADMIN,9.33.0,contract
+A08,requestRecovery,post,admin/offline/{id}/recovery,ADMIN,9.33.0,contract
+A08,decideRecovery,post,admin/recovery/{id}/decision,ADMIN,9.33.0,contract
+A08,offlineReview,get,admin/offline,ADMIN,9.33.0,contract
+A08,syncOffline,post,offline/grants/{id}/sales,CASHIER,9.33.0,contract
+A08,returnOffline,post,offline/grants/{id}/return,CASHIER,9.33.0,contract
+A01,login,post,sessions,PUBLIC,9.33.0,contract
+A01,logout,post,logout,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,contract
+A01,me,get,me,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,contract
+A01,openShift,post,shifts,CASHIER,9.33.0,contract
+A12,requestPayout,post,cash-payouts,CASHIER,9.33.0,contract
+A12,reviewPayout,post,cash-payouts/{id}/review,ADMIN,9.33.0,contract
+A12,finishPayout,post,cash-payouts/{id}/result,CASHIER ADMIN,9.33.0,contract
+A12,investigateShift,post,shifts/{id}/investigation,ADMIN,9.33.0,contract
+A12,signShift,post,shifts/{id}/sign,ADMIN,9.33.0,contract
+A12,correctDeposit,post,safe-deposits/{id}/corrections,ADMIN,9.33.0,contract
+A12,decideDepositCorrection,post,deposit-corrections/{id}/review,ADMIN,9.33.0,contract
+A12,depositCash,post,safe-deposits,ADMIN,9.33.0,contract
+A12,reviewDeposit,post,safe-deposits/{id}/review,ADMIN,9.33.0,contract
+A12,cashDesk,get,cash-custody,CASHIER ADMIN,9.33.0,contract
+A12,offerCash,post,cash-custody/offers,CASHIER,9.33.0,contract
+A12,signCash,post,cash-custody/{id}/sign,CASHIER ADMIN,9.33.0,contract
+A12,recountCash,post,cash-custody/{id}/counts,CASHIER,9.33.0,contract
+A12,closeShift,post,shifts/{id}/close,CASHIER,9.33.0,contract
+A02,aliases,get,admin/catalogue/aliases,ADMIN,9.33.0,contract
+A02,addAlias,post,admin/catalogue/aliases,ADMIN,9.33.0,contract
+A02,retireAlias,post,admin/catalogue/aliases/{id}/retire,ADMIN,9.33.0,contract
+A02,products,get,products,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,contract
+A04,availability,get,inventory/availability,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,contract
+A04,receive,post,receipts-of-goods,WAREHOUSE,9.33.0,contract
+A05,requisitionPdf,get,requisitions/{id}/slip.pdf,ADMIN,9.33.0,contract
+A05,requisitionExcel,get,requisitions/{id}/slip.xlsx,ADMIN,9.33.0,contract
+A05,requisitions,get,requisitions,ADMIN WAREHOUSE,9.33.0,contract
+A05,submitRequisition,post,shortages/{id}/submit,ADMIN,9.33.0,contract
+A05,reviewRequisition,post,requisitions/{id}/review,ADMIN,9.33.0,contract
+A05,convertRequisition,post,requisitions/{id}/convert,ADMIN WAREHOUSE,9.33.0,contract
+A05,supplyPlan,get,shortages/{id}/plan,ADMIN MANAGER,9.33.0,contract
+A05,revisePlan,post,shortages/{id}/plan,ADMIN,9.33.0,contract
+A05,restock,get,shortages,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,contract
+A06,bagTransfers,get,sealed-transfers,WAREHOUSE,9.33.0,contract
+A06,sendBag,post,sealed-transfers,WAREHOUSE,9.33.0,contract
+A06,receiveBag,post,sealed-transfers/{id}/receive,WAREHOUSE,9.33.0,contract
+A06,packingDesk,get,packing,WAREHOUSE,9.33.0,contract
+A06,packingHistory,get,packing/{id}/history,WAREHOUSE,9.33.0,contract
+A06,bulkPack,post,packing,WAREHOUSE,9.33.0,contract
+A06,breakBag,post,packing/{id}/open,WAREHOUSE,9.33.0,contract
+A06,curriculum,get,admin/curriculum,ADMIN,9.33.0,contract
+A06,proposeRecipe,post,admin/curriculum,ADMIN,9.33.0,contract
+A06,decideRecipe,post,admin/curriculum/{id}/decision,ADMIN,9.33.0,contract
+A06,seal,post,bags,WAREHOUSE,9.33.0,contract
+A06,bag,get,bags/{id},ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,contract
+A07,heldCarts,get,sales/held,CASHIER,9.33.0,contract
+A07,holdCart,post,sales/held,CASHIER,9.33.0,contract
+A07,cancelCart,post,sales/held/{id}/cancel,CASHIER,9.33.0,contract
+A07,quote,post,sales/quotes,CASHIER,9.33.0,contract
+A07,counterDiscounts,get,admin/counter-discounts,ADMIN,9.33.0,contract
+A07,proposeCounterDiscount,post,admin/counter-discounts,ADMIN,9.33.0,contract
+A07,decideCounterDiscount,post,admin/counter-discounts/{id}/decision,ADMIN,9.33.0,contract
+A07,checkout,post,sales/checkout,CASHIER,9.33.0,contract
+A07,pickupWatch,get,admin/pickup-watch,ADMIN,9.33.0,contract
+A07,reviewPickup,post,admin/pickup-watch/{id},ADMIN,9.33.0,contract
+A07,myPickups,get,sales/pickups,CASHIER,9.33.0,contract
+A07,requestCancellation,post,sales/pickups/{id}/refund-request,CASHIER,9.33.0,contract
+A07,decideCancellation,post,admin/pickup-refunds/{id}/decision,ADMIN,9.33.0,contract
+A07,cancelPickup,post,sales/pickups/{id}/cancel,CASHIER,9.33.0,contract
+A07,replacePickup,post,sales/pickups/{id}/replace,CASHIER,9.33.0,contract
+A07,inspectPickup,post,sales/pickups/check,PACKER WAREHOUSE,9.33.0,contract
+A07,issuePickup,post,sales/pickups/{id}/issue,PACKER WAREHOUSE,9.33.0,contract
+A08,command,get,commands/{id},ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,contract
+A07,invoice,get,invoices/{id},ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,contract
+A07,pdf,get,receipts/{id}/pdf,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,contract
+A07,recovery,get,sales/intents/{id}/recovery,CASHIER,9.33.0,contract
+A08,updates,get,events,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,contract
+A12,report,get,reports/shift-control,ADMIN,9.33.0,contract
+A12,excel,get,reports/shift-control.xlsx,ADMIN,9.33.0,contract
+A13,audit,get,audit,ADMIN,9.33.0,contract
+A20,economics,get,admin/school-results,ADMIN,9.33.0,contract
+A16,events,get,public/events,PUBLIC,9.33.0,contract
+A16,catalogue,get,public/events/{id}/catalogue,PUBLIC,9.33.0,contract
+A16,guestSession,post,guest/sessions,PUBLIC,9.33.0,contract
+A16,draft,post,guest/orders,GUEST,9.33.0,contract
+A16,estimate,post,guest/orders/{id}/quotes,GUEST,9.33.0,contract
+A16,submit,post,guest/orders/{id}/submit,GUEST,9.33.0,contract
+A16,withdraw,post,guest/orders/{id}/withdraw,GUEST,9.33.0,contract
+A16,recover,post,guest/recover,PUBLIC,9.33.0,contract
+A16,guestUpdates,get,guest/updates,GUEST,9.33.0,contract
+A16,track,get,guest/orders/{id},GUEST,9.33.0,contract
+A17,queue,get,events/{id}/orders,REVIEWER CASHIER PACKER,9.33.0,contract
+A17,claim,post,orders/{id}/claim,REVIEWER,9.33.0,contract
+A17,approve,post,orders/{id}/approve,REVIEWER,9.33.0,contract
+A17,revise,post,orders/{id}/revise,REVIEWER,9.33.0,contract
+A16,amend,post,guest/orders/{id}/amend,GUEST,9.33.0,contract
+A17,reject,post,orders/{id}/reject,REVIEWER,9.33.0,contract
+A18,tender,post,guest/orders/{id}/tender,GUEST,9.33.0,contract
+A18,cash,post,orders/{id}/cash,CASHIER,9.33.0,contract
+A18,pack,post,orders/{id}/pack,PACKER,9.33.0,contract
+A18,proof,post,guest/orders/{id}/proof,GUEST,9.33.0,contract
+A18,handover,post,fulfilments/{id}/handover,PACKER,9.33.0,contract
+A03,stage,post,imports,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,contract
+A03,imports,get,imports,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,contract
+A03,reviseImport,post,imports/{id}/revisions,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,contract
+A03,importHistory,get,imports/{id}/history,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,contract
+A03,publish,post,imports/{id}/post,ADMIN,9.33.0,contract
+A11,refund,post,returns,CASHIER,9.33.0,contract
+A13,requests,get,approvals,ADMIN,9.33.0,contract
+A13,authorize,post,approvals/{id}/confirm,ADMIN,9.33.0,contract

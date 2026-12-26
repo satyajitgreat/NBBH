@@ -1,0 +1,358 @@
+import { test, after } from "node:test";
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { call } from "../packages/api-client/index.ts";
+assert.equal(process.env.APP_ENV, "test");
+const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await db.connect();
+after(() => db.end());
+const read = async (sql, ...args) => (await db.query(sql, args)).rows[0];
+const users = JSON.parse(readFileSync(".local/test/users.json"));
+const base = "http://127.0.0.1:4100";
+async function session(userId) {
+  const { token } = await call("login", {
+    base,
+    body: { userId, password: users[userId] },
+  });
+  return (op, body = {}, row = {}, key = randomUUID(), query) =>
+    call(op, {
+      base,
+      token,
+      query,
+      body,
+      id: row.id,
+      version: row.version,
+      key,
+    });
+}
+const [admin, controller, manager, buyer, warehouse] = await Promise.all(
+  ["admin", "controller", "manager", "buyer", "warehouse"].map(session),
+);
+import Excel from "exceljs";
+const [first, second, school] = await Promise.all(
+  ["cashier", "second", "school"].map(session),
+);
+async function till(user, locationId, openingCashPaise) {
+  const me = await user("me");
+  return user("openShift", {
+    locationId,
+    deviceId: me.deviceId,
+    openingCashPaise,
+  });
+}
+const pieces = (quantity) =>
+  quantity ? [{ quantity, valuePaise: 10000 }] : [];
+
+const reason = "Voucher checked against signed evidence",
+  proof = "SLIP1";
+const current = async (id) =>
+  (await admin("cashDesk")).counts.find((x) => x.id === id);
+const action = (user, row, action) =>
+  user("investigateShift", { reason, action, proof }, row);
+const sign = (user, row, variancePaise = 0) =>
+  user("signShift", { verified: true, proof, reason, variancePaise }, row);
+const close = (row, n) =>
+  first("closeShift", { countPaise: n * 10000, pieces: pieces(n) }, row);
+const request = (shiftId, reference, amountPaise) =>
+  first("requestPayout", {
+    shiftId,
+    reference,
+    reason,
+    payee: "Delivery service",
+    amountPaise,
+  });
+const approve = (row, approve = true) =>
+  admin("reviewPayout", { approve, reason }, row);
+test("expense requires authorization, cash reservation and physical payment proof", async () => {
+  const shift = await till(first, "shop", 100000);
+  const req = await request(shift.id, "EXPENSE1", 30000);
+  await assert.rejects(approve({ ...req, version: 2 }), { status: 412 });
+  await assert.rejects(first("reviewPayout", { approve: true, reason }, req), {
+    status: 403,
+  });
+  await assert.rejects(
+    first("finishPayout", { paid: true, reason, proof }, req),
+    { code: "PAYOUT_NOT_AUTHORIZED" },
+  );
+  await assert.rejects(request(shift.id, "EXCESS", 80000), {
+    code: "INSUFFICIENT_CASH",
+  });
+  await assert.rejects(
+    first("offerCash", {
+      shiftId: shift.id,
+      amountPaise: 80000,
+      recipient: null,
+      reference: "DROP",
+      reason,
+    }),
+    { code: "INSUFFICIENT_CASH" },
+  );
+  await assert.rejects(close(shift, 10), { code: "PAYOUT_PENDING" });
+  assert.equal((await second("cashDesk")).payouts.length, 0);
+  const approved = await approve(req);
+  await assert.rejects(close(shift, 10), { code: "PAYOUT_PENDING" });
+  await assert.rejects(
+    second("finishPayout", { paid: true, reason, proof }, approved),
+    { status: 403 },
+  );
+  await assert.rejects(
+    first("finishPayout", { paid: true, reason }, approved),
+    { status: 422 },
+  );
+  assert.equal(
+    await read("select * from journal where source=$1", "PAYOUT-" + req.id),
+    undefined,
+  );
+  const key = randomUUID();
+  const pay = () =>
+    first("finishPayout", { paid: true, reason, proof }, approved, key);
+  await pay();
+  await pay();
+  assert.deepEqual(
+    await read(
+      "select amount,debit,credit from journal where source=$1",
+      "PAYOUT-" + req.id,
+    ),
+    { amount: "30000", debit: "Expense", credit: "Cash" },
+  );
+  await approve(await request(shift.id, "DECLINED", 20000), false);
+  const cancel = await approve(await request(shift.id, "CANCEL", 70000));
+  await first("finishPayout", { paid: false, reason }, cancel);
+  await close(shift, 6);
+  const blind = (await first("cashDesk")).counts[0];
+  assert.equal(blind.expected, undefined);
+  let row = await current(shift.id);
+  assert.equal(row.expected, 70000);
+  assert.equal(row.status, "OPEN");
+  await assert.rejects(sign(admin, row, 10000), {
+    code: "INVESTIGATION_REQUIRED",
+  });
+  await action(admin, row, "TAKE");
+  row = await current(shift.id);
+  await assert.rejects(action(admin, row, "FINDING"), {
+    code: "RECOUNT_REQUIRED",
+  });
+  await action(admin, row, "NOTE");
+  await first("recountCash", { reason, pieces: pieces(7) }, blind);
+  await assert.rejects(action(admin, row, "FINDING"), { status: 412 });
+  await action(admin, await current(shift.id), "FINDING");
+  row = await current(shift.id);
+  await assert.rejects(sign(admin, row), { status: 403 });
+  await action(controller, row, "RETURN");
+  await action(admin, await current(shift.id), "FINDING");
+  row = await current(shift.id);
+  await assert.rejects(sign(controller, row, 10000), {
+    code: "VARIANCE_MISMATCH",
+  });
+  await sign(controller, row);
+  row = await current(shift.id);
+  assert.equal(row.status, "SIGNED");
+  assert.equal(row.history.length, 6);
+  await assert.rejects(
+    first("recountCash", { reason, pieces: [] }, { ...blind, version: 2 }),
+    { code: "SHIFT_SIGNED" },
+  );
+  assert.equal((await first("cashDesk")).counts.length, 0);
+  const wb = new Excel.Workbook();
+  await wb.xlsx.load(Buffer.from(await (await admin("excel")).arrayBuffer()));
+  assert.equal(wb.getWorksheet("Shift reviews").rowCount, 7);
+  assert.equal(wb.getWorksheet("Cash payouts").rowCount, 4);
+});
+test("concurrent sign-offs cannot both succeed", async () => {
+  const shift = await till(first, "shop", 0);
+  await close(shift, 0);
+  const row = await current(shift.id);
+  const results = await Promise.allSettled([
+    sign(admin, row),
+    sign(controller, row),
+  ]);
+  assert.equal(results.filter((x) => x.status === "fulfilled").length, 1);
+  assert.equal((await current(shift.id)).history.length, 1);
+});
+const statement = (reference, rows) =>
+  admin("importBankStatement", { reference, account: "Shop", rows });
+const entry = (reference, amountPaise, rail = "UPI", direction = "IN") => ({
+  reference,
+  amountPaise,
+  rail,
+  direction,
+  date: "2026-01-02",
+});
+const bank = async (ref) =>
+  (await admin("bankDesk")).items.find((x) => x.reference === ref);
+const open = async (ref) =>
+  (await admin("bankDesk")).unmatched.find((x) => x.reference === ref);
+const route = async (ref, account = "Shop", rail = "UPI") => {
+  const journal = await open(ref);
+  const draft = await admin("mapBankEntries", {
+    reason,
+    account,
+    rail,
+    journalIds: [journal.journalId],
+  });
+  await controller("reviewBankMap", { reason, approve: true }, draft);
+  return (await open(ref)).journalId;
+};
+
+test("deposit matching gates sign-off and bank undo reopens the signed shift before deposit correction", async () => {
+  const s = await till(first, "shop", 10000);
+  const drop = await first("offerCash", {
+    shiftId: s.id,
+    reference: "SAFE",
+    recipient: null,
+    amountPaise: 10000,
+    reason,
+  });
+  await admin("signCash", { accept: true, reason }, drop);
+  await close(s, 0);
+  const draft = (reference) =>
+    admin("depositCash", {
+      reference,
+      amountPaise: 10000,
+      moveIds: [drop.id],
+      reason,
+    });
+  const posted = await controller(
+    "reviewDeposit",
+    { approve: true, reason },
+    await draft("SLIP"),
+  );
+  await assert.rejects(sign(controller, await current(s.id)), {
+    code: "DROP_RECONCILIATION_REQUIRED",
+  });
+  const journalId = await route("DEPOSIT-SLIP", "Shop", "BANK");
+  await statement("SLIPBATCH", [entry("DEPOSIT-SLIP", 10000, "BANK")]);
+  await controller(
+    "reviewBankRow",
+    { approve: true, reason, journalId },
+    await bank("DEPOSIT-SLIP"),
+  );
+  await sign(controller, await current(s.id));
+  const correct = (reference) =>
+    admin("correctDeposit", { reference, reason }, posted);
+  await assert.rejects(correct("NO"), { code: "UNDO_BANK_MATCH_FIRST" });
+  const undo = await admin(
+    "undoBankMatch",
+    { reference: "BANKFIX", reason },
+    await bank("DEPOSIT-SLIP"),
+  );
+  await controller("reviewBankChange", { approve: true, reason }, undo);
+  const row = await current(s.id);
+  assert.equal(row.status, "READY");
+  assert.deepEqual(
+    row.history.map((x) => x.action),
+    ["SIGN", "REOPEN"],
+  );
+  assert.deepEqual(row.unmatched, ["SAFE"]);
+  const request = await correct("FIX1");
+  assert.equal(await open("DEPOSIT-SLIP"), undefined);
+  await assert.rejects(
+    admin("decideDepositCorrection", { approve: true, reason }, request),
+    { status: 403 },
+  );
+  await controller(
+    "decideDepositCorrection",
+    { approve: false, reason },
+    request,
+  );
+  assert.equal((await open("DEPOSIT-SLIP")).journalId, journalId);
+  const approved = await correct("FIX2");
+  await controller(
+    "decideDepositCorrection",
+    { approve: true, reason },
+    approved,
+  );
+  await assert.rejects(correct("REPEAT"), { status: 412 });
+  assert.equal(await open("DEPOSIT-SLIP"), undefined);
+  assert.deepEqual(
+    await read(
+      "select debit,credit,amount from journal where source=$1",
+      "DEPOSIT-UNDO-" + approved.id,
+    ),
+    { debit: "Cash", credit: "Bank", amount: "10000" },
+  );
+  await controller(
+    "reviewDeposit",
+    { approve: true, reason },
+    await draft("REPLACED"),
+  );
+  const replacement = await route("DEPOSIT-REPLACED", "Shop", "BANK");
+  await statement("NEWBATCH", [entry("DEPOSIT-REPLACED", 10000, "BANK")]);
+  await controller(
+    "reviewBankRow",
+    { approve: true, reason, journalId: replacement },
+    await bank("DEPOSIT-REPLACED"),
+  );
+  await sign(controller, await current(s.id));
+  assert.equal((await current(s.id)).status, "SIGNED");
+});
+test("school report, scoped workbook and admin workbook render after shift close", async () => {
+  const query = { start: "2025-01-01", end: "2025-01-31", location: "A" };
+  const summary = await admin("schoolRegister", {}, {}, randomUUID(), query);
+  assert.deepEqual(summary.days, []);
+  const wb = new Excel.Workbook();
+  await wb.xlsx.load(
+    Buffer.from(
+      await (
+        await admin("schoolExcel", {}, {}, randomUUID(), query)
+      ).arrayBuffer(),
+    ),
+  );
+  assert.equal(wb.getWorksheet("Daily activity").rowCount, 1);
+  assert.equal(wb.getWorksheet("Scope").getCell("A2").value, "A");
+  assert.equal(wb.getWorksheet("Shift reviews"), undefined);
+});
+test("competing payouts cannot spend the same funds and duplicate proof rolls back the expense", async () => {
+  const s = await till(first, "shop", 10000);
+  const results = await Promise.allSettled(
+    ["COURIER-A", "COURIER-B"].map((ref) => request(s.id, ref, 10000)),
+  );
+  assert.equal(results.filter((x) => x.status === "fulfilled").length, 1);
+  assert.equal(
+    results.find((x) => x.status === "rejected").reason.code,
+    "INSUFFICIENT_CASH",
+  );
+  const pending = results.find((x) => x.status === "fulfilled").value;
+  const approved = await approve(pending);
+  await assert.rejects(
+    first("finishPayout", { paid: true, proof, reason }, approved),
+    { status: 409 },
+  );
+  assert.equal(
+    await read("select from journal where source=$1", "PAYOUT-" + pending.id),
+    undefined,
+  );
+  await assert.rejects(
+    admin("finishPayout", { paid: false, reason }, approved),
+    { status: 403 },
+  );
+  await controller("finishPayout", { paid: false, reason }, approved);
+  await close(s, 1);
+  await sign(admin, await current(s.id));
+});
+test("a fresh recount invalidates submitted findings even if the original count balanced", async () => {
+  const s = await till(first, "shop", 10000);
+  await close(s, 1);
+  const recount = (version, n) =>
+    first("recountCash", { pieces: pieces(n), reason }, { id: s.id, version });
+  await recount(1, 2);
+  let row = await current(s.id);
+  assert.equal(row.status, "OPEN");
+  assert.equal(row.latest - row.expected, 10000);
+  await action(admin, row, "TAKE");
+  await assert.rejects(action(controller, await current(s.id), "TAKE"), {
+    code: "ALREADY_ASSIGNED",
+  });
+  await action(admin, await current(s.id), "FINDING");
+  row = await current(s.id);
+  await recount(2, 1);
+  await assert.rejects(sign(controller, row, -10000), { status: 412 });
+  await assert.rejects(sign(controller, await current(s.id)), {
+    code: "INVESTIGATION_REQUIRED",
+  });
+  await action(admin, await current(s.id), "FINDING");
+  await sign(controller, await current(s.id));
+  assert.equal((await current(s.id)).attempts.length, 3);
+});

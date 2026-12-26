@@ -1,3 +1,5 @@
+import {Count} from "./Custody";
+import {type Piece,countTotal} from "../../packages/cash";
 import React,{useEffect,useState} from "react";
 import {call} from "../../packages/api-client";
 import {useTask,stamp} from "../../packages/ui/shared";
@@ -32,12 +34,14 @@ export function Enrollment(){
 }
 
 function Recovery({grant:g,run,busy,refresh}:any){
+ const [pieces,setPieces]=useState<Piece[]>([]);
  const r=g.recovery;
  const lines=g.lines??[g];
  if(r) return <section className="stack">
    <h3>Independent review required</h3>
    <p>{r.proposer} submitted {r.evidence.entries.length} unsynced receipts. A different administrator must verify the original records. If unavailable, leave this case pending.</p>
    <p>Drawer ₹{(r.evidence.cashPaise/100).toFixed(2)} · {r.evidence.deviceSecured?"Device secured":"Lease expired, phone missing"}</p>
+   <p>{r.evidence.pieces?.map((x:Piece)=>"₹"+x.valuePaise/100+" × "+x.quantity).join(", ")??"Legacy total only. Decline and recount before approval."}</p>
    <p>{r.evidence.reason}</p>
    {lines.map((x:any,i:number)=><span key={i}>{x.bagId??"Loose"} · {x.skuId} · counted {r.evidence.counts[i]}</span>)}
    {r.evidence.entries.map((e:any)=><details key={e.sequence}><summary>Receipt {e.sequence} · ₹{(e.totalPaise/100).toFixed(2)}</summary>
@@ -51,12 +55,10 @@ function Recovery({grant:g,run,busy,refresh}:any){
    event.preventDefault();
    const data=new FormData(event.currentTarget);
    run(async()=>{
-     const cash=String(data.get("cash"));
-     if(!/^\d+(\.\d{1,2})?$/.test(cash))throw Error("Enter the complete drawer count in rupees.");
      const entries=JSON.parse(String(data.get("entries")));
      if(!Array.isArray(entries))throw Error("Enter a list of receipt records.");
      const body={sequence:g.nextSequence,entries,counts:lines.map((_:any,i:number)=>Number(data.get("line"+i))),
-       cashPaise:Math.round(Number(cash)*100),deviceSecured:data.has("secured"),verified:data.has("verified"),reason:data.get("reason")};
+       pieces,cashPaise:countTotal(pieces),deviceSecured:data.has("secured"),verified:data.has("verified"),reason:data.get("reason")};
      await call("requestRecovery",{id:g.id,body});await refresh();
    });
  }}>
@@ -66,7 +68,7 @@ function Recovery({grant:g,run,busy,refresh}:any){
      <textarea required name="entries" autoComplete="off" /></label>
    {lines.map((x:any,i:number)=><label key={i}>{x.bagId??"Loose"} · {x.skuId} remaining after all sales
      <input required type="number" min="0" max={x.remaining} name={"line"+i}/></label>)}
-   <label>Total cash counted including float (₹)<input name="cash" required inputMode="decimal"/></label>
+   <Count pieces={pieces} set={setPieces}/>
    <label>Evidence reference and reason<input name="reason" required minLength={3} maxLength={300}/></label>
    <label><input type="checkbox" name="secured"/>Phone physically secured and offline billing stopped</label>
    <label><input type="checkbox" name="verified" required/>All receipts, cash, seals and loose copies accounted for</label>

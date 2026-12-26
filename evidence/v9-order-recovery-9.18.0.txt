@@ -1,0 +1,127 @@
+waiting for server to start.... done
+server started
+{"env":"test","migrated":true}
+{"env":"test","migrated":true}
+{"ready":true}✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (987.020898ms)
+✔ packing request explodes only uncovered demand and preserves independent inspection (1480.536797ms)
+✔ amendment adjusts remaining supply, never erases receipts and requires independent evidence (532.408099ms)
+✔ approved supplier cancellation removes inbound, prevents receipt and keeps original agreement (221.877299ms)
+✔ quotation, independent review, customer PO and proof create one unposted invoice then credit approval (599.368999ms)
+✔ expired and rejected quotes cannot become customer orders (158.2403ms)
+✔ two prepared quotes cannot reuse a customer order and acceptance blocks cancellation (107.2344ms)
+✔ an intervening receipt blocks a multi-line amendment without losing either line (140.707099ms)
+✔ changed ready count blocks approved packing and cancellation preserves stock (234.9822ms)
+✔ school quote preserves its selling rate and cannot convert twice (335.175699ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6948.347985
+{"amendment_drift":"0","credit_limit_drift":"0","request_drift":"0","requisition_drift":"0","carton_drift":"0","trade_line_drift":"0","customer_action_drift":"0","return_drift":"0","customer_document_drift":"0","negative_receivables":"0","customer_note_drift":"0","unapplied_bank":"0","unapplied_credit":"0","customer_funds_ledger":"0","customer_credit_ledger":"0","trade_debt":"48750","agent_custody":"0","debt_ledger":"48750","custody_ledger":"0","inventory_ledger":"40954000","inventory_value":"40954000","seal_check_drift":"0","seal_drift":"0","overdue_bags":"0","transit_drift":"0","purchase_drift":"0","split_drift":"0","unresolved_seals":"0","variance_drift":"0","disposal_drift":"0","pending_openings":"0","opening_drift":"0","inspection_drift":"0","adjustment_drift":"0","rate_drift":"0","pending_inspections":"0","supplier_drift":"0","purchase_payable":"0","purchase_ledger":"0","supplier_advances":"0","supplier_ledger":"0","overallocated_advances":"0","supplier_credits_due":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"60","invoices":"0","price_drift":"0","refund_drift":"0","receipts":"0","cash":"0","card_receipts":"0","card_journal":"0","tender_drift":"0","billed":"0","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"0","advances":"0","owed":"0","pickup_drift":"0","cancellation_drift":"0","pending_pickups":"0","refunds_in_review":"0","pickup_refunds":"0","prepaid_waiting":"0","allocation_drift":"0","quarantined_grants":"0","offline_drift":"0","pending":"0","cash_differences":"0","ok":true}
+waiting for server to shut down.... done
+server stopped
+waiting for server to start.... done
+server started
+{"env":"test","migrated":true}
+{"env":"test","migrated":true}
+{"ready":true}✔ credit stock failure on second line rolls back first line, duplicate titles and invalid costs rejected (176.005001ms)
+✔ wholesale credit posts once, preserves rates, settles partially and exports both lines (427.083803ms)
+✔ routed delivery does not touch stock and concurrent credit checks share school exposure (64.408301ms)
+✔ direct school credit competes for the last loose copy across opposite line orders (86.9571ms)
+✔ review, reject, supersede stale requests and convert only once with partial receipt visibility (2308.243874ms)
+✔ warehouse conversion requires source staff and protects the five-copy floor (463.109274ms)
+✔ new independent inbound blocks conversion even if the worker has not refreshed the draft (833.000355ms)
+✔ cancellation closes a pending order without creating a document or erasing decisions (603.613867ms)
+✔ a changed supplier commitment updates its linked request and cancellation reopens only unmet demand (1582.245813ms)
+✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (759.888458ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9380.196132
+{"amendment_drift":"0","credit_limit_drift":"0","request_drift":"0","requisition_drift":"0","carton_drift":"0","trade_line_drift":"0","customer_action_drift":"0","return_drift":"0","customer_document_drift":"0","negative_receivables":"0","customer_note_drift":"0","unapplied_bank":"0","unapplied_credit":"0","customer_funds_ledger":"0","customer_credit_ledger":"0","trade_debt":"30056000","agent_custody":"0","debt_ledger":"30056000","custody_ledger":"0","inventory_ledger":"40919000","inventory_value":"40919000","seal_check_drift":"0","seal_drift":"0","overdue_bags":"0","transit_drift":"0","purchase_drift":"0","split_drift":"0","unresolved_seals":"0","variance_drift":"0","disposal_drift":"0","pending_openings":"0","opening_drift":"0","inspection_drift":"0","adjustment_drift":"0","rate_drift":"0","pending_inspections":"0","supplier_drift":"0","purchase_payable":"0","purchase_ledger":"0","supplier_advances":"0","supplier_ledger":"0","overallocated_advances":"0","supplier_credits_due":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"43","invoices":"0","price_drift":"0","refund_drift":"0","receipts":"0","cash":"0","card_receipts":"0","card_journal":"0","tender_drift":"0","billed":"0","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"0","advances":"0","owed":"0","pickup_drift":"0","cancellation_drift":"0","pending_pickups":"0","refunds_in_review":"0","pickup_refunds":"0","prepaid_waiting":"0","allocation_drift":"0","quarantined_grants":"0","offline_drift":"0","pending":"0","cash_differences":"0","ok":true}
+waiting for server to shut down.... done
+server stopped
+waiting for server to start.... done
+server started
+{"env":"test","migrated":true}
+{"env":"test","migrated":true}
+{"ready":true}✔ partial stock consumes full credit and cannot borrow another order's allocation (664.565404ms)
+✔ exception limits, maker separation, expiry, rejection and retry (2152.679512ms)
+✔ mixed cartons match delivered SKU totals, use unique labels and retain separately posted credit (1248.059807ms)
+✔ one title may span multiple cartons and a duplicate carton rolls back the invoice and holds (233.127702ms)
+✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (712.835404ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7080.723542
+{"amendment_drift":"0","credit_limit_drift":"0","request_drift":"0","requisition_drift":"0","carton_drift":"0","trade_line_drift":"0","customer_action_drift":"0","return_drift":"0","customer_document_drift":"0","negative_receivables":"0","customer_note_drift":"0","unapplied_bank":"0","unapplied_credit":"0","customer_funds_ledger":"0","customer_credit_ledger":"0","trade_debt":"40000","agent_custody":"0","debt_ledger":"40000","custody_ledger":"0","inventory_ledger":"40891000","inventory_value":"40891000","seal_check_drift":"0","seal_drift":"0","overdue_bags":"0","transit_drift":"0","purchase_drift":"0","split_drift":"0","unresolved_seals":"0","variance_drift":"0","disposal_drift":"0","pending_openings":"0","opening_drift":"0","inspection_drift":"0","adjustment_drift":"0","rate_drift":"0","pending_inspections":"0","supplier_drift":"0","purchase_payable":"0","purchase_ledger":"0","supplier_advances":"0","supplier_ledger":"0","overallocated_advances":"0","supplier_credits_due":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"44","invoices":"0","price_drift":"0","refund_drift":"0","receipts":"0","cash":"0","card_receipts":"0","card_journal":"0","tender_drift":"0","billed":"0","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"0","advances":"0","owed":"0","pickup_drift":"0","cancellation_drift":"0","pending_pickups":"0","refunds_in_review":"0","pickup_refunds":"0","prepaid_waiting":"0","allocation_drift":"0","quarantined_grants":"0","offline_drift":"0","pending":"0","cash_differences":"0","ok":true}
+waiting for server to shut down.... done
+server stopped
+waiting for server to start.... done
+server started
+{"env":"test","migrated":true}
+{"env":"test","migrated":true}
+{"ready":true}✔ approved plans reduce the shared budget once per title across a group (263.630802ms)
+✔ grouped recipes share one component budget and every label keeps its recipe (570.647006ms)
+✔ failed second title rolls back all holds and credit (110.280201ms)
+✔ credit and stock remain protected through partial posting and unused balance release (661.844607ms)
+✔ concurrent shipments cannot allocate one physical order twice and the final delivery consumes only its own hold (191.720901ms)
+✔ routed reservations serialize against each other and standalone credit with no stock movement (197.349202ms)
+✔ leave one unposted shipment and one backordered copy for recovery (81.785401ms)
+✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (752.602407ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4621.830143
+{"amendment_drift":"0","credit_limit_drift":"0","request_drift":"0","requisition_drift":"0","carton_drift":"0","trade_line_drift":"0","customer_action_drift":"0","return_drift":"0","customer_document_drift":"0","negative_receivables":"0","customer_note_drift":"0","unapplied_bank":"0","unapplied_credit":"0","customer_funds_ledger":"0","customer_credit_ledger":"0","trade_debt":"40030000","agent_custody":"0","debt_ledger":"40030000","custody_ledger":"0","inventory_ledger":"40891000","inventory_value":"40891000","seal_check_drift":"0","seal_drift":"0","overdue_bags":"0","transit_drift":"0","purchase_drift":"0","split_drift":"0","unresolved_seals":"0","variance_drift":"0","disposal_drift":"0","pending_openings":"0","opening_drift":"0","inspection_drift":"0","adjustment_drift":"0","rate_drift":"0","pending_inspections":"0","supplier_drift":"0","purchase_payable":"0","purchase_ledger":"0","supplier_advances":"0","supplier_ledger":"0","overallocated_advances":"0","supplier_credits_due":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"65","invoices":"0","price_drift":"0","refund_drift":"0","receipts":"0","cash":"0","card_receipts":"0","card_journal":"0","tender_drift":"0","billed":"0","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"0","advances":"0","owed":"0","pickup_drift":"0","cancellation_drift":"0","pending_pickups":"0","refunds_in_review":"0","pickup_refunds":"0","prepaid_waiting":"0","allocation_drift":"0","quarantined_grants":"0","offline_drift":"0","pending":"0","cash_differences":"0","ok":true}
+waiting for server to shut down.... done
+server stopped
+waiting for server to start.... done
+server started
+PASS restored partial order, unposted invoice, outstanding credit hold and remaining quantity
+{"amendment_drift":"0","credit_limit_drift":"0","request_drift":"0","requisition_drift":"0","carton_drift":"0","trade_line_drift":"0","customer_action_drift":"0","return_drift":"0","customer_document_drift":"0","negative_receivables":"0","customer_note_drift":"0","unapplied_bank":"0","unapplied_credit":"0","customer_funds_ledger":"0","customer_credit_ledger":"0","trade_debt":"40030000","agent_custody":"0","debt_ledger":"40030000","custody_ledger":"0","inventory_ledger":"40891000","inventory_value":"40891000","seal_check_drift":"0","seal_drift":"0","overdue_bags":"0","transit_drift":"0","purchase_drift":"0","split_drift":"0","unresolved_seals":"0","variance_drift":"0","disposal_drift":"0","pending_openings":"0","opening_drift":"0","inspection_drift":"0","adjustment_drift":"0","rate_drift":"0","pending_inspections":"0","supplier_drift":"0","purchase_payable":"0","purchase_ledger":"0","supplier_advances":"0","supplier_ledger":"0","overallocated_advances":"0","supplier_credits_due":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"65","invoices":"0","price_drift":"0","refund_drift":"0","receipts":"0","cash":"0","card_receipts":"0","card_journal":"0","tender_drift":"0","billed":"0","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"0","advances":"0","owed":"0","pickup_drift":"0","cancellation_drift":"0","pending_pickups":"0","refunds_in_review":"0","pickup_refunds":"0","prepaid_waiting":"0","allocation_drift":"0","quarantined_grants":"0","offline_drift":"0","pending":"0","cash_differences":"0","ok":true}
+waiting for server to shut down.... done
+server stopped
+waiting for server to start.... done
+server started
+{"env":"test","migrated":true}
+{"env":"test","migrated":true}
+{"ready":true}✔ prompt example: five and three lakh invoices, two lakh payment, fifty thousand credit and one lakh invoice (584.271373ms)
+✔ duplicate references across payment paths, cross-party invoices and duplicate splits fail (117.138295ms)
+✔ unapplied funds remain separate, one racing application wins and the loser can be rejected (156.112593ms)
+✔ stale split rolls back the entire approval and excess credit is reusable without new cash (380.361483ms)
+✔ credit review detects intervening payment, rejects duplicate titles and preserves bank evidence (200.288991ms)
+✔ a pure advance can be reviewed without an invoice and cannot cross debtors (62.658297ms)
+✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (571.347774ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3361.896248
+{"amendment_drift":"0","credit_limit_drift":"0","request_drift":"0","requisition_drift":"0","carton_drift":"0","trade_line_drift":"0","customer_action_drift":"0","return_drift":"0","customer_document_drift":"0","negative_receivables":"0","customer_note_drift":"0","unapplied_bank":"210000","unapplied_credit":"502000","customer_funds_ledger":"210000","customer_credit_ledger":"502000","trade_debt":"53709900","agent_custody":"0","debt_ledger":"53709900","custody_ledger":"0","inventory_ledger":"40905000","inventory_value":"40905000","seal_check_drift":"0","seal_drift":"0","overdue_bags":"0","transit_drift":"0","purchase_drift":"0","split_drift":"0","unresolved_seals":"0","variance_drift":"0","disposal_drift":"0","pending_openings":"0","opening_drift":"0","inspection_drift":"0","adjustment_drift":"0","rate_drift":"0","pending_inspections":"0","supplier_drift":"0","purchase_payable":"0","purchase_ledger":"0","supplier_advances":"0","supplier_ledger":"0","overallocated_advances":"0","supplier_credits_due":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"32","invoices":"0","price_drift":"0","refund_drift":"0","receipts":"0","cash":"0","card_receipts":"0","card_journal":"0","tender_drift":"0","billed":"0","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"0","advances":"0","owed":"0","pickup_drift":"0","cancellation_drift":"0","pending_pickups":"0","refunds_in_review":"0","pickup_refunds":"0","prepaid_waiting":"0","allocation_drift":"0","quarantined_grants":"0","offline_drift":"0","pending":"0","cash_differences":"0","ok":true}
+waiting for server to shut down.... done
+server stopped
+waiting for server to start.... done
+server started
+PASS restored unused bank payments, customer credit and an unposted allocation
+{"amendment_drift":"0","credit_limit_drift":"0","request_drift":"0","requisition_drift":"0","carton_drift":"0","trade_line_drift":"0","customer_action_drift":"0","return_drift":"0","customer_document_drift":"0","negative_receivables":"0","customer_note_drift":"0","unapplied_bank":"210000","unapplied_credit":"502000","customer_funds_ledger":"210000","customer_credit_ledger":"502000","trade_debt":"53709900","agent_custody":"0","debt_ledger":"53709900","custody_ledger":"0","inventory_ledger":"40905000","inventory_value":"40905000","seal_check_drift":"0","seal_drift":"0","overdue_bags":"0","transit_drift":"0","purchase_drift":"0","split_drift":"0","unresolved_seals":"0","variance_drift":"0","disposal_drift":"0","pending_openings":"0","opening_drift":"0","inspection_drift":"0","adjustment_drift":"0","rate_drift":"0","pending_inspections":"0","supplier_drift":"0","purchase_payable":"0","purchase_ledger":"0","supplier_advances":"0","supplier_ledger":"0","overallocated_advances":"0","supplier_credits_due":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"32","invoices":"0","price_drift":"0","refund_drift":"0","receipts":"0","cash":"0","card_receipts":"0","card_journal":"0","tender_drift":"0","billed":"0","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"0","advances":"0","owed":"0","pickup_drift":"0","cancellation_drift":"0","pending_pickups":"0","refunds_in_review":"0","pickup_refunds":"0","prepaid_waiting":"0","allocation_drift":"0","quarantined_grants":"0","offline_drift":"0","pending":"0","cash_differences":"0","ok":true}
+waiting for server to shut down.... done
+server stopped

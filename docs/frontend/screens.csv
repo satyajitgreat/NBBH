@@ -1,146 +1,258 @@
 group,operationId,method,path,roles,revision,screen,status,denial,recovery,test
-A07,setPrices,get,admin/set-prices,ADMIN,9.12.0,Stock control,implemented,admin only,refresh,pricing
-A07,proposePrice,post,admin/set-prices,ADMIN,9.12.0,Stock control,implemented,admin only,refresh,pricing
-A07,decidePrice,post,admin/set-prices/{id}/decision,ADMIN,9.12.0,Stock control,implemented,independent approval,refresh,pricing
-A04,stockDesk,get,inventory/desk,WAREHOUSE MANAGER ADMIN,9.12.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
-A04,dispatch,post,transfers,WAREHOUSE,9.12.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
-A04,acknowledge,post,transfers/{id}/receive,WAREHOUSE,9.12.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
-A04,countStart,post,counts,WAREHOUSE MANAGER,9.12.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
-A04,countSubmit,post,counts/{id}/submit,WAREHOUSE MANAGER,9.12.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
-A04,countReview,post,counts/{id}/review,MANAGER ADMIN,9.12.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
-A04,disposeClaim,post,inventory/inspections/{id}/disposal,ADMIN,9.12.0,Supplier disposal,implemented,independent admin,check certificate,settlement.mjs
-A06,sampleDesk,get,sample-openings,WAREHOUSE MANAGER ADMIN,9.12.0,Sample openings,implemented,location and independent reviewer,inspect and reseal,samples.mjs
-A06,requestOpening,post,sample-openings,WAREHOUSE,9.12.0,Sample openings,implemented,location and independent reviewer,inspect and reseal,samples.mjs
-A06,checkOpening,post,sample-openings/{id}/inspect,MANAGER ADMIN,9.12.0,Sample openings,implemented,location and independent reviewer,inspect and reseal,samples.mjs
-A06,cancelOpening,post,sample-openings/{id}/cancel,WAREHOUSE ADMIN,9.12.0,Sample openings,implemented,location and independent reviewer,inspect and reseal,samples.mjs
-A04,rejectClaim,post,inventory/inspections/{id}/rejection,ADMIN,9.12.0,Supplier claims and rates,implemented,role and location,check supplier evidence,settlement.mjs
-A04,receiveRejected,post,inventory/inspections/{id}/returned,WAREHOUSE,9.12.0,Supplier claims and rates,implemented,role and location,check supplier evidence,settlement.mjs
-A04,changeRate,post,procurement/{id}/rate,ADMIN,9.12.0,Supplier claims and rates,implemented,role and location,check supplier evidence,settlement.mjs
-A06,sealCounts,get,seal-counts,WAREHOUSE MANAGER ADMIN,9.12.0,Physical seal counts,implemented,location and independent review,count again after movement,settlement.mjs
-A06,beginSeals,post,seal-counts,WAREHOUSE MANAGER,9.12.0,Physical seal counts,implemented,location and independent review,count again after movement,settlement.mjs
-A06,countSeals,post,seal-counts/{id}/reading,WAREHOUSE MANAGER ADMIN,9.12.0,Physical seal counts,implemented,location and independent review,count again after movement,settlement.mjs
-A06,abandonSeals,post,seal-counts/{id}/abandon,ADMIN,9.12.0,Physical seal counts,implemented,location and independent review,count again after movement,settlement.mjs
-A04,supplierChanges,get,admin/supplier-changes,ADMIN,9.12.0,Supplier adjustments,implemented,independent admin,refresh before approval,procurement.mjs
-A04,negotiateCredit,post,inventory/inspections/{id}/negotiation,ADMIN,9.12.0,Damage and returns,implemented,admin,refresh case,procurement.mjs
-A04,reverseInvoice,post,procurement/{id}/reversals,ADMIN,9.12.0,Order documents and corrections,implemented,role and destination,refresh order,procurement.mjs
-A04,reviewChange,post,admin/supplier-changes/{id}/review,ADMIN,9.12.0,Supplier adjustments,implemented,independent admin,refresh source and review,procurement.mjs
-A11,supplierDesk,get,admin/supplier-ledger,ADMIN,9.12.0,Supplier balances,implemented,independent admin,refresh before approval,procurement.mjs
-A11,supplierEntry,post,admin/supplier-ledger,ADMIN,9.12.0,Supplier balances,implemented,independent admin,refresh before approval,procurement.mjs
-A11,supplierDecision,post,admin/supplier-ledger/{id}/decision,ADMIN,9.12.0,Supplier balances,implemented,independent admin,refresh before approval,procurement.mjs
-A04,stockHistory,get,admin/inventory/{id}/history,ADMIN,9.12.0,Stock history,implemented,admin,refresh stock,procurement.mjs
-A04,inspectionCases,get,inventory/inspections,ADMIN WAREHOUSE,9.12.0,Damage and returns,implemented,role and location,refresh case,procurement.mjs
-A04,isolateStock,post,inventory/inspections,WAREHOUSE,9.12.0,Damage and returns,implemented,role and location,refresh case,procurement.mjs
-A04,decideInspection,post,inventory/inspections/{id}/decision,ADMIN,9.12.0,Damage and returns,implemented,role and location,refresh case,procurement.mjs
-A04,dispatchReturn,post,inventory/inspections/{id}/dispatch,WAREHOUSE,9.12.0,Damage and returns,implemented,role and location,refresh case,procurement.mjs
-A04,verifyCredit,post,inventory/inspections/{id}/credit,ADMIN,9.12.0,Damage and returns,implemented,role and location,refresh case,procurement.mjs
-A04,purchasePdf,get,procurement/{id}/document.pdf,ADMIN WAREHOUSE,9.12.0,Order documents and corrections,implemented,role and destination,refresh order,procurement.mjs
-A04,purchaseExcel,get,procurement/{id}/document.xlsx,ADMIN WAREHOUSE,9.12.0,Order documents and corrections,implemented,role and destination,refresh order,procurement.mjs
-A04,proposeCorrection,post,procurement/{id}/corrections,ADMIN,9.12.0,Order documents and corrections,implemented,role and destination,refresh order,procurement.mjs
-A04,reviewCorrection,post,procurement/{id}/corrections/review,ADMIN,9.12.0,Order documents and corrections,implemented,role and destination,refresh order,procurement.mjs
-A04,resolveCount,post,counts/{id}/resolve,ADMIN,9.12.0,Variance decision,implemented,independent admin,recount after movement,warehouse.mjs
-A04,purchase,post,procurement,ADMIN,9.12.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
-A04,signPurchase,post,procurement/{id}/approve,ADMIN,9.12.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
-A04,acceptGoods,post,procurement/{id}/receive,WAREHOUSE,9.12.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
-A04,splitInvoice,post,procurement/{id}/invoices,ADMIN,9.12.0,Order documents and corrections,implemented,role and destination,refresh order,procurement.mjs
-A04,matchInvoice,post,procurement/{id}/match,ADMIN,9.12.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
-A13,serviceEvents,get,admin/events,ADMIN,9.12.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
-A13,eventSwitch,post,admin/events/{id}/status,ADMIN,9.12.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
-A09,tradeList,get,trade,ADMIN,9.12.0,Trade,browser-exercised,admin only,refresh authoritative state,V09
-A09,tradeDraft,post,trade,ADMIN,9.12.0,Trade,API-tested,admin only,refresh authoritative state,V09
-A09,tradeConfirm,post,trade/{id}/confirm,ADMIN,9.12.0,Trade,API-tested,admin only,refresh authoritative state,V09
-A10,collection,post,trade/{id}/collections,ADMIN,9.12.0,Trade,API-tested,admin only,refresh authoritative state,V09
-A10,verifyCollection,post,collections/{id}/verify,ADMIN,9.12.0,Trade,API-tested,admin only,refresh authoritative state,V09
-A01,activate,post,staff/activate,PUBLIC,9.12.0,Staff access,browser-exercised,role and device,fresh sign-in,identity-ui.mjs
-A01,inviteStaff,post,admin/staff/invite,ADMIN,9.12.0,Staff access,browser-exercised,admin only,fresh sign-in,identity-ui.mjs
-A01,staffAccess,get,admin/staff,ADMIN,9.12.0,Staff access,browser-exercised,admin only,fresh sign-in,identity-ui.mjs
-A01,manageStaff,post,admin/staff/{id},ADMIN,9.12.0,Staff access,browser-exercised,admin only,fresh sign-in,identity-ui.mjs
-A08,allocateOffline,post,offline/grants,CASHIER,9.12.0,Offline cash,mobile-unverified,paired device and shift,review and retry,identity-offline.mjs
-A08,offlineStatus,get,offline/current,CASHIER,9.12.0,Offline cash,mobile-unverified,paired device and shift,review and retry,identity-offline.mjs
-A08,deviceCheck,post,offline/check,PUBLIC,9.12.0,Offline cash,mobile-unverified,role and device,review and retry,identity-offline.mjs
-A01,stepUp,post,sessions/verify,ADMIN,9.12.0,Staff access,implemented,session and OTP,verify again,recovery-ui.mjs
-A08,requestRecovery,post,admin/offline/{id}/recovery,ADMIN,9.12.0,Device recovery,implemented,independent admins,review and retry,recovery-ui.mjs
-A08,decideRecovery,post,admin/recovery/{id}/decision,ADMIN,9.12.0,Device recovery,implemented,independent admins,review and retry,recovery-ui.mjs
-A08,offlineReview,get,admin/offline,ADMIN,9.12.0,Staff access,partial,admin only,refresh,identity-offline.mjs
-A08,syncOffline,post,offline/grants/{id}/sales,CASHIER,9.12.0,Offline cash,mobile-unverified,paired device and shift,retry with same key,identity-offline.mjs
-A08,returnOffline,post,offline/grants/{id}/return,CASHIER,9.12.0,Offline cash,mobile-unverified,paired device and shift,refresh,identity-offline.mjs
-A01,login,post,sessions,PUBLIC,9.12.0,Session,browser-exercised,refuse outside role,refresh authoritative state,J01
-A01,logout,post,logout,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,Session,browser-exercised,refuse outside role,refresh authoritative state,J01
-A01,me,get,me,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,Session,browser-exercised,refuse outside role,refresh authoritative state,J01
-A01,openShift,post,shifts,CASHIER,9.12.0,Till,browser-exercised,refuse outside role,refresh authoritative state,J01
-A12,closeShift,post,shifts/{id}/close,CASHIER,9.12.0,Till,connected-unverified,refuse outside role,refresh authoritative state,J01
-A02,aliases,get,admin/catalogue/aliases,ADMIN,9.12.0,Catalogue aliases,implemented,admin location,refresh list,erp.mjs
-A02,addAlias,post,admin/catalogue/aliases,ADMIN,9.12.0,Catalogue aliases,implemented,admin location,refresh list,erp.mjs
-A02,retireAlias,post,admin/catalogue/aliases/{id}/retire,ADMIN,9.12.0,Catalogue aliases,implemented,admin location,refresh list,erp.mjs
-A02,products,get,products,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,Checkout,browser-exercised,refuse outside role,refresh authoritative state,J01
-A04,availability,get,inventory/availability,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,pending,pending,refuse outside role,refresh authoritative state,pending
-A04,receive,post,receipts-of-goods,WAREHOUSE,9.12.0,Warehouse,connected-unverified,refuse outside role,refresh authoritative state,pending
-A05,supplyPlan,get,shortages/{id}/plan,ADMIN MANAGER,9.12.0,Restock,implemented,local manager or admin read / admin edit,refresh plan,planning.mjs
-A05,revisePlan,post,shortages/{id}/plan,ADMIN,9.12.0,Restock,implemented,local manager or admin read / admin edit,refresh plan,planning.mjs
-A05,restock,get,shortages,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,Restock,browser-exercised,local staff,refresh draft,planning-ui.mjs
-A06,bagTransfers,get,sealed-transfers,WAREHOUSE,9.12.0,Packing,implemented,warehouse location,refresh stock,curriculum.mjs
-A06,sendBag,post,sealed-transfers,WAREHOUSE,9.12.0,Packing,implemented,warehouse location,refresh stock,curriculum.mjs
-A06,receiveBag,post,sealed-transfers/{id}/receive,WAREHOUSE,9.12.0,Packing,implemented,warehouse location,refresh stock,curriculum.mjs
-A06,packingDesk,get,packing,WAREHOUSE,9.12.0,Packing,implemented,warehouse location,refresh stock,curriculum.mjs
-A06,packingHistory,get,packing/{id}/history,WAREHOUSE,9.12.0,Packing,implemented,warehouse location,refresh stock,curriculum.mjs
-A06,bulkPack,post,packing,WAREHOUSE,9.12.0,Packing,implemented,warehouse location,refresh stock,curriculum.mjs
-A06,breakBag,post,packing/{id}/open,WAREHOUSE,9.12.0,Packing,implemented,warehouse location,refresh stock,curriculum.mjs
-A06,curriculum,get,admin/curriculum,ADMIN,9.12.0,Curriculum,implemented,independent admin,refresh published versions,curriculum.mjs
-A06,proposeRecipe,post,admin/curriculum,ADMIN,9.12.0,Curriculum,implemented,independent admin,refresh published versions,curriculum.mjs
-A06,decideRecipe,post,admin/curriculum/{id}/decision,ADMIN,9.12.0,Curriculum,implemented,independent admin,refresh published versions,curriculum.mjs
-A06,seal,post,bags,WAREHOUSE,9.12.0,Warehouse,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
-A06,bag,get,bags/{id},ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,Checkout,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
-A07,heldCarts,get,sales/held,CASHIER,9.12.0,Held carts,implemented,own shift and device,reprice before tender,erp.mjs
-A07,holdCart,post,sales/held,CASHIER,9.12.0,Held carts,implemented,own shift and device,reprice before tender,erp.mjs
-A07,cancelCart,post,sales/held/{id}/cancel,CASHIER,9.12.0,Held carts,implemented,own shift and device,reprice before tender,erp.mjs
-A07,quote,post,sales/quotes,CASHIER,9.12.0,Checkout,browser-exercised,refuse outside role,refresh authoritative state,J01
-A07,counterDiscounts,get,admin/counter-discounts,ADMIN,9.12.0,Counter discounts,implemented,independent admin,refresh rule,counter.mjs
-A07,proposeCounterDiscount,post,admin/counter-discounts,ADMIN,9.12.0,Counter discounts,implemented,independent admin,refresh rule,counter.mjs
-A07,decideCounterDiscount,post,admin/counter-discounts/{id}/decision,ADMIN,9.12.0,Counter discounts,implemented,independent admin,refresh rule,counter.mjs
-A07,checkout,post,sales/checkout,CASHIER,9.12.0,Checkout,browser-exercised,refuse outside role,check original command,J01
-A07,pickupWatch,get,admin/pickup-watch,ADMIN,9.12.0,Pickup review,implemented,admin only,refresh,school.mjs
-A07,reviewPickup,post,admin/pickup-watch/{id},ADMIN,9.12.0,Pickup review,implemented,versioned,refresh,school.mjs
-A07,myPickups,get,sales/pickups,CASHIER,9.12.0,Paid pickups,implemented,owner only,refresh,pickup
-A07,requestCancellation,post,sales/pickups/{id}/refund-request,CASHIER,9.12.0,Pickup refunds,implemented,role and device,review and retry,pickup.mjs
-A07,decideCancellation,post,admin/pickup-refunds/{id}/decision,ADMIN,9.12.0,Pickup refunds,implemented,role and device,review and retry,pickup.mjs
-A07,cancelPickup,post,sales/pickups/{id}/cancel,CASHIER,9.12.0,Paid pickups,implemented,owner only,refresh,pickup
-A07,replacePickup,post,sales/pickups/{id}/replace,CASHIER,9.12.0,Paid pickups,implemented,owner only,refresh,pickup
-A07,inspectPickup,post,sales/pickups/check,PACKER WAREHOUSE,9.12.0,Hand over,implemented,scope and code,scan again,pickup
-A07,issuePickup,post,sales/pickups/{id}/issue,PACKER WAREHOUSE,9.12.0,Hand over,implemented,scope and code,scan again,pickup
-A08,command,get,commands/{id},ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,Checkout,browser-exercised,refuse outside role,check original command,J01
-A07,invoice,get,invoices/{id},ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,pending,pending,refuse outside role,refresh authoritative state,pending
-A07,pdf,get,receipts/{id}/pdf,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,Checkout,connected-unverified,refuse outside role,refresh authoritative state,J01
-A07,recovery,get,sales/intents/{id}/recovery,CASHIER,9.12.0,pending,pending,refuse outside role,refresh authoritative state,pending
-A08,updates,get,events,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,Offline reconnect,implemented,staff scope,refresh allocation,identity-offline.mjs
-A12,report,get,reports/shift-control,ADMIN,9.12.0,Finance,browser-exercised,refuse outside role,refresh authoritative state,J01
-A12,excel,get,reports/shift-control.xlsx,ADMIN,9.12.0,Finance,connected-unverified,refuse outside role,refresh authoritative state,J01
-A13,audit,get,audit,ADMIN,9.12.0,Finance,connected-unverified,refuse outside role,refresh authoritative state,J01
-A20,economics,get,admin/school-results,ADMIN,9.12.0,Finance,connected-unverified,refuse outside role,refresh authoritative state,J01
-A16,events,get,public/events,PUBLIC,9.12.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01
-A16,catalogue,get,public/events/{id}/catalogue,PUBLIC,9.12.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01
-A16,guestSession,post,guest/sessions,PUBLIC,9.12.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01
-A16,draft,post,guest/orders,GUEST,9.12.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01
-A16,estimate,post,guest/orders/{id}/quotes,GUEST,9.12.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01
-A16,submit,post,guest/orders/{id}/submit,GUEST,9.12.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01
-A16,withdraw,post,guest/orders/{id}/withdraw,GUEST,9.12.0,Guest,connected-unverified,refuse outside role,refresh authoritative state,P01
-A16,recover,post,guest/recover,PUBLIC,9.12.0,Guest,connected-unverified,refuse outside role,refresh authoritative state,P01
-A16,guestUpdates,get,guest/updates,GUEST,9.12.0,Order updates,implemented,owner,refresh on reset,erp.mjs
-A16,track,get,guest/orders/{id},GUEST,9.12.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01
-A17,queue,get,events/{id}/orders,REVIEWER CASHIER PACKER,9.12.0,Queue,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
-A17,claim,post,orders/{id}/claim,REVIEWER,9.12.0,Queue,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
-A17,approve,post,orders/{id}/approve,REVIEWER,9.12.0,Queue,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
-A17,revise,post,orders/{id}/revise,REVIEWER,9.12.0,Pickup queue,connected,claim required,refresh quote,school.mjs
-A16,amend,post,guest/orders/{id}/amend,GUEST,9.12.0,Guest,connected,owner only,refresh hold,warehouse
-A17,reject,post,orders/{id}/reject,REVIEWER,9.12.0,Queue,connected-unverified,refuse outside role,refresh authoritative state,pending
-A18,tender,post,guest/orders/{id}/tender,GUEST,9.12.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
-A18,cash,post,orders/{id}/cash,CASHIER,9.12.0,Queue,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
-A18,pack,post,orders/{id}/pack,PACKER,9.12.0,Queue,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
-A18,proof,post,guest/orders/{id}/proof,GUEST,9.12.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
-A18,handover,post,fulfilments/{id}/handover,PACKER,9.12.0,Queue,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
-A03,stage,post,imports,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,Catalogue review,implemented,owner or admin,retain draft on conflict,erp.mjs
-A03,imports,get,imports,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,Catalogue review,implemented,owner or admin,retain draft on conflict,erp.mjs
-A03,reviseImport,post,imports/{id}/revisions,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,Import review,implemented,owner or admin,retain draft on conflict,erp.mjs
-A03,importHistory,get,imports/{id}/history,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.12.0,Import review,implemented,owner or admin,retain draft on conflict,erp.mjs
-A03,publish,post,imports/{id}/post,ADMIN,9.12.0,Catalogue review,implemented,owner or admin,retain draft on conflict,erp.mjs
-A11,refund,post,returns,CASHIER,9.12.0,Returns,connected-unverified,refuse outside role,refresh authoritative state,pending
-A13,requests,get,approvals,ADMIN,9.12.0,Returns,connected-unverified,refuse outside role,refresh authoritative state,pending
-A13,authorize,post,approvals/{id}/confirm,ADMIN,9.12.0,Returns,connected-unverified,refuse outside role,refresh authoritative state,pending
+A07,setPrices,get,admin/set-prices,ADMIN,9.33.0,Stock control,implemented,admin only,refresh,pricing
+A07,proposePrice,post,admin/set-prices,ADMIN,9.33.0,Stock control,implemented,admin only,refresh,pricing
+A07,decidePrice,post,admin/set-prices/{id}/decision,ADMIN,9.33.0,Stock control,implemented,independent approval,refresh,pricing
+A04,stockDesk,get,inventory/desk,WAREHOUSE MANAGER ADMIN,9.33.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
+A04,dispatch,post,transfers,WAREHOUSE,9.33.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
+A04,acknowledge,post,transfers/{id}/receive,WAREHOUSE,9.33.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
+A04,countStart,post,counts,WAREHOUSE MANAGER,9.33.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
+A04,countSubmit,post,counts/{id}/submit,WAREHOUSE MANAGER,9.33.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
+A04,countReview,post,counts/{id}/review,MANAGER ADMIN,9.33.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
+A04,disposeClaim,post,inventory/inspections/{id}/disposal,ADMIN,9.33.0,Supplier disposal,implemented,independent admin,check certificate,settlement.mjs
+A06,sampleDesk,get,sample-openings,WAREHOUSE MANAGER ADMIN,9.33.0,Sample openings,implemented,location and independent reviewer,inspect and reseal,samples.mjs
+A06,requestOpening,post,sample-openings,WAREHOUSE,9.33.0,Sample openings,implemented,location and independent reviewer,inspect and reseal,samples.mjs
+A06,checkOpening,post,sample-openings/{id}/inspect,MANAGER ADMIN,9.33.0,Sample openings,implemented,location and independent reviewer,inspect and reseal,samples.mjs
+A06,cancelOpening,post,sample-openings/{id}/cancel,WAREHOUSE ADMIN,9.33.0,Sample openings,implemented,location and independent reviewer,inspect and reseal,samples.mjs
+A04,rejectClaim,post,inventory/inspections/{id}/rejection,ADMIN,9.33.0,Supplier claims and rates,implemented,role and location,check supplier evidence,settlement.mjs
+A04,receiveRejected,post,inventory/inspections/{id}/returned,WAREHOUSE,9.33.0,Supplier claims and rates,implemented,role and location,check supplier evidence,settlement.mjs
+A04,amendPurchase,post,procurement/{id}/amend,ADMIN,9.33.0,Stock control,implemented,role and revision,refresh list,work-orders.mjs
+A05,packingRequests,get,packing-requests,ADMIN WAREHOUSE,9.33.0,Packing requests,implemented,role and revision,refresh list,work-orders.mjs
+A05,requestPacking,post,packing-requests,WAREHOUSE,9.33.0,Packing requests,implemented,role and revision,refresh list,work-orders.mjs
+A05,packingDecision,post,packing-requests/{id}/review,ADMIN,9.33.0,Packing requests,implemented,role and revision,refresh list,work-orders.mjs
+A05,fulfilPacking,post,packing-requests/{id}/seal,WAREHOUSE,9.33.0,Packing requests,implemented,role and revision,refresh list,work-orders.mjs
+A05,cancelPacking,post,packing-requests/{id}/cancel,ADMIN WAREHOUSE,9.33.0,Packing requests,implemented,role and revision,refresh list,work-orders.mjs
+A09,creditQuoteExcel,get,credit-quotes/{id}/quotation.xlsx,ADMIN,9.33.0,Trade,implemented,role and revision,refresh list,work-orders.mjs
+A05,packingSlipExcel,get,packing-requests/{id}/slip.xlsx,ADMIN WAREHOUSE,9.33.0,Packing requests,implemented,role and revision,refresh list,work-orders.mjs
+A09,creditQuotes,get,credit-quotes,ADMIN,9.33.0,Trade,implemented,role and revision,refresh list,work-orders.mjs
+A09,quoteCredit,post,credit-quotes,ADMIN,9.33.0,Trade,implemented,role and revision,refresh list,work-orders.mjs
+A09,quoteDecision,post,credit-quotes/{id}/review,ADMIN,9.33.0,Trade,implemented,role and revision,refresh list,work-orders.mjs
+A09,acceptCreditQuote,post,credit-quotes/{id}/accept,ADMIN,9.33.0,Trade,implemented,role and revision,refresh list,work-orders.mjs
+A09,cancelCreditQuote,post,credit-quotes/{id}/cancel,ADMIN,9.33.0,Trade,implemented,role and revision,refresh list,work-orders.mjs
+A09,creditPickExcel,get,credit-quotes/{id}/pick.xlsx,ADMIN,9.33.0,Trade,implemented,admin,refresh list,fulfilment.mjs
+A09,challanExcel,get,credit-deliveries/{id}/challan.xlsx,ADMIN,9.33.0,Trade,implemented,admin,refresh list,fulfilment.mjs
+A09,requestCreditException,post,credit-quotes/{id}/exceptions,ADMIN,9.33.0,Trade,implemented,independent admin,refresh order,cartons.mjs
+A09,reviewCreditException,post,credit-quotes/{id}/exceptions/review,ADMIN,9.33.0,Trade,implemented,independent admin,refresh order,cartons.mjs
+A09,reserveCredit,post,credit-quotes/{id}/reserve,ADMIN,9.33.0,Trade,implemented,admin,refresh list,fulfilment.mjs
+A09,releaseCredit,post,credit-quotes/{id}/release,ADMIN,9.33.0,Trade,implemented,admin,refresh list,fulfilment.mjs
+A09,deliverCreditQuote,post,credit-quotes/{id}/delivery,ADMIN,9.33.0,Trade,implemented,role and revision,refresh list,work-orders.mjs
+A04,changeRate,post,procurement/{id}/rate,ADMIN,9.33.0,Supplier claims and rates,implemented,role and location,check supplier evidence,settlement.mjs
+A06,sealCounts,get,seal-counts,WAREHOUSE MANAGER ADMIN,9.33.0,Physical seal counts,implemented,location and independent review,count again after movement,settlement.mjs
+A06,beginSeals,post,seal-counts,WAREHOUSE MANAGER,9.33.0,Physical seal counts,implemented,location and independent review,count again after movement,settlement.mjs
+A06,countSeals,post,seal-counts/{id}/reading,WAREHOUSE MANAGER ADMIN,9.33.0,Physical seal counts,implemented,location and independent review,count again after movement,settlement.mjs
+A06,abandonSeals,post,seal-counts/{id}/abandon,ADMIN,9.33.0,Physical seal counts,implemented,location and independent review,count again after movement,settlement.mjs
+A04,supplierChanges,get,admin/supplier-changes,ADMIN,9.33.0,Supplier adjustments,implemented,independent admin,refresh before approval,procurement.mjs
+A04,negotiateCredit,post,inventory/inspections/{id}/negotiation,ADMIN,9.33.0,Damage and returns,implemented,admin,refresh case,procurement.mjs
+A04,reverseInvoice,post,procurement/{id}/reversals,ADMIN,9.33.0,Order documents and corrections,implemented,role and destination,refresh order,procurement.mjs
+A04,reviewChange,post,admin/supplier-changes/{id}/review,ADMIN,9.33.0,Supplier adjustments,implemented,independent admin,refresh source and review,procurement.mjs
+A11,supplierDesk,get,admin/supplier-ledger,ADMIN,9.33.0,Supplier balances,implemented,independent admin,refresh before approval,procurement.mjs
+A11,supplierEntry,post,admin/supplier-ledger,ADMIN,9.33.0,Supplier balances,implemented,independent admin,refresh before approval,procurement.mjs
+A11,supplierDecision,post,admin/supplier-ledger/{id}/decision,ADMIN,9.33.0,Supplier balances,implemented,independent admin,refresh before approval,procurement.mjs
+A04,stockHistory,get,admin/inventory/{id}/history,ADMIN,9.33.0,Stock history,implemented,admin,refresh stock,procurement.mjs
+A04,inspectionCases,get,inventory/inspections,ADMIN WAREHOUSE,9.33.0,Damage and returns,implemented,role and location,refresh case,procurement.mjs
+A04,isolateStock,post,inventory/inspections,WAREHOUSE,9.33.0,Damage and returns,implemented,role and location,refresh case,procurement.mjs
+A04,decideInspection,post,inventory/inspections/{id}/decision,ADMIN,9.33.0,Damage and returns,implemented,role and location,refresh case,procurement.mjs
+A04,dispatchReturn,post,inventory/inspections/{id}/dispatch,WAREHOUSE,9.33.0,Damage and returns,implemented,role and location,refresh case,procurement.mjs
+A04,verifyCredit,post,inventory/inspections/{id}/credit,ADMIN,9.33.0,Damage and returns,implemented,role and location,refresh case,procurement.mjs
+A04,purchasePdf,get,procurement/{id}/document.pdf,ADMIN WAREHOUSE,9.33.0,Order documents and corrections,implemented,role and destination,refresh order,procurement.mjs
+A04,purchaseExcel,get,procurement/{id}/document.xlsx,ADMIN WAREHOUSE,9.33.0,Order documents and corrections,implemented,role and destination,refresh order,procurement.mjs
+A04,proposeCorrection,post,procurement/{id}/corrections,ADMIN,9.33.0,Order documents and corrections,implemented,role and destination,refresh order,procurement.mjs
+A04,reviewCorrection,post,procurement/{id}/corrections/review,ADMIN,9.33.0,Order documents and corrections,implemented,role and destination,refresh order,procurement.mjs
+A04,resolveCount,post,counts/{id}/resolve,ADMIN,9.33.0,Variance decision,implemented,independent admin,recount after movement,warehouse.mjs
+A04,purchase,post,procurement,ADMIN,9.33.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
+A04,signPurchase,post,procurement/{id}/approve,ADMIN,9.33.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
+A04,acceptGoods,post,procurement/{id}/receive,WAREHOUSE,9.33.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
+A04,splitInvoice,post,procurement/{id}/invoices,ADMIN,9.33.0,Order documents and corrections,implemented,role and destination,refresh order,procurement.mjs
+A04,matchInvoice,post,procurement/{id}/match,ADMIN,9.33.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
+A13,serviceEvents,get,admin/events,ADMIN,9.33.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
+A13,eventSwitch,post,admin/events/{id}/status,ADMIN,9.33.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
+A09,returnPolicies,get,return-policies,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,exchange-bank.mjs
+A09,proposeReturnPolicy,post,return-policies,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,exchange-bank.mjs
+A09,reviewReturnPolicy,post,return-policies/{id}/review,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,exchange-bank.mjs
+A11,correctExpense,post,accounting/corrections,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,accounting.mjs
+A12,financialBooks,get,reports/financial-books,ADMIN,9.33.0,Trade,implemented,admin,refresh dates,accounting.mjs
+A12,schoolRegister,get,reports/school-register,ADMIN,9.33.0,Finance,implemented,admin,refresh dates,school-register.mjs
+A12,schoolExcel,get,reports/school-register.xlsx,ADMIN,9.33.0,Finance,implemented,admin,refresh dates,school-register.mjs
+A12,financialExcel,get,reports/financial-books.xlsx,ADMIN,9.33.0,Trade,implemented,admin,refresh dates,accounting.mjs
+A11,accountingDesk,get,accounting,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,accounting.mjs
+A11,changeCommission,post,accounting/commission-vouchers/{id}/changes,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,profit.mjs
+A11,decideCommissionChange,post,accounting/commission-changes/{id}/review,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,profit.mjs
+A20,saleCosts,get,reports/sale-costs,ADMIN,9.33.0,Economics,implemented,independent admin,refresh,profit.mjs
+A20,requestSaleCost,post,reports/sale-costs/requests,ADMIN,9.33.0,Economics,implemented,independent admin,refresh,profit.mjs
+A20,reviewSaleCost,post,reports/sale-costs/requests/{id}/review,ADMIN,9.33.0,Economics,implemented,independent admin,refresh,profit.mjs
+A20,tradeSchools,get,reports/trade-schools,ADMIN,9.33.0,Economics,implemented,independent admin,refresh,profit.mjs
+A20,proposeTradeLink,post,reports/trade-schools/links,ADMIN,9.33.0,Economics,implemented,independent admin,refresh,profit.mjs
+A20,reviewTradeLink,post,reports/trade-schools/links/{id}/review,ADMIN,9.33.0,Economics,implemented,independent admin,refresh,profit.mjs
+A20,schoolDirectory,get,reports/school-directory,ADMIN,9.33.0,Economics,implemented,independent admin,refresh,profit.mjs
+A20,linkSchool,post,reports/events/{id}/school,ADMIN,9.33.0,Economics,implemented,independent admin,refresh,profit.mjs
+A20,decideSchoolLink,post,reports/school-links/{id}/review,ADMIN,9.33.0,Economics,implemented,independent admin,refresh,profit.mjs
+A20,schoolProfit,get,reports/school-profit,ADMIN,9.33.0,Economics,implemented,admin,refresh,profit.mjs
+A20,profitExcel,get,reports/school-profit.xlsx,ADMIN,9.33.0,Economics,implemented,admin,refresh,profit.mjs
+A11,requestCommissionPayment,post,accounting/commission-vouchers,ADMIN,9.33.0,Trade,implemented,admin,refresh,profit.mjs
+A11,reviewCommissionPayment,post,accounting/commission-vouchers/{id}/review,ADMIN,9.33.0,Trade,implemented,admin,refresh,profit.mjs
+A11,finishCommissionPayment,post,accounting/commission-vouchers/{id}/finish,ADMIN,9.33.0,Trade,implemented,admin,refresh,profit.mjs
+A11,proposeCommission,post,accounting/agreements,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,accounting.mjs
+A11,requestPeriodClose,post,accounting/periods,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,accounting.mjs
+A11,reviewAccounting,post,accounting/{id}/review,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,accounting.mjs
+A11,splitBankMatch,post,bank-statements/rows/{id}/allocate,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,bank-changes.mjs
+A11,correctBankMap,post,bank-statements/journals/{id}/correct,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,bank-changes.mjs
+A11,undoBankMatch,post,bank-statements/rows/{id}/undo,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,bank-changes.mjs
+A11,reviewBankChange,post,bank-statements/changes/{id}/review,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,bank-changes.mjs
+A11,matchSettlement,post,bank-statements/rows/{id}/settle,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,accounting.mjs
+A20,allocateLegacyCost,post,costs/allocations,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,costing.mjs
+A20,reviewLegacyCost,post,costs/allocations/{id}/review,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,costing.mjs
+A20,attributionDesk,get,costs/attribution,ADMIN,9.33.0,Economics,implemented,independent admin,refresh,attribution.mjs
+A20,addCostBill,post,costs/bills,ADMIN,9.33.0,Economics,implemented,independent admin,refresh,attribution.mjs
+A20,reviewCostBill,post,costs/bills/{id}/review,ADMIN,9.33.0,Economics,implemented,independent admin,refresh,attribution.mjs
+A20,proposeCostPlan,post,costs/sources/{id}/plans,ADMIN,9.33.0,Economics,implemented,independent admin,refresh,attribution.mjs
+A20,reviewCostPlan,post,costs/plans/{id}/review,ADMIN,9.33.0,Economics,implemented,independent admin,refresh,attribution.mjs
+A20,costDesk,get,costs,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,costing.mjs
+A20,proposePublisherTerm,post,costs/terms,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,costing.mjs
+A20,reviewPublisherTerm,post,costs/terms/{id}/review,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,costing.mjs
+A11,mapBankEntries,post,bank-statements/mappings,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,costing.mjs
+A11,reviewBankMap,post,bank-statements/mappings/{id}/review,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,costing.mjs
+A11,bankDesk,get,bank-statements,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,exchange-bank.mjs
+A11,importBankStatement,post,bank-statements,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,exchange-bank.mjs
+A11,reviewBankRow,post,bank-statements/rows/{id}/review,ADMIN,9.33.0,Trade,implemented,independent admin,refresh,exchange-bank.mjs
+A09,customerActions,get,customer-actions,ADMIN,9.33.0,Trade,implemented,independent admin,refresh account,customer-actions.mjs
+A09,receiveCustomerReturn,post,trade/{id}/returns,ADMIN,9.33.0,Trade,implemented,independent admin,refresh account,customer-actions.mjs
+A09,requestDisbursement,post,customer-settlements/{id}/refund,ADMIN,9.33.0,Trade,implemented,independent admin,refresh account,customer-actions.mjs
+A09,requestSettlementReversal,post,customer-settlements/{id}/reverse,ADMIN,9.33.0,Trade,implemented,independent admin,refresh account,customer-actions.mjs
+A09,reviewCustomerAction,post,customer-actions/{id}/review,ADMIN,9.33.0,Trade,implemented,independent admin,refresh account,customer-actions.mjs
+A09,finishCustomerRefund,post,customer-actions/{id}/finish,ADMIN,9.33.0,Trade,implemented,independent admin,refresh account,customer-actions.mjs
+A09,settlementDesk,get,customer-settlements,ADMIN,9.33.0,Trade,implemented,independent admin,refresh balances,receivables.mjs
+A09,settlementExcel,get,customer-settlements/{id}/document.xlsx,ADMIN,9.33.0,Trade,implemented,independent admin,refresh balances,receivables.mjs
+A09,customerReceipt,post,customer-settlements/receipts,ADMIN,9.33.0,Trade,implemented,independent admin,refresh balances,receivables.mjs
+A09,applyCustomerBalance,post,customer-settlements/{id}/apply,ADMIN,9.33.0,Trade,implemented,independent admin,refresh balances,receivables.mjs
+A09,customerCreditNote,post,trade/{id}/credit-notes,ADMIN,9.33.0,Trade,implemented,independent admin,refresh balances,receivables.mjs
+A09,reviewSettlement,post,customer-settlements/{id}/review,ADMIN,9.33.0,Trade,implemented,independent admin,refresh balances,receivables.mjs
+A10,routeChecks,get,route-checks,ADMIN,9.33.0,Trade,implemented,independent admin,refresh collections,routing.mjs
+A10,checkRepresentative,post,route-checks/representative,ADMIN,9.33.0,Trade,implemented,independent admin,refresh collections,routing.mjs
+A10,mapRoutePublisher,post,route-checks/publisher,ADMIN,9.33.0,Trade,implemented,independent admin,refresh collections,routing.mjs
+A10,reviewRouteCheck,post,route-checks/{id}/review,ADMIN,9.33.0,Trade,implemented,independent admin,refresh collections,routing.mjs
+A10,routeAgreements,get,route-agreements,ADMIN,9.33.0,Trade,implemented,independent admin,refresh collections,routing.mjs
+A10,proposeRouteTerms,post,route-agreements/proposals,ADMIN,9.33.0,Trade,implemented,independent admin,refresh collections,routing.mjs
+A10,reviewRouteTerms,post,route-agreements/{id}/review,ADMIN,9.33.0,Trade,implemented,independent admin,refresh collections,routing.mjs
+A10,disputeRoute,post,trade/{id}/disputes,ADMIN,9.33.0,Trade,implemented,independent admin,refresh collections,routing.mjs
+A10,resolveRoute,post,trade/disputes/{id}/resolution,ADMIN,9.33.0,Trade,implemented,independent admin,refresh collections,routing.mjs
+A10,collectionDesk,get,collections/history,ADMIN,9.33.0,Trade,implemented,independent admin,refresh collections,routing.mjs
+A10,declineCollection,post,collections/{id}/decline,ADMIN,9.33.0,Trade,implemented,independent admin,refresh collections,routing.mjs
+A10,reverseCollection,post,collections/{id}/reversals,ADMIN,9.33.0,Trade,implemented,independent admin,refresh collections,routing.mjs
+A10,reviewCollectionReversal,post,collection-reversals/{id}/decision,ADMIN,9.33.0,Trade,implemented,independent admin,refresh collections,routing.mjs
+A09,tradeList,get,trade,ADMIN,9.33.0,Trade,browser-exercised,admin only,refresh authoritative state,V09
+A09,tradeDraft,post,trade,ADMIN,9.33.0,Trade,browser-exercised,admin only,refresh authoritative state,planning-ui.mjs
+A09,tradeConfirm,post,trade/{id}/confirm,ADMIN,9.33.0,Trade,browser-exercised,admin only,refresh authoritative state,planning-ui.mjs
+A10,collection,post,trade/{id}/collections,ADMIN,9.33.0,Trade,browser-exercised,admin only,refresh authoritative state,planning-ui.mjs
+A10,verifyCollection,post,collections/{id}/verify,ADMIN,9.33.0,Trade,browser-exercised,admin only,refresh authoritative state,planning-ui.mjs
+A01,activate,post,staff/activate,PUBLIC,9.33.0,Staff access,browser-exercised,role and device,fresh sign-in,identity-ui.mjs
+A01,inviteStaff,post,admin/staff/invite,ADMIN,9.33.0,Staff access,browser-exercised,admin only,fresh sign-in,identity-ui.mjs
+A01,staffAccess,get,admin/staff,ADMIN,9.33.0,Staff access,browser-exercised,admin only,fresh sign-in,identity-ui.mjs
+A01,manageStaff,post,admin/staff/{id},ADMIN,9.33.0,Staff access,browser-exercised,admin only,fresh sign-in,identity-ui.mjs
+A08,allocateOffline,post,offline/grants,CASHIER,9.33.0,Offline cash,mobile-unverified,paired device and shift,review and retry,identity-offline.mjs
+A08,offlineStatus,get,offline/current,CASHIER,9.33.0,Offline cash,mobile-unverified,paired device and shift,review and retry,identity-offline.mjs
+A08,deviceCheck,post,offline/check,PUBLIC,9.33.0,Offline cash,mobile-unverified,role and device,review and retry,identity-offline.mjs
+A01,stepUp,post,sessions/verify,ADMIN,9.33.0,Staff access,implemented,session and OTP,verify again,recovery-ui.mjs
+A08,requestRecovery,post,admin/offline/{id}/recovery,ADMIN,9.33.0,Device recovery,implemented,independent admins,review and retry,recovery-ui.mjs
+A08,decideRecovery,post,admin/recovery/{id}/decision,ADMIN,9.33.0,Device recovery,implemented,independent admins,review and retry,recovery-ui.mjs
+A08,offlineReview,get,admin/offline,ADMIN,9.33.0,Staff access,partial,admin only,refresh,identity-offline.mjs
+A08,syncOffline,post,offline/grants/{id}/sales,CASHIER,9.33.0,Offline cash,mobile-unverified,paired device and shift,retry with same key,identity-offline.mjs
+A08,returnOffline,post,offline/grants/{id}/return,CASHIER,9.33.0,Offline cash,mobile-unverified,paired device and shift,refresh,identity-offline.mjs
+A01,login,post,sessions,PUBLIC,9.33.0,Session,browser-exercised,refuse outside role,refresh authoritative state,J01
+A01,logout,post,logout,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,Session,browser-exercised,refuse outside role,refresh authoritative state,J01
+A01,me,get,me,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,Session,browser-exercised,refuse outside role,refresh authoritative state,J01
+A01,openShift,post,shifts,CASHIER,9.33.0,Till,browser-exercised,refuse outside role,refresh authoritative state,J01
+A12,requestPayout,post,cash-payouts,CASHIER,9.33.0,Cash custody,implemented,independent review,refresh,shift-control.mjs
+A12,reviewPayout,post,cash-payouts/{id}/review,ADMIN,9.33.0,Cash custody,implemented,independent review,refresh,shift-control.mjs
+A12,finishPayout,post,cash-payouts/{id}/result,CASHIER ADMIN,9.33.0,Cash custody,implemented,independent review,refresh,shift-control.mjs
+A12,investigateShift,post,shifts/{id}/investigation,ADMIN,9.33.0,Cash custody,implemented,independent review,refresh,shift-control.mjs
+A12,signShift,post,shifts/{id}/sign,ADMIN,9.33.0,Cash custody,implemented,independent review,refresh,shift-control.mjs
+A12,correctDeposit,post,safe-deposits/{id}/corrections,ADMIN,9.33.0,Cash custody,implemented,independent review,refresh,shift-control.mjs
+A12,decideDepositCorrection,post,deposit-corrections/{id}/review,ADMIN,9.33.0,Cash custody,implemented,independent review,refresh,shift-control.mjs
+A12,depositCash,post,safe-deposits,ADMIN,9.33.0,Cash custody,implemented,role and independent receipt,refresh,cash-custody.mjs
+A12,reviewDeposit,post,safe-deposits/{id}/review,ADMIN,9.33.0,Cash custody,implemented,role and independent receipt,refresh,cash-custody.mjs
+A12,cashDesk,get,cash-custody,CASHIER ADMIN,9.33.0,Cash custody,implemented,role and independent receipt,refresh,cash-custody.mjs
+A12,offerCash,post,cash-custody/offers,CASHIER,9.33.0,Cash custody,implemented,own location and shift,refresh,cash-custody.mjs
+A12,signCash,post,cash-custody/{id}/sign,CASHIER ADMIN,9.33.0,Cash custody,implemented,role and independent receipt,refresh,cash-custody.mjs
+A12,recountCash,post,cash-custody/{id}/counts,CASHIER,9.33.0,Cash custody,implemented,own location and shift,refresh,cash-custody.mjs
+A12,closeShift,post,shifts/{id}/close,CASHIER,9.33.0,Till,implemented,own shift only,refresh and recount,custody-ui.mjs
+A02,aliases,get,admin/catalogue/aliases,ADMIN,9.33.0,Catalogue aliases,implemented,admin location,refresh list,erp.mjs
+A02,addAlias,post,admin/catalogue/aliases,ADMIN,9.33.0,Catalogue aliases,implemented,admin location,refresh list,erp.mjs
+A02,retireAlias,post,admin/catalogue/aliases/{id}/retire,ADMIN,9.33.0,Catalogue aliases,implemented,admin location,refresh list,erp.mjs
+A02,products,get,products,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,Checkout,browser-exercised,refuse outside role,refresh authoritative state,J01
+A04,availability,get,inventory/availability,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,pending,pending,refuse outside role,refresh authoritative state,pending
+A04,receive,post,receipts-of-goods,WAREHOUSE,9.33.0,Warehouse,connected-unverified,refuse outside role,refresh authoritative state,pending
+A05,requisitionPdf,get,requisitions/{id}/slip.pdf,ADMIN,9.33.0,Restock,API-tested,see roles and source location,refresh requisitions,requisitions.mjs
+A05,requisitionExcel,get,requisitions/{id}/slip.xlsx,ADMIN,9.33.0,Restock,API-tested,see roles and source location,refresh requisitions,requisitions.mjs
+A05,requisitions,get,requisitions,ADMIN WAREHOUSE,9.33.0,Restock,API-tested,see roles and source location,refresh requisitions,requisitions.mjs
+A05,submitRequisition,post,shortages/{id}/submit,ADMIN,9.33.0,Restock,API-tested,see roles and source location,refresh requisitions,requisitions.mjs
+A05,reviewRequisition,post,requisitions/{id}/review,ADMIN,9.33.0,Restock,API-tested,see roles and source location,refresh requisitions,requisitions.mjs
+A05,convertRequisition,post,requisitions/{id}/convert,ADMIN WAREHOUSE,9.33.0,Restock,API-tested,see roles and source location,refresh requisitions,requisitions.mjs
+A05,supplyPlan,get,shortages/{id}/plan,ADMIN MANAGER,9.33.0,Restock,implemented,local manager or admin read / admin edit,refresh plan,planning.mjs
+A05,revisePlan,post,shortages/{id}/plan,ADMIN,9.33.0,Restock,implemented,local manager or admin read / admin edit,refresh plan,planning.mjs
+A05,restock,get,shortages,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,Restock,browser-exercised,local staff,refresh draft,planning-ui.mjs
+A06,bagTransfers,get,sealed-transfers,WAREHOUSE,9.33.0,Packing,implemented,warehouse location,refresh stock,curriculum.mjs
+A06,sendBag,post,sealed-transfers,WAREHOUSE,9.33.0,Packing,implemented,warehouse location,refresh stock,curriculum.mjs
+A06,receiveBag,post,sealed-transfers/{id}/receive,WAREHOUSE,9.33.0,Packing,implemented,warehouse location,refresh stock,curriculum.mjs
+A06,packingDesk,get,packing,WAREHOUSE,9.33.0,Packing,implemented,warehouse location,refresh stock,curriculum.mjs
+A06,packingHistory,get,packing/{id}/history,WAREHOUSE,9.33.0,Packing,implemented,warehouse location,refresh stock,curriculum.mjs
+A06,bulkPack,post,packing,WAREHOUSE,9.33.0,Packing,implemented,warehouse location,refresh stock,curriculum.mjs
+A06,breakBag,post,packing/{id}/open,WAREHOUSE,9.33.0,Packing,implemented,warehouse location,refresh stock,curriculum.mjs
+A06,curriculum,get,admin/curriculum,ADMIN,9.33.0,Curriculum,implemented,independent admin,refresh published versions,curriculum.mjs
+A06,proposeRecipe,post,admin/curriculum,ADMIN,9.33.0,Curriculum,implemented,independent admin,refresh published versions,curriculum.mjs
+A06,decideRecipe,post,admin/curriculum/{id}/decision,ADMIN,9.33.0,Curriculum,implemented,independent admin,refresh published versions,curriculum.mjs
+A06,seal,post,bags,WAREHOUSE,9.33.0,Warehouse,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
+A06,bag,get,bags/{id},ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,Checkout,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
+A07,heldCarts,get,sales/held,CASHIER,9.33.0,Held carts,implemented,own shift and device,reprice before tender,erp.mjs
+A07,holdCart,post,sales/held,CASHIER,9.33.0,Held carts,implemented,own shift and device,reprice before tender,erp.mjs
+A07,cancelCart,post,sales/held/{id}/cancel,CASHIER,9.33.0,Held carts,implemented,own shift and device,reprice before tender,erp.mjs
+A07,quote,post,sales/quotes,CASHIER,9.33.0,Checkout,browser-exercised,refuse outside role,refresh authoritative state,J01
+A07,counterDiscounts,get,admin/counter-discounts,ADMIN,9.33.0,Counter discounts,implemented,independent admin,refresh rule,counter.mjs
+A07,proposeCounterDiscount,post,admin/counter-discounts,ADMIN,9.33.0,Counter discounts,implemented,independent admin,refresh rule,counter.mjs
+A07,decideCounterDiscount,post,admin/counter-discounts/{id}/decision,ADMIN,9.33.0,Counter discounts,implemented,independent admin,refresh rule,counter.mjs
+A07,checkout,post,sales/checkout,CASHIER,9.33.0,Checkout,browser-exercised,refuse outside role,check original command,J01
+A07,pickupWatch,get,admin/pickup-watch,ADMIN,9.33.0,Pickup review,implemented,admin only,refresh,school.mjs
+A07,reviewPickup,post,admin/pickup-watch/{id},ADMIN,9.33.0,Pickup review,implemented,versioned,refresh,school.mjs
+A07,myPickups,get,sales/pickups,CASHIER,9.33.0,Paid pickups,implemented,owner only,refresh,pickup
+A07,requestCancellation,post,sales/pickups/{id}/refund-request,CASHIER,9.33.0,Pickup refunds,implemented,role and device,review and retry,pickup.mjs
+A07,decideCancellation,post,admin/pickup-refunds/{id}/decision,ADMIN,9.33.0,Pickup refunds,implemented,role and device,review and retry,pickup.mjs
+A07,cancelPickup,post,sales/pickups/{id}/cancel,CASHIER,9.33.0,Paid pickups,implemented,owner only,refresh,pickup
+A07,replacePickup,post,sales/pickups/{id}/replace,CASHIER,9.33.0,Paid pickups,implemented,owner only,refresh,pickup
+A07,inspectPickup,post,sales/pickups/check,PACKER WAREHOUSE,9.33.0,Hand over,implemented,scope and code,scan again,pickup
+A07,issuePickup,post,sales/pickups/{id}/issue,PACKER WAREHOUSE,9.33.0,Hand over,implemented,scope and code,scan again,pickup
+A08,command,get,commands/{id},ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,Checkout,browser-exercised,refuse outside role,check original command,J01
+A07,invoice,get,invoices/{id},ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,pending,pending,refuse outside role,refresh authoritative state,pending
+A07,pdf,get,receipts/{id}/pdf,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,Checkout,connected-unverified,refuse outside role,refresh authoritative state,J01
+A07,recovery,get,sales/intents/{id}/recovery,CASHIER,9.33.0,pending,pending,refuse outside role,refresh authoritative state,pending
+A08,updates,get,events,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,Offline reconnect,implemented,staff scope,refresh allocation,identity-offline.mjs
+A12,report,get,reports/shift-control,ADMIN,9.33.0,Finance,browser-exercised,refuse outside role,refresh authoritative state,J01
+A12,excel,get,reports/shift-control.xlsx,ADMIN,9.33.0,Finance,connected-unverified,refuse outside role,refresh authoritative state,J01
+A13,audit,get,audit,ADMIN,9.33.0,Finance,connected-unverified,refuse outside role,refresh authoritative state,J01
+A20,economics,get,admin/school-results,ADMIN,9.33.0,Finance,connected-unverified,refuse outside role,refresh authoritative state,J01
+A16,events,get,public/events,PUBLIC,9.33.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01
+A16,catalogue,get,public/events/{id}/catalogue,PUBLIC,9.33.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01
+A16,guestSession,post,guest/sessions,PUBLIC,9.33.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01
+A16,draft,post,guest/orders,GUEST,9.33.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01
+A16,estimate,post,guest/orders/{id}/quotes,GUEST,9.33.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01
+A16,submit,post,guest/orders/{id}/submit,GUEST,9.33.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01
+A16,withdraw,post,guest/orders/{id}/withdraw,GUEST,9.33.0,Guest,connected-unverified,refuse outside role,refresh authoritative state,P01
+A16,recover,post,guest/recover,PUBLIC,9.33.0,Guest,connected-unverified,refuse outside role,refresh authoritative state,P01
+A16,guestUpdates,get,guest/updates,GUEST,9.33.0,Order updates,implemented,owner,refresh on reset,erp.mjs
+A16,track,get,guest/orders/{id},GUEST,9.33.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01
+A17,queue,get,events/{id}/orders,REVIEWER CASHIER PACKER,9.33.0,Queue,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
+A17,claim,post,orders/{id}/claim,REVIEWER,9.33.0,Queue,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
+A17,approve,post,orders/{id}/approve,REVIEWER,9.33.0,Queue,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
+A17,revise,post,orders/{id}/revise,REVIEWER,9.33.0,Pickup queue,connected,claim required,refresh quote,school.mjs
+A16,amend,post,guest/orders/{id}/amend,GUEST,9.33.0,Guest,connected,owner only,refresh hold,warehouse
+A17,reject,post,orders/{id}/reject,REVIEWER,9.33.0,Queue,connected-unverified,refuse outside role,refresh authoritative state,pending
+A18,tender,post,guest/orders/{id}/tender,GUEST,9.33.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
+A18,cash,post,orders/{id}/cash,CASHIER,9.33.0,Queue,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
+A18,pack,post,orders/{id}/pack,PACKER,9.33.0,Queue,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
+A18,proof,post,guest/orders/{id}/proof,GUEST,9.33.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
+A18,handover,post,fulfilments/{id}/handover,PACKER,9.33.0,Queue,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
+A03,stage,post,imports,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,Catalogue review,implemented,owner or admin,retain draft on conflict,erp.mjs
+A03,imports,get,imports,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,Catalogue review,implemented,owner or admin,retain draft on conflict,erp.mjs
+A03,reviseImport,post,imports/{id}/revisions,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,Import review,implemented,owner or admin,retain draft on conflict,erp.mjs
+A03,importHistory,get,imports/{id}/history,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.33.0,Import review,implemented,owner or admin,retain draft on conflict,erp.mjs
+A03,publish,post,imports/{id}/post,ADMIN,9.33.0,Catalogue review,implemented,owner or admin,retain draft on conflict,erp.mjs
+A11,refund,post,returns,CASHIER,9.33.0,Returns,connected-unverified,refuse outside role,refresh authoritative state,pending
+A13,requests,get,approvals,ADMIN,9.33.0,Returns,connected-unverified,refuse outside role,refresh authoritative state,pending
+A13,authorize,post,approvals/{id}/confirm,ADMIN,9.33.0,Returns,connected-unverified,refuse outside role,refresh authoritative state,pending

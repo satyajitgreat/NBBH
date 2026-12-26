@@ -1,3 +1,5 @@
+import {costVariance} from "./costing.js";
+import {commission} from "./accounting.js";
 import { type DB, check, digest, secret, uuid } from "./core.js";
 import { lineSlice } from "../../packages/discount.js";
 type Hold = {
@@ -353,7 +355,7 @@ export async function pickup(
           : i.pricePaise * n;
       amount += value;
       cost += Number(row.unit_cost) * n;
-      selected.push({ line: row.line_no, units: n });
+      selected.push({ line: row.line_no, units: n,edition:i.edition });
       items.push({
         ...i,
         disposition: "HAND_OVER",
@@ -421,7 +423,22 @@ export async function pickup(
     v,
   ))
     await move(r.loc, r.sku, -r.n, -r.n, source);
+  if(modern){
+    const lines=await all(`insert into cost_history(invoice,source,sku,units,unit_cost,basis,edition)
+      select l.invoice,$3,r.sku,l.units,r.unit_cost,'RESERVATION',e.edition
+      from pos_release_lines l join pos_reservations r using(invoice,line_no)
+      left join jsonb_to_recordset($4) e(line int,edition text) on e.line=l.line_no
+      where l.invoice=$1 and l.version=$2 returning sku,units`,p.invoice,v,source,JSON.stringify(selected));
+    let standard=0;
+    for(const line of lines){
+      const item=await one("select cost from products where sku=$1 for share",line.sku);
+      check(item?.cost!=null,"COST_MISSING");
+      standard+=Number(item.cost)*line.units;
+    }
+    await costVariance(db,a.loc,source,cost-standard);
+  }
   await post(a.loc, source, "Advances", "Sales", amount);
+  await commission(db,a.loc,p.invoice,source,groups);
   await post(a.loc, source, "COGS", "Inventory", cost);
   let proof;
   if (remaining) {

@@ -1,0 +1,30 @@
+dc76f54a0166c2721bc4e58b059a1ca6a8cbc3c5235f66940d1897ae1f673c50
+waiting for server to start.... done
+server started
+{"env":"test","migrated":true}
+{"env":"test","migrated":true}
+{"ready":true}✔ approved plans reduce the shared budget once per title across a group (109.649504ms)
+✔ grouped recipes share one component budget and every label keeps its recipe (327.706309ms)
+✔ failed second title rolls back all holds and credit (86.771703ms)
+✔ credit and stock remain protected through partial posting and unused balance release (468.516414ms)
+✔ concurrent shipments cannot allocate one physical order twice and the final delivery consumes only its own hold (120.739404ms)
+✔ routed reservations serialize against each other and standalone credit with no stock movement (133.075204ms)
+✔ leave one unposted shipment and one backordered copy for recovery (48.320101ms)
+✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (478.353112ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2585.786576
+{"amendment_drift":"0","credit_limit_drift":"0","request_drift":"0","requisition_drift":"0","trade_line_drift":"0","trade_debt":"40030000","agent_custody":"0","debt_ledger":"40030000","custody_ledger":"0","inventory_ledger":"40891000","inventory_value":"40891000","seal_check_drift":"0","seal_drift":"0","overdue_bags":"0","transit_drift":"0","purchase_drift":"0","split_drift":"0","unresolved_seals":"0","variance_drift":"0","disposal_drift":"0","pending_openings":"0","opening_drift":"0","inspection_drift":"0","adjustment_drift":"0","rate_drift":"0","pending_inspections":"0","supplier_drift":"0","purchase_payable":"0","purchase_ledger":"0","supplier_advances":"0","supplier_ledger":"0","overallocated_advances":"0","supplier_credits_due":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"65","invoices":"0","price_drift":"0","refund_drift":"0","receipts":"0","cash":"0","card_receipts":"0","card_journal":"0","tender_drift":"0","billed":"0","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"0","advances":"0","owed":"0","pickup_drift":"0","cancellation_drift":"0","pending_pickups":"0","refunds_in_review":"0","pickup_refunds":"0","prepaid_waiting":"0","allocation_drift":"0","quarantined_grants":"0","offline_drift":"0","pending":"0","cash_differences":"0","ok":true}
+waiting for server to shut down.... done
+server stopped
+waiting for server to start.... done
+server started
+PASS restored partial order, unposted invoice, outstanding credit hold and remaining quantity
+{"amendment_drift":"0","credit_limit_drift":"0","request_drift":"0","requisition_drift":"0","trade_line_drift":"0","trade_debt":"40030000","agent_custody":"0","debt_ledger":"40030000","custody_ledger":"0","inventory_ledger":"40891000","inventory_value":"40891000","seal_check_drift":"0","seal_drift":"0","overdue_bags":"0","transit_drift":"0","purchase_drift":"0","split_drift":"0","unresolved_seals":"0","variance_drift":"0","disposal_drift":"0","pending_openings":"0","opening_drift":"0","inspection_drift":"0","adjustment_drift":"0","rate_drift":"0","pending_inspections":"0","supplier_drift":"0","purchase_payable":"0","purchase_ledger":"0","supplier_advances":"0","supplier_ledger":"0","overallocated_advances":"0","supplier_credits_due":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"65","invoices":"0","price_drift":"0","refund_drift":"0","receipts":"0","cash":"0","card_receipts":"0","card_journal":"0","tender_drift":"0","billed":"0","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"0","advances":"0","owed":"0","pickup_drift":"0","cancellation_drift":"0","pending_pickups":"0","refunds_in_review":"0","pickup_refunds":"0","prepaid_waiting":"0","allocation_drift":"0","quarantined_grants":"0","offline_drift":"0","pending":"0","cash_differences":"0","ok":true}
+waiting for server to shut down.... done
+server stopped

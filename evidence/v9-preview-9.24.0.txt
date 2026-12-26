@@ -1,0 +1,17 @@
+PASS Expo Android preview configuration, biometric permissions, disabled backup, SQLCipher Gradle property, HTTPS and disabled OTA
+Starting Metro Bundler
+Android ./index.js ░░░░░░░░░░░░░░░░  0.0% (0/1)
+Android ./index.js ▓░░░░░░░░░░░░░░░  9.0% (14/63)
+Android ./index.js ▓▓▓░░░░░░░░░░░░░ 20.8% (113/248)
+Android ./index.js ▓▓▓▓▓▓▓▓▓░░░░░░░ 61.6% (347/442)
+Android ./index.js ▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░ 90.9% (470/493)
+Android ./index.js ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░ 99.9% (592/592)
+Android Bundled 19320ms index.js (592 modules)
+
+› android bundles (1):
+_expo/static/js/android/index-5dc4b51ab018d644766d0d4aa7092c10.hbc (1.87 MB)
+
+› Files (1):
+metadata.json (150 B)
+
+Exported: dist

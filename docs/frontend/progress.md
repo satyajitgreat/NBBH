@@ -1,6 +1,90 @@
 # Frontend checkpoint · HOLD
 
-Both Next.js clients and the Expo counter import the same generated API client. Contract 9.12.0 at SHA-256 `60fce7c3325a6ba8883c6dc9dd41a23800e9544f49a0e964b8415f7d32dc62c2`. See screens.csv for individual operation coverage. Two browser entry routes, with role-specific views, and one native cashier screen with online and leased offline cash. No third-party analytics or service worker.
+Both Next.js clients and the Expo counter import the same generated API client. Contract 9.33.0 at SHA-256 `ade2597a969ef1d382e15296252ad1fdfc0014e2b0f250262cc2224fe1f15073`. See screens.csv for individual operation coverage. Two browser entry routes, with role-specific views, and one native cashier screen with online and leased offline cash. No third-party analytics or service worker.
+
+## 9.33.0
+
+Trade adds independent review of representative appointments, withdrawals and publisher mappings. Agreement review compares a locally selected file with the submitted fingerprint. The review queue retains historical decisions, and the administrator workbook shows mapping revisions, issuer information and document references. Trade requires an HTTPS or localhost browser context for evidence selection.
+
+## 9.32.0
+
+Trade includes agreement proposals, independent approval, revision and suspension. The route register filters by school, authority, representative, invoice and publisher. The settlement form shows publisher amounts in INR. Collection history allows selective reversal against the original publisher split. The workbook reports the corresponding integer paise amounts.
+
+## 9.31.0
+
+Trade accepts an issuing location for routed orders. Pick lists, delivery review and the Trade workbook identify fulfilment. Collection history shows pending, declined and posted evidence, reversal requests and reviewer decisions. Trade supports documented direct publisher set-off and independent dispute resolution. Stock control permits a zero revised quantity for selected unreceived lines and retains the cancelled rows.
+
+## 9.30.0
+
+Admins can [approve alternate terms and split sale lines](../administrator.md#splitting-a-sale-between-suppliers), [recover documented quantities](../administrator.md#recovering-costs-by-delivery) and [filter profitability reports](../administrator.md#filtering-the-whole-report). The cost desk displays unresolved quantity evidence after a partial approval. Reviewers see the proposed supplier order, units and purchase basis.
+
+## 9.29.0
+
+Economics adds [supplier links](../administrator.md#linking-costs-to-a-sale), [cost corrections](../administrator.md#repairing-missing-costs) and [historical reporting](../administrator.md#profitability-as-of-a-time). Both cost changes require an independent administrator. The School profitability report and its download share the same IST cutoff.
+
+## 9.28.0
+
+Trade supports [reviewed recovery receipt corrections](../administrator.md#correcting-a-recovery-receipt). In Economics use [trade accounts and school supplies](../administrator.md#trade-accounts-and-school-supplies) for independently approved account and event links, routed collection balances and invoice assignments. Both workflows require ADMIN. [Sales and cost review](../administrator.md#reviewing-sales-and-cost-evidence) filters posting evidence by channel and flags missing or inconsistent detail without changing totals or exports.
+
+## 9.27.0
+
+Trade shows [bank recoveries and posting corrections](../administrator.md#commission-recoveries-and-corrections). Economics supports [school mapping](../administrator.md#school-identity-and-academic-years), academic-year comparisons, and event lists for each year. The scoped workbook includes the event links used in the report.
+
+## 9.26.0
+
+Trade includes [revised school terms and bank vouchers](../administrator.md#commission-agreements-and-payouts). Economics includes school and combined results by IST date, journal detail, invoice costs, commission sources and a scoped workbook. These features require ADMIN.
+
+## 9.25.0
+
+Administrators can use [Economics](../administrator.md#expense-assignment) for expense bills, assignment reviews, supplier credits, landed purchase lines and provisional school results. The general administrator workbook includes seven supporting tabs.
+
+## 9.24.0
+
+The Cash custody page supports expense vouchers, assigned investigations, evidence, review returns, final signatures and deposit corrections. Finance includes daily school activity and a school-only workbook for the selected event and inclusive dates. See [cash controls](../administrator.md#cash-custody) and [school register](../administrator.md#school-register).
+
+## 9.23.0
+
+Cash custody covers signed transfers, numbered drops, bank deposit approval and a drawer discrepancy filter. Cashiers can submit blind denomination recounts. Supervised offline recovery uses the same count form. Trade shows the remaining principal available for reversal.
+
+## 9.22.0
+
+Trade supports per-journal amounts across deposits and payouts, reviewed mapping corrections, statement undo and explicit fee refund confirmation for linked reversals. The workbook adds Bank corrections and Bank allocations for tracing changes. See the [bank procedure](../administrator.md#grouped-deposits-and-payouts).
+
+## 9.21.0
+
+The ADMIN Trade view adds independently verified bank routes, charges on deposits and withdrawals, publisher terms, purchase comparisons and original retail cost evidence. The purchase form accepts an optional edition per title. See [bank procedures](../administrator.md#bank-and-upi-reconciliation) and [cost recovery](../administrator.md#publisher-terms-and-cost-history).
+
+## 9.20.0
+
+The ADMIN Trade view adds grouped settlement verification, dated commission agreements across school events, a permanent journal close and independently approved expense corrections. Financial books support date and location filters, account drill-down and workbook export. See [operator instructions](../administrator.md#financial-books).
+
+## 9.19.0
+
+Trade adds Return windows and Bank and UPI reconciliation. The physical intake form supports replacement titles and shows any applicable deadline. The reviewer sees the proposed replacement prices and delivery evidence. Statement verification shows candidate journal entries, unresolved rows and unmatched book entries. See the [administrator guide](../administrator.md#bank-and-upi-reconciliation).
+
+## 9.18.0
+
+The staff Trade screen includes [physical intake, bank refund recording and settlement reversals](../administrator.md#returns-refunds-and-reversals). Choose a settlement account to submit an action. The all-accounts view supports review. The administrator workbook includes Customer actions and Customer returns.
+
+## 9.17.0
+
+Open Trade → Customer receipts and credit notes. Administrators can record a bank receipt, distribute money across invoices, apply part of an unused balance, submit a commercial adjustment and review another administrator's work. Download a posted customer document or inspect the internal registers in the administrator workbook. See the [payment procedure](../administrator.md#customer-receipts-and-credit-notes).
+
+## 9.16.0
+
+Trade shows available shop copies, reserved picks, uncovered demand and the debtor's credit exposure. Staff can request and review exceptions, add physical allocations over multiple visits and divide wholesale deliveries into cartons. The challan shows each carton and the Excel register includes credit exception decisions and carton contents. See [Trade instructions](../administrator.md#credit-quotations-and-customer-orders).
+
+## 9.15.0
+
+Warehouse staff can add recipes to a single request and inspect combined title quantities. Trade shows credit held, residual quantities, invoice status, picking lists and challans. Refresh after independent posting before releasing a backorder. See the [administrator guide](../administrator.md#credit-quotations-and-customer-orders).
+
+## 9.14.0
+
+The staff browser supports [packing requests](../ops/booklists-and-packing.md#request-a-packing-batch), [supplier amendments](../ops/purchasing-and-counts.md#change-an-approved-supplier-order) and [credit quotations](../administrator.md#credit-quotations-and-customer-orders). Use Packing bench for school warehouse staff, Stock control for independent reviews and Trade for quotation acceptance and delivery. The two new Excel downloads are role restricted.
+
+## 9.13.0
+
+Restock now includes [numbered requests and source dispatch](../ops/purchasing-and-counts.md#requisition-review-and-conversion). Trade supports [multiple delivered titles](../administrator.md#delivered-credit-sales), an account filter, per-line review and overdue balances. The administrator workbook separates invoice lines, ageing and verified settlements. These management actions use the staff web application.
 
 ## 9.12.0
 

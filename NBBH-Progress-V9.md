@@ -2,6 +2,255 @@
 
 Continues the V8.1.6 pickup review build. See [baseline](docs/V9_INFRASTRUCTURE_AUDIT.md), [gate decisions](docs/V9_PRODUCTION_READINESS.md) and [all business gaps](docs/backend/progress.md).
 
+## Historical publisher and authority reviews · contract 9.33.0
+
+Apply 061 after 060 with a verified recovery copy and stopped writers. The [handoff](docs/backend/handoff.md) covers 257 operations on 239 paths. See [administrator procedures](docs/administrator.md) before upgrading.
+
+- All existing direct invoice lines require document review before new publisher set-offs. Earlier snapshots do not distinguish backfills from new entries. Approval changes the effective publisher and retains the original supplier, cost and settlement history. Resolve affected commitments before moving an active payable.
+- A second administrator verifies representative appointments, renewals and withdrawals. Agreements bind to that specific identity revision and expire no later than the appointment. Previous agreements without verified evidence require a fresh revision. File comparison occurs in the browser using SHA-256. The service compares supplied fingerprints and records who reviewed the evidence. Staff must independently verify the issuer and signature and retain source files.
+- [17 focused and upgrade checks](evidence/v9-routing-9.33.0.txt) passed. A migrated payable stayed at ₹29 after publisher confirmation. A separate ₹280 line moved from P6 to P7 without changing debt. Restore retained the original and corrected publisher, evidence fingerprints and disabled authority. Inventory and the ledger both totalled ₹4,09,190.
+- [Nine browser workflows](evidence/v9-routing-ui-9.33.0.txt) passed, including representative verification, independent agreement review and publisher correction. [Order and customer recovery](evidence/v9-recovery-9.33.0.txt) passed 25 checks. [Bank and profit recovery](evidence/v9-bank-profit-9.33.0.txt) passed 42. [Android preview](evidence/v9-preview-9.33.0.txt) passed local configuration, type and bundle checks.
+- [Regression](evidence/v9-regression-9.33.0.txt) passed 119 Node tests and 47 browser workflows. Eight synthetic load checks reported zero errors. Restore matched 211 receipts and invoices at movement 647 with eight unsigned test shifts. The focused checks also ran after the final validation changes for existing representative codes, names and suspensions.
+- Production remains on HOLD. Match real records and signatures before applying live changes. AWS and physical Android verification remain outstanding. See [remaining requirements](docs/backend/progress.md).
+
+## Route agreements and publisher allocations · contract 9.32.0
+
+Apply migration 060 after 059 with writers stopped and a verified backup. The [handoff](docs/backend/handoff.md) covers 253 operations on 235 paths. The [administrator guide](docs/administrator.md) explains the new controls.
+
+- A second administrator approves school authority terms. Methods cover payment to NBBH, representative remittance and documented publisher adjustment. Approval replaces the previous revision. Terms can expire or be suspended. Verification rejects a report tied to superseded terms. Representative changes need a new authority.
+- A direct invoice can settle several publisher payables under one reference. Only approved publishers can participate. Each allocation is capped at the remaining amount owed to that publisher and the aggregate is capped at custody. Reversals preserve the original and restore selected portions. No school debt is discharged twice.
+- All [14 routing and upgrade tests](evidence/v9-routing-9.32.0.txt) passed. Competing approvals produced just one active revision. In the two-publisher example, a ₹110 adjustment split ₹70 and ₹40. Restoring ₹30 to the second publisher left ₹0 and ₹60 payable. The school still owed ₹20 and ₹100 remained in custody. Restore preserved these portions and the suspended authority. A separate upgrade case retained a ₹40 previous adjustment with ₹5 reserved for a pending reversal.
+- [Seven browser checks](evidence/v9-routing-ui-9.32.0.txt) exercised approval, two-publisher allocation, filtering and a selective reversal alongside purchasing, stock, dispute and collection checks. The [bank and profit suites](evidence/v9-bank-profit-9.32.0.txt) passed 42 tests and restored the ledgers.
+- [Order and customer recovery](evidence/v9-recovery-9.32.0.txt) passed 25 tests. The [Android preview](evidence/v9-preview-9.32.0.txt) passed configuration checks, type checking and bundle export. The [regression suite](evidence/v9-regression-9.32.0.txt) passed 119 Node tests and 47 browser workflows. Eight synthetic load checks reported zero errors. Restart and restore matched 211 receipts and invoices at movement 647, with eight unsigned test shifts. The focused browser suite was rerun after the final explicit settlement method selection change.
+- Production remains on HOLD. Historical publisher snapshots use the catalogue at migration time. Check them against source invoices. Custody age assumes oldest funds settle first. Real identity, agreement and source evidence validation, hosted testing and physical device checks remain outstanding. Automatic transfers remain disabled. See [remaining requirements](docs/backend/progress.md).
+
+## Routed fulfilment and settlement corrections · contract 9.31.0
+
+Stop writers and verify a restorable backup before upgrading 058 to 059. The [handoff](docs/backend/handoff.md) covers 250 operations on 232 paths. Use the [administrator guide](docs/administrator.md) for location selection, dispute handling and correction procedures.
+
+- Existing routed orders stay publisher-direct. Stocked routes use one selected location for reservations, deliveries, releases, sound returns and damaged inspection. The direct example continues to post payable without physical movement.
+- A disputed invoice stops new settlement reports and verification until independent resolution. Reviewed reversals preserve the original, apply a signed journal and recheck available custody and credit headroom. Direct single-publisher set-off requires explicit agreement evidence and never discharges school debt twice. A ₹350 collection against a ₹240 payable left ₹110 custody. A ₹40 reversal raised custody to ₹150 and left ₹50 due from the school.
+- Approved purchase amendments can permanently cancel unreceived titles before invoicing. The first line can retain the order identity with zero units. Received quantities and the remaining invoice workflow stay intact.
+- [Ten focused tests and restore](evidence/v9-routing-9.31.0.txt) passed. Inventory and the ledger matched at ₹4,09,190. The credit-limit test left ₹5,00,000 debt and ₹160 custody across the synthetic account. [Order and debtor checks](evidence/v9-recovery-9.31.0.txt) passed 25 cases. [Bank and profit checks](evidence/v9-bank-profit-9.31.0.txt) passed 42. Each suite restored its own database.
+- [Five browser workflows](evidence/v9-routing-ui-9.31.0.txt) passed for purchasing, warehouse delivery, dispute review, partial reversal and publisher set-off. [Local regression](evidence/v9-regression-9.31.0.txt) passed 119 Node tests and 47 browser workflows. Eight synthetic load checks reported zero errors. Restart and restore matched 211 receipts and 211 invoices at movement 647 with eight unsigned test shifts. [Android preview](evidence/v9-preview-9.31.0.txt) passed configuration, type checks and offline bundle export.
+- Production remains on HOLD. Confirm actual agreement methods, publisher identities and original documents. Automatic settlement remains disabled. Multi-publisher allocation, journal reconstruction for legacy records, hosted checks and physical-device verification remain open. See [remaining requirements](docs/backend/progress.md).
+
+## Split supplier sourcing and historical delivery evidence · contract 9.30.0
+
+Apply migration 058 after 057 with a verified backup and stopped writers. The [handoff](docs/backend/handoff.md) covers 244 operations on 226 paths. Existing whole-line links remain valid.
+
+- [Alternate suppliers and split costs](docs/administrator.md#splitting-a-sale-between-suppliers) support independent approval of a second supplier for a specific title, dates and quantity tier. Sale quantities must reconcile exactly across matched purchases. [Returns and source changes](docs/ops/accounting.md#split-cost-reconciliation) use the approved sequence and preserve the prior basis.
+- [Historical delivery recovery](docs/administrator.md#recovering-costs-by-delivery) uses each release separately. Reviewers can record costs for the documented portion. Missing movements stay visible and prevent premature journal corrections.
+- [Report-wide filters](docs/administrator.md#filtering-the-whole-report) apply channel and cost evidence selections to period totals, year comparisons, source detail and Excel. Common expenses and fees stay separate from channel sales.
+- [Focused tests](evidence/v9-profit-9.30.0.txt) passed 30 cases, including two releases from one invoice, alternate supplier limits, a return spanning both source purchases, restored split quantities and recovery evidence. The restored inventory and ledger both measured ₹4,05,900. [Browser checks](evidence/v9-profit-ui-9.30.0.txt) passed 18 workflows. [Related suites](evidence/v9-recovery-9.30.0.txt) passed 24 tests and three restores.
+- [Local regression](evidence/v9-regression-9.30.0.txt) passed 119 Node tests and 47 browser workflows. Eight synthetic load checks reported no errors. Restart and restore preserved 211 receipts and invoices at movement 647 with eight unsigned synthetic shifts. [Android preview](evidence/v9-preview-9.30.0.txt) passed configuration checks, type checking and export.
+- Production remains on HOLD. The [remaining requirements](docs/backend/progress.md) include routed warehouse fulfilment and reversals, selected-line purchase cancellations, credit-sale return corrections, commission variants and external validation. No AWS deployment or physical device validation was attempted.
+
+## Sales costs and historical school profitability · contract 9.29.0
+
+Apply 057 after 056 with writers stopped and a verified backup. The [handoff](docs/backend/handoff.md) covers 244 operations on 226 paths.
+
+- [Supplier links](docs/administrator.md#linking-costs-to-a-sale) require independent approval against matched purchase quantities. Verified supplier credits and landed charges affect linked sale costs. Returns reverse the original share. [Dated adjustments](docs/ops/accounting.md#supplier-costs-and-reviewed-repairs) preserve prior periods and track the remaining purchase capacity.
+- [Cost recovery](docs/administrator.md#repairing-missing-costs) reconstructs fully missing direct sale lines from documented costs and matching movement quantities. A separate review posts missing or incorrect cost differences in the current open period. No stock quantities change.
+- [Historical reporting](docs/administrator.md#profitability-as-of-a-time) uses an IST cutoff for school and invoice assignments, approved expenses, cost changes, trade debt and custody. The workbook includes supplier basis and dated adjustments.
+- [Focused tests](evidence/v9-profit-9.29.0.txt) passed 27 cases and the restored database matched inventory and ledger at ₹4,06,140. [Browser tests](evidence/v9-profit-ui-9.29.0.txt) passed 14 checks. [Related suites](evidence/v9-recovery-9.29.0.txt) passed 24 tests across costing, attribution and accounting, including three restores. [Android preview](evidence/v9-preview-9.29.0.txt) passed configuration, type checks and export.
+- The [regression run](evidence/v9-regression-9.29.0.txt) passed 119 Node tests and 47 browser workflows on the final local build. A counter sign-in timeout in the initial run did not recur in either full rerun. Restore matched 211 invoices and receipts at movement 647 with eight unsigned synthetic shifts. All eight local load checks reported zero errors.
+- Production remains on HOLD. A sale line currently takes one supplier source. Incomplete legacy movement evidence, split sourcing, channel-wide and completeness filters, routed warehouse fulfilment and settlement exceptions remain in the [gap register](docs/backend/progress.md). AWS and physical Android gates remain open.
+
+## Recovery receipt corrections and school supplies · contract 9.28.0
+
+Stop writers and verify the backup before applying 056 after 055. The [handoff](docs/backend/handoff.md) covers 241 operations on 223 paths.
+
+- [Recovery receipt corrections](docs/administrator.md#correcting-a-recovery-receipt) require independent review. Voids and replacements preserve the original evidence and post compensating journals. Resolve existing bank matches first.
+- [Trade accounts and school supplies](docs/administrator.md#trade-accounts-and-school-supplies) require separate approval for an account and each confirmed direct or routed invoice. Current approved links attribute historical postings to the selected school year. [Posting rules](docs/ops/accounting.md#receipt-corrections-and-school-credit-attribution) distinguish sales, returns, credits, cost, debt and agent custody. Collections and remittances do not add sales.
+- Local [focused checks](evidence/v9-profit-9.28.0.txt) passed 22 tests and verified the restored corrections and links with zero drift. [Browser checks](evidence/v9-profit-ui-9.28.0.txt) passed eleven checks including [posting review](docs/administrator.md#reviewing-sales-and-cost-evidence) with a simulated missing cost line. The browser suite ran again after adding these filters. [Related suites](evidence/v9-recovery-9.28.0.txt) passed 29 tests and three restores. [Regression](evidence/v9-regression-9.28.0.txt) passed 119 Node tests and 47 browser workflows. Restart retained 211 receipts at movement 647 with eight unsigned synthetic shifts. [Android preview](evidence/v9-preview-9.28.0.txt) passed configuration, type checking and export.
+- Production remains on HOLD. See [open requirements](docs/backend/progress.md) for supplier adjustments against sales, incomplete cost review, historical reporting and routed fulfilment. Hosted AWS validation and physical Android restart remain outstanding.
+
+## Commission recovery, payout corrections and cross-year reporting · contract 9.27.0
+
+Apply 055 after 054 with writers stopped and a verified backup. The [handoff](docs/backend/handoff.md) covers 238 operations on 220 paths. See [voucher adjustments](docs/administrator.md#commission-recoveries-and-corrections), [school links](docs/administrator.md#school-identity-and-academic-years) and [posting rules](docs/ops/accounting.md#payout-and-reporting-controls).
+
+- Trade records independently reviewed partial and complete bank recoveries. A correction reverses the active posting and optionally posts a replacement. Active matches must first be undone. The original, correction, recovery and current net amount remain traceable. No external funds move.
+- Economics supports independently reviewed event links, academic year filters and combined school margins. Names are never used to infer identity. An unlinked event remains in unfiltered totals. Current links apply to the entire event. The scoped workbook includes academic years and mapping references. The administrator workbook includes correction and link history.
+- [Sixteen focused checks](evidence/v9-profit-9.27.0.txt) include competing receipts, corrections after recovery, bank matches and a stopped restore. In the synthetic example a ₹79 posting was corrected to ₹76. Two bank receipts of ₹16 and ₹10 reduced the net payout to ₹50. Overpayment and reconciliation differences were zero after restore. The two-event year showed ₹420 contribution on ₹2,400 sales at 17.5%.
+- [Seven browser checks](evidence/v9-profit-ui-9.27.0.txt) exercised approval, correction, full recovery, proof revision, year filters and workbook download. [Three related recovery suites](evidence/v9-recovery-9.27.0.txt) passed 30 checks. The [wider regression](evidence/v9-regression-9.27.0.txt) passed 119 Node tests and 47 browser workflows. Restore reproduced 211 invoices and receipts at watermark 647 with eight unsigned synthetic shifts. The focused checks cover the later refinement allowing a proof correction after recovery. Counts overlap. [Android preview](evidence/v9-preview-9.27.0.txt) passed configuration, type checking and export.
+
+Production remains on hold. [Open work](docs/backend/progress.md) includes correction of recovery receipts, links from trade accounts and routed supplies to schools, historical as-of reports, and supplier adjustments linked to sales. No hosted AWS or physical device validation was performed.
+
+## Commission vouchers, agreement revisions and school profitability · contract 9.26.0
+
+Apply 054 after 053 with writers paused and a verified stopped backup. The [handoff](docs/backend/handoff.md) covers 233 operations on 215 paths. See [administrator instructions](docs/administrator.md#commission-agreements-and-payouts) and [posting rules](docs/ops/accounting.md#commission-versions-and-management-reporting).
+
+- Trade supports prospective independently approved revisions with named beneficiaries. Existing accruals and returns stay on their agreement. A partial payout reserves available commission. Authorization, bank confirmation, decline and unpaid cancellation are separate actions. The first authorized legacy payout binds a verified payee. Confirmation records an external transfer and enables bank matching. The ERP initiates no transfer.
+- Economics reports provisional results by event and inclusive IST dates, with weighted combined margins, channel splits from cost history, direct expenses, outstanding estimates, overhead, journal entries, SKU costs and commission activity. The scoped file has five sheets. The general workbook also includes balances and payout evidence.
+- [Nine focused checks](evidence/v9-profit-9.26.0.txt) include upgrade, competing reservations, original-cost returns, future supplier pricing, duplicate proof rollback and statement matching. The stopped restore retained the P02 fixed fee result of ₹300 contribution on ₹1,700 sales at 17.65%. P07 recovered ₹120 contribution at 17.14% after Geography was returned. The simulated ₹29 overpayment remained visible. Commission, revision and payment drift were zero.
+- [Browser workflows](evidence/v9-profit-ui-9.26.0.txt) covered agreement approval, payee revision, payout, filtered workbook download and expense assignment. [Three related recoveries](evidence/v9-recovery-9.26.0.txt) passed 30 checks. [Regression](evidence/v9-regression-9.26.0.txt) passed 119 Node tests and 47 browser workflows. Restore reproduced 211 invoices and receipts at watermark 647, with eight unsigned synthetic shifts. Counts overlap. [Android preview](evidence/v9-preview-9.26.0.txt) passed configuration, type checking and export.
+
+Production remains on hold. Commission overpayment recovery, posted payout correction, explicit school mapping across years and trade accounts, sales-linked supplier cost adjustments and [other work](docs/backend/progress.md) remain open. No AWS or physical device validation was performed.
+
+## Landed costs, supplier credits and expense assignment · contract 9.25.0
+
+The [handoff](docs/backend/handoff.md) covers 228 operations on 210 paths. Apply 053 after 052 with writers paused and a verified stopped backup. Review [expense assignment](docs/administrator.md#expense-assignment) and [accounting treatment](docs/ops/accounting.md#expense-attribution-and-landed-goods).
+
+- Economics shows agreed purchase rates, verified credits, retained quantities, inward charges and residual paise per line. Weighted proposals use retained quantities or net goods value. Reviewers can see changed bases. Assignments preserve booked costs and historical sales.
+- Paid cash vouchers enter the expense pool automatically. Unpaid bills accrue once after independent review. A manual allocation can split a source between direct costs, shared costs and landed charges with a visible unassigned remainder. Linked estimates drop out of contribution only while replaced. Seven administrator workbook tabs expose sources, decisions, revisions and provisional school results.
+- [Six attribution and upgrade checks](evidence/v9-attribution-9.25.0.txt) include concurrent approvals, duplicate proof rollback, negotiated credits, workbook checks, releases and a stopped database restore. The fully credited test line retained 400 paise of goods cost and 501 paise of charges. [Browser review](evidence/v9-attribution-ui-9.25.0.txt) assigned ₹70 of ₹75.25 and kept ₹5.25 unassigned. [Related suites](evidence/v9-recovery-9.25.0.txt) passed 23 checks across three restores. Counts overlap.
+- [Regression](evidence/v9-regression-9.25.0.txt) passed 119 Node tests and 47 browser workflows. Restore reproduced 211 invoices and receipts at watermark 647 with eight unsigned synthetic shifts. The dedicated browser run covers the subsequent Economics refresh change. [Android preview](evidence/v9-preview-9.25.0.txt) passed configuration, type checking and export.
+
+Production remains on hold. School results cover recorded event activity across all dates. Commission payouts, revised agreements, complete period and channel margins, invoice drill-down and [other requirements](docs/backend/progress.md) remain open. No hosted AWS or physical device validation was performed.
+
+## Payouts, shift investigations and school registers · contract 9.24.0
+
+Apply 052 after 051 with writers paused and a verified stopped backup. The [handoff](docs/backend/handoff.md) covers 223 operations on 205 paths. See the [administrator guide](docs/administrator.md#cash-custody), [cashier instructions](docs/employee-guide.md#paying-a-business-expense) and [posting matrix](docs/ops/accounting.md).
+
+- A cashier submits an expense voucher. An administrator authorizes or declines. Reserved cash cannot also fund a refund, transfer or second payment. Recording payment requires the original cashier and a unique signed receipt. Only completed payment debits Expense and credits Cash.
+- Every discrepant count opens an investigation. The case retains its investigator, notes, receipts, findings, review returns and signatures. A new count invalidates submitted findings. Independent sign-off locks recounts. Signing never clears a physical cash difference or deducts wages.
+- Each accepted safe drop must be matched through a bank deposit before sign-off. Undoing that match reopens the affected signed shifts. Independent deposit correction posts an offset and returns the drops to safe custody. Both entries remain in the books and are excluded from new statement matches.
+- The [school register](docs/administrator.md#school-register) shares event and IST date filters across daily totals and a school-only workbook. Handover, collection, approved return and pickup refund dates remain separate. Verified school UPI attribution and manual historical summaries remain open.
+- [Regression](evidence/v9-regression-9.24.0.txt) passed 119 automated tests and 47 browser workflows. The stopped restore reproduced 211 invoices and receipts at movement 647. Eight synthetic shifts were unsigned. None had an unresolved cash discrepancy. The control check verifies integrity and reports unsigned shifts separately. Independent signatures were exercised in the dedicated shift tests.
+- [Shift controls](evidence/v9-shift-controls-9.24.0.txt) passed seven checks including concurrent payments, duplicate receipt rollback, concurrent signatures, stale findings, deposit correction, workbook scope and upgrade. [Four recovery suites](evidence/v9-recovery-9.24.0.txt) passed 32 checks including repeated upgrades and the intentional bank posting failure. Each restored a stopped database. Counts overlap. [Ten browser workflows](evidence/v9-shift-ui-9.24.0.txt) cover simulated cash handling, recovery and school reporting. The [Android preview](evidence/v9-preview-9.24.0.txt) passed configuration, TypeScript and export.
+
+Production remains on hold. [Remaining requirements](docs/backend/progress.md) include landed cost, supplier credit attribution, actual expense assignment and commission payouts. Hosted staging, SES delivery and biometric restart on physical Android hardware remain unverified.
+
+## Partial reversals, cash custody and blind counts · contract 9.23.0
+
+Apply 051 after 050 with writers paused and a verified stopped backup. Upgrade clients together. The [handoff](docs/backend/handoff.md) covers 214 operations on 196 paths. See [cash custody](docs/administrator.md#cash-custody), the [employee checklist](docs/employee-guide.md) and the [posting matrix](docs/ops/accounting.md).
+
+- A receipt can be reversed in several independently approved parts. Unused value comes first, then original invoice allocations in reference order. The remaining principal limits each new reversal. Credit notes and applications still reverse in full. Merchant fee refunds remain capped across all linked reversals. No external money movement is initiated.
+- Signed transfers move cash between open tills at one location. Pending offers reserve funds and block close. Numbered drops move cash into safe custody. A second administrator verifies a deposit before the bank journal is posted. Use the existing bank desk to reconcile the actual statement.
+- Cashiers enter physical denominations before close. The original count and each blind recount remain available for administrator review. Closed drawer discrepancies can be filtered. Supervised offline recovery records the actual proposer and requires an independent decision. Legacy totals remain intact without inferred quantities.
+- [Main regression](evidence/v9-regression-9.23.0.txt) passed 119 automated tests and 47 browser workflows. The stopped restore matched 211 invoices and 211 receipts at movement 647 with no cash, count, deposit, allocation or reversal differences.
+- [Custody tests](evidence/v9-custody-9.23.0.txt) passed seven supplier checks and five cash and upgrade checks in separate databases. They cover competing offers, locked tills, bank deposit matching, duplicate protection, partial principal, exports, legacy reversals and a stopped restore.
+- [Cash workflows](evidence/v9-cash-ui-9.23.0.txt) passed four browser scenarios including supervised recovery. [Receipt workflows](evidence/v9-receipts-ui-9.23.0.txt) passed seven and [finance workflows](evidence/v9-finance-ui-9.23.0.txt) passed thirteen. The [Android preview](evidence/v9-preview-9.23.0.txt) passed configuration, TypeScript and export.
+- [Order recovery](evidence/v9-order-recovery-9.23.0.txt) passed 40 checks on five databases. [Accounting recovery](evidence/v9-accounting-9.23.0.txt) passed 27 checks. [Customer actions, custody and bank recovery](evidence/v9-bank-changes-9.23.0.txt) passed 26 checks including repeated migrations. These suites overlap. The P0001 entry in the bank suite is a deliberate posting failure to verify rollback and retry.
+
+Production remains on hold. [Open work](docs/backend/progress.md) includes non-refund cash payouts, discrepancy assignment, final shift sign-off, correction of posted deposits and filtered school registers. Hosted staging, SES and physical Android restart remain unverified.
+
+## Split settlements and bank corrections · contract 9.22.0
+
+Apply 050 after 049 with writers paused and a verified backup. The [handoff](docs/backend/handoff.md) covers 208 operations on 190 paths. See the [bank procedure](docs/administrator.md#grouped-deposits-and-payouts) and [posting matrix](docs/ops/accounting.md).
+
+- Match a journal across statements, combine partial amounts and confirm net deposits or withdrawals with charges. Historical claims retain their full amount.
+- Independent review can undo a statement match or correct an unused journal’s account and rail. The workbook retains the allocation and approval history. Undo offsets any fee adjustment in the current period and leaves principal unchanged.
+- UPI reversal matching requires the original fully allocated payment and its posted reversal. The merchant may retain, partially return or fully return the fee. A group shares one refund ceiling. Evidence is manual. Partial principal reversals remain open.
+- [Bank checks](evidence/v9-bank-changes-9.22.0.txt) passed 12 tests and a cold restore. The P0001 entry is the deliberate posting failure used to verify rollback and retry. [Finance browser checks](evidence/v9-finance-ui-9.22.0.txt) passed 13 workflows. [Accounting recovery](evidence/v9-accounting-9.22.0.txt) passed 27 checks and [order recovery](evidence/v9-order-recovery-9.22.0.txt) passed 50, including repeated upgrade tests.
+- The [main regression](evidence/v9-regression-9.22.0.txt) passed 119 tests and 46 browser workflows and restored 211 receipts at movement 647. Subsequent grouped and split reversal refinements were covered by targeted bank and recovery checks. The [Android preview](evidence/v9-preview-9.22.0.txt) passed configuration, TypeScript and export.
+
+Production remains on hold. [Remaining requirements](docs/backend/progress.md) include cash controls and expense allocation. Hosted staging, SES, live provider evidence and physical Android testing remain outstanding.
+
+## Bank routing, settlement fees and historical costs · contract 9.21.0
+
+Apply migrations 048 and 049 in order after 047 with writers paused. The [handoff](docs/backend/handoff.md) covers 204 operations on 186 paths. See the [administrator guide](docs/administrator.md#bank-and-upi-reconciliation) and [accounting rules](docs/ops/accounting.md#cost-sources-and-payment-fees).
+
+- Approved bank mappings link a merchant account alias and rail to each journal entry. The migration preserves previous matches. Unmapped entries wait for independent review. Matching enforces account, rail, direction, exact net amount and one use per journal.
+- Deposits can include deducted fees and withdrawals can include added fees. A verified fee posts once, with the statement and fee journal linked. The Bank reconciliation worksheet shows net, fee and gross amounts.
+- Approved publisher terms support date and quantity ranges, SKU and edition specificity, MRP discounts and fixed unit costs. Purchase basis retains the original quote, inventory standard, edition and applicable terms after rate changes.
+- Counter, guest, pickup and offline retail postings preserve sold costs. Approved returns reverse the original allocated amount. New offline grants keep the cost snapshot on the server. Legacy breakdowns require proof and a second administrator when the original journal alone is insufficient.
+- The [cost and fee tests](evidence/v9-costing-9.21.0.txt) include a migration with a ₹69 current standard and ₹64 historical unit cost, incoming and outgoing fees, XLSX verification, original refund cost, mixed invoice recovery and a cold restore. The [three recovery suites](evidence/v9-accounting-9.21.0.txt) passed 27 checks including repeated upgrades. The [earlier order suites](evidence/v9-order-recovery-9.21.0.txt) passed 50 checks across six databases with three additional restores. The [finance browser tests](evidence/v9-finance-ui-9.21.0.txt) passed ten scenarios. The [Android preview](evidence/v9-preview-9.21.0.txt) passed configuration, type checking and export.
+
+The [full regression](evidence/v9-regression-9.21.0.txt) passed 119 automated checks and 46 browser workflows. The restored database matched 211 invoices and 211 receipts at movement 647. Bank mappings, fee postings, historical costs and return allocations reconciled with zero discrepancies. The focused suite counts above overlap with the upgrade and recovery coverage.
+
+Production remains on hold. [Remaining work](docs/backend/progress.md) includes split journal matching, correction of approved mappings, fee-bearing settlement reversals, landed-cost allocation, supplier credit attribution, commission payouts and statutory validation. No AWS, physical Android hardware or live payment integrations were used.
+
+## Settlements, period close and school commissions · contract 9.20.0
+
+Apply migration 047 after 046 with writers paused. The [handoff](docs/backend/handoff.md) covers 197 operations on 179 paths. Review the [administrator guide](docs/administrator.md#school-commissions-and-period-close) and [posting matrix](docs/ops/accounting.md) before enabling sales.
+
+- One unmatched statement row can claim 2–100 unused same-direction bank entries with an exact total. The importer cannot verify it. The migration preserves earlier single matches. Linked UPI reversals remain on the single-entry path.
+- Another administrator approves an inclusive past IST cutoff against a fresh journal snapshot. A database trigger prevents new postings in closed periods. Approved accrued expense corrections post only the difference in the open period with a link to the original pair.
+- Approved agreements cover named events, effective dates, percentages or a fixed amount, caps and SKU exclusions. Counter sales, synced offline sales, separate pickups and guest orders accrue at recognized handover. Approved POS returns reduce percentage accruals. The old implicit guest rate no longer applies. Approve agreements before taking sales.
+- The ADMIN financial books support date and location filters, trial balance drill-down, profit and loss, balance sheet, cash flows, cash and bank books, journal sources and matching XLSX export.
+
+The [main regression](evidence/v9-regression-9.20.0.txt) passed 119 automated checks and 46 browser workflows. The restore matched 211 invoices and receipts at movement 647. The [accounting and exchange checks](evidence/v9-accounting-9.20.0.txt) passed 10 accounting and upgrade checks and nine exchange and upgrade checks on separate databases. Both restored successfully. They cover a single ₹75,000 fee across three counters in two events and a ₹95,000 commission on ₹20 lakh sales less ₹1 lakh approved returns at 5%. The [additional browser run](evidence/v9-finance-ui-9.20.0.txt) passed seven workflows. The [earlier order and payment suites](evidence/v9-order-recovery-9.20.0.txt) passed 50 checks with three more restores. Suite counts include repeated upgrade tests. The [Android preview](evidence/v9-preview-9.20.0.txt) passed its configuration, type and export checks.
+
+Production remains on hold. The [remaining requirements](docs/backend/progress.md) include bank account and rail mapping, net payouts with fees, historical costing, actual expense allocation, commission payouts and statutory review. No AWS, live payment rail or physical Android device was used.
+
+## Return windows, exchanges and bank matching · contract 9.19.0
+
+Apply migration 046 after 045 with writers paused. The [handoff](docs/backend/handoff.md) covers 189 operations on 171 paths. Follow the [return policy guide](docs/administrator.md#return-windows) and [statement import guide](docs/administrator.md#bank-and-upi-reconciliation).
+
+- A second administrator reviews customer-specific agreements. A dated policy governs eligible invoice dates. Intake preserves the applicable deadline and any late justification. Existing customers without a configured agreement still require a manual check.
+- Approval of a physical exchange posts stock, credit, replacement invoice and allocation together. Unpaid original debt is settled first. Any remaining price difference is due on the replacement or retained as unused credit.
+- Staff can import up to 500 [normalized CSV rows](docs/ops/statement-example.csv) per batch. A separate reviewer links existing bank entries without posting duplicate money. Unmatched and ambiguous rows remain visible. A UPI reversal requires the matched receipt and posted compensating journal.
+- The [focused suite](evidence/v9-exchange-bank-9.19.0.txt) passed nine checks. Restored records retained the original policy, applied exchange amount, matched UPI reversal and unresolved ambiguity.
+
+The [full regression](evidence/v9-regression-9.19.0.txt) passed 119 automated tests and 46 browser workflows. The main restore matched 211 invoices and receipts at movement 647. The [additional browser run](evidence/v9-finance-ui-9.19.0.txt) passed three new workflows. The [earlier suites](evidence/v9-order-recovery-9.19.0.txt) passed 50 checks on six fresh databases with overlapping upgrade coverage. The [Android preview](evidence/v9-preview-9.19.0.txt) passed configuration, type checking and export.
+
+Production remains on hold. The journal has no bank account or rail mapping, so reviewers must confirm the account, rail and date against merchant evidence. [Remaining requirements](docs/backend/progress.md) include multi-entry bank settlements, accounting period controls, commissions and financial statements. No AWS, live payment rail or physical Android device was used.
+
+## Physical returns, bank refunds and settlement reversals · contract 9.18.0
+
+Apply migration 045 after 044 with writers paused. The [handoff](docs/backend/handoff.md) covers 183 operations on 167 paths. See the [administrator procedure](docs/administrator.md#returns-refunds-and-reversals).
+
+- Shop credit sales support partial returns by title. Approval uses the original net value after prior credits. Damaged copies go to Inspection. The linked note reduces posted debt before leaving any spendable balance. For replacements, allocate that balance to the new invoice and settle the difference.
+- Refund approval reserves unused payment or note funds. Completion requires evidence and a unique bank reference. Staff must execute the transfer separately. A cancellation releases an unpaid reservation.
+- An independent reviewer can reverse a posted customer receipt, credit note or balance allocation. Compensating entries preserve the original journal. The ERP blocks corrections that would break stock links, spend a balance twice or exceed the debtor limit.
+
+The [full regression](evidence/v9-regression-9.18.0.txt) passed 119 automated tests and 46 browser workflows. The main restore matched 211 invoices and receipts at stock movement 647. The [customer action suite](evidence/v9-customer-actions-9.18.0.txt) passed ten tests and restored a damaged copy, completed refund, outstanding refund authorization and reversed receipt. The [settlement browser run](evidence/v9-actions-ui-9.18.0.txt) passed six workflows. The [earlier order suites](evidence/v9-order-recovery-9.18.0.txt) passed 40 checks across five separate databases with overlapping migration coverage. The [Android preview](evidence/v9-preview-9.18.0.txt) passed configuration, TypeScript and export checks.
+
+Production remains on hold. The [remaining requirements](docs/backend/progress.md) include return-window policy, an integrated exchange screen, physical custody corrections, legacy collections, bank reconciliation and period controls. No AWS services, actual bank transfers or physical Android devices were used.
+
+## Customer receipts, unused funds and credit notes · contract 9.17.0
+
+Apply migration 044 after 043 with writers paused. The [handoff](docs/backend/handoff.md) covers 177 operations across 161 paths. The [staff procedure](docs/administrator.md#customer-receipts-and-credit-notes) covers payment entry, allocations and review.
+
+- A bank receipt can pay several invoices for one debtor. Staff can leave some or all of the receipt unapplied. Another administrator verifies the evidence and amounts before the ledger changes. Verified payments retain their bank reference across both payment screens.
+- A commercial credit note adjusts a posted invoice by title. It reduces debt up to the outstanding balance. Excess remains available as customer credit. Applying unused funds later creates no second bank receipt. Physical returns and cash refunds are outside this workflow.
+- Posted Excel documents omit internal notes. The administrator workbook includes document history, allocations, credit lines and updated party statements.
+- The [customer ledger suite](evidence/v9-receivables-9.17.0.txt) passed seven checks and a recovery drill. The prompt example left ₹6.5 lakh outstanding. Restored test data included ₹2,100 in unused payments, ₹5,020 in unused credit notes and an unposted application. The [staff browser run](evidence/v9-work-ui-9.17.0.txt) passed seven workflows, including three new payment scenarios.
+
+The [full regression](evidence/v9-regression-9.17.0.txt) passed 119 automated checks and 40 browser scenarios. The three new browser scenarios ran separately alongside four prior scenarios. The primary restore matched 211 invoices and receipts at movement 647. The [order suites](evidence/v9-order-recovery-9.17.0.txt) passed 33 checks across four fresh databases, including repeated migration tests. The [Android preview](evidence/v9-preview-9.17.0.txt) passed configuration checks, type checking and offline export.
+
+Production remains on hold. The [remaining requirements](docs/backend/progress.md) include physical customer returns, refund disbursement, reviewed settlement reversals, bank matching and period controls. AWS and physical Android validation remain outstanding.
+
+## Stock allocations, wholesale cartons and credit exceptions · contract 9.16.0
+
+Apply migration 043 after 042 with writers paused. The [handoff](docs/backend/handoff.md) covers 171 operations on 155 paths. Follow [Trade instructions](docs/administrator.md#credit-quotations-and-customer-orders) for the staff workflow.
+
+- Reserve selected loose copies across multiple visits, keeping the full financial commitment against the debtor. Pick lists include only reserved and unshipped copies. Release closes the remaining balance and frees only unused holds.
+- Record wholesale carton IDs and per-title quantities. Verify the printed challan against each box. The administrator export includes carton contents and open quantities by title.
+- A second administrator can review a request for extra credit. The request records the reason, maximum amount and expiry. The first reservation uses only the excess needed. It leaves the debtor limit unchanged. The administrator register records the decision and the amount applied.
+- The [carton suite](evidence/v9-cartons-9.16.0.txt) passed five checks covering stock races, expiry, self-approval, repayment, retry, rollback, split boxes and prior holds. The [browser suite](evidence/v9-work-ui-9.16.0.txt) covered independent approval and physical allocations. The [Android preview](evidence/v9-preview-9.16.0.txt) passed local checks and export.
+
+The [full regression](evidence/v9-regression-9.16.0.txt) passed 119 automated tests and 40 browser workflows. Restoring the stopped test cluster reproduced 211 invoices and receipts at stock movement 647. The [order and recovery suites](evidence/v9-order-recovery-9.16.0.txt) passed 10 work order, 10 supply and 8 fulfilment checks on separate clusters, with overlapping migration coverage. The partial order retained its outstanding hold and unposted invoice after recovery.
+
+Production remains on hold. This release does not validate AWS services or a physical Android device. [Remaining requirements](docs/backend/progress.md) include multi-invoice receipts, unapplied balances, credit notes, returns and other operations.
+
+## Grouped packing and credit deliveries · contract 9.15.0
+
+Apply migration 042 after 041 with writers paused. The [handoff](docs/backend/handoff.md) covers 169 operations on 153 paths and the separate recovery rehearsal.
+
+- [Packing](docs/ops/booklists-and-packing.md#request-a-packing-batch) accepts multiple recipes for one location, subtracts ready bags separately and checks combined requirements against stock and approved work. One approval covers up to 50 additional bags. The slip identifies the recipe for each label.
+- [Trade](docs/administrator.md#credit-quotations-and-customer-orders) reserves the full order against the debtor limit and, for shop issues, loose stock. Partial shipments retain quoted prices. Each shipment has its own proof, challan and independently posted invoice. A cancellation closes the undelivered balance. The administrator workbook adds party statements, available credit and backorders.
+- The [fulfilment suite](evidence/v9-fulfilment-9.15.0.txt) passed eight checks and a separate recovery drill. Restoring an unfinished routed order retained one unshipped copy, a ₹200 hold and the unconfirmed invoice. The [work order](evidence/v9-work-orders-9.15.0.txt) and [supply](evidence/v9-supply-credit-9.15.0.txt) suites each passed ten checks, including overlapping upgrade coverage. The [browser tests](evidence/v9-work-ui-9.15.0.txt) exercised the grouped slip, labels, reservation, partial delivery and challan. The [Android preview](evidence/v9-preview-9.15.0.txt) passed local configuration, type checking and export.
+
+The [full local regression](evidence/v9-regression-9.15.0.txt) passed 119 automated checks and 39 browser workflows. The stopped-cluster restore matched 211 invoices and receipts at stock movement 647. Focused suites use separate data and overlap with this run.
+
+Production remains on hold. The [remaining work](docs/backend/progress.md) includes partial stock reservations when the order exceeds stock, mixed cartons, independently reviewed credit exceptions, customer credit notes and overpayments. No AWS or physical Android checks ran.
+
+## Packing requests, supplier commitments and quotations · contract 9.14.0
+
+Apply migration 041 after 040 with writers paused. The [handoff](docs/backend/handoff.md) covers the 165 operations across 149 paths and the isolated test commands.
+
+- [Packing requests](docs/ops/booklists-and-packing.md#request-a-packing-batch) calculate the uncovered quantity from the target and ready bags. Independent approval, shared component checks, downloadable slips, label recovery and required sample opening use the existing packing workflow.
+- [Supplier amendments](docs/ops/purchasing-and-counts.md#change-an-approved-supplier-order) preserve approval evidence and receipts. Revised quantities and arrival dates update linked requisitions. Whole-order cancellation before receipt and billing removes scheduled supply. The worker recalculates the original shortage.
+- [Credit quotations](docs/administrator.md#credit-quotations-and-customer-orders) preserve quoted prices and customer-facing terms. The approved Excel document excludes costs and collection authority. Acceptance records the customer PO. A complete delivery creates an invoice for independent posting. No stock is reserved or debt posted at quotation acceptance.
+
+The [regression and restore](evidence/v9-regression-9.14.0.txt) passed 119 automated tests and 39 browser scenarios, including three new workflows on a separate fresh cluster. The primary restore retained 211 invoices and receipts at movement 647. The [work order suite](evidence/v9-work-orders-9.14.0.txt) and [supply and credit suite](evidence/v9-supply-credit-9.14.0.txt) each passed ten checks with overlapping upgrade coverage. The [Android preview](evidence/v9-preview-9.14.0.txt) passed configuration, type checking and export. No AWS or physical device tests were performed.
+
+Production remains on hold. Each packing request covers one recipe. Supplier amendments retain at least one unit per line unless the entire order is cancelled. Quotations cover full delivery. See the [requirements matrix](docs/backend/progress.md) for remaining work.
+
+## Requisition conversion and credit invoices · contract 9.13.0
+
+Apply migrations 039 and 040 after 038 with writes paused. The [handoff](docs/backend/handoff.md) describes compatibility and permissions. The contract has 151 operations across 137 paths.
+
+- [Restock](docs/ops/purchasing-and-counts.md#requisition-review-and-conversion) supports one pending request per shortage at a time. A second administrator reviews the request. The approver converts a purchase, while source warehouse staff dispatch loose transfers. Recalculation blocks stale conversions. Numbered PDF and Excel slips retain submitted evidence, the latest draft and decision history. The PDF directs readers to Excel for non-ASCII fields.
+- [Trade](docs/administrator.md#delivered-credit-sales) supports up to 100 distinct titles on one delivered credit invoice. Ordinary school and wholesale deliveries draw from shop stock. Routed deliveries do not move stock. The debtor filter and workbook cover posted debt, overdue balances, title-level values and verified settlements.
+
+The [main regression](evidence/v9-regression-9.13.0.txt) passed 119 Node tests and 36 browser scenarios. The stopped-cluster restore matched all 211 retail invoices and receipts at movement 647. Retail billing of INR 30,572.50 matched cash and card. Trade debt of INR 175,400 matched the receivables ledger. No requisition link or credit line discrepancies were found. The separate [credit and supply suite](evidence/v9-supply-credit-9.13.0.txt) passed nine checks and the [planning suite](evidence/v9-planning-9.13.0.txt) passed three, with overlapping migration coverage. The [Android preview](evidence/v9-preview-9.13.0.txt) passed configuration, type checks and export.
+
+Production remains on hold. These checks used synthetic data and no physical device or AWS account. The [remaining work](docs/backend/progress.md) includes grouped and packing requisitions, amendments, credit quotations, reservations, partial dispatches, credit notes and accounting controls.
+
 ## Catalogue, replenishment and archive comparison · contract 9.12.0
 
 Apply 037 and 038 after 036 before resuming writes. The [API handoff](docs/backend/handoff.md) covers the generated title index, policy history and role grants. The generated contract registers 145 operations on 131 paths.

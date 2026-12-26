@@ -1,3 +1,5 @@
+import {recordCosts} from "./costing.js";
+import {commission} from "./accounting.js";
 import {
   type DB,
   check,
@@ -323,27 +325,20 @@ export async function orders(
         ).number;
         await post(l, id, "Expense", "Accrued", Number(event.expense));
       }
+      const historical:any[]=[];
       let cost = 0;
       for (const i of items.sort(sort)) {
         await move(l, i.skuId, -i.quantity, -i.quantity, source);
-        const p = await one("select cost from products where sku=$1", i.skuId);
+        const p = await one("select cost from products where sku=$1 for share", i.skuId);
         check(p.cost != null, "COST_MISSING");
         cost += Number(p.cost) * i.quantity;
+        historical.push({sku:i.skuId,units:i.quantity,cost:p.cost,edition:i.edition});
         i.released = true;
       }
+      await recordCosts(db,d.invoiceId,source,historical,"GUEST");
       await post(l, source, "Advances", "Sales", total(items));
       await post(l, source, "COGS", "Inventory", cost);
-      await post(
-        l,
-        source,
-        "Commission",
-        "Accrued",
-        Math.round(
-          (total(items.filter((x: any) => x.category === "books")) *
-            event.commission_bps) /
-            10000,
-        ),
-      );
+      await commission(db,l,d.invoiceId,source,items);
       o.state = d.items.every((i: any) => i.released)
         ? "CLOSED"
         : "PART_RELEASED";
