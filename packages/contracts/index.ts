@@ -629,6 +629,8 @@ export const routes: Record<
   audit: ["A13", "audit", admin],
   economics: ["A20", "admin/school-results", admin],
   shopDesk: ["A17", "admin/bookshop", admin],
+  familyRegister: ["A17", "admin/bookshop/{id}/orders", admin],
+  familyReport: ["A17", "admin/bookshop/{id}/order-report", admin],
   shopLists: ["A17", "admin/bookshop/lists", admin],
   publishNotice: ["A17", "admin/bookshop/{id}/collection",admin,publishNotice,true],
   events: ["A16", "public/events", "PUBLIC"],

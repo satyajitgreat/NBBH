@@ -265,6 +265,8 @@ A12,excel,get,reports/shift-control.xlsx,ADMIN,9.34.0,contract
 A13,audit,get,audit,ADMIN,9.34.0,contract
 A20,economics,get,admin/school-results,ADMIN,9.34.0,contract
 A17,shopDesk,get,admin/bookshop,ADMIN,9.34.0,contract
+A17,familyRegister,get,admin/bookshop/{id}/orders,ADMIN,9.34.0,contract
+A17,familyReport,get,admin/bookshop/{id}/order-report,ADMIN,9.34.0,contract
 A17,shopLists,get,admin/bookshop/lists,ADMIN,9.34.0,contract
 A17,publishNotice,post,admin/bookshop/{id}/collection,ADMIN,9.34.0,contract
 A16,events,get,public/events,PUBLIC,9.34.0,contract

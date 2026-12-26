@@ -5,6 +5,7 @@ import { fulfilmentResponse } from "./fulfilment.ts";
 import { workflowResponse } from "./workflow.ts";
 import { trainingResponse } from "./training.ts";
 import { bookshopResults, publicCatalogue, schoolDirectory, shopDesk } from "./bookshop.ts";
+import { familyRegister, familyReport } from "./family-report.ts";
 const id = z.string(),
   qty = z.int().nonnegative(),
   date = z.iso.datetime({ offset: true }),
@@ -215,6 +216,8 @@ export const responses: Record<string, z.ZodType> = {
   findBooklists: bookshopResults,
   shopLists: bookshopResults,
   shopDesk,
+  familyRegister,
+  familyReport,
   publishNotice: z.object({id, version}),
   catalogue: publicCatalogue,
   events: schoolDirectory,

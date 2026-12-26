@@ -7,6 +7,7 @@ import type {
 import { money, stamp, useTask } from "../../packages/ui/shared";
 import { BagQR } from "./SchoolRecords";
 import { CheckoutRehearsal } from "./CheckoutRehearsal";
+import { FamilyOrders } from "./FamilyJourney";
 
 function guestOrigin() {
   switch (window.location.hostname) {
@@ -270,6 +271,7 @@ function Listings({ school }: { school: ShopSchool }) {
 export function FamilyShop({ navigate }: { navigate: (tab: string) => void }) {
   const [schools, setSchools] = useState<ShopSchool[]>(),
     [id, select] = useState(""),
+    [orders, showOrders] = useState(false),
     [revision, bump] = useState(0);
   const { busy, alert, run } = useTask();
   async function refresh() {
@@ -344,18 +346,54 @@ export function FamilyShop({ navigate }: { navigate: (tab: string) => void }) {
               </button>
             </div>
           </div>
-          <Notice
-            key={school.id + "-" + school.version}
-            school={school}
-            refresh={refresh}
-          />
-          {school.active ? (
-            <Listings key={school.id + "-" + revision} school={school} />
+          <div
+            className="actions familyTools"
+            role="group"
+            aria-label="Bookshop tools"
+          >
+            <button
+              aria-pressed={!orders}
+              className={orders ? "light" : ""}
+              onClick={() => showOrders(false)}
+            >
+              Published sets
+            </button>
+            <button
+              aria-pressed={orders}
+              className={orders ? "" : "light"}
+              onClick={() => showOrders(true)}
+            >
+              Orders &amp; reconciliation
+            </button>
+            <button
+              className="light"
+              onClick={() => navigate("Family pickup replay")}
+            >
+              Training replay
+            </button>
+          </div>
+          {orders ? (
+            <FamilyOrders
+              key={school.id + "-" + revision}
+              school={school.id}
+              navigate={navigate}
+            />
           ) : (
-            <p className="note">
-              Intake is closed. Check staffing and booklists in School setup
-              before sharing links.
-            </p>
+            <>
+              <Notice
+                key={school.id + "-" + school.version}
+                school={school}
+                refresh={refresh}
+              />
+              {school.active ? (
+                <Listings key={school.id + "-" + revision} school={school} />
+              ) : (
+                <p className="note">
+                  Intake is closed. Check staffing and booklists in School setup
+                  before sharing links.
+                </p>
+              )}
+            </>
           )}
         </>
       ) : (

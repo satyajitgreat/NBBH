@@ -52,6 +52,122 @@
   font-weight: 700;
   text-decoration: underline;
 }
+.familyJourney {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.familyControls,
+.familyFilters {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.familyControls label,
+.familyFilters label {
+  flex: 1 1 140px;
+}
+.familyFilters label:first-child {
+  flex: 2 1 220px;
+}
+.familyJourney progress {
+  width: 100%;
+  accent-color: #08735b;
+  height: 8px;
+}
+.familyScene {
+  background: #103f38;
+  padding: clamp(16px, 3vw, 26px);
+  border-radius: 18px;
+  color: #fff;
+}
+.familyScene h3 {
+  margin: 6px 0;
+  font:
+    normal 1.8rem Georgia,
+    serif;
+  color: #fff;
+}
+.familyScene p {
+  color: #f4f9f7;
+  margin: 6px 0;
+}
+.familyKicker {
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  font-weight: 700;
+}
+.familyScene .familyKicker {
+  color: #ffdc95;
+}
+.familyScene strong {
+  color: #ffedc4;
+}
+.familySplit {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.familyLine,
+.familyMetric {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.familyLine div:first-child {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+.familyLine small {
+  display: block;
+  color: #41675e;
+}
+.familyMetric,
+.familyLine:not(.box) {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.familyVerdict {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #fff2d1;
+}
+.familyVerdict:is(.Match, .Reconciled) {
+  background: #ddf2e6;
+  color: #124f38;
+}
+.familyVerdict.Review {
+  background: #fae4dc;
+  color: #862d11;
+}
+@media print {
+  body:has(.familyFinal)
+    :is(header, .deskNav, .deskTitle, .familyTools, .familyScene, button),
+  body:has(.familyFinal)
+    .shopDesk
+    > :not(.familyJourney):not(:has(.familyJourney)) {
+    display: none !important;
+  }
+  body:has(.familyFinal) :is(.deskFrame, .deskBody, .shopDesk, main) {
+    display: block;
+    padding: 0;
+  }
+  .familyJourney {
+    font-size: 10pt;
+  }
+  .familyJourney .box {
+    break-inside: avoid;
+    gap: 5px;
+    padding: 10px;
+  }
+  .familySplit {
+    grid-template-columns: 1fr 1fr;
+  }
+}
 @media (max-width: 480px) {
   .shopNumbers {
     grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -191,7 +191,7 @@ async function handler(req: Request, res: Response) {
         "tradeSchools", "schoolDirectory", "schoolProfit", "profitExcel", "accountingDesk",
         "attributionDesk", "schoolRegister", "schoolExcel", "financialExcel", "settlementExcel",
         "creditPickExcel", "challanExcel", "creditQuoteExcel", "packingSlipExcel", "requisitionPdf",
-        "requisitionExcel",
+        "requisitionExcel", "familyRegister", "familyReport",
       ].includes(op) ? "begin isolation level repeatable read" : "begin",
     );
     let result: any;

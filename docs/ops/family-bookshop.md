@@ -2,9 +2,21 @@
 
 **V9.34 · Deployment on hold**
 
+## School pickup and reconciliation
+
+Use **Schools → Family pickup replay** to practise with the Lakeview Class 3 Bengali example. Step through 14 stages or use Play, Pause and Final report. The ₹800 set plus two notebooks costs ₹1,200. The cashier returns ₹300 on ₹1,500 tendered. The training report stays separate from the ERP, contains no usable codes and cannot create a receipt. School cashiers can practise before opening a shift.
+
+For a real order, the family selects the published list, reviews the quote, submits it and waits for approval. The school reviewer claims and approves the order in **Orders**. A revision needs fresh family consent. After the family chooses cash, the school cashier enters the actual tender and returns the displayed change. A separate packer checks the contents and verifies the family code for each handover. Partial pickups require a fresh code. The cashier closes the shift and an independent administrator verifies the count in **Cash custody**.
+
+Administrators can select **Family bookshop → Orders & reconciliation** even after school intake closes. Search by class, language, reference or receipt. Select **View order** to see the latest report and replay recorded events. **Follow order** refreshes an active order every ten seconds while visible. The order list shows the latest selection, with historical accepted totals and cumulative stock movements during playback. The PDF is available after the first pickup creates an invoice. Download the JSON report for the complete event and check history in paise.
+
+**Reconciled** requires a complete pickup, verified order and receipt totals, matching stock, cost and journal entries, and a balanced signed shift. Pending work stays visible. Investigate **Review** results and subsequent adjustments in Finance or Cash custody. The drawer is shift-wide. This order report does not certify a bank deposit or replace the full ERP reconciliation.
+
+The portal suite exercises the API and a phone-sized staff screen with disposable orders. Run `bash scripts/test-v934.sh portal` in the isolated Linux test workspace.
+
 ## Running the integrated shop
 
-1. Apply migrations 080 and 081 with the normal migration runner before starting the new API. Migration 081 computes public search text for existing and new booklists. Rehearse the table rewrite and its lock time on a staging copy. Keep the staff and family sites on their separate hosts. The family site uses nbbh.shop, with staff.nbbh.shop for staff. Local development uses ports 4102 and 4101 respectively.
+1. Apply migrations through 082 with the normal migration runner before starting the new API. Migration 081 computes public search text for existing and new booklists. Migration 082 indexes order, movement, journal and audit lookups. Rehearse the table rewrite, index build and lock times on a staging copy. Keep the staff and family sites on their separate hosts. The family site uses nbbh.shop, with staff.nbbh.shop for staff. Local development uses ports 4102 and 4101 respectively.
 2. Sign in as an administrator. Under **Schools → Family bookshop**, choose a school. Review its queue counts and confirm the public collection point, dates, opening hours and institutional help number. Publish only information intended for customers. Older editors must refresh after another administrator saves a change. Unpublishing removes the notice from subsequent directory reads.
 3. Check school staffing, intake and independently approved lists. A closed school has no public link on this screen. Select a published class and language. Check the set in **Open family view** or copy the school link. A local QR code points at the local computer. Use the hosted code only after the intended domain is live.
 4. Families can switch the main shopping controls, guide and order actions between English, Hindi and Bengali. The device remembers the language. School data, item names, technical statuses and some recovery or error messages retain their original text. Confirm translations with local speakers before rollout.

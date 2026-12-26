@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { findBooklists, publishCollection, shopSchools } from "./bookshop.js";
+import { familyRegister, familyReport } from "./family-report.js";
 import {publicCatalogue} from "../../packages/contracts/bookshop.js";
 import {recordCosts} from "./costing.js";
 import {commission} from "./accounting.js";
@@ -80,6 +81,8 @@ export async function orders(
     return { ...view(restored), secret: rotated };
   }
   if (op === "shopDesk") return shopSchools(db);
+  if (op === "familyRegister") return familyRegister(db,id,query);
+  if (op === "familyReport") return familyReport(db,id,query);
   if (op === "publishNotice") return publishCollection(db,id,v,b.collection,a.uid);
   if (op === "findBooklists" || op==="shopLists") return findBooklists(db, query);
   if (op === "events")

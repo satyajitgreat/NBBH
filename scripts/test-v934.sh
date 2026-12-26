@@ -7,7 +7,7 @@ export PATH="$PWD/node_modules/.bin:$PATH"
 case "${1:-}" in
   finance) cases=(accounting bank-changes costing attribution profit cash-custody shift-control exchange-bank) ;;
   supply) cases=(cartons credit customer-actions fulfilment receivables requisitions routing work-orders) ;;
-  portal) cases=(training-replay accounting-ui attribution-ui finance-ui custody-ui profit-ui routing-ui school-register shift-control-ui) ;;
+  portal) cases=(training-replay family-report accounting-ui attribution-ui finance-ui custody-ui profit-ui routing-ui school-register shift-control-ui) ;;
   *) exit 2 ;;
 esac
 mkdir -p .local
@@ -44,6 +44,7 @@ if [[ $2 == portal ]]; then
   next start apps/admin -p 4101 -H 127.0.0.1 & pids+=($!)
   curl --retry 25 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:4101/ >/dev/null
   node "tests/$1.mjs"
+  if [[ $1 == family-report ]]; then node tests/family-report-ui.mjs; fi
 else
   node --test "tests/$1.mjs"
 fi
