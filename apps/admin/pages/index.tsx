@@ -4,6 +4,8 @@ import { Packing } from "../Packing";
 import { Curriculum } from "../Curriculum";
 import { Suppliers } from "../Suppliers";
 import { BankReconciliation } from "../BankReconciliation";
+import { Finance } from "../Finance";
+import { StaffNavigation } from "../StaffNavigation";
 import { Aliases } from "../Aliases";
 import { Imports } from "../Imports";
 import { Enrollment, StaffAccess } from "../Access";
@@ -235,27 +237,18 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
     ...(warehouse ? ["Receive", "Seal","Packing bench"] : []),
     ...(admin || warehouse || u.role === "MANAGER" ? ["Stock control","Live workflow","Carton sorting","Packing & dispatch","School receiving"] : []),
     "Restock",
-    "Import old records",
+    ...(!admin ? ["Import old records"] : []),
     ...(cashier ? ["Close shift"] : []),
   ];
   return (
     <>
-      <div className="row">
+      <div className="deskFrame">
+      <StaffNavigation tabs={tabs} view={view} select={v=>{setProblem("");focusReturn("");tab(v)}}/>
+      <div className="deskBody stack">
+      <div className="row deskTitle">
         <h1>{admin ? "Business overview" : loc(u)}</h1>
         {cashier && <small>Shift · {u.activeShiftId}</small>}
       </div>
-      <nav className="actions">
-        {tabs.map((v) => (
-          <button
-            key={v}
-            className={view === v ? "" : "light"}
-            aria-pressed={view === v}
-            onClick={() => {setProblem("");focusReturn("");tab(v)}}
-          >
-            {v}
-          </button>
-        ))}
-      </nav>
       {alert}
       {cashier && (
         <div hidden={view !== "Checkout"}>
@@ -327,11 +320,13 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
         view !== "Packing bench" && view !== "Booklists" && view !== "Supplier ledger" && view !== "Bank reconciliation" && view !== "Trade" &&
         view !== "Orders" &&
         view !== "Checkout" &&
-        view !== "Close shift" && <Tools key={view} view={view} role={u.role} />}
-      <small>
+        view !== "Close shift" && <Tools key={view} view={view} role={u.role} navigate={tab}/>}
+      <small className="no-print">
         Web checkout accepts cash and manual card tenders. UPI, OCR and
         assistant services are disabled.
       </small>
+      </div>
+      </div>
     </>
   );
 }
@@ -1300,7 +1295,7 @@ function RecordFields({ row }: { row: any }) {
     </div>
   );
 }
-function Tools({ view, role }: { view: string; role: string }) {
+function Tools({ view, role, navigate }: { view: string; role: string; navigate:(name:string)=>void }) {
   const [data, set] = useState<any>(),
     { run, busy, alert } = useTask();
   async function load() {
@@ -1364,7 +1359,8 @@ function Tools({ view, role }: { view: string; role: string }) {
         )}
       </div>
       {alert}
-      {data && !!Object.keys(summary).length && (
+      {data && view === "Finance" && <Finance report={data} navigate={navigate}/>}
+      {data && view !== "Finance" && !!Object.keys(summary).length && (
         <div className="box">
           <RecordFields row={summary} />
         </div>
@@ -1372,7 +1368,7 @@ function Tools({ view, role }: { view: string; role: string }) {
       {view === "Restock" && (
         <><p className="note">Drafts only · No orders placed</p>{["ADMIN","MANAGER"].includes(role)&&<Forecast/>}</>
       )}
-      {items?.length === 0
+      {view==="Finance" ? null : items?.length === 0
         ? "No records"
         : items?.map((r: any, i: number) => (
             <div key={r.id??i} className="box stack">

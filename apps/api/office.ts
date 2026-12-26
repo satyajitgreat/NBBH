@@ -1,5 +1,6 @@
 import { returnValue } from "../../packages/discount.js";
 import { registerData, addRegisters } from "./register.js";
+import {bankTotals} from "./bank.js";
 import { type DB, digest, uuid, check } from "./core.js";
 import { parse } from "csv-parse/sync";
 import Excel from "exceljs";
@@ -22,7 +23,11 @@ coalesce(sum(case when credit='Sales'  then amount when debit='Sales' then -amou
 coalesce(sum(case when debit='Cash' then amount when credit='Cash' then -amount end),0)::float8 "cashPaise",
 coalesce(sum(case when debit='COGS' then amount when credit='COGS' then -amount end),0)::float8 "costPaise",
 coalesce((select sum(card) from receipts),0)::float8 "cardPaise",
-coalesce((select json_agg(y) from (select id,loc,counted::float8, (opening+coalesce((select sum(amount-card) from receipts r where r.shift=s.id),0)-coalesce((select sum(f.amount) from return_drawers f where f.refund_shift=s.id and f.approved is not null),0)-coalesce((select sum(c.amount) from pos_cancellations c where c.shift=s.id),0)-counted)::float8 shortage from shifts s where counted is not null)y),'[]') counts from journal`);
+coalesce((select json_agg(y) from (select id,loc,uid cashier,closed,counted::float8, (opening+coalesce((select sum(amount-card) from receipts r where r.shift=s.id),0)-coalesce((select sum(f.amount) from return_drawers f where f.refund_shift=s.id and f.approved is not null),0)-coalesce((select sum(c.amount) from pos_cancellations c where c.shift=s.id),0)-counted)::float8 shortage from shifts s where counted is not null order by s.closed desc,s.id)y),'[]') counts from journal`);
+    summary.bank=await bankTotals(db);
+    summary.supplier=await one(`select coalesce(sum(greatest(balance,0)),0)::float8 "payablePaise",
+      coalesce(sum(greatest(-balance,0)),0)::float8 "creditPaise",
+      (select coalesce(sum(balance),0)::float8 from available_advances) "advancePaise" from purchase_balances`);
     if (op === "excel") summary.register = await registerData(db);
     return summary;
   }
@@ -323,6 +328,8 @@ export async function sendFile(op: string, result: any, res: Response) {
       "reservedPickupPaise",
     ])
       controls.addRow([k, result[k]]);
+    for (const [key,value] of Object.entries(result.supplier)) controls.addRow(["supplier."+key,value]);
+    for (const [key,value] of Object.entries(result.bank)) controls.addRow(["bank."+key,value]);
     addRegisters(wb, result.register);
     res.attachment("controls.xlsx");
     res.send(await wb.xlsx.writeBuffer());

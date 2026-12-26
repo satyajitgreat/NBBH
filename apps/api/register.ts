@@ -1,5 +1,6 @@
 import type Excel from "exceljs";
 import type { DB } from "./core.js";
+import {openPayments} from "./bank.js";
 export async function registerData(db: DB) {
   const tickets = await db.all(
     `select i.loc,to_char(coalesce(s.issued_at,i.at) at time zone 'Asia/Kolkata','YYYY-MM-DD') as "day",i.number,i.items,o.detail from invoices i join events e on e.id=i.loc left join orders o on o.id::text=i.intent left join pos_pickups p on p.invoice=i.id left join pos_issues s on s.invoice=i.id where p.invoice is null or (s.invoice is not null and not exists(select from pos_releases where invoice=i.id))
@@ -15,6 +16,9 @@ union all select i.loc,to_char(x.issued_at at time zone 'Asia/Kolkata','YYYY-MM-
     `select loc,number,f.sku,f.qty,f.amount,f.payment_shift,f.refund_shift,f.approved from return_drawers f join invoices i on f.invoice=i.id where approved is not null`,
   );
   return {
+    supplierBalances:await db.all("select publisher,reference,invoice,billed,credited,paid,balance from purchase_balances order by publisher,reference"),
+    bankEvidence:await db.all(`select d.*,to_char(d.value_date,'YYYY-MM-DD') day_ist,s.reason import_note from supplier_bank_status d join supplier_statements s on d.statement_id=s.id order by d.imported,d.reference,d.id`),
+    bankUnmatched:await db.all(openPayments),
     shortageDrafts: await db.all(
       `select s.*,p.target,p.pack,p.minimum_order,p.needed_by,p.plan_version current_plan,
           b.title,coalesce(x.units-x.held,0) usable,coalesce(d.waiting,0) committed,
@@ -79,6 +83,22 @@ export function addRegisters(wb: Excel.Workbook, data: any) {
     w.columns.forEach((x) => (x.width = 18));
     return w;
   };
+  const balances=tab("Supplier balances",["Publisher","PO reference","Invoice","Billed INR","Credits INR","Paid or allocated INR","Balance INR"]);
+  for(const x of data.supplierBalances)balances.addRow([x.publisher,x.reference,x.invoice,Number(x.billed)/100,Number(x.credited)/100,Number(x.paid)/100,Number(x.balance)/100]);
+  const bank=tab("Supplier bank",["Statement","Reference","Date IST","Publisher","Invoice","Debit INR","ERP INR","Status","Imported by","Import note","Proposed by","Approved by","Reviewed by","Review UTC","Review note"]);
+  for(const x of data.bankEvidence)bank.addRow([x.statement_ref,x.reference,x.day_ist,x.publisher,x.invoice,Number(x.amount)/100,
+    x.posted_amount===null?null:Number(x.posted_amount)/100,x.state,x.importer,x.import_note,x.proposer,x.approver,x.reviewer,x.reviewed?.toISOString(),x.reason]);
+  const open=tab("Unmatched payments",["Reference","Publisher","Invoice","ERP INR"]);
+  for(const x of data.bankUnmatched)open.addRow([x.reference,x.publisher,x.invoice,x.amountPaise/100]);
+  for(const sheet of [balances,bank,open]){
+    sheet.views=[{state:"frozen",ySplit:1}];
+    sheet.autoFilter={from:{row:1,column:1},to:{row:1,column:sheet.columnCount}};
+    sheet.columns.forEach((col,i)=>{
+      const title=String(sheet.getCell(1,i+1).value);
+      col.width=title.includes("note")?50:24;
+      if(title.endsWith("INR"))col.numFmt='#,##0.00;[Red]-#,##0.00;0.00';
+    });
+  }
   const drafts=tab("Restock drafts",["Draft","Revision","Generated IST","Last change UTC","Location","SKU","Title",
     "Usable","Promised","Timely","Uncertain","Target","Need","Transfer","Minimum","Pack","Purchase","Excess","Projected free","Status","Needed UTC"]);
   drafts.views=[{state:"frozen",ySplit:1,xSplit:2}];

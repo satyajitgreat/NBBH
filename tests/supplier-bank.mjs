@@ -1,82 +1,265 @@
-import {test,after} from "node:test";
+import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
-import {randomUUID} from "node:crypto";
+import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import pg from "pg";
-import {call} from "../packages/api-client/index.ts";
-if(process.env.APP_ENV!=="test"||new URL(process.env.DATABASE_URL).pathname!=="/nbbh_test")throw Error("Test DB only");
-const port=Number(process.env.NBBH_BANK_TEST_PORT||4100);
-const base="http://127.0.0.1:"+port;
-const users=JSON.parse(readFileSync(".local/test/users.json","utf8"));
-const db=new pg.Client({connectionString:process.env.DATABASE_URL});await db.connect();
-after(()=>db.end());
-const login=async userId=>{
- const {token}=await call("login",{base,body:{userId,password:users[userId]}});
- return (op,body={},r={},key=randomUUID())=>call(op,{base,token,body,id:r.id,version:r.version,key});
+import Excel from "exceljs";
+import { call } from "../packages/api-client/index.ts";
+if (
+  process.env.APP_ENV !== "test" ||
+  new URL(process.env.DATABASE_URL).pathname !== "/nbbh_test"
+)
+  throw Error("Test DB only");
+const port = Number(process.env.NBBH_BANK_TEST_PORT || 4100);
+const base = "http://127.0.0.1:" + port;
+const users = JSON.parse(readFileSync(".local/test/users.json", "utf8"));
+const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await db.connect();
+after(() => db.end());
+const login = async (userId) => {
+  const { token } = await call("login", {
+    base,
+    body: { userId, password: users[userId] },
+  });
+  return (op, body = {}, r = {}, key = randomUUID()) =>
+    call(op, {
+      base,
+      token,
+      body,
+      id: r.id,
+      version: r.version,
+      key,
+      query: r.query,
+    });
 };
-const [maker,checker,wh]=await Promise.all(["admin","controller","warehouse"].map(login));
-const header="date_ist,reference,counterparty,direction,amount_paise,currency,invoice";
-const prefix="BANK-"+randomUUID().slice(0,8).toUpperCase();
-const reason="Compared the normalized supplier debit with the approved journal";
-const debit=(ref,amount=19000,publisher="P1",invoice="")=>"2020-01-02,"+ref+","+publisher+",DEBIT,"+amount+",INR,"+invoice;
-const payload=(...lines)=>({reference:randomUUID(),reason,csv:[header,...lines].join("\r\n"),checked:true});
-const find=async ref=>(await checker("supplierBank")).lines.find(x=>x.reference===ref&&x.state!=="VOID");
-const review=(e)=>({decision:"MATCH",entryId:e.id,checked:true,dateChecked:true,reason});
-const voidLine={decision:"VOID",entryId:null,checked:true,reason:"Incorrect test statement source verified"};
-const advance=async reference=>maker("supplierEntry",{kind:"ADVANCE",publisher:"P1",reference,amountPaise:19000,reason});
-const journal=async()=>(await db.query("select count(*)::int n,coalesce(sum(amount),0) total from journal")).rows[0];
-test("Statements require admin rights, exact format, positive INR debits and unique references",async()=>{
- const ref=prefix+"-BAD";const line=debit(ref);
- await assert.rejects(wh("supplierBank"),{status:403});
- await assert.rejects(wh("importBankStatement",payload(line)),{status:403});
- for(const bad of [line.replace("INR","USD"),line.replace("DEBIT","CREDIT"),line.replace("19000","0"),line.replace("19000","1.9"),line.replace("2020-01-02","2099-12-31"),line.replace("2020-01-02","2020-02-31"),line+",extra"]){
-   await assert.rejects(maker("importBankStatement",payload(bad)),{status:422});
- }
- await assert.rejects(maker("importBankStatement",payload(line,debit(ref.toLowerCase()))),{code:"DUPLICATE_BANK_REFERENCE"});
- assert.equal(await find(ref),undefined);
+const [maker, checker, wh] = await Promise.all(
+  ["admin", "controller", "warehouse"].map(login),
+);
+const header =
+  "date_ist,reference,counterparty,direction,amount_paise,currency,invoice";
+const prefix = "BANK-" + randomUUID().slice(0, 8).toUpperCase();
+const reason =
+  "Compared the normalized supplier debit with the approved journal";
+const debit = (ref, amount = 19000, publisher = "P1", invoice = "") =>
+  "2020-01-02," +
+  ref +
+  "," +
+  publisher +
+  ",DEBIT," +
+  amount +
+  ",INR," +
+  invoice;
+const payload = (...lines) => ({
+  reference: randomUUID(),
+  reason,
+  csv: [header, ...lines].join("\r\n"),
+  checked: true,
 });
-test("Unapproved or unequal payments cannot match. Void preserves evidence and permits corrected reimport",async()=>{
- const ref=prefix+"-CORR";
- const e=await advance(ref);
- await maker("importBankStatement",payload(debit(ref,18000)));
- const row=await find(ref);assert.equal(row.state,"PENDING");
- const target={id:row.id,version:1};
- await assert.rejects(checker("reviewBankDebit",review(e),target),{code:"BANK_MATCH_REQUIRED"});
- await checker("supplierDecision",{approve:true,verified:true,reason},e);
- const count=await journal();
- assert.equal((await find(ref)).state,"AMOUNT_MISMATCH");
- await assert.rejects(checker("reviewBankDebit",review(e),target),{code:"BANK_MATCH_REQUIRED"});
- await assert.rejects(maker("reviewBankDebit",voidLine,target),{status:403});
- await checker("reviewBankDebit",voidLine,target);
- for(const [bad,state] of [[debit(ref,19000,"P2"),"PUBLISHER_MISMATCH"],[debit(ref,19000,"P1","INV"),"INVOICE_MISMATCH"]]){
-   await maker("importBankStatement",payload(bad));
-   const mismatch=await find(ref);assert.equal(mismatch.state,state);
-   await checker("reviewBankDebit",voidLine,{id:mismatch.id,version:1});
- }
- const key=randomUUID(),body=payload(debit(ref));
- const s=await maker("importBankStatement",body,{},key);
- assert.deepEqual((await maker("importBankStatement",body,{},key)).id,s.id);
- const good=await find(ref);assert.equal(good.state,"READY");
- const line={id:good.id,version:1};
- await assert.rejects(maker("reviewBankDebit",review(e),line),{status:403});
- await assert.rejects(checker("reviewBankDebit",{...review(e),dateChecked:false},line),{code:"CHECK_VALUE_DATE"});
- await assert.rejects(checker("reviewBankDebit",{...review(e),entryId:randomUUID()},line),{code:"BANK_MATCH_REQUIRED"});
- const results=await Promise.allSettled([1,2].map(()=>checker("reviewBankDebit",review(e),line)));
- assert.equal(results.filter(r=>r.status==="fulfilled").length,1);
- assert.equal(results.find(r=>r.status==="rejected").reason.status,412);
- assert.equal((await find(ref)).state,"MATCHED");
- assert.deepEqual(await journal(),count);
- const control=(await checker("supplierBank")).control;
- assert.equal(control.invalid,0);
- assert.equal((await db.query("select count(*)::int n from supplier_bank_status where reference=$1 and state='VOID'",[ref])).rows[0].n,3);
+const find = async (ref) =>
+  (await checker("supplierBank")).lines.find(
+    (x) => x.reference === ref && x.state !== "VOID",
+  );
+const review = (e) => ({
+  decision: "MATCH",
+  entryId: e.id,
+  checked: true,
+  dateChecked: true,
+  reason,
 });
-test("Concurrent imports cannot double count a bank reference and an invalid batch is atomic",async()=>{
- const ref=prefix+"-RACE";
- const results=await Promise.allSettled([1,2].map(()=>maker("importBankStatement",payload(debit(ref)))));
- assert.equal(results.filter(r=>r.status==="fulfilled").length,1);
- assert.equal(results.find(r=>r.status==="rejected").reason.code,"DUPLICATE_BANK_REFERENCE");
- const line=await find(ref);assert.equal(line.state,"NO_ENTRY");
- await assert.rejects(maker("importBankStatement",payload(debit(prefix+"-A"),debit(ref))),{code:"DUPLICATE_BANK_REFERENCE"});
- assert.equal(await find(prefix+"-A"),undefined);
- await checker("reviewBankDebit",voidLine,{id:line.id,version:1});
+const voidLine = {
+  decision: "VOID",
+  entryId: null,
+  checked: true,
+  reason: "Incorrect test statement source verified",
+};
+const advance = async (reference) =>
+  maker("supplierEntry", {
+    kind: "ADVANCE",
+    publisher: "P1",
+    reference,
+    amountPaise: 19000,
+    reason,
+  });
+const journal = async () =>
+  (
+    await db.query(
+      "select count(*)::int n,coalesce(sum(amount),0) total from journal",
+    )
+  ).rows[0];
+test("Statements require admin rights, exact format, positive INR debits and unique references", async () => {
+  const ref = prefix + "-BAD";
+  const line = debit(ref);
+  await assert.rejects(wh("supplierBank"), { status: 403 });
+  await assert.rejects(wh("importBankStatement", payload(line)), {
+    status: 403,
+  });
+  for (const bad of [
+    line.replace("INR", "USD"),
+    line.replace("DEBIT", "CREDIT"),
+    line.replace("19000", "0"),
+    line.replace("19000", "1.9"),
+    line.replace("2020-01-02", "2099-12-31"),
+    line.replace("2020-01-02", "2020-02-31"),
+    line + ",extra",
+  ]) {
+    await assert.rejects(maker("importBankStatement", payload(bad)), {
+      status: 422,
+    });
+  }
+  await assert.rejects(
+    maker("importBankStatement", payload(line, debit(ref.toLowerCase()))),
+    { code: "DUPLICATE_BANK_REFERENCE" },
+  );
+  assert.equal(await find(ref), undefined);
+});
+test("Unapproved or unequal payments cannot match. Void preserves evidence and permits corrected reimport", async () => {
+  const ref = prefix + "-CORR";
+  const e = await advance(ref);
+  await maker("importBankStatement", payload(debit(ref, 18000)));
+  const row = await find(ref);
+  assert.equal(row.state, "PENDING");
+  const target = { id: row.id, version: 1 };
+  await assert.rejects(checker("reviewBankDebit", review(e), target), {
+    code: "BANK_MATCH_REQUIRED",
+  });
+  await checker(
+    "supplierDecision",
+    { approve: true, verified: true, reason },
+    e,
+  );
+  const count = await journal();
+  assert.equal((await find(ref)).state, "AMOUNT_MISMATCH");
+  await assert.rejects(checker("reviewBankDebit", review(e), target), {
+    code: "BANK_MATCH_REQUIRED",
+  });
+  await assert.rejects(maker("reviewBankDebit", voidLine, target), {
+    status: 403,
+  });
+  await checker("reviewBankDebit", voidLine, target);
+  for (const [bad, state] of [
+    [debit(ref, 19000, "P2"), "PUBLISHER_MISMATCH"],
+    [debit(ref, 19000, "P1", "INV"), "INVOICE_MISMATCH"],
+  ]) {
+    await maker("importBankStatement", payload(bad));
+    const mismatch = await find(ref);
+    assert.equal(mismatch.state, state);
+    await checker("reviewBankDebit", voidLine, { id: mismatch.id, version: 1 });
+  }
+  const key = randomUUID(),
+    body = payload(debit(ref));
+  const s = await maker("importBankStatement", body, {}, key);
+  assert.deepEqual(
+    (await maker("importBankStatement", body, {}, key)).id,
+    s.id,
+  );
+  const good = await find(ref);
+  assert.equal(good.state, "READY");
+  const line = { id: good.id, version: 1 };
+  await assert.rejects(maker("reviewBankDebit", review(e), line), {
+    status: 403,
+  });
+  await assert.rejects(
+    checker("reviewBankDebit", { ...review(e), dateChecked: false }, line),
+    { code: "CHECK_VALUE_DATE" },
+  );
+  await assert.rejects(
+    checker("reviewBankDebit", { ...review(e), entryId: randomUUID() }, line),
+    { code: "BANK_MATCH_REQUIRED" },
+  );
+  const results = await Promise.allSettled(
+    [1, 2].map(() => checker("reviewBankDebit", review(e), line)),
+  );
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(results.find((r) => r.status === "rejected").reason.status, 412);
+  assert.equal((await find(ref)).state, "MATCHED");
+  assert.deepEqual(await journal(), count);
+  const control = (await checker("supplierBank")).control;
+  assert.equal(control.invalid, 0);
+  assert.equal(
+    (
+      await db.query(
+        "select count(*)::int n from supplier_bank_status where reference=$1 and state='VOID'",
+        [ref],
+      )
+    ).rows[0].n,
+    3,
+  );
+});
+test("Concurrent imports cannot double count a bank reference and an invalid batch is atomic", async () => {
+  const ref = prefix + "-RACE";
+  const results = await Promise.allSettled(
+    [1, 2].map(() => maker("importBankStatement", payload(debit(ref)))),
+  );
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(
+    results.find((r) => r.status === "rejected").reason.code,
+    "DUPLICATE_BANK_REFERENCE",
+  );
+  const line = await find(ref);
+  assert.equal(line.state, "NO_ENTRY");
+  await assert.rejects(
+    maker("importBankStatement", payload(debit(prefix + "-A"), debit(ref))),
+    { code: "DUPLICATE_BANK_REFERENCE" },
+  );
+  assert.equal(await find(prefix + "-A"), undefined);
+  await checker("reviewBankDebit", voidLine, { id: line.id, version: 1 });
+});
+test("Accounts can find older statements, without changing global totals or dropping original evidence from Excel", async () => {
+  const audit = async (query) => checker("supplierBank", {}, { query });
+  const before = await audit({});
+  await maker(
+    "importBankStatement",
+    payload(
+      ...Array.from({ length: 52 }, (_, i) =>
+        debit(prefix + "-PAGE-" + String(i).padStart(2, "0")),
+      ),
+    ),
+  );
+  const q = prefix.toLowerCase() + "-page-";
+  const one = await audit({ q, scope: "open" }),
+    two = await audit({ q, scope: "open", page: "2" });
+  assert.deepEqual(
+    [one.lines.length, one.hasMore, two.lines.length, two.hasMore],
+    [50, true, 2, false],
+  );
+  const rows = [...one.lines, ...two.lines];
+  assert.equal(new Set(rows.map((x) => x.id)).size, 52);
+  assert.equal((await audit({ q: q + "51" })).lines.length, 1);
+  assert.equal((await audit({ q: "%" })).lines.length, 0);
+  assert.deepEqual(one.control, two.control);
+  for (const query of [
+    { page: "0" },
+    { paymentsPage: "1.5" },
+    { scope: "hidden" },
+    { q: "x".repeat(101) },
+  ]) {
+    await assert.rejects(audit(query), { status: 422 });
+  }
+  for (const x of rows)
+    await checker("reviewBankDebit", voidLine, { id: x.id, version: 1 });
+  assert.equal((await audit({ q, scope: "open" })).lines.length, 0);
+  assert.equal(
+    (await audit({ q: q + "51", scope: "all" })).lines[0].state,
+    "VOID",
+  );
+  const report = await checker("report");
+  assert.deepEqual(report.bank, before.control);
+  assert(report.supplier.payablePaise >= 0);
+  const book = new Excel.Workbook();
+  await book.xlsx.load(
+    Buffer.from(await (await checker("excel")).arrayBuffer()),
+  );
+  const evidence = book
+    .getWorksheet("Supplier bank")
+    .getSheetValues()
+    .filter((x) => x?.[2] === prefix + "-CORR");
+  assert.equal(evidence.length, 4);
+  const settled = evidence.find((x) => x[8] === "MATCHED");
+  assert.deepEqual(
+    [settled[6], settled[7], settled[13]],
+    [190, 190, "controller"],
+  );
+  assert(book.getWorksheet("Supplier balances"));
+  assert(book.getWorksheet("Unmatched payments"));
+  await assert.rejects(wh("excel"), { status: 403 });
 });

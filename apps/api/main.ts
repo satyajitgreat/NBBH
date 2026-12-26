@@ -157,7 +157,7 @@ async function handler(req: Request, res: Response) {
       await throttle(db,op==="login" ? "account:"+b.userId : "activate:"+req.ip);
     }
     await all(
-      ["excel","purchasePdf","purchaseExcel","supplierDesk","supplierBank","stockHistory","packingDesk","supplyPlan","dockDesk","schoolFulfilment","schoolWorkflow","deliveryDesk","returnInventory"].includes(op) ? "begin isolation level repeatable read" : "begin",
+      ["report","excel","purchasePdf","purchaseExcel","supplierDesk","supplierBank","stockHistory","packingDesk","supplyPlan","dockDesk","schoolFulfilment","schoolWorkflow","deliveryDesk","returnInventory"].includes(op) ? "begin isolation level repeatable read" : "begin",
     );
     let result: any;
     const session = async (uid: string) => {
@@ -325,7 +325,7 @@ async function handler(req: Request, res: Response) {
         else if(sampleOps.has(op))result=await samples(db,op,a,b,id,v);
         else if(sealOps.has(op))result=await sealCounts(db,op,a,b,id,v);
         else if(adjustmentOps.has(op))result=await adjustments(db,op,a,b,id,v);
-        else if(bankOps.has(op))result=await bank(db,op,a.uid,b,id,v);
+        else if(bankOps.has(op))result=await bank(db,op,a.uid,b,id,v,req.query);
         else if(supplierOps.has(op))result=await suppliers(db,op,a,b,id,v);
         else if(inspectionOps.has(op))result=await inspection(db,op,a,b,id,v);
         else if (dockOps.has(op)) result = await dock(db, op, a, b, id, v);

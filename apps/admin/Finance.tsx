@@ -1,0 +1,238 @@
+import React, { useState } from "react";
+import { money, stamp } from "../../packages/ui/shared";
+type FinanceReport = {
+  salesPaise: number;
+  cardPaise: number;
+  cashPaise: number;
+  costPaise: number;
+  reservedPickupPaise: number;
+  bank: {
+    statementPaise: number;
+    bankPaise: number;
+    matched: number;
+    openDebits: number;
+    openPayments: number;
+    invalid: number;
+  };
+  supplier: { payablePaise: number; creditPaise: number; advancePaise: number };
+  counts: {
+    id: string;
+    loc: string;
+    cashier: string;
+    closed: string | null;
+    counted: number;
+    shortage: number;
+  }[];
+  items: {
+    invoiceNumber: string;
+    locationId: string;
+    postedAt: string;
+    totalPaise: number;
+    separatePickup: string | null;
+  }[];
+  serverTime: string;
+};
+export function Finance({
+  report: r,
+  navigate,
+}: {
+  report: FinanceReport;
+  navigate: (name: string) => void;
+}) {
+  const [query, setQuery] = useState(""),
+    [limit, setLimit] = useState(25),
+    [showAll, setAll] = useState(false);
+  const { bank, supplier } = r;
+  const delta = bank.statementPaise - bank.bankPaise;
+  const balanced =
+    !delta && !bank.invalid && !bank.openPayments && !bank.openDebits;
+  const variance = r.counts.filter((x) => x.shortage !== 0);
+  const invoices = r.items.filter((x) =>
+    [x.invoiceNumber, x.locationId, x.separatePickup]
+      .join(" ")
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
+  );
+  const numbers = [
+    ["Net sales", r.salesPaise],
+    ["Cost of sales", r.costPaise],
+    ["Cash movement", r.cashPaise],
+    ["Card receipts", r.cardPaise],
+  ] as const;
+  return (
+    <section className="moneyDesk stack">
+      <small>
+        All locations · Cumulative activity through {stamp(r.serverTime)}
+      </small>
+      <div className="moneyFigures">
+        {numbers.map(([label, value]) => (
+          <div key={label}>
+            <span>{label}</span>
+            <strong>{money(value)}</strong>
+          </div>
+        ))}
+      </div>
+      <div className="moneyColumns">
+        <article className="box stack">
+          <div className="row">
+            <h3>Supplier accounts</h3>
+          </div>
+          <div className="statementAmount">
+            <small>Outstanding payable</small>
+            <strong>{money(supplier.payablePaise)}</strong>
+          </div>
+          <div>
+            <div className="row line">
+              <span>Credit owed to NBBH</span>
+              <b>{money(supplier.creditPaise)}</b>
+            </div>
+            <div className="row line">
+              <span>Unused advances</span>
+              <b>{money(supplier.advancePaise)}</b>
+            </div>
+          </div>
+          <button className="soft" onClick={() => navigate("Supplier ledger")}>
+            View supplier balances
+          </button>
+        </article>
+        <article className="box stack">
+          <div className="row">
+            <h3>Bank statement</h3>
+            <span className={balanced ? "status" : "note"}>
+              {!balanced
+                ? "Review required"
+                : bank.matched
+                  ? "Reconciled"
+                  : "No activity"}
+            </span>
+          </div>
+          <div className="statementAmount">
+            <small>Supplier debit difference</small>
+            <strong>{money(delta)}</strong>
+          </div>
+          <div>
+            <div className="row line">
+              <span>Unmatched payments</span>
+              <b>{bank.openPayments}</b>
+            </div>
+            <div className="row line">
+              <span>Open statement lines</span>
+              <b>{bank.openDebits}</b>
+            </div>
+            {bank.invalid > 0 && (
+              <p className="error" role="alert">
+                {bank.invalid} inconsistent bank records
+              </p>
+            )}
+          </div>
+          <button
+            className="soft"
+            onClick={() => navigate("Bank reconciliation")}
+          >
+            Review bank evidence
+          </button>
+        </article>
+      </div>
+      <div className="row box">
+        <div>
+          <h3>Reserved for pickup</h3>
+          <small>Paid counter orders still awaiting collection</small>
+        </div>
+        <strong className="bill">{money(r.reservedPickupPaise)}</strong>
+        <button className="light" onClick={() => navigate("Pickup review")}>
+          Review collections
+        </button>
+      </div>
+      <div className="box stack">
+        <div className="row">
+          <h3>Cash drawer counts</h3>
+          <b className={variance.length ? "note" : "status"}>
+            {variance.length + " of " + r.counts.length + " with a difference"}
+          </b>
+        </div>
+        {!r.counts.length && <small>No completed counts.</small>}
+        {r.counts.length > 5 && (
+          <label className="actions no-print">
+            <input
+              type="checkbox"
+              checked={showAll}
+              onChange={(e) => setAll(e.target.checked)}
+            />
+            Show every count
+          </label>
+        )}
+        {(showAll
+          ? r.counts
+          : [...variance, ...r.counts.filter((x) => !x.shortage)].slice(0, 5)
+        ).map((x) => (
+          <div className="line drawer" key={x.id}>
+            <div>
+              <b>
+                {x.loc} · {x.cashier}
+              </b>
+              <small>{x.closed ? stamp(x.closed) : "Count submitted"}</small>
+            </div>
+            <div>
+              <small>Expected</small>
+              <b>{money(x.counted + x.shortage)}</b>
+            </div>
+            <div>
+              <small>Counted</small>
+              <b>{money(x.counted)}</b>
+            </div>
+            <div className={x.shortage ? "error" : "status"}>
+              {x.shortage > 0
+                ? "Short " + money(x.shortage)
+                : x.shortage < 0
+                  ? "Over " + money(-x.shortage)
+                  : "Balanced"}
+            </div>
+          </div>
+        ))}
+      </div>
+      <article className="box stack">
+        <div className="row">
+          <h3>Invoices</h3>
+          <small>
+            {invoices.length} of {r.items.length}
+          </small>
+        </div>
+        <label className="no-print">
+          Find an invoice
+          <input
+            type="search"
+            placeholder="Invoice number, location or pickup status"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setLimit(25);
+            }}
+          />
+        </label>
+        {!invoices.length && (
+          <p>{query ? "No matching invoices." : "No invoices yet."}</p>
+        )}
+        {invoices.slice(0, limit).map((x) => (
+          <div className="row line" key={x.invoiceNumber}>
+            <div>
+              <span>Invoice </span>
+              <b>{x.invoiceNumber}</b>
+              <small>
+                {x.locationId} · {stamp(x.postedAt)}
+              </small>
+            </div>
+            {x.separatePickup && (
+              <span className="status">{x.separatePickup}</span>
+            )}
+            <b>{money(x.totalPaise)}</b>
+          </div>
+        ))}
+        {invoices.length > limit && (
+          <button className="light" onClick={() => setLimit((n) => n + 25)}>
+            Show more invoices
+          </button>
+        )}
+      </article>
+    </section>
+  );
+}

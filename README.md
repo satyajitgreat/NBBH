@@ -2,6 +2,8 @@
 
 ERP solution for NBBH
 
+**[nbbh.shop pilot](docs/ops/nbbh-shop.md)** · Family booklists and recovery, school shortages, draft purchasing, supplier bank checks and local verification. Use migration 043 before starting this build. Public launch remains on hold.
+
 **[Carton sorting and procurement](docs/ops/carton-sorting.md)** · After migration 039, open **Carton sorting** in the staff web app to plan school and class bins, check incoming cartons against approved orders and review shortages. Use synthetic data for the pilot.
 
 **[Packing, dispatch and school receiving](docs/ops/school-fulfilment.md)** · Open **Packing & dispatch** or **School receiving** in the staff portal for class booklists, QR labels, independent checks, manifests, seal verification and receipts.

@@ -28,6 +28,12 @@ for (const [operationId, [group, path, roles, body, match]] of Object.entries(
       required: true,
       schema: { type: "string" },
     });
+  if(operationId==="supplierBank"){
+    for(const name of ["scope","q","page","paymentsPage"]) parameters.push({
+      name,in:"query",required:false,schema: name==="scope"?{type:"string",enum:["open","all"],default:"all"}:
+        name==="q"?{type:"string",maxLength:100}:{type:"string",pattern:"^[1-9][0-9]{0,7}$",default:"1"}
+    });
+  }
   if (["products", "availability","updates","guestUpdates","stockHistory"].includes(operationId)) {
     for (const name of operationId === "products"
       ? ["q", "locationId", "cursor"]

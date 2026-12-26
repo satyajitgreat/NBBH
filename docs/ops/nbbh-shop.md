@@ -1,0 +1,39 @@
+# NBBH pilot for nbbh.shop
+
+Run this build against synthetic records. Follow the [local setup](../../README.md#run-locally) to install dependencies, run the migrations through 043 and start PostgreSQL, the API, worker and both web apps. Keep the local database, demo credentials and recovery secrets private.
+
+## Family collection
+
+1. Open the customer app. Select a school, class, academic year, section and language combination where choices appear. The app uses the published booklist for that school. Conflicting lists require clarification at the school desk.
+2. Check the edition, copy count and total. Remove unwanted lines and review the quote. Save the order reference and private restore secret separately. A quote does not reserve stock.
+3. Submit the reviewed quote. A school reviewer may request changes. Read the difference and consent again before approval. After approval, the order shows the hold deadline. Choose cash at pickup and pay the cashier at the school.
+4. Collect packed items with a pickup code. For a partial collection, generate a new code for the remaining lines. Print the collection summary if needed. The summary omits private codes.
+5. To reopen an order on another device, choose **Find my order** and supply the reference and secret. Recovery replaces the secret and cancels the old pickup code. Save the new secret. If you still have the order open in an authenticated session, **Need a new restore secret?** can issue a replacement. Clearing the device signs out the current family session for all its orders. Without either a saved secret or an active session, there is no self-service reset.
+
+## Receiving and short supply
+
+Follow [Carton sorting](carton-sorting.md) for LR registration, counting and bin scans. A bin is an additional packing target. It must already account for stock held at the school.
+
+**Shortages → By school and class** shows what can be covered for each bin. A single copy goes to one target, prioritising the earliest pack date and then the bin code. Assigned copies include items sent onwards. Coverage adds the available carton and shelf copies. The forecast then adds approved purchase and transfer quantities due by the packing date, using India calendar days. It uses the earliest shortage across the required titles to determine how many complete sets are possible. If 10 of 30 pupils lack maths and 5 also lack a reader, the bin has 10 sets at risk. Check actual seals and receipts under **Packing & dispatch** and **School receiving**.
+
+**By publisher** always covers the entire receiving site. Compare late deliveries and pending orders before creating a draft. The server recomputes each shortage, subtracts other inbound copies and unexpired drafts, and enforces the proposed arrival date. Reduce a quantity or set it to zero to skip a title. A different administrator approves the draft in **Stock control**. No order is emailed or sent automatically. Confirm carrier dates and physically isolate damaged copies.
+
+## Supplier settlement
+
+1. Check the purchase invoice, publisher credit or replacement and remaining balance in **Supplier ledger**. Reviewers must use a different account from the proposer. Record payments only against evidence. This ERP does not instruct a bank to transfer funds.
+2. In **Bank reconciliation**, import an INR debit extract in the exact column order below. Use a unique statement reference. Do not upload a complete bank statement or any account credentials. Use up to 200 rows. Dates are YYYY-MM-DD in IST and amounts are whole paise. Enter the ERP publisher ID. For a payment, include the matching invoice reference. Quote a list of invoices containing commas. Leave the final column empty for an advance.
+
+```csv
+date_ist,reference,counterparty,direction,amount_paise,currency,invoice
+2026-12-26,DEMO-SUN-0190,SUNRISE,DEBIT,19000,INR,INV-SUN-101
+```
+
+3. An administrator other than the importer and payment proposer checks the journal, amount, supplier, invoice and reference. If dates differ, verify the reason. A decision records evidence. It cannot create another payment. An incorrect unreviewed line can be voided independently, then reimported under a new statement reference. Reviewed lines and review notes are retained.
+4. Search the statement history with **Include reviewed lines**. Global totals stay independent of the search. **Finance → Download Excel** includes supplier balances, statement evidence and unmatched payments. Monetary columns labelled INR use rupees. Fields ending in Paise on the Control sheet use integer paise.
+5. With the environment configured for the intended isolated database, run `node scripts/reconcile.mjs --require-bank-match`. Require zero differences, no unmatched payments, no unresolved debits and a valid ERP reconciliation. Ordinary reconciliation reports unmatched bank items without requiring the bank statement to be complete.
+
+## Host configuration and release
+
+Only nbbh.shop is in scope. The planned customer host is `nbbh.shop`. The staff site uses `staff.nbbh.shop` to keep staff access separate. The staging names are `staging.nbbh.shop` and `staff.staging.nbbh.shop`. The host check in `scripts/shop-hosts.mjs` validates the Lightsail release target. These names do not configure live DNS.
+
+Production stays on hold. Complete the [readiness checks](../V9_PRODUCTION_READINESS.md), including independent staging and recovery evidence, staff authentication, TLS and physical scan testing. Do not use test logins, local bridges or training statements for a real deployment.

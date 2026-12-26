@@ -8,6 +8,7 @@ const id = z.string(),
   date = z.iso.datetime({ offset: true }),
   page = { nextCursor: id.nullable() };
 const version = z.int().positive();
+const bankControl=z.object({statementPaise:qty,bankPaise:qty,matched:qty,openDebits:qty,openPayments:qty,invalid:qty});
 const product = z.object({
   skuId: id,
   title: id,
@@ -379,8 +380,15 @@ export const responses: Record<string, z.ZodType> = {
   supplierEntry,supplierDecision:supplierEntry,
   importBankStatement:z.object({id,count:qty,amountPaise:qty}),
   reviewBankDebit:z.object({id,state:z.enum(["MATCHED","VOID"])}),
+  report:z.object({
+    salesPaise:z.int(),costPaise:z.int(),cashPaise:z.int(),cardPaise:qty,reservedPickupPaise:qty,
+    supplier:z.object({payablePaise:qty,creditPaise:qty,advancePaise:qty}),bank:bankControl,
+    counts:z.array(z.object({id,loc:id,counted:qty,shortage:z.int(),cashier:id,closed:date.nullable()})),
+    items:z.array(z.object({invoiceNumber:id,totalPaise:qty,locationId:id,postedAt:date,separatePickup:id.nullable()}))
+  }),
   supplierBank:z.object({
-    control:z.object({statementPaise:qty,bankPaise:qty,matched:qty,openDebits:qty,openPayments:qty,invalid:qty}),
+    page:version,paymentsPage:version,hasMore:z.boolean(),morePayments:z.boolean(),
+    control:bankControl,
     lines:z.array(z.object({id,statement:id,reference:id,importer:id,valueDate:id,publisher:id,invoice:id.nullable(),
       amountPaise:qty,state:id,entryId:id.nullable(),entryPublisher:id.nullable(),entryInvoice:id.nullable(),
       entryPaise:qty.nullable(),proposer:id.nullable(),approver:id.nullable(),reviewer:id.nullable(),
