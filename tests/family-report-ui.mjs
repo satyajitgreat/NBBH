@@ -54,7 +54,7 @@ try {
   await click("Orders & reconciliation");
   await page.getByLabel("Class filter").fill("6");
   await page
-    .getByLabel("Order status", { exact: true })
+    .getByRole("combobox", { name: "Order status" })
     .selectOption("collected");
   await click("Find orders");
   await click("View order");
