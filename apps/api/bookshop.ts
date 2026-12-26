@@ -66,26 +66,26 @@ export async function findBooklists({ one }: DB, query: unknown) {
   const row = await one(
     `
     with eligible as (
-      select e.id school_id,e.name school,r.id,r.detail d,r.detail->>'classLabel' grade
+      select e.id school_id,e.name school,r.id,r.shop_index info,r.shop_index->>'grade' grade
       from family_events e join published_recipes r on e.id=r.event
       where e.active and ($1='' or e.id=$1)
-    ), candidates as materialized (
-      select *,case when $3<>'' then lower(concat_ws(' ',school,school_id,'Class',grade,d->>'section',
-        d->>'academicYear',d->>'language2',d->>'language3',d->>'kind',
-        (select string_agg(concat_ws(' ',i->>'title',i->>'edition',i->>'category'),' ')
-          from jsonb_array_elements(d->'items') i))) end as search_text
-      from eligible where ($2='' or grade=$2)
+    ), words as materialized (
+      select distinct word from unnest(string_to_array(lower($3),' ')) word
     ), matched as (
-      select school_id,school,id,d,grade from candidates
-      where ($3='' or not exists (
-        select from unnest(string_to_array(lower($3),' ')) word where strpos(search_text,word)=0
+      select school_id,school,id,grade,info->>'year' as year_label,info->>'section' as section,
+        info->>'second' as second_language, info->>'third' as third_language
+      from eligible where ($2='' or grade=$2) and ($3='' or not exists (
+        select from words where strpos(lower(school||' '||school_id),word)=0
+        and strpos(info->>'terms',word)=0
       ))
     ), ranked as (
       select *, row_number() over (partition by school_id order by length(grade),grade,
-        d->>'academicYear' desc,d->>'section',d->>'language2',d->>'language3',id) as seq
+        year_label desc,section,second_language,third_language,id) as seq
       from matched
-    ), page as (
+    ), windowed as (
       select * from ranked order by seq,school,school_id limit $4 offset $5
+    ), page as (
+      select w.*,r.detail d from windowed w join published_recipes r on r.id=w.id
     )
     select (select count(*)::int from matched) total,
       array(select distinct grade from eligible order by grade) grades,
