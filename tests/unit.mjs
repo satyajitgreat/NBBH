@@ -2,6 +2,30 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { routes } from "../packages/contracts/index.ts";
 import { project } from "../packages/workflow.ts";
+import QR from "../apps/admin/qr/index.js";
+import Blocks from "../apps/admin/qr/QRRSBlock.js";
+import decode from "jsqr";
+test("label QR block totals and independent decoder agree for short, long and multilingual data", () => {
+  for (let version = 1; version <= 40; version++) {
+    const totals = [0,1,2,3].map(level => Blocks.getRSBlocks(version,level)
+      .reduce((n,b)=>n+b.totalCount,0));
+    assert.equal(new Set(totals).size, 1, "QR version " + version);
+  }
+  for (const [version,level,data] of [[-1,0,"RV-05-B"],[-1,0,"X".repeat(100)],
+    [-1,0,"বাংলা · हिन्दी"],[15,2,"NBBH".repeat(48)]]) {
+    const qr = new QR(version,level);
+    qr.addData(data);
+    qr.make();
+    const n = qr.getModuleCount(), scale = 5, size = (n + 8) * scale;
+    const pixels = new Uint8ClampedArray(size * size * 4).fill(255);
+    for (let y=0; y<n*scale; y++) for (let x=0; x<n*scale; x++) {
+      if (!qr.isDark(Math.floor(y/scale),Math.floor(x/scale))) continue;
+      const i = 4*((y+4*scale)*size+x+4*scale);
+      pixels.fill(0,i,i+3);
+    }
+    assert.equal(decode(pixels,size,size)?.data, data);
+  }
+});
 
 test("Workflow counts 105 complete sets until the last ten maths books arrive", () => {
   const lists = [

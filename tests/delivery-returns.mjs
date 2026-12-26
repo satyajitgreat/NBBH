@@ -313,6 +313,9 @@ test("A mixed return assigns both pools, enforces scope, splits by condition and
   assert.equal((await list(school)).length, 0);
   await deny(cash("returnInventory"), "FORBIDDEN");
   const tasks = await list(station);
+  const balances = (await admin("stockHistory", {}, {id:first.skuId})).balances;
+  for (const [prefix, condition] of [["shortage","Missing under investigation"],["quarantine","Return quarantine"]])
+    assert.equal(balances.find(b=>b.loc===prefix+":"+t.id)?.condition,condition);
   assert.equal(tasks.length, bag.items.length + 1);
   const missing = tasks.find((x) => x.pool === "shortage"),
     held = tasks.find(
