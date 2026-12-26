@@ -1,6 +1,7 @@
 import pg from "pg";
 import fs from "node:fs";
-import { randomBytes, scryptSync, createHash } from "node:crypto";
+import { randomBytes, scryptSync } from "node:crypto";
+import { migrationPlan } from "./migrations.mjs";
 const env = process.env.APP_ENV,
   dir = ".local/" + env;
 import { target } from "./target.mjs";
@@ -20,20 +21,10 @@ try {
   await q(
     "create table if not exists migrations(name text primary key,hash text)",
   );
-  for (const file of fs
-    .readdirSync("database")
-    .filter((x) => x.endsWith(".sql"))
-    .sort()) {
-    const sql = fs.readFileSync("database/" + file, "utf8"),
-      hash = createHash("sha256").update(sql).digest("hex");
-    const [prior] = await q("select hash from migrations where name=$1", [
-      file,
-    ]);
-    if (prior && prior.hash !== hash) throw Error("Migration changed");
-    if (!prior) {
-      await q(sql);
-      await q("insert into migrations values($1,$2)", [file, hash]);
-    }
+  const applied = await q("select name,hash from migrations order by name");
+  for (const {name,sql,hash} of migrationPlan(applied)) {
+    await q(sql);
+    await q("insert into migrations values($1,$2)", [name, hash]);
   }
   if (
     process.argv.includes("--seed") &&

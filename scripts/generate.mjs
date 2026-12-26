@@ -193,7 +193,7 @@ for (const [file, content] of Object.entries({
     '"\nconst operations=' +
     JSON.stringify(ops) +
     " as const\n" +
-    fs.readFileSync("scripts/client.txt", "utf8"),
+    fs.readFileSync("scripts/client.txt", "utf8").replaceAll("\r\n","\n"),
 })) {
   if (process.argv.includes("--check")) {
     if (fs.readFileSync(file, "utf8") !== content)

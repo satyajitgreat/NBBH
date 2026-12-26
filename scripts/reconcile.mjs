@@ -2,7 +2,7 @@ import pg from "pg";
 import { target } from "../database/target.mjs";
 const managed = ["staging", "production"].includes(process.env.APP_ENV);
 if (managed && process.env.DB_ROLE !== "report") throw Error("Invalid report role");
-const c = new pg.Client(managed ? target().config : { connectionString: process.env.DATABASE_URL });
+const c = new pg.Client(target().config);
 await c.connect();
 try {
   await c.query("begin isolation level repeatable read read only");

@@ -60,6 +60,14 @@ For a split purchase, use the exact **Payment invoices** shown on the supplier e
 
 ## Host configuration and release
 
+### Moving between Windows and Linux
+
+Run `node database/run.mjs` with the correct environment and an isolated copy of the database first. The runner checks every applied filename and checksum before executing any pending migration. It uses LF line endings for SQL and accepts matching historic Windows checksums through migration 050. Original database entries remain unchanged. Investigate any missing or changed file against the exact source revision before proceeding. Never edit the migration history to clear an error.
+
+The source manifest includes a migration digest of the ordered filename and canonical checksum pairs. Use `node scripts/generate.mjs --check` to check the API client, contracts and screen list. For reconciliation set both `APP_ENV` and the matching database target. A logical restore into `nbbh_recovery` uses `APP_ENV=recovery`. A physical copy of the isolated `nbbh_test` cluster still uses `APP_ENV=test`.
+
+### Web hosts
+
 Only nbbh.shop is in scope. The planned customer host is `nbbh.shop`. The staff site uses `staff.nbbh.shop` to keep staff access separate. The staging names are `staging.nbbh.shop` and `staff.staging.nbbh.shop`. The deployment tools and hosted database startup validate this pairing. Counter preview builds use the staging staff host. Production builds use the production staff host. The disconnected container test uses reserved .invalid fixture names and a loopback database. These settings do not configure live DNS.
 
 The older ECS template still supplies a database URL while hosted startup requires role credentials and a mounted CA. Keep that path disabled pending an infrastructure review. Do not work around the startup checks. Use the reviewed staging configuration when staging access is available.

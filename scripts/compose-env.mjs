@@ -12,6 +12,7 @@ if (process.env.COMPOSE_LOCAL === "yes") {
       !process.argv[1]?.endsWith("/scripts/reconcile.mjs"))
   )
     throw Error("Recovery only allowed for the disposable report");
+  if (recovery) process.env.APP_ENV = "recovery";
   process.env.DATABASE_URL =
     "postgresql://nbbh:" +
     password +
