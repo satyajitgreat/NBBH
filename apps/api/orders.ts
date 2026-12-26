@@ -53,6 +53,7 @@ export async function orders(
     };
   }
   if (op === "draft") {
+    await all("select pg_advisory_xact_lock(hashtextextended($1,2))", a.uid);
     check(
       await one(
         "select 1 from events where id=$1 and active for share",
@@ -93,6 +94,16 @@ export async function orders(
   );
   if (op === "track") return view(o);
   check(o.version === v, "STALE_VERSION", 412);
+  if (op === "replaceRestoreSecret") {
+    check(a.role === "GUEST" && o.owner === a.uid, "FORBIDDEN", 403);
+    const next = secret();
+    await all(
+      "update orders set secret=$2,proof=null,version=version+1 where id=$1",
+      id,
+      digest(next),
+    );
+    return { id, version: v + 1, secret: next };
+  }
   const d = o.detail,
     l = o.event,
     source = o.id + ":" + v;
@@ -132,7 +143,7 @@ export async function orders(
         )
       )?.detail;
       check(
-        r &&
+        r && new Set(b.exclude).size === b.exclude.length &&
           b.exclude.every((s: string) =>
             r.items.some((i: any) => i.skuId === s),
           ),

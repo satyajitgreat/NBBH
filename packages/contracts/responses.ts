@@ -216,6 +216,8 @@ export const responses: Record<string, z.ZodType> = {
   holdCart:z.object({id,version}),
   cancelCart:z.object({id,cancelled:z.literal(true)}),
   updates:feed, guestUpdates:feed,
+  guestLogout:z.object({signedOut:z.literal(true)}),
+  replaceRestoreSecret:z.object({id,version,secret:id.optional()}),
   stage:z.object({id,version}),
   reviseImport:z.object({id,version}),
   importHistory:z.object({id,posted:z.boolean(),items:z.array(z.object({version,author:id,hash:id,original:id,reason:id}))}),

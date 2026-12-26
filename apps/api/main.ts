@@ -125,6 +125,7 @@ async function handler(req: Request, res: Response) {
           "proof",
           "handover",
           "recover",
+          "replaceRestoreSecret",
           "inspectPickup",
           "issuePickup",
           "replacePickup",
@@ -303,7 +304,7 @@ async function handler(req: Request, res: Response) {
       if (!result) {
         if(op==="stepUp") result=await verifySession(db,a.uid,digest(token),b.otp);
         else if (op === "me") result = me();
-        else if (op === "logout") {
+        else if (op === "logout" || op === "guestLogout") {
           await all("delete from sessions where hash=$1", digest(token));
           res.clearCookie(cookie, { path: "/api/v1" });
           result = { signedOut: true };

@@ -9,10 +9,18 @@ import {
 } from "../../../packages/ui/shared";
 import { call, Operation } from "../../../packages/api-client";
 import { Books, Guide, Steps } from "../Family";
-import { resolveList, currentQuote, listLabel as label, type Booklist } from "../selection";
+import {
+  resolveList,
+  currentQuote,
+  classChoices,
+  removedTitles,
+  listLabel as label,
+  type Booklist,
+} from "../selection";
 const ref = "nbbh:order";
 const next: Record<string, string> = {
-  DRAFT: "Review your selection and save your private restore secret before you submit.",
+  DRAFT:
+    "Review your selection and save your private restore secret before you submit.",
   REVISION_REQUIRED: "Review the new quote. Your items are not reserved yet.",
   SUBMITTED: "Waiting for school review.",
   IN_REVIEW: "A staff member is checking your order.",
@@ -29,14 +37,16 @@ export default function Guest() {
     [event, choose] = useState(""),
     [order, setOrder] = useState<any>(),
     [recipes, load] = useState<Booklist[]>([]),
-    [catalogue, catalogueState] = useState<"idle"|"loading"|"ready"|"failed">("idle"),
+    [catalogue, catalogueState] = useState<
+      "idle" | "loading" | "ready" | "failed"
+    >("idle"),
     [reload, refresh] = useState(0),
     [editing, edit] = useState(false),
     [restoring, restore] = useState(false),
     [withdrawal, withdraw] = useState(false),
     [clearing, clear] = useState(false),
     [fetchFailed, markFailed] = useState(false),
-    [variant,variantSet]=useState(""),
+    [variant, variantSet] = useState(""),
     [grade, change] = useState(""),
     [second, setSecond] = useState(""),
     [third, setThird] = useState(""),
@@ -44,30 +54,76 @@ export default function Guest() {
     [proof, show] = useState(""),
     [secret, save] = useState(""),
     [error, fail] = useState(""),
-    [uncertain,pause]=useState(false),
+    [uncertain, pause] = useState(false),
     [ready, start] = useState(false);
   const { run, alert, busy, lock } = useTask();
   const seq = useRef(0);
   const quotePanel = useRef<HTMLDivElement>(null);
   const recovery = useRef<HTMLDetailsElement>(null);
-  const cachedDraft = useRef<{school:string; key:string} | null>(null);
+  const cachedDraft = useRef<{ school: string; key: string } | null>(null);
+  const privatePanel = useRef<HTMLDetailsElement>(null);
+  const leave = () => {
+    try {
+      sessionStorage.removeItem(ref);
+    } catch {
+      /* Storage disabled. */
+    }
+    location.replace("/");
+  };
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel("nbbh-family");
+    channel.onmessage = ({ data }) => {
+      if (data === "signed-out") leave();
+      if (order && data?.replaced === order.id) {
+        save("");
+        show("");
+      }
+    };
+    return () => channel.close();
+  }, [order?.id]);
+  function notifyTabs(message: unknown) {
+    if (typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel("nbbh-family");
+    channel.postMessage(message);
+    channel.close();
+  }
+  function replaceSecret() {
+    run(async () => {
+      const x = await call("replaceRestoreSecret", {
+        id: order.id,
+        version: order.version,
+      });
+      accept({ ...order, version: x.version, secret: x.secret });
+      show("");
+      notifyTabs({ replaced: order.id });
+      if (privatePanel.current) privatePanel.current.open = true;
+    });
+  }
   function accept(x: any) {
     pause(false);
     seq.current++;
-    setOrder(x);
-    try { sessionStorage.setItem(ref, x.id); } catch {
+    const { secret: privateValue, proof: pickup, ...record } = x;
+    setOrder(record);
+    try {
+      sessionStorage.setItem(ref, x.id);
+    } catch {
       restore(true);
     }
     choose(x.eventId);
-    if (x.secret) save(x.secret);
-    if (x.proof) show(x.proof);
+    if (privateValue) save(privateValue);
+    if (pickup) show(pickup);
     fail("");
   }
   useEffect(() => {
     let live = true;
     async function init() {
-      let id: string|null = null;
-      try { id = sessionStorage.getItem(ref); } catch { if(live) restore(true); }
+      let id: string | null = null;
+      try {
+        id = sessionStorage.getItem(ref);
+      } catch {
+        if (live) restore(true);
+      }
       try {
         const all = await call("events");
         if (!live) return;
@@ -81,14 +137,19 @@ export default function Guest() {
             const x = await call("track", { id });
             if (live) accept(x);
           } catch {
-            if(live){
-              fail("We could not reopen this order. Retry or recover it with your private restore secret.");
-              if(recovery.current) recovery.current.open=true;
+            if (live) {
+              fail(
+                "We could not reopen this order. Retry or recover it with your private restore secret.",
+              );
+              if (recovery.current) recovery.current.open = true;
             }
           }
         }
       } catch (e) {
-        if (live) { markFailed(true); fail("The school list could not be loaded. Please retry."); }
+        if (live) {
+          markFailed(true);
+          fail("The school list could not be loaded. Please retry.");
+        }
       } finally {
         if (live) start(true);
       }
@@ -99,17 +160,21 @@ export default function Guest() {
     };
   }, []);
   useEffect(() => {
-    change("");variantSet("");
+    change("");
+    variantSet("");
     setSecond("");
     setThird("");
     omit([]);
     load([]);
-    catalogueState(event?"loading":"idle");
+    catalogueState(event ? "loading" : "idle");
     if (!event) return;
     let live = true;
     call("catalogue", { id: event })
       .then((x) => {
-        if (live) {load(x.items); catalogueState("ready");}
+        if (live) {
+          load(x.items);
+          catalogueState("ready");
+        }
       })
       .catch((e) => {
         if (live) catalogueState("failed");
@@ -117,66 +182,119 @@ export default function Guest() {
     return () => {
       live = false;
     };
-  }, [event,reload]);
+  }, [event, reload]);
   useEffect(() => {
     if (!order || ["CLOSED", "CANCELLED", "EXPIRED"].includes(order.state))
       return;
-    let live=true,checking=false,cursor:string|undefined,lastRead=0;
-    async function checkOrder(){
-      if(lock.current||checking)return;
-      checking=true;
-      const n=++seq.current;
-      try{
-        const page=await call("guestUpdates",{query:cursor?{cursor}:undefined});
-        if(!live||n!==seq.current||lock.current)return;
+    let live = true,
+      checking = false,
+      cursor: string | undefined,
+      lastRead = 0;
+    async function checkOrder() {
+      if (lock.current || checking) return;
+      checking = true;
+      const n = ++seq.current;
+      try {
+        const page = await call("guestUpdates", {
+          query: cursor ? { cursor } : undefined,
+        });
+        if (!live || n !== seq.current || lock.current) return;
         // Poll the detail periodically even if the delivery worker is delayed.
-        if(page.resetRequired||Date.now()-lastRead>=6000||
-            page.items.some((x:any)=>x.aggregateId===order.id&&Number(x.revision)>order.version)){
-          const x=await call("track",{id:order.id});
-          if(!live||n!==seq.current||lock.current)return;
-          lastRead=Date.now();
-          if(x.version>order.version){accept(x);show("")}
-          else {pause(false);fail("")}
+        if (
+          page.resetRequired ||
+          Date.now() - lastRead >= 6000 ||
+          page.items.some(
+            (x: any) =>
+              x.aggregateId === order.id && Number(x.revision) > order.version,
+          )
+        ) {
+          const x = await call("track", { id: order.id });
+          if (!live || n !== seq.current || lock.current) return;
+          lastRead = Date.now();
+          if (x.version > order.version) {
+            accept(x);
+            show("");
+          } else {
+            pause(false);
+            fail("");
+          }
         }
-        cursor=page.nextCursor??undefined;
-      }catch(e){
-        if(!live||n!==seq.current||lock.current)return;
-        cursor=undefined;lastRead=0;pause(true);show("");
-        fail("Status unknown. Reconnect and check this order. "+explain(e));
-      }finally{checking=false}
+        cursor = page.nextCursor ?? undefined;
+      } catch (e: any) {
+        if (!live || n !== seq.current || lock.current) return;
+        if (e.status === 401 || e.status === 403) {
+          cursor = undefined;
+          lastRead = 0;
+          pause(true);
+          show("");
+          fail(
+            "Your family session ended. Reopen this page and use the order reference and restore secret.",
+          );
+          return;
+        }
+        cursor = undefined;
+        lastRead = 0;
+        pause(true);
+        show("");
+        fail("Status unknown. Reconnect and check this order. " + explain(e));
+      } finally {
+        checking = false;
+      }
     }
-    const t=setInterval(checkOrder,2000);
-    return ()=>{live=false;clearInterval(t)};
+    const t = setInterval(checkOrder, 2000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
   }, [order]);
   function act(op: Operation, body: unknown = {}) {
-    run(async () =>
-      {
-        try{accept(await call(op,{id:order.id,version:order.version,body}))}
-        catch(e:any){
-          if(e.code==="RECIPE_REPLACED"){
-            edit(true);refresh(n=>n+1);
-            change("");variantSet("");setSecond("");setThird("");omit([]);
-            throw Error("The school published a new booklist. Select your class and review a new quote.");
-          }
-          throw e;
+    run(async () => {
+      try {
+        accept(await call(op, { id: order.id, version: order.version, body }));
+      } catch (e: any) {
+        if (e.code === "RECIPE_REPLACED") {
+          edit(true);
+          refresh((n) => n + 1);
+          change("");
+          variantSet("");
+          setSecond("");
+          setThird("");
+          omit([]);
+          throw Error(
+            "The school published a new booklist. Select your class and review a new quote.",
+          );
         }
-      },
-    );
+        throw e;
+      }
+    });
   }
-  const {variants,seconds,thirds,recipe,ambiguous}=resolveList(recipes,grade,variant,second,third);
+  const { variants, seconds, thirds, recipe, ambiguous } = resolveList(
+    recipes,
+    grade,
+    variant,
+    second,
+    third,
+  );
   const draft = !order || order.state === "DRAFT";
-  const hasQuote=!!order?.quoteId && !!order?.items?.length;
-  const reviewing=!!order && draft && hasQuote && !editing;
-  const validQuote=reviewing && currentQuote(order,event,recipes.find(r=>r.recipeId===order.recipeId),order.exclude??[]);
-  const openRecovery=()=>{
-    if(!recovery.current)return;
-    recovery.current.open=true;
-    recovery.current.scrollIntoView({block:"center"});
+  const hasQuote = !!order?.quoteId && !!order?.items?.length;
+  const reviewing = !!order && draft && hasQuote && !editing;
+  const validQuote =
+    reviewing &&
+    currentQuote(
+      order,
+      event,
+      recipes.find((r) => r.recipeId === order.recipeId),
+      order.exclude ?? [],
+    );
+  const openRecovery = () => {
+    if (!recovery.current) return;
+    recovery.current.open = true;
+    recovery.current.scrollIntoView({ block: "center" });
     recovery.current.querySelector("input")?.focus();
   };
-  useEffect(()=>{
-    if(reviewing) quotePanel.current?.focus();
-  },[reviewing,order?.quoteId]);
+  useEffect(() => {
+    if (reviewing) quotePanel.current?.focus();
+  }, [reviewing, order?.quoteId]);
   const sum = (items: any[]) =>
     items.reduce((a, b) => a + b.quantity * b.pricePaise, 0);
   const picker = (
@@ -207,23 +325,60 @@ export default function Guest() {
     <div className="family">
       <Header label="School collection">
         <a href="#collection-guide">Collection guide</a>
-        {!order && <button type="button" className="recoverLink" onClick={openRecovery} disabled={!ready}>Find my order</button>}
+        {!order && (
+          <button
+            type="button"
+            className="recoverLink"
+            onClick={openRecovery}
+            disabled={!ready}
+          >
+            Find my order
+          </button>
+        )}
       </Header>
       <main>
-        {!order && !event && <div className="welcome">
-          <div><span>For students and families</span>
-            <h1>Your school books,<br/><em>all in one place.</em></h1>
-            <p>Find your class list, choose the books you need and collect your set at school.</p></div>
-          <Books/>
-        </div>}
-        {(order||event)&&<h1 className="schoolTitle">{school || "Your school order"}</h1>}
-        <Steps state={order?.state}/>
+        {!order && !event && (
+          <div className="welcome">
+            <div>
+              <span>For students and families</span>
+              <h1>
+                Your school books,
+                <br />
+                <em>all in one place.</em>
+              </h1>
+              <p>
+                Find your class list, choose the books you need and collect your
+                set at school.
+              </p>
+            </div>
+            <Books />
+          </div>
+        )}
+        {(order || event) && (
+          <h1 className="schoolTitle">{school || "Your school order"}</h1>
+        )}
+        <Steps state={order?.state} />
+        {uncertain && (
+          <button className="light no-print" onClick={() => location.reload()}>
+            Reopen order
+          </button>
+        )}
         <fieldset disabled={busy || !ready || uncertain}>
           {alert}
-          {restoring&&<p className="note">This browser cannot remember orders. Save your reference and private restore secret before leaving.</p>}
+          {restoring && (
+            <p className="note">
+              This browser cannot remember orders. Save your reference and
+              private restore secret before leaving.
+            </p>
+          )}
           {error && (
             <p role="alert" className="error">
-              {error} {!order&&<button className="light" onClick={()=>location.reload()}>Retry</button>}
+              {error}{" "}
+              {!order && (
+                <button className="light" onClick={() => location.reload()}>
+                  Retry
+                </button>
+              )}
             </p>
           )}
           {!ready
@@ -235,17 +390,28 @@ export default function Guest() {
                     School
                     <select
                       value={event}
-                      onChange={(e) => {change(""); choose(e.target.value);fail("");}}
+                      onChange={(e) => {
+                        change("");
+                        choose(e.target.value);
+                        fail("");
+                      }}
                     >
                       <option value="">Select a school</option>
-                      {[...events].sort((a,b)=>a.name.localeCompare(b.name,"en-IN")).map((e) => (
-                        <option value={e.id} key={e.id}>
-                          {e.name}
-                        </option>
-                      ))}
+                      {[...events]
+                        .sort((a, b) => a.name.localeCompare(b.name, "en-IN"))
+                        .map((e) => (
+                          <option value={e.id} key={e.id}>
+                            {e.name}
+                          </option>
+                        ))}
                     </select>
                   </label>
-                  {!fetchFailed&&!events.length && <p>There are no open school collections. You can still recover an existing order below.</p>}
+                  {!fetchFailed && !events.length && (
+                    <p>
+                      There are no open school collections. You can still
+                      recover an existing order below.
+                    </p>
+                  )}
                   <details ref={recovery}>
                     <summary>Recover an existing order</summary>
                     <form
@@ -254,9 +420,16 @@ export default function Guest() {
                         const body = Object.fromEntries(
                           new FormData(e.currentTarget),
                         );
-                        run(async () =>
-                          accept(await call("recover", { body })),
-                        );
+                        run(async () => {
+                          const recovered = await call("recover", {
+                            body: {
+                              id: String(body.id).trim(),
+                              secret: String(body.secret).trim(),
+                            },
+                          });
+                          accept(recovered);
+                          notifyTabs({ replaced: recovered.id });
+                        });
                       }}
                     >
                       <label>
@@ -281,16 +454,33 @@ export default function Guest() {
             <div className="box stack">
               <span className="tag">Order reference</span>
               <strong>{order.id}</strong>
-              {secret && (
-                <details>
-                  <summary>Save your private restore secret</summary>
-                  <p>
-                    Keep this separate from your pickup code. It disappears when
-                    you leave this page.
-                  </p>
-                  <b>{secret}</b>
-                </details>
-              )}
+              <details ref={privatePanel} className="private no-print">
+                <summary>
+                  {secret
+                    ? "Save your private restore secret"
+                    : "Need a new restore secret?"}
+                </summary>
+                {secret ? (
+                  <>
+                    <p>
+                      Keep this separate from your pickup code. It disappears
+                      when you leave this page.
+                    </p>
+                    <b>{secret}</b>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      If you lost your saved secret, replace it here. This
+                      cancels the old secret and any existing pickup code. Save
+                      the new secret immediately.
+                    </p>
+                    <button type="button" onClick={replaceSecret}>
+                      Replace restore secret
+                    </button>
+                  </>
+                )}
+              </details>
               <span className="status">{order.state}</span>
               <p>{next[order.state]}</p>
               {order.expiresAt && (
@@ -298,42 +488,64 @@ export default function Guest() {
               )}
             </div>
           )}
-          {draft && event && (!reviewing || catalogue!=="ready") && (
+          {draft && event && (!reviewing || catalogue !== "ready") && (
             <div className="box stack">
-              {catalogue==="loading"&&<p role="status">Loading the school booklists…</p>}
-              {catalogue==="failed"&&<><p role="alert">We couldn’t load this school’s booklists.</p><button onClick={()=>refresh(n=>n+1)}>Retry booklists</button></>}
-              {catalogue==="ready"&&!recipes.length&&<p>No booklists have been published for this school yet. Check with the school desk.</p>}
-              {ambiguous&&<p role="alert">More than one list matches this selection. Confirm your booklist with the school before ordering.</p>}
-              {picker(
-                "Class",
-                recipes.map((r) => r.classLabel),
-                grade,
-                (s) => {
-                  change(s);variantSet("");
+              {catalogue === "loading" && (
+                <p role="status">Loading the school booklists…</p>
+              )}
+              {catalogue === "failed" && (
+                <>
+                  <p role="alert">We couldn’t load this school’s booklists.</p>
+                  <button onClick={() => refresh((n) => n + 1)}>
+                    Retry booklists
+                  </button>
+                </>
+              )}
+              {catalogue === "ready" && !recipes.length && (
+                <p>
+                  No booklists have been published for this school yet. Check
+                  with the school desk.
+                </p>
+              )}
+              {ambiguous && (
+                <p role="alert">
+                  More than one list matches this selection. Confirm your
+                  booklist with the school before ordering.
+                </p>
+              )}
+              {picker("Class", classChoices(recipes), grade, (s) => {
+                change(s);
+                variantSet("");
+                setSecond("");
+                setThird("");
+              })}
+              {variants.length > 1 &&
+                picker("Booklist", variants, variant, (s) => {
+                  variantSet(s);
                   setSecond("");
                   setThird("");
-                },
-              )}
-              {variants.length>1&&picker("Booklist",variants,variant,s=>{variantSet(s);setSecond("");setThird("")})}
-              {seconds.length===1?<p>Second language · {seconds[0]}</p>:picker(
-                "Second language",
-                seconds,
-                second,
-                (s) => {
+                })}
+              {seconds.length === 1 ? (
+                <p>Second language · {seconds[0]}</p>
+              ) : (
+                picker("Second language", seconds, second, (s) => {
                   setSecond(s);
                   setThird("");
-                },
+                })
               )}
-              {thirds.length===1?<p>Third language · {thirds[0]}</p>:picker(
-                "Third language",
-                thirds,
-                third,
-                setThird,
+              {thirds.length === 1 ? (
+                <p>Third language · {thirds[0]}</p>
+              ) : (
+                picker("Third language", thirds, third, setThird)
               )}
               {recipe && (
                 <>
                   <h2>School set</h2>
-                  {recipe.recipeVersion&&<p>{label(recipe)} · v{recipe.recipeVersion}</p>}
+                  {recipe.recipeVersion && (
+                    <p>
+                      {label(recipe)} · v{recipe.recipeVersion}
+                    </p>
+                  )}
                   {[
                     ...new Set<string>(
                       recipe.items.map((i: any) => i.category),
@@ -387,19 +599,31 @@ export default function Guest() {
                       run(async () => {
                         let x = order;
                         if (!x) {
-                          if(cachedDraft.current?.school!==event){
-                            await call("guestSession");
-                            cachedDraft.current={school:event,key:crypto.randomUUID()};
+                          if (cachedDraft.current?.school !== event) {
+                            cachedDraft.current = {
+                              school: event,
+                              key: crypto.randomUUID(),
+                            };
                           }
-                          x = await call("draft", { key:cachedDraft.current.key, body: { eventId: event } });
-                          cachedDraft.current=null;
+                          const request = {
+                            key: cachedDraft.current.key,
+                            body: { eventId: event },
+                          };
+                          try {
+                            x = await call("draft", request);
+                          } catch (e: any) {
+                            if (e.status !== 401) throw e;
+                            await call("guestSession");
+                            x = await call("draft", request);
+                          }
+                          cachedDraft.current = null;
                           accept(x);
                         }
-                        const quote=await call("estimate", {
-                            id: x.id,
-                            version: x.version,
-                            body: { recipeId: recipe.recipeId, exclude },
-                          });
+                        const quote = await call("estimate", {
+                          id: x.id,
+                          version: x.version,
+                          body: { recipeId: recipe.recipeId, exclude },
+                        });
                         accept(quote);
                         edit(false);
                       })
@@ -417,10 +641,20 @@ export default function Guest() {
                 {order.classLabel} ·{" "}
                 {[order.language2, order.language3].filter(Boolean).join(" / ")}
               </h2>
-              {order.recipeVersion&&<p>{label(order)} · v{order.recipeVersion}</p>}
+              {order.recipeVersion && (
+                <p>
+                  {label(order)} · v{order.recipeVersion}
+                </p>
+              )}
               <Lines items={order.items} />
               {order.exclude?.length > 0 && (
-                <p className="note">Removed · {order.exclude.join(", ")}</p>
+                <p className="note">
+                  Removed ·{" "}
+                  {removedTitles(
+                    order.exclude,
+                    recipes.find((r) => r.recipeId === order.recipeId),
+                  )}
+                </p>
               )}
               <div className="total row">
                 Order total <b>{money(order.totalPaise)}</b>
@@ -493,22 +727,51 @@ export default function Guest() {
                   Invoice {order.invoiceNumber} · {stamp(order.lastReleaseAt)}
                 </p>
               )}
-              {reviewing && (<>
-                {catalogue==="ready"&&!validQuote&&<p role="alert">The published list has changed. Choose the current list and review a fresh quote.</p>}
-                <button disabled={!validQuote||catalogue!=="ready"}
-                  onClick={() => act("submit", { quoteId: order.quoteId })}
+              {order.receiptId && (
+                <button
+                  className="light no-print"
+                  onClick={() => window.print()}
                 >
-                  Accept this quote and submit
+                  Print collection summary
                 </button>
-                <button className="light" onClick={()=>{
-                  const original=recipes.find(r=>r.recipeId===order.recipeId);
-                  if(original){
-                    change(original.classLabel);variantSet(label(original));
-                    setSecond(original.language2||"None");setThird(original.language3||"None");omit(order.exclude??[]);
-                  }else{change("");omit([]);}
-                  edit(true);
-                }}>Edit booklist</button>
-              </>)}
+              )}
+              {reviewing && (
+                <>
+                  {catalogue === "ready" && !validQuote && (
+                    <p role="alert">
+                      The published list has changed. Choose the current list
+                      and review a fresh quote.
+                    </p>
+                  )}
+                  <button
+                    disabled={!validQuote || catalogue !== "ready"}
+                    onClick={() => act("submit", { quoteId: order.quoteId })}
+                  >
+                    Accept this quote and submit
+                  </button>
+                  <button
+                    className="light"
+                    onClick={() => {
+                      const original = recipes.find(
+                        (r) => r.recipeId === order.recipeId,
+                      );
+                      if (original) {
+                        change(original.classLabel);
+                        variantSet(label(original));
+                        setSecond(original.language2 || "None");
+                        setThird(original.language3 || "None");
+                        omit(order.exclude ?? []);
+                      } else {
+                        change("");
+                        omit([]);
+                      }
+                      edit(true);
+                    }}
+                  >
+                    Edit booklist
+                  </button>
+                </>
+              )}
               {order.state === "APPROVED" &&
                 (order.cashDue ? (
                   <p className="note">Cash still due</p>
@@ -522,7 +785,9 @@ export default function Guest() {
                   <p>{order.packed ? "Packed" : "Waiting for packing"}</p>
                   <h3>Still to collect</h3>
                   <Lines items={order.items.filter((i: any) => !i.released)} />
-                  {proof && <div className="bill no-print">Pickup code · {proof}</div>}
+                  {proof && (
+                    <div className="bill no-print">Pickup code · {proof}</div>
+                  )}
                   <button onClick={() => act("proof")}>
                     {proof ? "Replace" : "Generate"} pickup code
                   </button>
@@ -541,36 +806,100 @@ export default function Guest() {
               ].includes(order.state) && (
                 <button
                   className="warn"
-                  onClick={() => {withdraw(true);clear(false)}}
+                  onClick={() => {
+                    withdraw(true);
+                    clear(false);
+                  }}
                 >
                   Withdraw
                 </button>
               )}
               <button
                 className="light"
-                onClick={() => {clear(true);withdraw(false)}}
+                onClick={() => {
+                  clear(true);
+                  withdraw(false);
+                }}
               >
                 Clear family session
               </button>
             </div>
           )}
-          {withdrawal && ["DRAFT","SUBMITTED","IN_REVIEW","APPROVED","REVISION_REQUIRED"].includes(order?.state)&&
-            <form className="box" onSubmit={e=>{e.preventDefault();const reason=String(new FormData(e.currentTarget).get("reason")).trim();if(reason.length>=3)act("withdraw",{reason});}}>
-              <label>Reason for withdrawing<input name="reason" required minLength={3} maxLength={300} pattern=".*\S.*\S.*\S.*"/></label>
-              <p>This cancels the order and releases any reserved copies.</p>
-              <div className="actions"><button className="warn">Confirm withdrawal</button><button type="button" className="light" onClick={()=>withdraw(false)}>Keep order</button></div>
-            </form>}
-          {clearing&&<div className="box stack">
-            <p>Save your order reference and private restore secret first. Clearing this device removes access to your order here.</p>
-            <div className="actions"><button onClick={()=>run(async()=>{
-              await call("guestSession");
-              try{sessionStorage.removeItem(ref)}catch{ /* The browser has disabled storage. */ }
-              location.assign("/");
-            })}>Clear this device</button><button className="light" onClick={()=>clear(false)}>Go back</button></div>
-          </div>}
+          {withdrawal &&
+            [
+              "DRAFT",
+              "SUBMITTED",
+              "IN_REVIEW",
+              "APPROVED",
+              "REVISION_REQUIRED",
+            ].includes(order?.state) && (
+              <form
+                className="box"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const reason = String(
+                    new FormData(e.currentTarget).get("reason"),
+                  ).trim();
+                  if (reason.length >= 3) act("withdraw", { reason });
+                }}
+              >
+                <label>
+                  Reason for withdrawing
+                  <input
+                    name="reason"
+                    required
+                    minLength={3}
+                    maxLength={300}
+                    pattern=".*\S.*\S.*\S.*"
+                  />
+                </label>
+                <p>This cancels the order and releases any reserved copies.</p>
+                <div className="actions">
+                  <button className="warn">Confirm withdrawal</button>
+                  <button
+                    type="button"
+                    className="light"
+                    onClick={() => withdraw(false)}
+                  >
+                    Keep order
+                  </button>
+                </div>
+              </form>
+            )}
+          {clearing && (
+            <div className="box stack">
+              <p>
+                Save your order references and private restore secrets first.
+                Clearing this device signs out all family orders in this
+                browser.
+              </p>
+              <div className="actions">
+                <button
+                  onClick={() =>
+                    run(async () => {
+                      try {
+                        await call("guestLogout");
+                      } catch (e: any) {
+                        if (e.status !== 401) throw e;
+                      }
+                      notifyTabs("signed-out");
+                      leave();
+                    })
+                  }
+                >
+                  Clear this device
+                </button>
+                <button className="light" onClick={() => clear(false)}>
+                  Go back
+                </button>
+              </div>
+            </div>
+          )}
         </fieldset>
-        <Guide/>
-        <footer>Navin Bharati Book House <span>nbbh.shop</span></footer>
+        <Guide />
+        <footer>
+          Navin Bharati Book House <span>nbbh.shop</span>
+        </footer>
       </main>
     </div>
   );

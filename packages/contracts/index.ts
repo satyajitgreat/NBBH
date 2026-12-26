@@ -479,6 +479,8 @@ export const routes: Record<
   events: ["A16", "public/events", "PUBLIC"],
   catalogue: ["A16", "public/events/{id}/catalogue", "PUBLIC"],
   guestSession: ["A16", "guest/sessions", "PUBLIC", z.strictObject({})],
+  guestLogout: ["A16", "guest/logout", guest, z.strictObject({})],
+  replaceRestoreSecret: ["A16", "guest/orders/{id}/restore-secret", guest, z.strictObject({}), true],
   draft: ["A16", "guest/orders", guest, z.strictObject({ eventId: id })],
   estimate: [
     "A16",

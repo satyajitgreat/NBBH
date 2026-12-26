@@ -9,6 +9,7 @@ import { execFile } from "node:child_process";
 import {receiptText} from "./pdf-text.mjs";
 import { promisify } from "node:util";
 const runCheck=promisify(execFile);
+const python = process.platform === "win32" ? "python" : "python3";
 if (process.env.APP_ENV !== "test") throw Error("test only");
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await db.connect();
@@ -165,7 +166,7 @@ test("rollback after journal failure then V01 competing commands, immutable retr
     ".local/test/controls.xlsx",
     Buffer.from(await x.arrayBuffer()),
   );
-  await runCheck("python3", [
+  await runCheck(python, [
     "-c",
     'import openpyxl; w=openpyxl.load_workbook(".local/test/controls.xlsx"); assert w["Control"]["B1"].value==20000 and w["Invoices"].max_row==3',
   ]);
@@ -431,7 +432,7 @@ test("weekly register counts two broken sets, trade custody and returns", async 
     ".local/test/weekly.xlsx",
     Buffer.from(await blob.arrayBuffer()),
   );
-  await runCheck("python3", [
+  await runCheck(python, [
     "-c",
     `import openpyxl
 w=openpyxl.load_workbook('.local/test/weekly.xlsx')
