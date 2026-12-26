@@ -103,7 +103,7 @@ export function BankReconciliation({ user }: { user: string }) {
     }
     say("");
     run(async () => {
-      const x = await call(d ? "reviewBankDebit" : "importBankStatement", {
+      const x = await call(d ? "reviewBankDebit" : "importSupplierStatement", {
         body,
         id: d?.id,
         version: d ? 1 : undefined,

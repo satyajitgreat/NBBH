@@ -1,0 +1,29 @@
+6c622b3162f63243b6a5d6648627d5926b31d75b159ce8ea0af80e7927f218d9
+waiting for server to start.... done
+server started
+{"env":"test","migrated":true}
+{"env":"test","migrated":true}
+{"ready":true}✔ prompt example: five and three lakh invoices, two lakh payment, fifty thousand credit and one lakh invoice (630.753952ms)
+✔ duplicate references across payment paths, cross-party invoices and duplicate splits fail (173.390714ms)
+✔ unapplied funds remain separate, one racing application wins and the loser can be rejected (219.696818ms)
+✔ stale split rolls back the entire approval and excess credit is reusable without new cash (546.461545ms)
+✔ credit review detects intervening payment, rejects duplicate titles and preserves bank evidence (203.947817ms)
+✔ a pure advance can be reviewed without an invoice and cannot cross debtors (98.874208ms)
+✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (938.482676ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4205.279143
+{"amendment_drift":"0","credit_limit_drift":"0","request_drift":"0","requisition_drift":"0","carton_drift":"0","trade_line_drift":"0","customer_document_drift":"0","negative_receivables":"0","customer_note_drift":"0","unapplied_bank":"210000","unapplied_credit":"502000","customer_funds_ledger":"210000","customer_credit_ledger":"502000","trade_debt":"53709900","agent_custody":"0","debt_ledger":"53709900","custody_ledger":"0","inventory_ledger":"40905000","inventory_value":"40905000","seal_check_drift":"0","seal_drift":"0","overdue_bags":"0","transit_drift":"0","purchase_drift":"0","split_drift":"0","unresolved_seals":"0","variance_drift":"0","disposal_drift":"0","pending_openings":"0","opening_drift":"0","inspection_drift":"0","adjustment_drift":"0","rate_drift":"0","pending_inspections":"0","supplier_drift":"0","purchase_payable":"0","purchase_ledger":"0","supplier_advances":"0","supplier_ledger":"0","overallocated_advances":"0","supplier_credits_due":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"32","invoices":"0","price_drift":"0","refund_drift":"0","receipts":"0","cash":"0","card_receipts":"0","card_journal":"0","tender_drift":"0","billed":"0","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"0","advances":"0","owed":"0","pickup_drift":"0","cancellation_drift":"0","pending_pickups":"0","refunds_in_review":"0","pickup_refunds":"0","prepaid_waiting":"0","allocation_drift":"0","quarantined_grants":"0","offline_drift":"0","pending":"0","cash_differences":"0","ok":true}
+waiting for server to shut down.... done
+server stopped
+waiting for server to start.... done
+server started
+PASS restored unused bank payments, customer credit and an unposted allocation
+{"amendment_drift":"0","credit_limit_drift":"0","request_drift":"0","requisition_drift":"0","carton_drift":"0","trade_line_drift":"0","customer_document_drift":"0","negative_receivables":"0","customer_note_drift":"0","unapplied_bank":"210000","unapplied_credit":"502000","customer_funds_ledger":"210000","customer_credit_ledger":"502000","trade_debt":"53709900","agent_custody":"0","debt_ledger":"53709900","custody_ledger":"0","inventory_ledger":"40905000","inventory_value":"40905000","seal_check_drift":"0","seal_drift":"0","overdue_bags":"0","transit_drift":"0","purchase_drift":"0","split_drift":"0","unresolved_seals":"0","variance_drift":"0","disposal_drift":"0","pending_openings":"0","opening_drift":"0","inspection_drift":"0","adjustment_drift":"0","rate_drift":"0","pending_inspections":"0","supplier_drift":"0","purchase_payable":"0","purchase_ledger":"0","supplier_advances":"0","supplier_ledger":"0","overallocated_advances":"0","supplier_credits_due":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"32","invoices":"0","price_drift":"0","refund_drift":"0","receipts":"0","cash":"0","card_receipts":"0","card_journal":"0","tender_drift":"0","billed":"0","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"0","advances":"0","owed":"0","pickup_drift":"0","cancellation_drift":"0","pending_pickups":"0","refunds_in_review":"0","pickup_refunds":"0","prepaid_waiting":"0","allocation_drift":"0","quarantined_grants":"0","offline_drift":"0","pending":"0","cash_differences":"0","ok":true}
+waiting for server to shut down.... done
+server stopped

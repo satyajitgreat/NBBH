@@ -1,3 +1,4 @@
+import { countedDrawer } from "../scripts/count-fixture.mjs";
 import { call } from "../packages/api-client/index.ts";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -62,7 +63,7 @@ try {
     );
     await invoke(
       "closeShift",
-      { countPaise: totalPaise },
+      countedDrawer(totalPaise),
       { id: shiftId, version: 1 },
     );
   } finally {

@@ -1,46 +1,26 @@
--- Previously closed counter allocations did not collect return observations.
-alter table offline_grants add column require_bag_checks boolean not null default false;
-update offline_grants set require_bag_checks=true where state <> 'CLOSED';
-alter table offline_grants alter column require_bag_checks set default true;
-
-create index counter_sample_bag on bag_samples(selected,created desc);
-create table offline_return_checks (
-  grant_id uuid references offline_grants,
-  bag text references bags,
-  sample uuid,
-  attempt int,
-  checked_by text not null references users,
-  recovery uuid references recovery_requests,
-  checked_at timestamptz not null default clock_timestamp(),
-  primary key(grant_id,bag),
-  foreign key(sample,attempt) references sample_checks,
-  check((sample is null)=(attempt is null))
+-- Source evidence for retail invoices which predate line-level allocation.
+create view unallocated_sales as
+ select i.id invoice,i.number::text bill,i.loc,j.source,j.amount::float8 "totalPaise",
+ (select jsonb_agg(jsonb_build_object('sku',x.sku,'units',x.units) order by x.sku)
+ from (select l->>'skuId' sku,sum((l->>'quantity')::int) units
+ from jsonb_array_elements(i.items) g cross join lateral jsonb_array_elements(g->'items') l
+ where l->>'disposition' in ('HAND_OVER','LATER') group by 1)x) lines
+ from invoices i join journal j on j.source in(i.id::text,'issue:'||i.id)
+ where i.items->0 ? 'items' and j.debit='COGS' and j.credit='Inventory'
+ and not exists(select from cost_history h where h.invoice=i.id)
+ and not exists(select from pos_releases r where r.invoice=i.id and r.remaining>0);
+create table allocation_requests(
+ id uuid primary key,invoice uuid not null references invoices,source text not null,
+ maker text not null references users,reason text not null,reference text not null unique,
+ lines jsonb not null,created timestamptz not null default now()
 );
-create trigger retain_offline_returns before update or delete on offline_return_checks
- for each row execute function immutable_record();
-
--- A batch may have only one independently resealed sample. Other intact bags
--- carry a physical ID observation, never an invented serial number.
-create view offline_return_drift as
-with expected as (
-  select distinct g.id grant_id,g.uid,l.bag
-    from offline_components l join offline_grants g using(id)
-    where g.require_bag_checks and g.state='CLOSED' and l.bag is not null and not l.opened
-), joined as (
-  select e.grant_id expected_id,e.uid,r.*
-    from expected e full join offline_return_checks r using(grant_id,bag)
-)
-select coalesce(j.expected_id,j.grant_id) grant_id from joined j
-left join lateral (
-  select k.sample,k.attempt from bag_samples s join sample_checks k on k.sample=s.id
-    where s.selected=j.bag and k.passed and k.recorded<=j.checked_at
-    order by k.recorded desc,k.sample desc limit 1
-) latest on true
-where j.expected_id is null or j.grant_id is null
-  or j.sample is distinct from latest.sample or j.attempt is distinct from latest.attempt
-  or (j.recovery is null and j.uid<>j.checked_by)
-  or (j.recovery is not null and not exists(
-    select 1 from recovery_requests r join recovery_decisions d on d.request=r.id
-    where r.id=j.recovery and r.grant_id=j.grant_id and r.proposer=j.checked_by
-      and d.approved and d.reviewer<>r.proposer
-  ));
+create table allocation_reviews(
+ request uuid primary key references allocation_requests,reviewer text not null references users,
+ approved boolean not null,reason text not null,reviewed timestamptz not null default now()
+);
+create view allocation_register as select a.id,a.reference,a.invoice,i.number::text bill,a.lines,a.maker,a.reason,
+ r.reviewer,r.reason decision,case when r.approved then 'APPROVED' when not r.approved then 'DECLINED' else 'PENDING' end state,
+ case when r.request is null then 1 else 2 end version from allocation_requests a join invoices i on i.id=a.invoice
+ left join allocation_reviews r on r.request=a.id;
+create trigger retain before update or delete on allocation_requests for each row execute function immutable_record();
+create trigger retain before update or delete on allocation_reviews for each row execute function immutable_record();

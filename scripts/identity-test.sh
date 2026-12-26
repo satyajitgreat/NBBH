@@ -5,6 +5,7 @@ export NBBH_TEST_MFA_KEY=$(openssl rand -hex 32)
 export PATH="$PWD/node_modules/.bin:$PATH"
 tsc
 source scripts/db.sh
+if [[ ${1:-identity} == identity ]]; then node tests/merged-migrations.mjs; fi
 node database/run.mjs --seed
 node database/run.mjs
 node dist/apps/api/main.js & api=$!
@@ -22,6 +23,21 @@ case "${1:-identity}" in
   identity) node --test tests/identity-offline.mjs ;;
   seal-close) node --test --test-concurrency=1 tests/upgrade.mjs tests/seal-close.mjs ;;
   supplier-controls) node --test --test-concurrency=1 tests/custody.mjs tests/settlement.mjs tests/samples.mjs ;;
+  routing) node --test --test-concurrency=1 tests/routing.mjs tests/upgrade.mjs ;;
+  profit) node --test --test-concurrency=1 tests/profit.mjs tests/upgrade.mjs ;;
+  attribution) node --test --test-concurrency=1 tests/attribution.mjs tests/upgrade.mjs ;;
+  shift-control) node --test --test-concurrency=1 tests/shift-control.mjs tests/upgrade.mjs ;;
+  custody) node --test --test-concurrency=1 tests/cash-custody.mjs tests/upgrade.mjs ;;
+  bank-changes) node --test --test-concurrency=1 tests/bank-changes.mjs tests/upgrade.mjs ;;
+  costing) node --test --test-concurrency=1 tests/costing.mjs tests/upgrade.mjs ;;
+  accounting) node --test --test-concurrency=1 tests/accounting.mjs tests/upgrade.mjs ;;
+  exchange) node --test --test-concurrency=1 tests/exchange-bank.mjs tests/upgrade.mjs ;;
+  customer-actions) node --test --test-concurrency=1 tests/customer-actions.mjs tests/upgrade.mjs ;;
+  receivables) node --test --test-concurrency=1 tests/receivables.mjs tests/upgrade.mjs ;;
+  cartons) node --test --test-concurrency=1 tests/cartons.mjs tests/upgrade.mjs ;;
+  fulfilment) node --test --test-concurrency=1 tests/fulfilment.mjs tests/upgrade.mjs ;;
+  work) node --test --test-concurrency=1 tests/work-orders.mjs tests/upgrade.mjs ;;
+  supply) node --test --test-concurrency=1 tests/requisitions.mjs tests/credit.mjs tests/upgrade.mjs ;;
   planning) node --test tests/planning.mjs tests/upgrade.mjs ;;
   catalogue) node --test tests/catalogue.mjs; node tests/catalogue-plans.mjs ;;
   counter) node --test --test-concurrency=1 tests/counter.mjs ;;

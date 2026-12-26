@@ -1,3 +1,4 @@
+import { countedDrawer } from "../scripts/count-fixture.mjs";
 import {verifyPacked,verifyDispatch} from "./openings.mjs";
 import {receiptText} from "./pdf-text.mjs";
 import Excel from "exceljs";
@@ -644,7 +645,7 @@ test("cashier cancels a pending paid pickup, refunds the uncollected balance and
   const decline={approve:false,reason:"Need the original receipt"};
   await assert.rejects(school("decideCancellation",decline,decisionRow),{status:403});
   await assert.rejects(packer("inspectPickup",{proof:part.proof}),{code:"REFUND_UNDER_REVIEW"});
-  await assert.rejects(school("closeShift",{countPaise:0},{id:shiftId,version:1}),{code:"REFUND_UNDER_REVIEW"});
+  await assert.rejects(school("closeShift",countedDrawer(0),{id:shiftId,version:1}),{code:"REFUND_UNDER_REVIEW"});
   const reviewer=await login("controller");
   await reviewer("decideCancellation",decline,decisionRow);
   await assert.rejects(reviewer("decideCancellation",{...decline,approve:true},decisionRow),{status:412});
@@ -730,8 +731,7 @@ test("cashier cancels a pending paid pickup, refunds the uncollected balance and
   assert.equal(paid[0][9], "Cancelled");
   assert.equal(wb.getWorksheet("Pickup review").getSheetValues().find(x=>x?.[1]===sale.invoiceNumber)[5],"CANCELLED");
   const drawer=wb.getWorksheet("Drawer control").getSheetValues().find(x=>x?.[1]===shiftId);
-  assert.ok(drawer[7]>=200);
-  assert.equal(drawer[8],drawer[4]+drawer[5]-drawer[6]-drawer[7]);
+  assert.equal(drawer,undefined,"No expected drawer balance before blind close");
   const report = await reconciledPickupReport();
   assert.equal(report.cancellation_drift, "0");
   assert.equal(report.pickup_drift, "0");
@@ -868,7 +868,7 @@ test("later drawer funds a reviewed pickup refund without rewriting the closed s
     -coalesce((select sum(amount) from pos_cancellations where shift=s.id),0)
     -coalesce((select sum(f.amount) from return_drawers f where f.refund_shift=s.id and f.approved is not null),0))::int n
     from shifts s where id=$1`,shiftId);
-  const close=(id,countPaise)=>school("closeShift",{countPaise},{id,version:1});
+  const close=(id,countPaise)=>school("closeShift",countedDrawer(countPaise),{id,version:1});
   const open=async openingCashPaise=>(await school("openShift",{deviceId,locationId:"A",openingCashPaise})).shiftId;
   await close(shiftId,cash.n);
   const original=await read("select * from shifts where id=$1",shiftId);
@@ -897,6 +897,10 @@ test("later drawer funds a reviewed pickup refund without rewriting the closed s
   await close(paying,5000);
   const wb=new Excel.Workbook();
   await wb.xlsx.load(await (await admin("excel")).arrayBuffer());
+  const drawer=wb.getWorksheet("Drawer control").getSheetValues().find(x=>x?.[1]===shiftId);
+  assert.ok(drawer[7]>=200);
+  assert.equal(drawer[8],drawer[4]+drawer[5]-drawer[6]-drawer[7]);
+  assert.equal(drawer[9],cash.n/100);
   const counts=(await admin("report")).counts;
   for(const id of [shiftId,empty,paying])assert.equal(counts.find(x=>x.id===id).shortage,0);
   const returnedRow=wb.getWorksheet("Returns").getSheetValues().find(x=>x?.[2]===paid.invoiceNumber);

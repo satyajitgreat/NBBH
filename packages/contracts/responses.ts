@@ -114,8 +114,8 @@ const sealCount=z.object({id,loc:id,reference:id,counter:id,reviewer:id.nullable
   created:date,expected:qty.optional(),serialsOnFile:qty.nullable().optional(),first:sealResult.optional(),second:sealResult.optional()});
 const adjustment=z.object({id,version,state:id,proposer:id,created:date,reviewer:id.nullable(),decision:id.nullable(),
  snapshot:z.object({kind:id,source:id,reference:id,publisher:id,valuePaise:qty,creditPaise:qty.optional(),reason:id,
- invoiceDate:id.optional(),matched:z.boolean().optional(),purchase:id.optional(),quantity:qty.optional(),
- lines:z.array(z.object({skuId:id,quantity:qty,unitPaise:qty,previousPaise:qty.optional(),received:qty.optional(),through:qty.optional()}))})});
+ previousExpectedAt:date.optional(),expectedAt:date.nullable().optional(),cancel:z.boolean().optional(),invoiceDate:id.optional(),matched:z.boolean().optional(),purchase:id.optional(),quantity:qty.optional(),
+ lines:z.array(z.object({skuId:id,quantity:qty,unitPaise:qty,previousQuantity:qty.optional(),previousPaise:qty.optional(),received:qty.optional(),through:qty.optional()}))})});
 const sealedTransfer=z.object({id,bagId:id,reference:id,origin:id,destination:id,sender:id,expectedAt:date,replacement:z.boolean().optional(),
  created:date,receipt:id.nullable(),receiver:id.nullable(),received:date.nullable()});
 const sample=z.object({id,stage:id,loc:id,bagId:id,requester:id,destination:id.nullable(),state:id,version,created:date,
@@ -194,6 +194,11 @@ const status=z.object({id,status:id});
 const feed=z.object({resetRequired:z.boolean(),nextCursor:id.nullable(),items:z.array(z.object({
   eventId:id,cursor:id,type:id,aggregateId:id,revision:id,occurredAt:date
 }))});
+const workRef=z.object({id,version});
+const workList=z.object({items:z.array(workRef.extend({reference:id,number:id,loc:id,maker:id,reason:id,state:id,expires:date,
+  credit:z.object({limitPaise:z.number(),usedPaise:z.number(),excessPaise:z.number()}).nullable(),stockHolds:z.array(z.object({skuId:id,available:z.number(),unallocated:z.number(),free:z.number()})),exception:z.object({amountPaise:z.number(),expires:date,requester:id,reason:id}).nullable(),reservedPaise:z.number(),deliveries:z.array(z.object({id,reference:id,proof:id,cartons:z.array(z.object({reference:id,lines:z.array(z.object({skuId:id,quantity:z.number()}))})),confirmed:z.boolean(),lines:z.array(z.object({skuId:id,quantity:z.number()}))})),
+  detail:z.record(z.string(),z.unknown()),customerOrder:id.nullable(),invoiceId:id.nullable(),bags:z.array(packed),
+  history:z.array(z.object({actor:id,state:id,reason:id,posted:date}))}))});
 export const responses: Record<string, z.ZodType> = {
   schoolFulfilment:fulfilmentResponse,
   schoolRoutes:z.object({
@@ -297,6 +302,16 @@ export const responses: Record<string, z.ZodType> = {
     permissions: z.array(id),
   }),
   openShift: z.object({ id, shiftId: id, activeShiftId: id, version }),
+  requisitions:z.object({items:z.array(z.object({
+    id,number:id,draft:id,revision:version,version,skuId:id,quantity:version,kind:id,destination:id,
+    expectedAt:date,neededBy:date,maker:id,reason:id,state:id,actor:id,decision:id,received:qty,
+    document:id.nullable(),publisher:id.nullable().optional(),unitCostPaise:qty.nullable().optional(),
+    stale:z.boolean(),currentQuantity:qty.nullable(),late:z.boolean(),
+    events:z.array(z.object({actor:id,reason:id,state:id,posted:date})).optional()
+  }))}),
+  submitRequisition:z.object({id,version}),
+  reviewRequisition:z.object({id,version}),
+  convertRequisition:z.object({id,version,document:id,reference:id}),
   revisePlan:z.object({id,version}),
   supplyPlan:z.object({
     id,version,locationId:id,skuId:id,target:qty.nullable(),pack:version,minimum:qty,
@@ -399,6 +414,69 @@ export const responses: Record<string, z.ZodType> = {
   packingDesk:z.object({recipes:z.array(z.object({id,detail:booklist,sealed:qty,buildable:qty})),stock:z.array(z.object({sku:id,free:qty}))}),
   packingHistory:packed.extend({used:z.boolean(),destinations:z.array(id).optional(),routeState:id.optional(),events:z.array(z.object({action:id,replacement:id.nullable(),actor:id,reason:id,created:date}))}),
   disposeClaim:adjustment,sampleDesk:z.object({items:z.array(sample)}),requestOpening:sample,checkOpening:sample,cancelOpening:sample,
+  proposeReturnPolicy:workRef,reviewReturnPolicy:workRef,importBankStatement:workRef,reviewBankRow:workRef,
+  returnPolicies:z.object({items:z.array(workRef.extend({reference:id,debtor:id,days:qty,effective:id,allowException:z.boolean(),maker:id,reason:id,state:id,reviewer:id.nullable(),decision:id.nullable()}))}),
+  correctExpense:workRef,matchSettlement:workRef,proposeCommission:workRef,requestPeriodClose:workRef,reviewAccounting:workRef,
+  schoolRegister:z.object({schools:z.array(id),days:z.array(z.object({school:id,day:id,sunday:z.boolean(),classes:z.array(qty),full:qty,partial:qty,loose:qty,cash:qty,card:qty,refunds:qty,cancellations:qty}))}),
+  financialBooks:z.object({start:id.nullable(),end:id.nullable(),location:id.nullable(),accounts:z.array(z.object({name:id,kind:id,opening:z.int(),debit:qty,credit:qty,closing:z.int()})),entries:z.array(z.object({id,source:id,loc:id,date:id,debit:id,credit:id,amount:qty})),profit:z.int(),assets:z.int(),liabilities:z.int(),equity:z.int(),cashOpening:z.int(),cashChange:z.int(),cashClosing:z.int()}),
+  requestCommissionPayment:workRef,reviewCommissionPayment:workRef,finishCommissionPayment:workRef,
+  changeCommission:workRef,decideCommissionChange:workRef,linkSchool:workRef,decideSchoolLink:workRef,
+  checkRepresentative:workRef,mapRoutePublisher:workRef,reviewRouteCheck:workRef,
+  routeChecks:z.object({lines:z.array(z.object({invoice:id,reference:id,debtor:id,sku:id,original:id.nullable(),publisher:id.nullable(),cost:qty,revision:qty,needs_review:z.boolean()})),items:z.array(workRef.extend({kind:id,reference:id,debtor:id,authority:id.nullable(),representative:id.nullable(),display_name:id.nullable(),disabled:z.boolean().nullable(),expires:id.nullable(),invoice:id.nullable(),invoice_ref:id.nullable(),sku:id.nullable(),prior:id.nullable(),publisher:id.nullable(),proof:id,issuer:id,issued:id,fingerprint:id,reason:id,maker:id,reviewer:id.nullable(),decision:id.nullable(),state:id,revision:qty}))}),
+  proposeRouteTerms:workRef,reviewRouteTerms:workRef,
+  routeAgreements:z.object({exposure:z.array(z.object({invoice:id,debtor:id,authority:id,representative:id.nullable(),due:id,debt:qty,custody:qty,applied:qty,remitted:qty,days:qty.nullable()})),items:z.array(workRef.extend({issuer:id.nullable(),issued:id.nullable(),fingerprint:id.nullable(),identity_id:id.nullable(),identity_ref:id.nullable(),display_name:id.nullable(),reference:id,debtor:id,authority:id,representative:id,methods:z.array(id),publishers:z.array(id),expires:id,revision:qty,maker:id,reason:id,proof:id,state:id,reviewer:id.nullable(),decision:id.nullable()})),balances:z.array(z.object({invoice:id,debtor:id,authority:id,publisher:id.nullable(),due:id,cost:qty,applied:qty,remaining:qty}))}),
+  disputeRoute:workRef,resolveRoute:workRef,
+  reverseCollection:workRef,reviewCollectionReversal:workRef,declineCollection:workRef,
+  collectionDesk:z.object({disputes:z.array(workRef.extend({invoice:id,debtor:id,reference:id,maker:id,proof:id,reason:id,created:date,reviewer:id.nullable(),decision:id.nullable(),evidence:id.nullable(),reviewed:date.nullable()})),items:z.array(workRef.extend({allocations:z.array(z.object({publisher:id,amountPaise:qty,available:qty})),terms:id.nullable(),representative:id.nullable(),invoice:id,debtor:id,authority:id,publisher:id.nullable(),agreement:id.nullable(),recorded:date,kind:id,reference:id,proof:id,amount:qty,remaining:qty,available:qty,maker:id,reviewer:id.nullable(),state:id,reason:id.nullable()})),changes:z.array(workRef.extend({allocations:z.array(z.object({publisher:id,amountPaise:qty})),invoice:id,original:id,kind:id,amount:qty,reference:id,proof:id,maker:id,reason:id,reviewer:id.nullable(),decision:id.nullable(),state:id,journal:id.nullable()}))}),
+  requestSaleCost:workRef,reviewSaleCost:workRef,
+  saleCosts:z.object({
+   gaps:z.array(z.object({loc:id,source:id,invoice:id,expected:z.int(),booked:z.int()})),
+   lines:z.array(z.object({id,loc:id,invoice:id,sku:id,source:id,units:qty,booked:qty,purchase:id.nullable(),reference:id.nullable(),parts:z.array(z.object({purchase:id,units:qty,reference:id}))})),
+   purchases:z.array(z.object({id,sku:id,publisher:id,reference:id,units:z.int(),used:qty,landed:z.int()})),
+   requests:z.array(workRef.extend({reference:id,maker:id,reason:id,source:id,action:id,summary:id,state:id,reviewer:id.nullable(),decision:id.nullable(),posting:id.nullable()}))
+  }),
+  proposeTradeLink:workRef,reviewTradeLink:workRef,
+  tradeSchools:z.object({
+   accounts:z.array(workRef.extend({code:id.nullable(),reference:id.nullable()})),
+   invoices:z.array(workRef.extend({debtor:id,reference:id,channel:id,authority:id,proof:id.nullable(),event:id.nullable(),assignment:id.nullable(),at:date,invoicePaise:qty,costPaise:qty,outstandingPaise:qty,custodyPaise:qty,remittedPaise:qty,offsetPaise:qty,collectedPaise:qty})),
+   history:z.array(workRef.extend({debtor:id,invoice:id.nullable(),event:id.nullable(),code:id.nullable(),reference:id,reason:id,revision:version,maker:id,reviewer:id.nullable(),decision:id.nullable(),state:id}))
+  }),
+  schoolDirectory:z.object({events:z.array(workRef.extend({label:id,code:id.nullable(),name:id.nullable(),year:qty.nullable(),reference:id.nullable()})),links:z.array(workRef.extend({event:id,reference:id,maker:id,reason:id,revision:version,code:id.nullable(),name:id.nullable(),year:qty.nullable(),reviewer:id.nullable(),decision:id.nullable(),state:id}))}),
+  schoolProfit:z.object({excluded:z.int(),variances:z.array(z.object({loc:id,day:id,invoice:id,source:id,sku:id,qty:z.int(),purchase:id,publisher:id,reference:id,available:z.int(),used:qty,landed:z.int(),delta:z.int().nullable()})),years:z.array(z.object({code:id,name:id,year:qty,events:z.array(id),sales:z.int(),cost:z.int(),commission:z.int(),direct:z.int(),estimated:z.int(),shared:z.int(),fees:z.int(),gross:z.int(),contribution:z.int(),margin:z.number().nullable(),afterShared:z.int(),operatingMargin:z.number().nullable()})),unlinked:z.array(id),watermark:id,schools:z.array(id),unassignedPaise:qty,items:z.array(z.object({loc:id,sales:z.int(),cost:z.int(),commission:z.int(),direct:z.int(),estimated:z.int(),shared:z.int(),fees:z.int(),gross:z.int(),contribution:z.int(),margin:z.number().nullable(),afterShared:z.int(),operatingMargin:z.number().nullable()})),entries:z.array(z.object({loc:id,day:id,journal:id,invoice:id.nullable(),channel:id.nullable(),complete:z.boolean(),source:id,kind:id,amount:z.int(),allocation:id.nullable(),category:id.nullable()})),lines:z.array(z.object({loc:id,day:id,invoice:id,source:id,sku:id,units:z.int(),unitPaise:qty,basis:id,edition:id.nullable(),original:id.nullable()})),fees:z.array(z.object({loc:id,day:id,invoice:id,source:id,sku:id,agreement:id,eligible:z.int(),delta:z.int(),fixed:z.boolean()}))}),
+  accountingDesk:z.object({recoveries:z.array(z.object({id,payment:id,reference:id,amountPaise:qty,journalId:id.nullable(),proof:id.nullable()})),changes:z.array(workRef.extend({recovery:id.nullable(),payment:id,reference:id,voucher:id,contract:id,payee:id,maker:id,reason:id,revision:version,original:id,previousPaise:qty,amountPaise:qty,kind:id,proof:id.nullable(),reviewer:id.nullable(),decision:id.nullable(),state:id,entry:id.nullable(),replacement:id.nullable()})),payments:z.array(workRef.extend({revision:version,pending:z.boolean(),grossPaise:qty,recoveredPaise:qty,netPaise:qty,activeProof:id.nullable(),activeEntry:id.nullable(),agreement:id,reference:id,contract:id,payee:id,school:id,maker:id,reason:id,amountPaise:qty,state:id,reviewer:id.nullable(),decision:id.nullable(),actor:id.nullable(),proof:id.nullable(),outcome:id.nullable(),journalId:id.nullable()})),expenses:z.array(z.object({id,source:id,loc:id,date:id,amountPaise:qty})),schools:z.array(z.object({id,name:id})),items:z.array(workRef.extend({school:id.nullable(),additional:z.array(id),journalId:id.nullable(),loc:id.nullable(),source:id.nullable(),originalPaise:qty.nullable(),replacementPaise:qty.nullable(),reference:id,maker:id,state:id,reason:id,reviewer:id.nullable(),decision:id.nullable(),starts:id.nullable(),ends:id,bps:qty.nullable(),fixedPaise:qty.nullable(),capPaise:qty.nullable(),excluded:z.array(id),entries:id.nullable(),totalPaise:id.nullable(),commissionPaise:qty,eligiblePaise:qty,returnedPaise:qty,payee:id.nullable(),predecessor:id.nullable(),previousReference:id.nullable(),successor:id.nullable(),effectiveEnd:id.nullable(),paidPaise:qty,reservedPaise:qty,balancePaise:z.int()}))}),
+  mapBankEntries:workRef,reviewBankMap:workRef,proposePublisherTerm:workRef,reviewPublisherTerm:workRef,
+  allocateLegacyCost:workRef,reviewLegacyCost:workRef,
+  attributionDesk:z.object({
+   watermark:id,schools:z.array(id),unallocatedPaise:qty,
+   sources:z.array(z.object({id,reference:id,version,loc:id,payee:id,proof:id,at:date,source:id,amountPaise:qty,assignedPaise:qty,remainingPaise:qty,plan:id.nullable()})),
+   estimates:z.array(z.object({id,source:id,loc:id,amountPaise:qty,assigned:id.nullable()})),
+   bills:z.array(z.object({id,reference:id,version,maker:id,reason:id,payee:id,proof:id,amountPaise:qty,reviewer:id.nullable(),decision:id.nullable(),state:id,journalId:id.nullable()})),
+   purchases:z.array(z.object({id,reference:id,sku:id,publisher:id,destination:id,received:qty,units:qty,ratePaise:qty,creditsPaise:qty,goodsPaise:z.int(),chargesPaise:qty,landedPaise:z.int(),matched:z.boolean()})),
+   credits:z.array(z.object({purchase:id,reference:id,publisher:id,sku:id,units:qty,verified:date,source:id,amountPaise:qty,inventoryPaise:qty})),
+   plans:z.array(z.object({id,reference:id,version,journalId:id,revision:version,maker:id,reason:id,category:id,basis:id,amountPaise:qty,created:date,reviewed:date.nullable(),reviewer:id.nullable(),decision:id.nullable(),state:id,lines:z.array(z.object({kind:id,target:id,amountPaise:qty,estimate:id.nullable(),units:qty.nullable(),goodsPaise:z.int().nullable(),changed:z.boolean()}))}))
+  }),
+  costDesk:z.object({exceptions:z.array(z.object({invoice:id,source:id,sku:id,loc:id,expected:qty,moved:z.int(),recorded:z.int()})),unallocated:z.array(z.object({partial:z.boolean(),missing:qty,invoice:id,bill:id,loc:id,source:id,totalPaise:qty,lines:z.array(z.object({sku:id,units:qty}))})),
+    allocations:z.array(workRef.extend({source:id,reference:id,invoice:id,bill:id,lines:z.array(z.object({sku:id,units:qty,cost:qty})),maker:id,reason:id,state:id,reviewer:id.nullable(),decision:id.nullable()})),items:z.array(workRef.extend({reference:id,publisher:id,alternate:z.boolean(),sku:id.nullable(),edition:id.nullable(),starts:id,ends:id,minimum:qty,maximum:qty,fixedPaise:qty.nullable(),discountBps:qty.nullable(),maker:id,reason:id,state:id,reviewer:id.nullable(),decision:id.nullable()})),
+    purchases:z.array(z.object({reference:id,sku:id,edition:id.nullable(),term:id.nullable(),quantity:qty,listPaise:qty,standardPaise:qty,quotedPaise:qty,agreedPaise:qty,received:qty})),
+    history:z.array(z.object({id,invoice:id,source:id,loc:id,sku:id,edition:id.nullable(),units:z.int(),unitPaise:qty,basis:id,original:id.nullable()}))}),
+  splitBankMatch:workRef,correctBankMap:workRef,undoBankMatch:workRef,reviewBankChange:workRef,
+  bankDesk:z.object({changes:z.array(workRef.extend({reference:id,maker:id,reason:id,rowId:id.nullable(),journalId:id.nullable(),oldAccount:id,oldRail:id,account:id.nullable(),rail:id.nullable(),reviewer:id.nullable(),decision:id.nullable(),adjustment:id.nullable(),state:id})),mappings:z.array(workRef.extend({account:id,rail:id,maker:id,reason:id,state:id,reviewer:id.nullable(),decision:id.nullable(),journalIds:z.array(id)})),items:z.array(workRef.extend({batch:id,account:id,date:id,reference:id,rail:id,direction:id,amountPaise:qty,reversalOf:id.nullable(),maker:id,state:id,reviewer:id.nullable(),decision:id.nullable(),journalId:id.nullable(),feePaise:qty,feeRefundPaise:qty,allocations:z.array(z.object({journalId:id,amountPaise:qty})),members:z.array(id),candidates:z.array(id)})),unmatched:z.array(z.object({journalId:id,reference:id,direction:id,amountPaise:qty,date:id,source:id,reversalOf:id.nullable(),account:id.nullable(),rail:id.nullable(),grossPaise:qty,revision:qty.nullable()}))}),
+  receiveCustomerReturn:workRef,requestDisbursement:workRef,requestSettlementReversal:workRef,reviewCustomerAction:workRef,finishCustomerRefund:workRef,
+  customerActions:z.object({items:z.array(workRef.extend({kind:id,state:id,reference:id,reason:id,proof:id,amountPaise:qty,debtor:id,original:id,maker:id,reviewer:id.nullable(),decision:id.nullable(),created:date,finishedBy:id.nullable(),bankReference:id.nullable(),completion:id.nullable(),policy:id.nullable(),deadline:id.nullable(),exception:id.nullable(),replacement:z.object({reference:id,proof:id,dueDate:id,invoice:z.number(),lines:z.array(z.object({skuId:id,quantity:qty,unitPaise:qty}))}).nullable(),appliedPaise:qty,creditNote:id.nullable(),lines:z.array(z.object({skuId:id,quantity:qty,damaged:qty,amountPaise:qty}))})),eligible:z.array(z.object({invoiceId:id,skuId:id,units:qty,netPaise:qty,deadline:id.nullable(),policy:id.nullable(),expired:z.boolean(),allowException:z.boolean()}))}),
+  customerReceipt:workRef,customerCreditNote:workRef,applyCustomerBalance:workRef,reviewSettlement:workRef,
+  cashDesk:z.object({
+    payouts:z.array(z.object({id,shift:id,uid:id,loc:id,reference:id,version,payee:id,amountPaise:qty,state:id,reason:id,requested:date,reviewer:id.nullable(),decision:id.nullable(),reviewed:date.nullable(),actor:id.nullable(),outcome:id.nullable(),proof:id.nullable(),completed:date.nullable(),journalId:id.nullable()})),
+    corrections:z.array(z.object({id,version,deposit:id,reference:id,reason:id,maker:id,created:date,reviewer:id.nullable(),decision:id.nullable(),approved:z.boolean().nullable(),reviewed:date.nullable(),adjustment:id.nullable()})),
+    deposits:z.array(z.object({id,version,reference:id,maker:id,reason:id,loc:id,amountPaise:qty,created:date,approved:z.boolean().nullable(),reviewer:id.nullable(),evidence:id.nullable(),reviewed:date.nullable(),journalId:id.nullable(),members:z.array(id)})),
+    tills:z.array(z.object({id,uid:id})),
+    moves:z.array(z.object({id,version,number:z.union([id,qty]),reference:id,sender:id,recipient:id.nullable(),loc:id,maker:id,receiver:id.nullable(),amountPaise:qty,reason:id,created:date,signer:id.nullable(),accepted:z.boolean().nullable(),signed:date.nullable(),evidence:id.nullable()})),
+    counts:z.array(z.union([z.strictObject({id,closed:date,version}),z.object({id,loc:id,uid:id,closed:date,expected:z.int(),counted:qty,version,discrepancy:z.boolean(),latest:qty,status:id,investigator:id.nullable(),unmatched:z.array(id),payouts:qty,history:z.array(z.object({actor:id,action:id,proof:id,reason:id,attempt:qty,expected:z.int(),counted:qty,recorded:date})),attempts:z.array(z.object({attempt:version,total:qty,actor:id,reason:id,recorded:date,pieces:z.array(z.object({valuePaise:qty,quantity:qty}))}))})]))
+  }),
+  settlementDesk:z.object({parties:z.array(id),items:z.array(workRef.extend({number:id,debtor:id,reference:id,kind:id,state:id,reason:id,proof:id.nullable(),maker:id,reviewer:id.nullable(),decision:id.nullable(),created:date,posted:date.nullable(),source:id.nullable(),invoice:id.nullable(),amountPaise:qty,remainingPaise:qty,principalPaise:qty,allocations:z.array(z.object({invoiceId:id,reference:id,amountPaise:qty})),lines:z.array(z.object({skuId:id,amountPaise:qty}))}))}),
+  amendPurchase:adjustment,packingRequests:workList,creditQuotes:workList,
+  requestPacking:workRef,quoteCredit:workRef,packingDecision:workRef,quoteDecision:workRef,
+  requestCreditException:workRef,reviewCreditException:workRef,reserveCredit:workRef,releaseCredit:workRef,acceptCreditQuote:workRef,cancelCreditQuote:workRef,cancelPacking:workRef,
+  deliverCreditQuote:workRef.extend({invoiceId:id}),fulfilPacking:workRef.extend({items:z.array(packed)}),
   rejectClaim:adjustment,receiveRejected:inspection,changeRate:adjustment,
   sealCounts:z.object({items:z.array(sealCount)}),beginSeals:sealCount,countSeals:sealCount,abandonSeals:sealCount,
   supplierChanges:z.object({items:z.array(adjustment)}),reverseInvoice:adjustment,negotiateCredit:adjustment,reviewChange:adjustment,
@@ -408,7 +486,7 @@ export const responses: Record<string, z.ZodType> = {
   curriculum:z.object({recipes:z.array(z.object({id,eventId:id,detail:booklist,successor:id.nullable()})),proposals:z.array(proposal)}),
   proposeRecipe:proposal,decideRecipe:proposal,
   supplierEntry,supplierDecision:supplierEntry,
-  importBankStatement:z.object({id,count:qty,amountPaise:qty}),
+  importSupplierStatement:z.object({id,count:qty,amountPaise:qty}),
   reviewBankDebit:z.object({id,state:z.enum(["MATCHED","VOID"])}),
   report:z.object({
     salesPaise:z.int(),costPaise:z.int(),cashPaise:z.int(),cardPaise:qty,reservedPickupPaise:qty,

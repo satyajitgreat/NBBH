@@ -1,0 +1,6 @@
+waiting for server to start.... done
+server started
+PASS school upgrade and repeat migration preserve original table and all 65 hashes
+PASS erp upgrade and repeat migration preserve original table and all 65 hashes
+waiting for server to shut down.... done
+server stopped

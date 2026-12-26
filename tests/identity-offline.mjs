@@ -1,3 +1,4 @@
+import { countedDrawer } from "../scripts/count-fixture.mjs";
 import {verifyPacked,verifyDispatch} from "./openings.mjs";
 import {spawnSync} from "node:child_process";
 import {deliver,bounce} from "../scripts/invitation-delivery.mjs";
@@ -105,7 +106,7 @@ test("exclusive allocation, gap, clock, quantity and tender checks",async()=>{
   grant=await post(token,"allocateOffline",body,undefined,key);
   assert.equal((await post(token,"allocateOffline",body,undefined,key)).id,grant.id);
   assert.equal((await q("select held from stock where loc='A' and sku='BK6'")).held,4);
-  await assert.rejects(post(token,"closeShift",{countPaise:0},shiftId,undefined,1),{status:409});
+  await assert.rejects(post(token,"closeShift",countedDrawer(0),shiftId,undefined,1),{status:409});
   for(const change of [{sequence:2},{quantity:5},{totalPaise:1},{tenderPaise:0},{soldAt:"2000-01-01T00:00:00.000Z"}])
     await assert.rejects(post(token,"syncOffline",{...sale(),...change},grant.id),e=>[409,422].includes(e.status));
   assert.equal((await q("select count(*) n from offline_sales")).n,"0");
@@ -113,10 +114,17 @@ test("exclusive allocation, gap, clock, quantity and tender checks",async()=>{
 function sale(){return {shiftId,sequence:1,quantity:2,totalPaise:20000,tenderPaise:25000,
   handoverConfirmed:true,saleIntentId:randomUUID(),soldAt:new Date().toISOString()}}
 test("simultaneous same-key sync only posts once and unused units return",async()=>{
+  assert.equal((await q("select unit_cost from offline_costs where grant_id=$1 and sku='BK6'",grant.id)).unit_cost,"7000");
+  assert.equal(JSON.stringify(grant).includes("unit_cost"),false);
+  await q("update products set cost=7200 where sku='BK6'");
   const body=sale(), key=randomUUID();
   const [x,y]=await Promise.all([1,2].map(()=>post(token,"syncOffline",body,grant.id,key)));
   assert.equal(x.invoiceId,y.invoiceId);
   assert.equal(x.changePaise,5000);
+  assert.equal((await q("select amount from journal where source=$1 and debit='COGS'",x.invoiceId)).amount,"14000");
+  assert.equal((await q("select amount from journal where source=$1 and debit='CostVariance'","COST:"+x.invoiceId)).amount,"400");
+  await q("update products set cost=7000 where sku='BK6'");
+  await q("insert into journal(loc,source,debit,credit,amount) values('A','reset-test-valuation','Inventory','CostVariance',400)");
   assert.equal(x.offlineNumber,grant.id+"-1");
   await assert.rejects(post(token,"syncOffline",body,grant.id),{status:409});
   await assert.rejects(post(token,"syncOffline",{...body,tenderPaise:26000},grant.id,key),{status:409});
@@ -289,7 +297,7 @@ test("independent review preserves quarantine on discrepancies and reconciles th
   const entries=recoveredQueue;
   const seal=(await q("select seal from sample_status where selected='OF-04' and state='PASSED'")).seal;
   const returnedBags=[{bagId:"OF-04",seal,intact:true}];
-  const data={entries,sequence:1,counts:[1,0,1,1,1,1,1],returnedBags,cashPaise:315000,deviceSecured:true,verified:true,reason:"Seal log and drawer sheet inspected"};
+  const data={entries,sequence:1,counts:[1,0,1,1,1,1,1],returnedBags,cashPaise:315000,pieces:[{valuePaise:50000,quantity:6},{valuePaise:10000,quantity:1},{valuePaise:5000,quantity:1}],deviceSecured:true,verified:true,reason:"Seal log and drawer sheet inspected"};
   await assert.rejects(post(admin,"requestRecovery",{...data,returnedBags:[]},g.id),{code:"CHECK_EVERY_INTACT_BAG"});
   await assert.rejects(post(admin,"requestRecovery",{...data,returnedBags:[{...returnedBags[0],seal:"OF-04"}]},g.id),{code:"WRONG_SECURITY_SEAL"});
   assert.equal((await post(null,"deviceCheck",{grantId:g.id,deviceSecret})).active,false);

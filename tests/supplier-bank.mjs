@@ -139,7 +139,7 @@ test("A second split invoice does not change a bank match for the first invoice"
     payment,
   );
   await maker(
-    "importBankStatement",
+    "importSupplierStatement",
     payload(debit(reference, 7000, publisher, prefix + "-ONE")),
   );
   const get = async () =>
@@ -175,7 +175,7 @@ test("Statements require admin rights, exact format, positive INR debits and uni
   const ref = prefix + "-BAD";
   const line = debit(ref);
   await assert.rejects(wh("supplierBank"), { status: 403 });
-  await assert.rejects(wh("importBankStatement", payload(line)), {
+  await assert.rejects(wh("importSupplierStatement", payload(line)), {
     status: 403,
   });
   for (const bad of [
@@ -187,12 +187,12 @@ test("Statements require admin rights, exact format, positive INR debits and uni
     line.replace("2020-01-02", "2020-02-31"),
     line + ",extra",
   ]) {
-    await assert.rejects(maker("importBankStatement", payload(bad)), {
+    await assert.rejects(maker("importSupplierStatement", payload(bad)), {
       status: 422,
     });
   }
   await assert.rejects(
-    maker("importBankStatement", payload(line, debit(ref.toLowerCase()))),
+    maker("importSupplierStatement", payload(line, debit(ref.toLowerCase()))),
     { code: "DUPLICATE_BANK_REFERENCE" },
   );
   assert.equal(await find(ref), undefined);
@@ -200,7 +200,7 @@ test("Statements require admin rights, exact format, positive INR debits and uni
 test("Unapproved or unequal payments cannot match. Void preserves evidence and permits corrected reimport", async () => {
   const ref = prefix + "-CORR";
   const e = await advance(ref);
-  await maker("importBankStatement", payload(debit(ref, 18000)));
+  await maker("importSupplierStatement", payload(debit(ref, 18000)));
   const row = await find(ref);
   assert.equal(row.state, "PENDING");
   const target = { id: row.id, version: 1 };
@@ -225,16 +225,16 @@ test("Unapproved or unequal payments cannot match. Void preserves evidence and p
     [debit(ref, 19000, "P2"), "PUBLISHER_MISMATCH"],
     [debit(ref, 19000, "P1", "INV"), "INVOICE_MISMATCH"],
   ]) {
-    await maker("importBankStatement", payload(bad));
+    await maker("importSupplierStatement", payload(bad));
     const mismatch = await find(ref);
     assert.equal(mismatch.state, state);
     await checker("reviewBankDebit", voidLine, { id: mismatch.id, version: 1 });
   }
   const key = randomUUID(),
     body = payload(debit(ref));
-  const s = await maker("importBankStatement", body, {}, key);
+  const s = await maker("importSupplierStatement", body, {}, key);
   assert.deepEqual(
-    (await maker("importBankStatement", body, {}, key)).id,
+    (await maker("importSupplierStatement", body, {}, key)).id,
     s.id,
   );
   const good = await find(ref);
@@ -273,7 +273,7 @@ test("Unapproved or unequal payments cannot match. Void preserves evidence and p
 test("Concurrent imports cannot double count a bank reference and an invalid batch is atomic", async () => {
   const ref = prefix + "-RACE";
   const results = await Promise.allSettled(
-    [1, 2].map(() => maker("importBankStatement", payload(debit(ref)))),
+    [1, 2].map(() => maker("importSupplierStatement", payload(debit(ref)))),
   );
   assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
   assert.equal(
@@ -283,7 +283,7 @@ test("Concurrent imports cannot double count a bank reference and an invalid bat
   const line = await find(ref);
   assert.equal(line.state, "NO_ENTRY");
   await assert.rejects(
-    maker("importBankStatement", payload(debit(prefix + "-A"), debit(ref))),
+    maker("importSupplierStatement", payload(debit(prefix + "-A"), debit(ref))),
     { code: "DUPLICATE_BANK_REFERENCE" },
   );
   assert.equal(await find(prefix + "-A"), undefined);
@@ -293,7 +293,7 @@ test("Accounts can find older statements, without changing global totals or drop
   const audit = async (query) => checker("supplierBank", {}, { query });
   const before = await audit({});
   await maker(
-    "importBankStatement",
+    "importSupplierStatement",
     payload(
       ...Array.from({ length: 52 }, (_, i) =>
         debit(prefix + "-PAGE-" + String(i).padStart(2, "0")),

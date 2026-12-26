@@ -94,6 +94,7 @@ try {
   const [download]=await Promise.all([shared.waitForEvent("download"),shared.getByText("Download Excel").click()]);
   assert.equal(await download.failure(),null);
   await download.delete();
+  await a.bringToFront();
   await click(a,"Search names");
   await a.getByLabel("Product SKU").fill("BK2");
   await a.getByLabel("Search text").fill("Local test name");
@@ -102,7 +103,10 @@ try {
   await a.getByText(/BK2 · Local test name/).waitFor();
   await click(a,"Imports");
   const source="skuId,title,pricePaise,publisher\nTMP94,Proof,10000,P1";
-  await a.getByLabel("Catalogue CSV").fill(source);
+  const catalogue=a.locator("fieldset:enabled").getByLabel("Catalogue CSV");
+  await catalogue.click();
+  await a.keyboard.insertText(source);
+  assert.equal(await a.getByLabel("Catalogue CSV").inputValue(),source);
   await click(a,"Stage for review");
   await a.getByText("Saved revision 1").waitFor();
   await a.getByLabel("Catalogue CSV").fill(source.replace("10000","12000"));

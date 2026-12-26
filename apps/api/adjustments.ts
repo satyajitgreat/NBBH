@@ -1,6 +1,6 @@
 import {type DB,check,uuid} from "./core.js";
 import {inspection} from "./inspection.js";
-export const adjustmentOps=new Set(["disposeClaim","rejectClaim","changeRate","supplierChanges","negotiateCredit","reverseInvoice","reviewChange"]);
+export const adjustmentOps=new Set(["amendPurchase","disposeClaim","rejectClaim","changeRate","supplierChanges","negotiateCredit","reverseInvoice","reviewChange"]);
 const listing=`select c.id,c.snapshot,c.proposer,c.created,r.reviewer,r.reason decision,
  case when r.approved then 'POSTED' when not r.approved then 'DECLINED' else 'PENDING' end state,
  case when r.request_id is null then 1 else 2 end version
@@ -80,11 +80,48 @@ export async function adjustments(db:DB,op:string,a:any,b:any,id:string,v:number
       check(!await one(`select from inspection_decisions d join procurement l on l.id=d.purchase_line
         where coalesce(l.parent_id,l.id)=$1`,target),"LINKED_RETURN");
       check(!await one("select from pending_invoice_corrections where purchase_id=$1",target),"CORRECTION_PENDING");
-      if(op==="changeRate"||req?.snapshot.kind==="RATE"){
+      check(!p.cancelled_at,"ORDER_CANCELLED");
+      if(op==="amendPurchase"||req?.snapshot.kind==="AMENDMENT"){
+        check(p.approver&&!p.invoice&&!p.matched_at&&!rows.some(r=>r.invoiced!=null)&&!await one("select from current_splits where purchase_id=$1",target),"REVERSE_INVOICES_FIRST");
+        const input=review?req.snapshot:b;
+        const cancel=input.cancel;
+        const expected=input.expectedAt;
+        check(cancel?(!expected&&rows.every(r=>!r.received)&&(!input.lines.length||review)):(expected&&Date.parse(expected)>Date.now()),"CHECK_AMENDMENT",422);
+        check(cancel||input.lines.length===rows.length,"SPECIFY_LINES",422);
+        const lines=rows.map(r=>{
+          const proposal=input.lines.find((x:any)=>x.skuId===r.sku);
+          const quantity=cancel?0:proposal?.quantity;
+          check(Number.isSafeInteger(quantity)&&quantity>=r.received,"BELOW_RECEIVED",422);
+          return {skuId:r.sku,previousQuantity:r.quantity,quantity,received:r.received,unitPaise:Number(r.unit_cost)};
+        });
+        if(!cancel){
+          check(lines.some(l=>l.quantity>0),"USE_ORDER_CANCELLATION",422);
+          check(rows.every((r,i)=>!r.cancelled_quantity||lines[i].quantity===0),"CANCELLED_LINE",422);
+          const terms=await all(`select c.purchase,t.minimum,t.maximum from purchase_costs c
+            join publisher_terms t on t.id=c.term where t.alternate and c.purchase=any($1::uuid[])`,rows.map(x=>x.id));
+          for(const term of terms){
+            const qty=lines[rows.findIndex(x=>x.id===term.purchase)].quantity;
+            check(!qty||qty>=term.minimum&&qty<=term.maximum,"ALTERNATE_QUANTITY_LIMIT",422);
+          }
+        }
+        check(cancel||lines.some(l=>l.quantity!==l.previousQuantity)||Date.parse(expected)!==p.expected_at.getTime(),"UNCHANGED_ORDER",422);
+        const valuePaise=lines.reduce((n,x)=>n+x.quantity*x.unitPaise,0);
+        check(Number.isSafeInteger(valuePaise),"BAD_AMOUNT",422);
+        if(!review){
+          const snapshot={kind:"AMENDMENT",publisher:p.publisher,reference:b.reference.toUpperCase(),source:p.reference,
+            previousExpectedAt:p.expected_at,expectedAt:expected,cancel,lines,valuePaise,reason:b.reason};
+          await all("insert into supplier_changes(id,purchase_id,source_version,snapshot,proposer) values($1,$2,$3,$4,$5)",key,target,version,snapshot,a.uid);
+        }else{
+          await all("select sku from products where sku=any($1) order by sku for share",rows.map(x=>x.sku));
+          await all("insert into purchase_amendments(proposal,purchase_id,publisher,evidence,revision) values($1,$2,$3,$4,$5)",key,target,p.publisher,input.reference,version+1);
+          if(cancel)await all("update procurement set cancelled_at=now(),version=version+1 where id=$1 or parent_id=$1",target);
+          else for(const [i,line] of lines.entries())await all("update procurement set cancelled_quantity=case when $2=0 then coalesce(cancelled_quantity,quantity) end,quantity=$2,expected_at=$3,version=version+1 where id=$1",rows[i].id,line.quantity,expected);
+        }
+      }else if(op==="changeRate"||req?.snapshot.kind==="RATE"){
         check(p.approver&&!p.matched_at&&!p.invoice&&!await one("select from current_splits where purchase_id=$1",target),"REVERSE_INVOICES_FIRST");
         const sku=review?req.snapshot.lines[0].skuId:b.skuId;
         const line=rows.find(r=>r.sku===sku);
-        check(line,"UNKNOWN_LINE",422);
+        check(line&&line.quantity>0,"UNKNOWN_LINE",422);
         const rate=review?req.snapshot.lines[0].unitPaise:b.unitPaise;
         check(rate!==Number(line.unit_cost),"UNCHANGED_RATE",422);
         const total=rows.reduce((n,r)=>n+r.quantity*(r.sku===sku?rate:Number(r.unit_cost)),0);
@@ -106,7 +143,7 @@ export async function adjustments(db:DB,op:string,a:any,b:any,id:string,v:number
       const bill=splitId?await one(`select s.*,m.invoice_id is not null matched from current_splits s
         left join split_matches m on m.invoice_id=s.id where s.id=$1 and purchase_id=$2`,splitId,target):null;
       check(splitId?bill:p.invoice,"INVOICE_REQUIRED");
-      const lines=bill?.lines??rows.map(r=>({skuId:r.sku,quantity:r.invoiced,unitPaise:Number(r.invoice_cost)}));
+      const lines=bill?.lines??rows.filter(r=>r.quantity>0).map(r=>({skuId:r.sku,quantity:r.invoiced,unitPaise:Number(r.invoice_cost)}));
       // Later claims use cumulative quantities. Undo them in reverse order per SKU.
       if(bill)check(lines.every((x:any)=>rows.find(r=>r.sku===x.skuId)?.invoiced===x.through),"REVERSE_LATER_LINES_FIRST");
       const matched=bill?bill.matched:!!p.matched_at;

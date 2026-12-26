@@ -82,7 +82,8 @@ up|verify)
  node --test tests/dock.mjs
  node --test tests/dock-issues.mjs
  node --test tests/family-access.mjs
- NBBH_FULFILMENT_BROWSER=yes node --test tests/fulfilment.mjs
+
+ NBBH_FULFILMENT_BROWSER=yes node --test tests/school-fulfilment.mjs
  NBBH_FULFILMENT_BROWSER=yes node --test tests/delivery-returns.mjs
  node --test tests/school-routes.mjs
  node --test tests/school-setup.mjs

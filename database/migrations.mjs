@@ -47,7 +47,7 @@ export function migrationPlan(
       throw Error("Migration history differs at " + name);
     if (prior.hash === hash) continue;
     if (
-      index < 50 &&
+      (index < 50 || (names.length >= 65 && index < 73)) &&
       typeof prior.hash === "string" &&
       (prior.hash === mixed.get(hash) ||
         prior.hash === digest(sql.replaceAll("\n", "\r\n")))
@@ -56,4 +56,27 @@ export function migrationPlan(
     throw Error("Migration changed: " + name);
   }
   return pending;
+}
+
+// The warehouse branch numbered its 16 migrations 039–054. They are now
+// 062–077. Validate the entire old sequence before moving any ledger row.
+// The original 038 prefix and all recorded hashes stay intact.
+export function upgradePlan(applied) {
+  const files = migrationPlan([]);
+  const plan = (rows) => migrationPlan(rows);
+  const first = applied[38];
+  if (!first || first.name !== "039.sql" || applied.length > 54)
+    return { moves: [], pending: plan(applied) };
+  const matches = (row, file, windows) => row.hash === file.hash ||
+    (windows && row.hash === digest(file.sql.replaceAll("\n","\r\n")));
+  if (!matches(first, files[61], true))
+    return { moves: [], pending: plan(applied) };
+  plan(applied.slice(0,38));
+  const moves = applied.slice(38).map((prior,offset) => {
+    const file = files[61 + offset];
+    if (prior.name !== files[38 + offset].name || !matches(prior,file,offset < 12))
+      throw Error("Invalid warehouse migration history at " + prior.name);
+    return { from: prior.name, to: file.name, hash: prior.hash };
+  });
+  return { moves, pending: [...files.slice(38,61), ...files.slice(61 + moves.length)] };
 }

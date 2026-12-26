@@ -57,7 +57,7 @@ export function readStatement(csv: string) {
 }
 export const bankOps = new Set([
   "supplierBank",
-  "importBankStatement",
+  "importSupplierStatement",
   "reviewBankDebit",
 ]);
 const page = z
@@ -122,7 +122,7 @@ export async function bank(
       morePayments: unmatched.length > pageSize,
     };
   }
-  if (op === "importBankStatement") {
+  if (op === "importSupplierStatement") {
     const lines = readStatement(body.csv).sort((a, b) =>
       a.reference < b.reference ? -1 : 1,
     );

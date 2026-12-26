@@ -2,9 +2,9 @@
 
 ERP solution for NBBH
 
-**[nbbh.shop pilot](docs/ops/nbbh-shop.md)** · School registration and intake, family orders for siblings, carrier updates, carton exceptions, school shortages, draft purchasing, approved school receiving points, offline bag returns and supplier bank checks. Run migrations through 054 before starting this build. Finance shows school receipts, returns and dock status alongside supplier balances. Public launch remains on hold.
+**[nbbh.shop pilot](docs/ops/nbbh-shop.md)** · School registration and intake, family orders for siblings, carrier updates, carton exceptions, school shortages, draft purchasing, approved school receiving points, offline bag returns and supplier bank checks. Run migrations through 078 before starting this build. Finance shows school receipts, returns and dock status alongside supplier balances. Public launch remains on hold.
 
-**[Carton sorting and procurement](docs/ops/carton-sorting.md)** · After migration 039, open **Carton sorting** in the staff web app to plan school and class bins, check incoming cartons against approved orders and review shortages. Use synthetic data for the pilot.
+**[Carton sorting and procurement](docs/ops/carton-sorting.md)** · After migration 062, open **Carton sorting** in the staff web app to plan school and class bins, check incoming cartons against approved orders and review shortages. Use synthetic data for the pilot.
 
 **[Packing, dispatch and school receiving](docs/ops/school-fulfilment.md)** · Open **Packing & dispatch** or **School receiving** in the staff portal for class booklists, QR labels, independent checks, manifests, seal verification and receipts.
 
@@ -12,7 +12,7 @@ ERP solution for NBBH
 
 **[Live workflow and replay](docs/ops/live-workflow.md)** · Follow carton arrivals, bin placements, packing checks, dispatches and school acknowledgements. Replay the saved history by school and class, search the activity log and export receipts.
 
-> **V9 continuation · contract 9.12.0 · production HOLD**  
+> **V9 continuation · contract 9.34.0 · production HOLD**
 > [Progress and evidence](NBBH-Progress-V9.md) · [Booklists and packing](docs/ops/booklists-and-packing.md) · [Purchasing and counts](docs/ops/purchasing-and-counts.md) · [Lightsail staging](docs/V9_DEPLOYMENT_GUIDE.md) · [Release gates](docs/V9_PRODUCTION_READINESS.md) · [Android and staging tests](docs/ops/staging-and-android-tests.md). The original V8 notes below remain applicable to local use. Existing ECS deployment steps refer to the optional profile.
 
 # NAVIN BHARATI BOOK HOUSE ERP V8

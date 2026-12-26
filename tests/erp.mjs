@@ -1,3 +1,4 @@
+import { countedDrawer } from "../scripts/count-fixture.mjs";
 import {verifyPacked,verifyDispatch} from "./openings.mjs";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -186,6 +187,8 @@ test("P01 P03 P04 P05 P10 P12 guest consent claim cash and two pickups", async (
   const r = (await guest("catalogue", { id: "A" })).items;
   assert.ok(r.filter((x) => x.classLabel === "5").every((x) => !x.language3));
   assert.ok(r.filter((x) => x.classLabel === "6").every((x) => x.language3));
+  const agreement=await admin("proposeCommission",{body:{school:"A",reference:"BOOKS-P02",reason:"Approved books only",starts:"2020-01-01",ends:"2099-12-31",excluded:["BK4"],bps:1000}});
+  await (await session("controller"))("reviewAccounting",{...agreement,body:{approve:true,reason:"Checked P02 agreement"}});
   let o = await guest("draft", { body: { eventId: "A" } });
   const { id, secret } = o;
   const go = async (f, op, body = {}) =>
@@ -262,6 +265,7 @@ test("P01 P03 P04 P05 P10 P12 guest consent claim cash and two pickups", async (
       ).n,
     );
   assert.equal(await balance(), 20000);
+  assert.equal((await admin("accountingDesk")).items.find(x=>x.id===agreement.id).commissionPaise,5000);
   const number = o.invoiceNumber;
   await go(recovered, "proof");
   await go(packer, "handover", { proof: o.proof, skuIds: ["BK4"] });
@@ -359,7 +363,7 @@ test("Held carts prevent stale checkout, isolate shifts and cancel without stock
   const before=await row("select count(*) n from moves");
   const held=await school("holdCart",{body});
   await assert.rejects(school("checkout",original),{status:412});
-  await assert.rejects(school("closeShift",{id:shiftId,version:1,body:{countPaise:0}}),{code:"HELD_CART_PENDING"});
+  await assert.rejects(school("closeShift",{id:shiftId,version:1,body:countedDrawer(0)}),{code:"HELD_CART_PENDING"});
   assert.equal((await second("heldCarts")).items.length,0);
   assert.equal((await school("heldCarts")).items[0].id,saleIntentId);
   const next=await school("quote",{body:{...body,cartRevision:3}});
@@ -387,6 +391,10 @@ test("V09 routed credit and independently verified partial remittance", async ()
   await assert.rejects(admin("tradeConfirm", order), {
     code: "INDEPENDENT_REVIEW",
   });
+  const rep=await admin("checkRepresentative",{body:{debtor:"School-A",authority:"collector1",representative:"Collector-A",displayName:"Example Agent",expires:"2099-12-31",disabled:false,reason:"Checked school authorization",reference:"ID61",issuer:"School office",issued:"2025-01-01",proof:"LETTER61",revision:0,fingerprint:"a".repeat(64)}});
+  await controller("reviewRouteCheck",{...rep,body:{approve:true,reason:"Checked evidence",fingerprint:"a".repeat(64)}});
+  const terms=await admin("proposeRouteTerms",{body:{issuer:"School office",issued:"2025-01-01",fingerprint:"b".repeat(64),debtor:"School-A",authority:"collector1",representative:"Collector-A",methods:["REMIT"],publishers:[],reference:"REMIT60",reason:"Checked authority",proof:"PROOF60",expires:"2099-12-31",revision:0}});
+  await controller("reviewRouteTerms",{...terms,body:{approve:true,fingerprint:"b".repeat(64),reason:"Signed authority checked"}});
   let x = await controller("tradeConfirm", order);
   for (const [kind, amountPaise] of [
     ["COLLECT", 20000000],
@@ -418,7 +426,7 @@ test("V09 routed credit and independently verified partial remittance", async ()
 });
 test("close school drawer blind and preserve first count", async () => {
   const id = await open(school);
-  const opts = { id, version: 1, body: { countPaise: 140000 } };
+  const opts = { id, version: 1, body: countedDrawer(140000) };
   await school("closeShift", opts);
   await assert.rejects(school("closeShift", opts), { status: 403 });
   assert.equal(
@@ -427,6 +435,24 @@ test("close school drawer blind and preserve first count", async () => {
   );
 });
 test("weekly register counts two broken sets, trade custody and returns", async () => {
+  await assert.rejects(cashier("schoolRegister"),{status:403});
+  await assert.rejects(cashier("schoolExcel"),{status:403});
+  await assert.rejects(admin("schoolRegister",{query:{start:"2026-03-04",end:"2026-03-03"}}),{status:422});
+  const selected=await admin("schoolRegister",{query:{location:"A"}});
+  assert(selected.days.every(d=>d.school==="A"));
+  assert.equal(selected.days.reduce((n,d)=>n+d.partial,0),2);
+  const day=selected.days.find(d=>d.partial).day;
+  const filtered={query:{location:"A",start:day,end:day}};
+  const report=await admin("schoolRegister",filtered);
+  assert.equal(report.days.length,1);
+  const book=new (await import("exceljs")).default.Workbook();
+  await book.xlsx.load(Buffer.from(await(await admin("schoolExcel",filtered)).arrayBuffer()));
+  const d=report.days[0];
+  assert.deepEqual(book.getWorksheet("Daily activity").getRow(2).values.slice(1),["A",day,d.full,d.partial,d.loose,d.cash/100,d.card/100,d.refunds/100,d.cancellations/100,(d.cash-d.refunds-d.cancellations)/100]);
+  assert.equal(book.getWorksheet("Partial sets").rowCount,d.partial+1);
+  assert.equal(book.getWorksheet("Sunday exceptions").rowCount,d.sunday?2:1);
+  assert.equal(book.getWorksheet("Mon-Sat").rowCount,d.sunday?1:3);
+  assert.equal(book.getWorksheet("Trade"),undefined);
   const blob = await admin("excel");
   fs.writeFileSync(
     ".local/test/weekly.xlsx",
@@ -498,7 +524,7 @@ test("server-issued receipt survives denial of edits and blind drawer close", as
   await second("closeShift", {
     id: shiftId,
     version: 1,
-    body: { countPaise: sum },
+    body: countedDrawer(sum),
   });
   assert.equal(
     (await admin("report")).counts.find((x) => x.id === shiftId).shortage,

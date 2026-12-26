@@ -295,7 +295,7 @@ test("Vacant shop to one sealed school set, one paid family collection and zero 
     { approve: true, verified: true, reason },
     payment,
   );
-  await admin("importBankStatement", {
+  await admin("importSupplierStatement", {
     reference: "TRAINING-STATEMENT",
     reason,
     checked: true,

@@ -1,25 +1,26 @@
+import {quoteCost} from "./costing.js";
 import {type DB,check,uuid} from "./core.js";
 import {validateSchoolDraft} from "./sortPlan.js";
 
-type Input={skuId:string;quantity:number;unitPaise?:number};
+type Input={skuId:string;edition?:string;quantity:number;unitPaise?:number};
 function unique(lines:Input[]){
   check(new Set(lines.map(l=>l.skuId)).size===lines.length,"DUPLICATE_SKU",422);
 }
 function present(rows:any[],admin:boolean){
   const p=rows[0];
   const lines=rows.map(r=>({
-    skuId:r.sku,quantity:r.quantity,received:r.received,remaining:r.quantity-r.received,
+    skuId:r.sku,quantity:r.quantity,received:r.received,remaining:r.cancelled_at?0:r.quantity-r.received,
     ...(admin?{unitCostPaise:Number(r.unit_cost),invoiced:r.invoiced,
       invoiceCostPaise:r.invoice_cost===null?null:Number(r.invoice_cost)}:{})
   }));
   const quantity=lines.reduce((n,x)=>n+x.quantity,0);
   const received=lines.reduce((n,x)=>n+x.received,0);
-  const state=p.closure?(p.creator===p.closure.actor?"WITHDRAWN":"DECLINED"):
+  const state=p.cancelled_at?"CANCELLED":p.closure?(p.creator===p.closure.actor?"WITHDRAWN":"DECLINED"):
     p.matched_at?"MATCHED":p.splits?.length?"SPLIT":p.invoice?"DISPUTED":!p.approver?"DRAFT":
     received===quantity?"AWAITING_INVOICE":received?"PARTIAL":"APPROVED";
   return {id:p.id,reference:p.reference,publisher:p.publisher,destination:p.destination,
     expectedAt:p.expected_at,version:p.version,creator:p.creator,approver:p.approver,state,
-    skuId:p.sku,quantity,received,remaining:quantity-received,lines,
+    skuId:p.sku,quantity,received,remaining:p.cancelled_at||p.closure?0:quantity-received,lines,
     ...(admin?{schoolDraft:p.school_draft,closure:p.closure,splits:p.splits??[],correction:p.correction??null,invoice:p.invoice,totalCostPaise:rows.reduce((n,r)=>n+r.quantity*Number(r.unit_cost),0),
       ...(lines.length===1?{unitCostPaise:lines[0].unitCostPaise,invoiced:p.invoiced,
         invoiceCostPaise:lines[0].invoiceCostPaise}:{})}:{})};
@@ -47,7 +48,7 @@ export async function purchaseList(db:DB,a:any){
   return [...groups.values()].map(group=>present(group,admin));
 }
 
-export async function purchasing(db:DB,op:string,a:any,b:any,id:string,v:number,schoolDraft=false){
+export async function purchasing(db:DB,op:string,a:any,b:any,id:string,v:number,requestMaker?:string,schoolDraft=false){
   const {one,all,move,post}=db;
   const admin=a.role==="ADMIN",ref=b.reference?.toUpperCase();
   const read=()=>all(`select ${projection} from procurement p where id=$1 or parent_id=$1 order by parent_id nulls first,sku`,id);
@@ -70,13 +71,19 @@ export async function purchasing(db:DB,op:string,a:any,b:any,id:string,v:number,
     const products=await all("select sku,publisher,cost from products where sku=any($1) order by sku for share",lines.map(x=>x.skuId));
     check(products.length===lines.length,"UNKNOWN_SKU",422);
     const costs=new Map(products.map(p=>[p.sku,Number(p.cost)]));
-    check(products.every(p=>p.publisher===b.publisher&&Number(p.cost)>0),"CHECK_TERMS",422);
+    check(products.every(p=>Number(p.cost)>0),"CHECK_TERMS",422);
     check(Number.isSafeInteger(lines.reduce((n,x)=>n+x.quantity*costs.get(x.skuId)!,0)),"BAD_AMOUNT",422);
     id=uuid();
+    await one("select id from publishers where id=$1 for share",b.publisher);
+    let agreed=0;
     for(const [i,line] of lines.entries()){
+      const key=i?uuid():id,q=await quoteCost(db,b.publisher,line);
+      check(products.find(p=>p.sku===line.skuId)?.publisher===b.publisher||q.alternate===true,'CHECK_TERMS',422);
+      agreed+=q.amount*line.quantity;check(Number.isSafeInteger(agreed),"BAD_AMOUNT",422);
       await all(`insert into procurement(id,reference,sku,publisher,destination,expected_at,creator,quantity,unit_cost,parent_id,valuation_cost,school_draft)
-        values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$9,$11)`,i?uuid():id,i?ref+":"+i:ref,line.skuId,b.publisher,
-        b.destination,b.expectedAt,a.uid,line.quantity,costs.get(line.skuId),i?id:null,schoolDraft);
+        values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,key,i?ref+":"+i:ref,line.skuId,b.publisher,
+        b.destination,b.expectedAt,requestMaker??a.uid,line.quantity,q.amount,i?id:null,costs.get(line.skuId),schoolDraft);
+      await all("insert into purchase_costs(purchase,term,edition,list_price,quoted,standard,quantity) values($1,$2,$3,$4,$5,$6,$7)",key,q.term,line.edition,q.price,q.amount,costs.get(line.skuId),line.quantity);
     }
     return present(await read(),admin);
   }
@@ -88,6 +95,7 @@ export async function purchasing(db:DB,op:string,a:any,b:any,id:string,v:number,
   // approve, receive or invoice one line independently of the order.
   const head=await one("select * from procurement where id=$1 and parent_id is null and ($2 or destination=$3) for update",id,admin,a.loc);
   check(head,"FORBIDDEN",403);
+  check(!head.cancelled_at,"ORDER_CANCELLED");
   check(head.version===v,"STALE_VERSION",412);
   const rows=await read();
   check(!rows[0].closure,"DRAFT_CLOSED");
@@ -97,6 +105,8 @@ export async function purchasing(db:DB,op:string,a:any,b:any,id:string,v:number,
   }else if(op==="signPurchase"){
     check(head.creator!==a.uid,"INDEPENDENT_REVIEW",403);
     check(!head.approver&&head.expected_at>Date.now(),"REVIEW_ORDER");
+    // Serialize new inbound supply against conversion for every affected title.
+    await all("select sku from products where sku=any($1) order by sku for share",rows.map(x=>x.sku));
     check(await one("select 1 from users where active and role='WAREHOUSE' and loc=$1 for share",head.destination),"RECEIVER_REQUIRED",422);
     if(head.school_draft)await validateSchoolDraft(db,head.destination,{
       publisher:head.publisher,expectedAt:head.expected_at.toISOString(),
@@ -108,7 +118,8 @@ export async function purchasing(db:DB,op:string,a:any,b:any,id:string,v:number,
     check(op==="reviewCorrection"||b.lines||rows.length===1,"SPECIFY_LINES",422);
     const lines:Input[]=op==="reviewCorrection"?[]:b.lines??[{...b,skuId:head.sku}];
     unique(lines);
-    const bySku=new Map(rows.map(p=>[p.sku,p]));
+    const active=rows.filter(p=>p.quantity>0);
+    const bySku=new Map(active.map(p=>[p.sku,p]));
     check(lines.every(l=>bySku.has(l.skuId)),"UNKNOWN_LINE",422);
     if(op==="splitInvoice"){
       check(!head.invoice,"INVOICE_ALREADY_RECORDED");
@@ -127,14 +138,14 @@ export async function purchasing(db:DB,op:string,a:any,b:any,id:string,v:number,
         uuid(),id,ref,b.invoiceDate,JSON.stringify(claims),total,a.uid);
     }else if(op==="proposeCorrection"||op==="reviewCorrection"){
       const pending=await one("select * from pending_invoice_corrections where purchase_id=$1",id);
-      check(head.invoice&&rows.some(p=>p.quantity!==p.invoiced||p.unit_cost!==p.invoice_cost),"NO_INVOICE_VARIANCE");
+      check(head.invoice&&active.some(p=>p.quantity!==p.invoiced||p.unit_cost!==p.invoice_cost),"NO_INVOICE_VARIANCE");
       if(op==="proposeCorrection"){
         check(!pending,"CORRECTION_PENDING");
-        check(lines.length===rows.length&&lines.every(x=>{
+        check(lines.length===active.length&&lines.every(x=>{
           const p=bySku.get(x.skuId)!;
           return p.quantity===x.quantity&&Number(p.unit_cost)===x.unitPaise;
         }),"CHECK_CORRECTION",422);
-        const original=rows.map(p=>({skuId:p.sku,quantity:p.invoiced,unitPaise:Number(p.invoice_cost)}));
+        const original=active.map(p=>({skuId:p.sku,quantity:p.invoiced,unitPaise:Number(p.invoice_cost)}));
         await all("insert into invoice_corrections(id,purchase_id,proposer,document,reason,original,corrected) values($1,$2,$3,$4,$5,$6,$7)",
           uuid(),id,a.uid,ref,b.reason,JSON.stringify(original),JSON.stringify(lines));
       }else{
@@ -166,7 +177,7 @@ export async function purchasing(db:DB,op:string,a:any,b:any,id:string,v:number,
       }
     }else{
       check(!head.invoice&&!rows[0].splits,"INVOICE_ALREADY_RECORDED");
-      check(lines.length===rows.length&&lines.every(x=>Number(x.unitPaise)>0),"CHECK_INVOICE_LINES",422);
+      check(lines.length===active.length&&lines.every(x=>Number(x.unitPaise)>0),"CHECK_INVOICE_LINES",422);
       await all(`update procurement set invoice=$2,invoice_date=$3::date,
         fiscal_year=extract(year from $3::date-interval '3 months') where id=$1`,id,ref,b.invoiceDate);
       for(const x of lines)await all("update procurement set invoiced=$2,invoice_cost=$3 where id=$1",
@@ -180,11 +191,11 @@ export async function purchasing(db:DB,op:string,a:any,b:any,id:string,v:number,
         await all("insert into split_matches(invoice_id) values($1)",bill.id);
         await post(head.destination,"SPLIT:"+bill.id,"GoodsClearing","Payable",Number(bill.amount));
       }
-      if(current.every(p=>p.received===p.quantity&&p.invoiced===p.quantity))
+      if(current.every(p=>!p.quantity||p.received===p.quantity&&p.invoiced===p.quantity))
         await all("update procurement set matched_at=now() where id=$1 or parent_id=$1",id);
-    }else if(current[0].invoice&&current.every(p=>p.received===p.quantity&&p.invoiced===p.quantity&&p.unit_cost===p.invoice_cost)){
+    }else if(current[0].invoice&&current.every(p=>!p.quantity||p.received===p.quantity&&p.invoiced===p.quantity&&p.unit_cost===p.invoice_cost)){
       await all("update procurement set matched_at=now() where id=$1 or parent_id=$1",id);
-      for(const p of current)await post(p.destination,p.invoice_generation?p.id+":"+p.invoice_generation:p.id,"GoodsClearing","Payable",p.quantity*Number(p.unit_cost));
+      for(const p of current)if(p.quantity)await post(p.destination,p.invoice_generation?p.id+":"+p.invoice_generation:p.id,"GoodsClearing","Payable",p.quantity*Number(p.unit_cost));
     }
   }
   await all("update procurement set version=version+1 where id=$1 or parent_id=$1",id);

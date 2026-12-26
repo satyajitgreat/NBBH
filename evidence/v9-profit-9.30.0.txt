@@ -1,0 +1,55 @@
+12b5dcce3a17cb7463112f0b1d70691dcfc192594ea5e9a7e6135d7a33e00470
+waiting for server to start.... done
+server started
+{"env":"test","migrated":true}
+{"env":"test","migrated":true}
+{"ready":true}✔ Prospective agreement replaces percentage with fixed fee once across counters (386.720706ms)
+✔ Competing reservations, independent approval, proof rollback, cancellation and retry (202.768003ms)
+✔ P07 Geography returns stay with predecessor and expose an overpayment without a second bank posting (863.914214ms)
+✔ IST period totals tie to all-time economics, fee sources, SKU costs and scoped workbook (526.584909ms)
+✔ P02 full and broken order, one fixed fee, actual expenses and 17.65 percent contribution (977.836529ms)
+✔ Historical agreements require independent beneficiary confirmation and prevent a later substitution (48.287803ms)
+✔ Commission proof routes to a unique outgoing statement match without changing contribution (1085.931168ms)
+✔ Future publisher pricing preserves original Geography cost and protected reports (216.791613ms)
+✔ Matched vouchers stay protected. Corrections reverse and replace without duplicating statement candidates (183.503312ms)
+✔ Partial bank recoveries are reviewed, capped and isolated from contribution (296.705718ms)
+✔ Declining a void restores the original bank candidate and approval reopens only the original payable (158.77021ms)
+✔ Reviewed school identity and academic year grouping keep unmapped events distinct (549.323434ms)
+✔ Admin workbook retains corrected voucher and superseded school link history (554.032234ms)
+✔ Corrections retain verified receipts, reject a payout below funds already recovered and allow a proof correction (122.977208ms)
+✔ Recovery receipt correction, retry, partial amount, proof replacement and void preserve the payout (408.639725ms)
+✔ Corrected bank debit and separate recovery credits match exactly once (1435.75529ms)
+✔ Explicit account plus routed invoice links attribute V09 once and keep debt and custody separate (444.594327ms)
+✔ Direct school invoice, credit, reversal and receipt of physical stock reconcile to the event (585.728237ms)
+✔ Trade workbook scopes collections, exposure, credits and source lines to the selected school event (677.040742ms)
+✔ Changing an event year invalidates a pending trade reassignment without changing historical debt (146.180909ms)
+✔ Unconfirmed sales cannot be linked and an unrelated school cannot receive the account’s sales (126.179108ms)
+✔ Matched supplier charges adjust sales once and historical reports retain the approved basis (774.813149ms)
+✔ Missing and short journal costs require review, reject duplicates and preserve earlier totals (414.861831ms)
+✔ Fully missing legacy costs need verified quantities, positive SKU evidence and separate journal approval (92.703107ms)
+✔ Supplier link approval checks for changed freight and returns unwind the same paise (275.377521ms)
+✔ A later return reverses the recorded allocation without consuming another purchase unit (20.640501ms)
+✔ Partial archive evidence remains provisional until matching movements support all quantities (294.997922ms)
+✔ Split sourcing conserves quantities and cost, including a return spanning both purchases (633.329648ms)
+✔ Channel and cost evidence filters partition totals, supporting records and Excel (352.557626ms)
+✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (1367.161702ms)
+ℹ tests 30
+ℹ suites 0
+ℹ pass 30
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15252.632032
+{"amendment_drift":"0","credit_limit_drift":"0","request_drift":"0","requisition_drift":"0","carton_drift":"0","trade_line_drift":"0","correction_drift":"0","period_drift":"0","agreement_drift":"0","commission_drift":"0","commission_payment_drift":"0","revision_drift":"0","commission_change_drift":"0","trade_school_drift":"0","school_link_drift":"0","commission_overpaid":0,"overclaimed":"0","bank_undo_drift":"0","bank_reversal_drift":"0","route_drift":"0","fee_drift":"0","supplier_adjustment_drift":"0","repair_drift":"0","historical_cost_drift":"0","cost_return_drift":"0","settlement_drift":"0","bank_match_drift":"0","exchange_drift":"0","customer_action_drift":"0","return_drift":"0","customer_document_drift":"0","negative_receivables":"0","customer_note_drift":"0","unapplied_bank":"0","unapplied_credit":"0","customer_funds_ledger":"0","customer_credit_ledger":"0","trade_debt":"17509000","agent_custody":"5000000","debt_ledger":"17509000","custody_ledger":"5000000","inventory_ledger":"40590000","inventory_value":"40590000","seal_check_drift":"0","seal_drift":"0","overdue_bags":"0","transit_drift":"0","purchase_drift":"0","split_drift":"0","unresolved_seals":"0","variance_drift":"0","disposal_drift":"0","pending_openings":"0","opening_drift":"0","inspection_drift":"0","adjustment_drift":"0","rate_drift":"0","pending_inspections":"0","supplier_drift":"0","purchase_payable":"119000","purchase_ledger":"119000","supplier_advances":"0","supplier_ledger":"0","overallocated_advances":"0","supplier_credits_due":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"62","invoices":"10","price_drift":"0","refund_drift":"0","receipts":"10","cash":"610000","card_receipts":"0","card_journal":"0","tender_drift":"0","billed":"610000","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"610000","advances":"0","owed":"0","pickup_drift":"0","cancellation_drift":"0","pending_pickups":"0","refunds_in_review":"0","pickup_refunds":"0","prepaid_waiting":"0","allocation_drift":"0","quarantined_grants":"0","offline_drift":"0","pending":"0","deposit_drift":"0","cash_handover_drift":"0","drawer_count_drift":"0","bill_drift":"0","credit_attribution_drift":"0","cost_plan_drift":"0","unallocated_expenses":"0","deposit_correction_drift":"0","payout_drift":"0","signoff_drift":"0","first_count_differences":"0","open_investigations":"0","unsigned_shifts":"0","signed_variances":"0","cash_differences":"0","ok":true}
+waiting for server to shut down.... done
+server stopped
+waiting for server to start.... done
+server started
+PASS restored split supplier sources and both partial evidence approvals
+PASS restored supplier link, credit-adjusted cost and four reviewed journal repairs
+PASS restored recovery receipt corrections, school accounts, direct and routed links
+PASS restored revised agreement, paid transfers, cancellations and remaining commission, bank corrections, recoveries and academic year links
+{"amendment_drift":"0","credit_limit_drift":"0","request_drift":"0","requisition_drift":"0","carton_drift":"0","trade_line_drift":"0","correction_drift":"0","period_drift":"0","agreement_drift":"0","commission_drift":"0","commission_payment_drift":"0","revision_drift":"0","commission_change_drift":"0","trade_school_drift":"0","school_link_drift":"0","commission_overpaid":0,"overclaimed":"0","bank_undo_drift":"0","bank_reversal_drift":"0","route_drift":"0","fee_drift":"0","supplier_adjustment_drift":"0","repair_drift":"0","historical_cost_drift":"0","cost_return_drift":"0","settlement_drift":"0","bank_match_drift":"0","exchange_drift":"0","customer_action_drift":"0","return_drift":"0","customer_document_drift":"0","negative_receivables":"0","customer_note_drift":"0","unapplied_bank":"0","unapplied_credit":"0","customer_funds_ledger":"0","customer_credit_ledger":"0","trade_debt":"17509000","agent_custody":"5000000","debt_ledger":"17509000","custody_ledger":"5000000","inventory_ledger":"40590000","inventory_value":"40590000","seal_check_drift":"0","seal_drift":"0","overdue_bags":"0","transit_drift":"0","purchase_drift":"0","split_drift":"0","unresolved_seals":"0","variance_drift":"0","disposal_drift":"0","pending_openings":"0","opening_drift":"0","inspection_drift":"0","adjustment_drift":"0","rate_drift":"0","pending_inspections":"0","supplier_drift":"0","purchase_payable":"119000","purchase_ledger":"119000","supplier_advances":"0","supplier_ledger":"0","overallocated_advances":"0","supplier_credits_due":"0","disputed_invoices":"0","unresolved_counts":"0","overdue_transfers":"0","watermark":"62","invoices":"10","price_drift":"0","refund_drift":"0","receipts":"10","cash":"610000","card_receipts":"0","card_journal":"0","tender_drift":"0","billed":"610000","stock_drift":"0","missing_receipts":"0","unmatched":"0","missing_journals":"0","journal_cash":"610000","advances":"0","owed":"0","pickup_drift":"0","cancellation_drift":"0","pending_pickups":"0","refunds_in_review":"0","pickup_refunds":"0","prepaid_waiting":"0","allocation_drift":"0","quarantined_grants":"0","offline_drift":"0","pending":"0","deposit_drift":"0","cash_handover_drift":"0","drawer_count_drift":"0","bill_drift":"0","credit_attribution_drift":"0","cost_plan_drift":"0","unallocated_expenses":"0","deposit_correction_drift":"0","payout_drift":"0","signoff_drift":"0","first_count_differences":"0","open_investigations":"0","unsigned_shifts":"0","signed_variances":"0","cash_differences":"0","ok":true}
+waiting for server to shut down.... done
+server stopped

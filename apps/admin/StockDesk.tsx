@@ -1,3 +1,4 @@
+import {WorkOrders,Amendment} from "./WorkOrders";
 import React, { useEffect, useState } from "react";
 import {SealCounts} from "./SealCounts";
 import {SampleOpenings} from "./SampleOpenings";
@@ -124,7 +125,8 @@ export function StockDesk({ user }: { user: User }) {
               body.lines=draftRows.map(k=>{
                 const skuId=body["sku"+k],quantity=Number(body["qty"+k]);
                 delete body["sku"+k];delete body["qty"+k];
-                return {skuId,quantity};
+                const edition=body["edition"+k]?.trim();delete body["edition"+k];
+                return {skuId,quantity,...(edition?{edition}:{})};
               });
             }
             if(op==="matchInvoice"||op==="splitInvoice"||op==="proposeCorrection"||op==="acceptGoods"){
@@ -246,6 +248,7 @@ export function StockDesk({ user }: { user: User }) {
         {op==="purchase"&&<>
           {draftRows.map((k,i)=><div className="box stack" key={k}>
             <label>SKU {i+1}<input name={"sku"+k} required maxLength={100}/></label>
+            <label>Edition {i+1} (optional)<input name={"edition"+k} maxLength={100}/></label>
             <label>Units {i+1}<input type="number" name={"qty"+k} min={1} max={100000} required/></label>
             {draftRows.length>1&&<button type="button" className="light" onClick={()=>rows(draftRows.filter(x=>x!==k))}>Remove line {i+1}</button>}
           </div>)}
@@ -253,7 +256,7 @@ export function StockDesk({ user }: { user: User }) {
             onClick={()=>rows([...draftRows,Math.max(...draftRows)+1])}>Add purchase line</button>
         </>}
         {(op==="matchInvoice"||op==="splitInvoice"||op==="proposeCorrection"||op==="acceptGoods")&&row.lines.map((line:any,k:number)=>
-          op==="splitInvoice"?line.invoiced<line.quantity&&<div className="box stack" key={line.skuId}>
+          !line.quantity?null:op==="splitInvoice"?line.invoiced<line.quantity&&<div className="box stack" key={line.skuId}>
             <label>{line.skuId} billed units · up to {line.quantity-line.invoiced}<input type="number" name={"qty"+k} min={0} max={line.quantity-line.invoiced} placeholder="0"/></label>
             <label>{line.skuId} billed rate in paise<input name={"cost"+k} type="number" min={1}/></label>
           </div>:op!=="acceptGoods"?<div className="box stack" key={line.skuId}>
@@ -453,7 +456,9 @@ export function StockDesk({ user }: { user: User }) {
                 <b>{s.kind} · {s.reference} · {c.state}</b>
                 <span>{s.publisher} · {s.source} {s.purchase} {s.invoiceDate?.slice(0,10)} · {money(s.valuePaise)}</span>
                 {s.lines.map((x:any)=><small key={x.skuId}>{x.skuId} · {x.quantity} × {money(x.unitPaise)}</small>)}
-                {s.kind==="RATE"?<strong>Previous {money(s.lines[0].previousPaise)} per copy · {s.lines[0].received} already received · Apply to the entire line</strong>:
+                {s.kind==="AMENDMENT"?<><strong>{s.cancel?"Cancel the entire supplier order":"Revise delivery and quantities"} · Original arrival {stamp(s.previousExpectedAt)} {s.expectedAt&&" → "+stamp(s.expectedAt)}</strong>
+                  {s.lines.map((x:any)=><small key={x.skuId}>{x.skuId} · {x.previousQuantity} → {x.quantity} · {x.received} received</small>)}</>:
+                  s.kind==="RATE"?<strong>Previous {money(s.lines[0].previousPaise)} per copy · {s.lines[0].received} already received · Apply to the entire line</strong>:
                   s.kind==="REJECTION"?<strong>Await physical return of {s.quantity} copies. Keep the payable unchanged.</strong>:
                   s.kind==="CREDIT"?<strong>Agreed {money(s.creditPaise)} · Difference {money(s.creditPaise-s.valuePaise)}</strong>:
                   s.kind==="DISPOSAL"?<strong>Record a damage loss of {money(s.valuePaise)} for {s.quantity} copies. The payable stays unchanged. · Certificate {s.reference}</strong>:
@@ -485,10 +490,10 @@ export function StockDesk({ user }: { user: User }) {
                 <a className="button" href={"/api/v1/procurement/"+p.id+"/document.pdf"} target="_blank" rel="noopener noreferrer">Preview PDF</a>
                 <a className="button" href={"/api/v1/procurement/"+p.id+"/document.xlsx"}>Save Excel</a>
               </div>
-              {p.lines.map((line:any)=><div className="line stack" key={line.skuId}>
+              {p.lines.map((line:any)=>!line.quantity?<p key={line.skuId}>{line.skuId} · Cancelled before receipt</p>:<div className="line stack" key={line.skuId}>
                 <b>{line.skuId} · {line.received} / {line.quantity} received</b>
                 {admin&&<small>Agreed {money(line.unitCostPaise)} per unit · {money(line.unitCostPaise*line.quantity)} subtotal</small>}
-                {admin&&p.approver&&!p.invoice&&!p.splits.length&&<details>
+                {admin&&p.state!=="CANCELLED"&&p.approver&&!p.invoice&&!p.splits.length&&<details>
                   <summary>Renegotiate {line.skuId}</summary>
                   <p>Use the supplier agreement for all {line.quantity} copies. Differences on {line.received} received copies post to purchase variance. Another administrator must approve.</p>
                   {action("changeRate","Propose new rate",p,["reference","unitPaise","reason"],{skuId:line.skuId})}
@@ -516,7 +521,7 @@ export function StockDesk({ user }: { user: User }) {
               {admin&&p.invoice&&!p.correction&&<details><summary>Reverse {p.invoice}</summary>
                 {action("reverseInvoice","Request reversal",p,["reason"],{splitId:null})}
               </details>}
-              {admin&&p.invoice&&p.state==="DISPUTED"&&p.lines.some((x:any)=>x.invoiced!==x.quantity||x.invoiceCostPaise!==x.unitCostPaise)&&
+              {admin&&p.invoice&&p.state==="DISPUTED"&&p.lines.some((x:any)=>x.quantity>0&&(x.invoiced!==x.quantity||x.invoiceCostPaise!==x.unitCostPaise))&&
                 (p.correction?<div className="box stack">
                   <b>Correction {p.correction.document} · {p.correction.proposer}</b>
                   <p>{p.correction.reason}</p>
@@ -541,7 +546,8 @@ export function StockDesk({ user }: { user: User }) {
                   {action("closePurchaseDraft",p.creator===user.userId?"Withdraw draft":"Decline draft",p,["reason"])}
                 </details>
               </>}
-              {admin&&p.approver&&!p.invoice&&p.lines.some((x:any)=>x.invoiced<x.quantity)&&<>
+              {admin&&p.approver&&p.remaining>0&&!p.invoice&&!p.splits.length&&<Amendment order={p} reload={load}/>}
+              {admin&&p.state!=="CANCELLED"&&p.approver&&!p.invoice&&p.lines.some((x:any)=>x.invoiced<x.quantity)&&<>
                 {!p.splits.length&&<label>Billing method
                   <select value={split===p.id?"split":"full"} onChange={e=>selectSplit(e.target.value==="split"?p.id:"")}>
                     <option value="full">One invoice</option><option value="split">Split invoices</option>
@@ -623,6 +629,7 @@ export function StockDesk({ user }: { user: User }) {
                 </>)}
             </section>)}
           </details>}
+          {admin&&<WorkOrders pack user={user.userId} reload={load}/>}
           <SampleOpenings items={desk.samples} user={user} run={run} load={load}/>
           <SealCounts items={desk.seals} user={user} run={run} load={load}/>
           <h3>Physical counts</h3>
