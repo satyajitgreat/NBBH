@@ -44,6 +44,8 @@ For a split purchase, use the exact **Payment invoices** shown on the supplier e
 
 ## Host configuration and release
 
-Only nbbh.shop is in scope. The planned customer host is `nbbh.shop`. The staff site uses `staff.nbbh.shop` to keep staff access separate. The staging names are `staging.nbbh.shop` and `staff.staging.nbbh.shop`. The host check in `scripts/shop-hosts.mjs` validates the Lightsail release target. These names do not configure live DNS.
+Only nbbh.shop is in scope. The planned customer host is `nbbh.shop`. The staff site uses `staff.nbbh.shop` to keep staff access separate. The staging names are `staging.nbbh.shop` and `staff.staging.nbbh.shop`. The deployment tools and hosted database startup validate this pairing. Counter preview builds use the staging staff host. Production builds use the production staff host. The disconnected container test uses reserved .invalid fixture names and a loopback database. These settings do not configure live DNS.
+
+The older ECS template still supplies a database URL while hosted startup requires role credentials and a mounted CA. Keep that path disabled pending an infrastructure review. Do not work around the startup checks. Use the reviewed staging configuration when staging access is available.
 
 Production stays on hold. Complete the [readiness checks](../V9_PRODUCTION_READINESS.md), including independent staging and recovery evidence, staff authentication, TLS and physical scan testing. Do not use test logins, local bridges or training statements for a real deployment.

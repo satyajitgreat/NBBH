@@ -6,7 +6,9 @@ const run=api=>JSON.parse(execFileSync(process.execPath,[resolve(cwd,"node_modul
   cwd,encoding:"utf8",env:{...process.env,NBBH_CHANNEL:"preview",EXPO_PUBLIC_API:api,EXPO_NO_TELEMETRY:"1",EXPO_OFFLINE:"1"},stdio:["ignore","pipe","pipe"]
 }));
 assert.throws(()=>run("http://staff.example.invalid"));
-const c=run("https://staff.example.invalid");
+assert.throws(()=>run("https://staff.nbbh.shop"));
+assert.throws(()=>run("https://staff.staging.nbbh.shop.example.org"));
+const c=run("https://staff.staging.nbbh.shop");
 assert.equal(c.android.package,"in.nbbh.counter.preview");
 assert.equal(c.updates.enabled,false);
 const {manifest,gradleProperties}=c._internal.modResults.android;

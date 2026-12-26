@@ -34,8 +34,8 @@ variable "guest" { type = string }
 variable "staff" {
   type = string
   validation {
-    condition     = var.staff != var.guest && alltrue([for h in [var.staff, var.guest] : can(regex("^[a-z0-9][a-z0-9.-]+[.][a-z]+$", h))])
-    error_message = "Provide distinct DNS hostnames."
+    condition     = var.guest == (var.environment == "production" ? "nbbh.shop" : "staging.nbbh.shop") && var.staff == "staff.${var.guest}"
+    error_message = "Use the nbbh.shop customer and staff hosts for the selected environment."
   }
 }
 variable "ops_email" { type = string }

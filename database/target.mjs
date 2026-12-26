@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { checkShopHosts } from "./shop-hosts.mjs";
 
 export function target(e = process.env, read = readFileSync) {
   const env = e.APP_ENV;
@@ -21,6 +22,11 @@ export function target(e = process.env, read = readFileSync) {
       !e.DB_HOST.endsWith(".ap-south-1.rds.amazonaws.com") ||
       !["app", "report", "migrate"].includes(e.DB_ROLE))
     throw Error("Invalid hosted target");
+  // The disconnected container fixture has its own reserved test names.
+  const fixture = env === "staging" &&
+    e.DB_HOST === "fixture.ap-south-1.rds.amazonaws.com" &&
+    e.STAFF_HOST === "staff.example.invalid" && e.GUEST_HOST === "guest.example.invalid";
+  if (!fixture) checkShopHosts(env, {staffHost:e.STAFF_HOST,guestHost:e.GUEST_HOST});
   const password = read("/run/secrets/db_password", "utf8").trim();
   const ca = read("/run/secrets/db_ca", "utf8").trim();
   if (password.length < 20 || !ca.includes("-----BEGIN CERTIFICATE-----"))

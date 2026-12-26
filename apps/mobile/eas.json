@@ -1,1 +1,26 @@
-{"build":{"development":{"distribution":"internal","channel":"development","env":{"NBBH_CHANNEL":"development"}},"preview":{"distribution":"internal","channel":"preview","env":{"NBBH_CHANNEL":"preview"}},"production":{"channel":"production","env":{"NBBH_CHANNEL":"production"}}}}
+{
+  "build": {
+    "development": {
+      "distribution": "internal",
+      "channel": "development",
+      "env": {
+        "NBBH_CHANNEL": "development"
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "channel": "preview",
+      "env": {
+        "NBBH_CHANNEL": "preview",
+        "EXPO_PUBLIC_API": "https://staff.staging.nbbh.shop"
+      }
+    },
+    "production": {
+      "channel": "production",
+      "env": {
+        "NBBH_CHANNEL": "production",
+        "EXPO_PUBLIC_API": "https://staff.nbbh.shop"
+      }
+    }
+  }
+}

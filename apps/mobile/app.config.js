@@ -3,9 +3,10 @@ if (!["development", "preview", "production"].includes(channel))
   throw Error("Unknown distribution");
 if (
   channel !== "development" &&
-  !/^https:\/\/[\w.-]+$/.test(process.env.EXPO_PUBLIC_API || "")
+  process.env.EXPO_PUBLIC_API !==
+    (channel === "production" ? "https://staff.nbbh.shop" : "https://staff.staging.nbbh.shop")
 )
-  throw Error("Specify a verified HTTPS API");
+  throw Error("Select the nbbh.shop staff API for this build channel.");
 const id = "in.nbbh.counter" + (channel === "production" ? "" : "." + channel);
 module.exports = {
   name: "NBBH Counter",

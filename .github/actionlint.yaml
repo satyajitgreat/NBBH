@@ -1,2 +1,2 @@
 self-hosted-runner:
-  labels: [nbbh-ephemeral]
+  labels: [nbbh-ephemeral, nbbh-staging-control]
