@@ -12,6 +12,8 @@ const skuId = "BK1",
   destination = "shop",
   deviceId = "cashier-device";
 export const examples = {
+  proposeDockIssue:{lineNo:1,action:"CARRIER_RETURN",reference,quantity,reason,checked:true},
+  reviewDockIssue:{lineNo:1,proposalId:"12345678-1234-4123-8123-123456789012",approve:true,reason,checked:true},
   draftShortagePurchase:{reference,publisher:"P3",expectedAt,lines:[{skuId,quantity}]},
   addBin:{label:"A-05-H",recipeId,sets:40,due:"2030-05-06"},
   addLoad:{carrier:"Example Carrier",lr:"LR-27",mode:"PICKUP",eta:expectedAt,cartons:3},

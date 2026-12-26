@@ -1,6 +1,6 @@
 # NBBH pilot for nbbh.shop
 
-Run this build against synthetic records. Follow the [local setup](../../README.md#run-locally) to install dependencies, run the migrations through 043 and start PostgreSQL, the API, worker and both web apps. Keep the local database, demo credentials and recovery secrets private.
+Run this build against synthetic records. Follow the [local setup](../../README.md#run-locally) to install dependencies, run the migrations through 044 and start PostgreSQL, the API, worker and both web apps. Keep the local database, demo credentials and recovery secrets private.
 
 ## Family collection
 
@@ -13,6 +13,8 @@ Run this build against synthetic records. Follow the [local setup](../../README.
 ## Receiving and short supply
 
 Follow [Carton sorting](carton-sorting.md) for LR registration, counting and bin scans. A bin is an additional packing target. It must already account for stock held at the school.
+
+**Carton exceptions** tracks excluded copies from the initial count through a signed handback or a verified recount. Review the open pieces and decision history in the two carton tabs in the finance workbook. Run `node scripts/reconcile.mjs --require-dock-clear --require-bank-match` to require both physical clearance and a bank match. A balanced account can still have damaged copies on the review shelf.
 
 **Shortages → By school and class** shows what can be covered for each bin. A single copy goes to one target, prioritising the earliest pack date and then the bin code. Assigned copies include items sent onwards. Coverage adds the available carton and shelf copies. The forecast then adds approved purchase and transfer quantities due by the packing date, using India calendar days. It uses the earliest shortage across the required titles to determine how many complete sets are possible. If 10 of 30 pupils lack maths and 5 also lack a reader, the bin has 10 sets at risk. Check actual seals and receipts under **Packing & dispatch** and **School receiving**.
 

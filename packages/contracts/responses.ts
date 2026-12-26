@@ -194,8 +194,15 @@ const feed=z.object({resetRequired:z.boolean(),nextCursor:id.nullable(),items:z.
 export const responses: Record<string, z.ZodType> = {
   schoolFulfilment:fulfilmentResponse,
   schoolWorkflow:workflowResponse,
+  proposeDockIssue:z.object({id}),
+  reviewDockIssue:z.object({id,receipt:id.nullable()}),
   dockDesk:z.object({
     location:id,today:id,
+    issues:z.array(z.object({carton:id,lineNo:version,ordinal:version,carrier:id,lr:id,publisher:id,purchaseReference:id,
+      description:id,quantity:version,remaining:qty,version,reportedBy:id,checkedAt:date,
+      history:z.array(z.object({id,action:id,quantity:version,skuId:id.nullable(),reference:id,reason:id,actor:id,created:date,
+        reviewer:id.nullable(),approved:z.boolean().nullable(),decision:id.nullable(),decided:date.nullable(),receipt:id.nullable()})),
+      outstanding:z.array(z.object({skuId:id,title:id,remaining:version}))})),
     recipes:z.array(z.object({id,school:id,variant:id})),
     bins:z.array(z.object({id,label:id,school:id,variant:id,recipeId:id,active:z.boolean(),due:id,sets:qty,version,
       items:z.array(z.object({skuId:id,title:id,edition:id,quantity:qty,placed:qty,sent:qty}))})),

@@ -6,6 +6,7 @@ test("Weekly class register preserves original cash columns and counts locally n
   const wb = new Excel.Workbook();
   const data = {
     deliveries: [],
+    dockIssues: [],
     supplierBalances: [],
     bankEvidence: [],
     bankUnmatched: [],

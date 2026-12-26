@@ -27,6 +27,8 @@ const shiftId = id,
   reference = id,
   reason = z.string().trim().min(3).max(300);
 const supplierFields={reference,amountPaise:amount.positive(),reason};
+const issueLine=z.int().min(1).max(100);
+const issueFields={lineNo:issueLine,quantity,reason,reference,checked:z.literal(true)};
 const staff = "ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER",
   admin = "ADMIN",
   cash = "CASHIER",
@@ -75,6 +77,13 @@ export const routes: Record<
   ],
   stockDesk: ["A04", "inventory/desk", "WAREHOUSE MANAGER ADMIN"],
   dockDesk:["A04","dock/{id}/desk","WAREHOUSE ADMIN MANAGER"],
+  proposeDockIssue:["A04","dock/{id}/exceptions","WAREHOUSE",z.union([
+    z.strictObject({...issueFields,action:z.enum(["CARRIER_RETURN","PUBLISHER_RETURN"])}),
+    z.strictObject({...issueFields,action:z.literal("RECOUNT"),skuId}),
+  ]),true],
+  reviewDockIssue:["A04","dock/{id}/exceptions/review","ADMIN MANAGER",z.strictObject({
+    lineNo:issueLine,proposalId:z.uuid(),approve:z.boolean(),reason,checked:z.literal(true)
+  }),true],
   draftShortagePurchase:["A04","dock/{id}/shortage-purchase",admin,z.strictObject({
     reference,publisher:id,expectedAt:z.iso.datetime({offset:true}),
     lines:z.array(z.strictObject({skuId,quantity})).min(1).max(100)

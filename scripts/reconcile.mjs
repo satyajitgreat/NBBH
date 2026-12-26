@@ -60,6 +60,21 @@ try {
    or j.amount is distinct from f.quantity*f.cost or j.debit<>'StockVariance' or j.credit<>'Inventory'))
  or (v.approved is not true and (m.id is not null or j.source is not null))
 ) select
+(select count(distinct carton) from dock_issue_lines where remaining>0) open_carton_exceptions,
+(select coalesce(sum(remaining),0) from dock_issue_lines) pieces_awaiting_dock_review,
+(select coalesce(sum(pending),0) from dock_issue_lines) pending_dock_decisions,
+(select coalesce(sum(recounted),0) from dock_issue_lines) recounted_into_stock,
+(select coalesce(sum(resolved-recounted),0) from dock_issue_lines) returned_before_receipt,
+((select count(*) from dock_issue_lines where remaining<0 or pending>1)
+ +(select count(*) from dock_issue_proposals p
+   left join dock_issue_lines l using(carton,line_no)
+   left join dock_issue_reviews d on d.proposal=p.id
+   left join receiving_notes n on n.reference=d.receipt
+   left join procurement po on po.id=n.po_id
+   where l.carton is null or d.reviewer in (l.reported_by,p.actor)
+     or (d.approved is true and p.action='RECOUNT')<>(d.receipt is not null)
+     or (d.receipt is not null and (n.quantity is distinct from p.quantity or po.sku is distinct from p.sku
+        or n.receiver is distinct from p.actor or coalesce(po.parent_id,po.id) is distinct from l.purchase_id)))) dock_issue_drift,
 (select count(*) from cases) rejected_deliveries,
 (select count(*) from cases where returned is null) awaiting_return,
 (select count(*) from cases where returned is not null) warehouse_returns,
@@ -356,7 +371,9 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
     r.supplier_statement_paise===r.supplier_bank_paise;
   const ok = Number(r.bank_match_drift)===0 &&
     (!process.argv.includes("--require-bank-match") || bank_reconciled) &&
+    (!process.argv.includes("--require-dock-clear") || Number(r.open_carton_exceptions)===0) &&
     [
+      "dock_issue_drift",
       "pickup_drift","cancellation_drift","allocation_drift","offline_drift",
       "price_drift",
       "refund_drift",

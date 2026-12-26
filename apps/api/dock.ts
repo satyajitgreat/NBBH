@@ -1,6 +1,7 @@
 import { type DB, check, uuid } from "./core.js";
 import { purchasing } from "./purchasing.js";
 import { stockDesk } from "./stock.js";
+import { dockIssues, handleDockIssue } from "./dockIssues.js";
 import {
   allocate,
   draftLimit,
@@ -12,6 +13,8 @@ import {
 
 export const dockOps = new Set([
   "dockDesk",
+  "proposeDockIssue",
+  "reviewDockIssue",
   "draftShortagePurchase",
   "addBin",
   "addLoad",
@@ -127,7 +130,13 @@ async function desk(db: DB, loc: string, admin: boolean) {
     left join dock_checks x on x.carton=c.id where h.destination=$1 order by d.eta,d.id,c.ordinal`,
     loc,
   );
-  return { ...data, recipes, orders, cartons };
+  return {
+    ...data,
+    recipes,
+    orders,
+    cartons,
+    issues: await dockIssues(db, loc),
+  };
 }
 export async function dock(
   db: DB,
@@ -140,6 +149,8 @@ export async function dock(
   const { one, all, move } = db,
     admin = a.role === "ADMIN",
     loc = a.loc;
+  if (op === "proposeDockIssue" || op === "reviewDockIssue")
+    return handleDockIssue(db, op, a, b, id, v);
   if (op === "dockDesk" || op === "addBin" || op === "draftShortagePurchase") {
     check(
       (admin || loc === id) &&

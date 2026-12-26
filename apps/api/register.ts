@@ -18,6 +18,7 @@ union all select i.loc,to_char(x.issued_at at time zone 'Asia/Kolkata','YYYY-MM-
   );
   return {
     deliveries:await deliveryRegister(db),
+    dockIssues:await db.all("select * from dock_issue_lines order by checked_at,carton,line_no"),
     supplierBalances:await db.all("select publisher,reference,invoice,billed,credited,paid,balance from purchase_balances order by publisher,reference"),
     bankEvidence:await db.all(`select d.*,to_char(d.value_date,'YYYY-MM-DD') day_ist,s.reason import_note from supplier_bank_status d join supplier_statements s on d.statement_id=s.id order by d.imported,d.reference,d.id`),
     bankUnmatched:await db.all(openPayments),
@@ -86,6 +87,13 @@ export function addRegisters(wb: Excel.Workbook, data: any) {
     return w;
   };
   addDeliveryRegister(tab,data.deliveries);
+  const dockCases=tab("Carton exceptions",["Site","Carrier","LR","Carton","Line","PO","Publisher","Reported UTC","Reported by","Issue","Set aside","Returned","Received on recount","Open","Awaiting review","Carton ID"]);
+  const dockHistory=tab("Carton decisions",["Carton ID","Line","Action","Copies","SKU","Evidence","Submitted by","Reason","Submitted UTC","Decision","Reviewer","Reason for decision","Reviewed UTC","Receipt"]);
+  for(const x of data.dockIssues) {
+    dockCases.addRow([x.loc,x.carrier,x.lr,x.ordinal,x.line_no,x.purchase_ref,x.publisher,x.checked_at.toISOString(),x.reported_by,x.description,x.quantity,x.resolved-x.recounted,x.recounted,x.remaining,x.pending,x.carton]);
+    for(const h of x.history)dockHistory.addRow([x.carton,x.line_no,h.action,h.quantity,h.skuId,h.reference,h.actor,h.reason,
+      new Date(h.created).toISOString(),h.approved===null?"Pending":h.approved?"Accepted":"Declined",h.reviewer,h.decision,h.decided?new Date(h.decided).toISOString():null,h.receipt]);
+  }
   const balances=tab("Supplier balances",["Publisher","PO reference","Invoice","Billed INR","Credits INR","Paid or allocated INR","Balance INR"]);
   for(const x of data.supplierBalances)balances.addRow([x.publisher,x.reference,x.invoice,Number(x.billed)/100,Number(x.credited)/100,Number(x.paid)/100,Number(x.balance)/100]);
   const bank=tab("Supplier bank",["Statement","Reference","Date IST","Publisher","Invoice","Debit INR","ERP INR","Status","Imported by","Import note","Proposed by","Approved by","Reviewed by","Review UTC","Review note"]);
@@ -93,7 +101,7 @@ export function addRegisters(wb: Excel.Workbook, data: any) {
     x.posted_amount===null?null:Number(x.posted_amount)/100,x.state,x.importer,x.import_note,x.proposer,x.approver,x.reviewer,x.reviewed?.toISOString(),x.reason]);
   const open=tab("Unmatched payments",["Reference","Publisher","Invoice","ERP INR"]);
   for(const x of data.bankUnmatched)open.addRow([x.reference,x.publisher,x.invoice,x.amountPaise/100]);
-  for(const sheet of [balances,bank,open]){
+  for(const sheet of [balances,bank,open,dockCases,dockHistory]){
     sheet.views=[{state:"frozen",ySplit:1}];
     sheet.autoFilter={from:{row:1,column:1},to:{row:1,column:sheet.columnCount}};
     sheet.columns.forEach((col,i)=>{

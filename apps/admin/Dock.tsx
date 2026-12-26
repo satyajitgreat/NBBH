@@ -9,6 +9,7 @@ import {
 import { stamp, useTask } from "../../packages/ui/shared";
 import { Scanner } from "./Scanner";
 import { Shortages } from "./Shortages";
+import { CartonIssues, type CartonIssue } from "./CartonIssues";
 const QRCode = require("./qr/index.js");
 type Carton = {
   id: string;
@@ -39,6 +40,7 @@ type Order = {
   }[];
 };
 type Desk = {
+  issues: CartonIssue[];
   location: string;
   today: string;
   bins: (Bin & { version: number })[];
@@ -48,7 +50,7 @@ type Desk = {
   orders: Order[];
   cartons: Carton[];
 };
-type Submit = (
+export type Submit = (
   op: Operation,
   id: string,
   version: number | undefined,
@@ -295,7 +297,7 @@ function Pieces({ n }: { n: number }) {
 export function Dock({
   user,
 }: {
-  user: { role: string; locations: string[] };
+  user: { userId: string; role: string; locations: string[] };
 }) {
   const admin = user.role === "ADMIN",
     worker = user.role === "WAREHOUSE";
@@ -349,6 +351,24 @@ export function Dock({
           throw Error(
             "Wrong bin. Check the label and scan again. No copies moved.",
           );
+        if (
+          [
+            "EXCESS_RECEIPT",
+            "CHECK_PO_BALANCE",
+            "REVIEW_ORDER",
+            "USE_CARTON_RECEIPT",
+          ].includes(error.code) &&
+          ["reviewDockIssue", "proposeDockIssue"].includes(op)
+        ) {
+          await refresh(d!.location);
+          throw Error(
+            "Check the PO balance and any unchecked cartons before accepting a recount. No receipt was posted.",
+          );
+        }
+        if (error.code === "EVIDENCE_ALREADY_USED")
+          throw Error(
+            "This report already uses that evidence. Check the reference.",
+          );
         if (error.status === 412)
           throw Error(
             "The warehouse changed. Review the refreshed counts before confirming again.",
@@ -356,13 +376,21 @@ export function Dock({
         throw error;
       });
       notice(
-        op === "draftShortagePurchase"
-          ? "Draft " +
-              res.reference +
-              " saved. A different administrator must approve it in Stock control."
-          : res.reference
-            ? "Receipt " + res.reference
-            : "Saved · " + res.id,
+        op === "proposeDockIssue"
+          ? "Sent for independent review. Stock has not changed."
+          : op === "reviewDockIssue"
+            ? res.receipt
+              ? "Accepted and posted · " + res.receipt
+              : body.approve
+                ? "Handback recorded. Stock has not changed."
+                : "Declined. Waiting for another check."
+            : op === "draftShortagePurchase"
+              ? "Draft " +
+                res.reference +
+                " saved. A different administrator must approve it in Stock control."
+              : res.reference
+                ? "Receipt " + res.reference
+                : "Saved · " + res.id,
       );
       await refresh(d!.location);
       pending.current.sig = "";
@@ -401,7 +429,9 @@ export function Dock({
       : "Loose shelf stock";
   };
   const open = d.cartons.filter((c) => !c.checked).length;
-  const issues = d.cartons.filter((c) => c.exceptions.length > 0);
+  const issues = new Set(
+    d.issues.filter((x) => x.remaining > 0).map((x) => x.carton),
+  );
   const outstanding = d.orders.filter((o) => o.lines.some((l) => l.remaining));
   return (
     <fieldset className="stack dock" disabled={busy}>
@@ -450,12 +480,13 @@ export function Dock({
           <b>{d.stacks.reduce((n, x) => n + x.units, 0)}</b>Pieces at dock
         </div>
         <div>
-          <b>{issues.length}</b>Flagged cartons
+          <b>{issues.size}</b>Cartons to review
         </div>
       </div>
       <div className="actions">
         {[
           "Deliveries",
+          "Carton exceptions",
           "Sort stacks",
           "School bins",
           "Shortages",
@@ -643,11 +674,26 @@ export function Dock({
                               )
                               .join(", ")}
                           </p>
-                          {c.exceptions.map((x, i) => (
-                            <p key={i} className="note">
-                              Review {x.quantity} · {x.description}
-                            </p>
-                          ))}
+                          {c.exceptions.map((x, i) => {
+                            const left =
+                              d.issues.find(
+                                (r) => r.carton === c.id && r.lineNo === i + 1,
+                              )?.remaining ?? x.quantity;
+                            return (
+                              <p key={i} className={left ? "note" : ""}>
+                                {x.quantity} set aside · {x.description} ·{" "}
+                                {left ? left + " open" : "Resolved"}
+                              </p>
+                            );
+                          })}
+                          {issues.has(c.id) && (
+                            <button
+                              className="soft"
+                              onClick={() => go("Carton exceptions")}
+                            >
+                              Review carton exceptions
+                            </button>
+                          )}
                           <small>{c.receipt}</small>
                         </div>
                       ))}
@@ -968,6 +1014,14 @@ export function Dock({
             </div>
           ))}
         </>
+      )}
+      {page === "Carton exceptions" && (
+        <CartonIssues
+          key={d.location}
+          items={d.issues}
+          user={user}
+          submit={submit}
+        />
       )}
       {page === "Shortages" && (
         <Shortages

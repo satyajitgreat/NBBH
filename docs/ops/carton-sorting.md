@@ -25,6 +25,14 @@ Start with one school, two classes and a shared title. Use a mock delivery of th
 5. In **Sort stacks**, move the exact quantity shown into the indicated school bin, verify the edition, and scan or type the physical label to confirm. Smaller partial moves are allowed. Earliest packing date wins, then bin code. Place unused surplus on the general shelf and confirm it. A wrong bin or stale allocation is rejected. Check the physical position before retrying.
 6. **School bins** displays the minimum complete sets possible from the components actually in that bin. These are unsealed copies. The same copies cannot be sold or counted again as free stock. Use **Send to school** for a transfer of a staged SKU. A different receiver acknowledges it in **Stock control**. Only then use the existing **Packing bench** at the school location. For a wrong placement or local packing at the same site, use the documented shelf release with a reason and check physical availability again. A replaced booklist blocks new placements and dispatch for its old bin.
 
+## Clearing the review shelf
+
+1. In **Carton exceptions**, match the LR, carton, PO and original description to the pieces on the review shelf. Sign in as the warehouse worker at that site. Keep replacement deliveries on their own receipt and avoid counting them as recovered stock.
+2. After a physical return to a carrier or publisher, enter the handback reference and actual quantity. If only part of the lot went back, leave the rest open. Confirmation changes neither inventory nor the supplier account. Record any commercial claim separately.
+3. If a recount discovers usable, unreceived copies, choose the exact outstanding edition and record the recount sheet. Finish checking all registered cartons for that PO before approval. The PO must still have sufficient balance. Use the normal return workflow for items that were already received.
+4. A manager at the site or an administrator who did not file the original report or the proposed outcome checks the evidence. Declining leaves the issue open. Approving a recount posts one goods receipt, updates stock and applies normal purchasing rules. Check reservations before moving the available copies from the shelf into school bins.
+5. Select **Include resolved reports** to inspect decisions. The finance workbook preserves the original count separately from approved returns, recount receipts and open pieces. If the evidence is missing, keep the report open.
+
 ## Example
 
 A carton contains 62 copies of a shared maths book, two damaged. The first two bins need 40 and 30 copies, and a later bin needs 15. Send 40 to the first bin, 20 to the second and hold the two damaged copies separately. Of the 25 copies still missing, an on-time balance of 10 covers ten once. Review the remaining 15 for procurement.

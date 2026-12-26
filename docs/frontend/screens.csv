@@ -4,6 +4,8 @@ A07,proposePrice,post,admin/set-prices,ADMIN,9.12.0,Stock control,implemented,ad
 A07,decidePrice,post,admin/set-prices/{id}/decision,ADMIN,9.12.0,Stock control,implemented,independent approval,refresh,pricing
 A04,stockDesk,get,inventory/desk,WAREHOUSE MANAGER ADMIN,9.12.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
 A04,dockDesk,get,dock/{id}/desk,WAREHOUSE ADMIN MANAGER,9.12.0,Carton sorting,local pilot,role and receiving site,refresh and check carton,dock.mjs
+A04,proposeDockIssue,post,dock/{id}/exceptions,WAREHOUSE,9.12.0,Carton sorting,local pilot,role and receiving site,refresh and check carton,dock.mjs
+A04,reviewDockIssue,post,dock/{id}/exceptions/review,ADMIN MANAGER,9.12.0,Carton sorting,local pilot,role and receiving site,refresh and check carton,dock.mjs
 A04,draftShortagePurchase,post,dock/{id}/shortage-purchase,ADMIN,9.12.0,Carton sorting,local pilot,role and receiving site,refresh and check carton,dock.mjs
 A04,addBin,post,dock/{id}/bins,ADMIN,9.12.0,Carton sorting,local pilot,role and receiving site,refresh and check carton,dock.mjs
 A04,addLoad,post,dock/{id}/loads,ADMIN WAREHOUSE,9.12.0,Carton sorting,local pilot,role and receiving site,refresh and check carton,dock.mjs
