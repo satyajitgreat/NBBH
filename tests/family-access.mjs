@@ -2,6 +2,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { call } from "../packages/api-client/index.ts";
 import { target } from "../database/target.mjs";
 
@@ -86,6 +87,41 @@ async function guest() {
   const { token } = await publicCall("guestSession", {});
   return (op, fields = {}) => call(op, { base, token, ...fields });
 }
+test("Pickup queue pages by class and locates a family by reference without exposing a second school", async () => {
+  const users = JSON.parse(readFileSync(".local/test/users.json", "utf8"));
+  const { token } = await publicCall("login", { userId:"reviewer", password:users.reviewer });
+  const queue = (query, id="A") => call("queue", {base, token, query, id});
+  await assert.rejects(queue({}, "B"), {status:403});
+  await assert.rejects(queue({page:"0"}), {status:422});
+  const filter = {scope:"ready", grade:"5", q:"Hindi"};
+  const old = await queue(filter);
+  const pending = [];
+  for (let i=0; i<7; i++) {
+    const f = await guest();
+    for (let j=0; j<3; j++) {
+      const draft = await f("draft", {body:{eventId:"A"}});
+      const quote = await f("estimate", {id:draft.id, version:draft.version,
+        body:{recipeId:"A-5-Hindi", exclude:[]}});
+      const row = await f("submit", {id:quote.id, version:quote.version, body:{quoteId:quote.quoteId}});
+      pending.push({f, row});
+    }
+  }
+  const page = await queue(filter);
+  assert.equal(page.ready, old.ready+21);
+  assert.equal(page.items.length, 20);
+  assert.equal(page.nextCursor, "2");
+  assert.ok(page.grades.includes("5"));
+  const next = await queue({...filter, page:page.nextCursor});
+  assert.ok(next.items.length >= 1);
+  assert.ok(!next.items.some(b=>page.items.some(a=>a.id===b.id)));
+  const sample = pending[12].row;
+  const single = await queue({q:sample.id.slice(-12).toUpperCase()});
+  assert.deepEqual(single.items.map(x=>x.id), [sample.id]);
+  assert.equal((await queue({q:sample.id, grade:"6"})).matched, 0);
+  for (const {f,row} of pending)
+    await f("withdraw", {id:row.id,version:row.version,body:{reason:"End queue test"}});
+  assert.equal((await queue(filter)).ready, old.ready);
+});
 test("A lost family secret can be replaced only by the owner, without exposing it on retry", async () => {
   const [family, other] = await Promise.all([guest(), guest()]);
   const original = await family("draft", { body: { eventId: "A" } });

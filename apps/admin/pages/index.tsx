@@ -1019,33 +1019,83 @@ function Counter({ u }: { u: User }) {
   );
 }
 function Queue({ u }: { u: User }) {
-  const [items, set] = useState<any[]>(),
+  const [board, set] = useState<{
+      items: any[]; ready: number; matched: number; grades: string[]; nextCursor: string | null;
+    }>(),
+    [grade, chooseGrade] = useState(""),
+    [q, search] = useState(""),
+    [scope, filter] = useState("ready"),
+    [page, go] = useState(1),
     [error, fail] = useState(""),
     [result, done] = useState("");
+  const items = board?.items;
   const { run, busy, alert, lock } = useTask();
   const seq = useRef(0);
   const load = async () => {
     const n = ++seq.current;
     try {
-      const q = await call("queue", { id: loc(u) });
+      const data = await call("queue", {
+        id: loc(u), query: { scope, grade, q, page: String(page) },
+      });
       if (n === seq.current) {
-        set(q.items);
+        if (page > 1 && !data.items.length) go(1);
+        else set(data);
         fail("");
       }
     } catch (e) {
-      fail(explain(e));
+      if (n === seq.current) fail(explain(e));
     }
   };
   useEffect(() => {
-    load();
+    set(undefined);
+    const pending = setTimeout(load, q ? 250 : 0);
     const t = setInterval(() => {
-      if (!lock.current) load();
-    }, 2000);
-    return () => clearInterval(t);
-  }, []);
+      if (!lock.current && !document.hidden) load();
+    }, 4000);
+    return () => {
+      seq.current++;
+      clearTimeout(pending);
+      clearInterval(t);
+    };
+  }, [scope, grade, q, page]);
   return (
     <fieldset disabled={busy}>
-      <h2>Pickup queue</h2>
+      <div className="row">
+        <h2>Pickup queue</h2>
+        <button className="light" onClick={() => run(load)}>Refresh queue</button>
+      </div>
+      <div className="actions">
+        <label>
+          Orders to show
+          <select value={scope} onChange={e => { filter(e.target.value); go(1); }}>
+            <option value="ready">Ready for my desk</option>
+            <option value="all">All open orders</option>
+          </select>
+        </label>
+        <label>
+          Class
+          <select value={grade} onChange={e => { chooseGrade(e.target.value); go(1); }}>
+            <option value="">All classes</option>
+            {[...new Set([grade, ...(board?.grades ?? [])])].filter(Boolean)
+              .sort((a,b) => a.localeCompare(b, "en-IN", {numeric:true}))
+              .map(g => <option value={g} key={g}>{g}</option>)}
+          </select>
+        </label>
+        <label>
+          Reference, language, section or year
+          <input type="search" maxLength={100} placeholder="Try the last 8 characters"
+            value={q} onChange={e => { search(e.target.value); go(1); }} />
+        </label>
+      </div>
+      {board && (
+        <div className="row">
+          <p role="status">{board.ready} ready for you · {board.matched} open · Page {page}</p>
+          <div className="actions">
+            {page > 1 && <button className="light" onClick={() => go(page - 1)}>Previous page</button>}
+            {board.nextCursor && <button className="light" onClick={() => go(page + 1)}>Next page</button>}
+          </div>
+        </div>
+      )}
       {alert}
       {error && (
         <p role="alert" className="error">
@@ -1058,9 +1108,11 @@ function Queue({ u }: { u: User }) {
         </p>
       )}
       {!items
-        ? "Loading…"
+        ? (error ? null : "Loading…")
         : !items.length
-          ? "No outstanding orders"
+          ? board?.matched && scope === "ready"
+            ? <button className="light" onClick={() => filter("all")}>View waiting orders</button>
+            : q || grade ? "No matching orders" : "No outstanding orders"
           : items.map((o) => {
               function act(op: Operation, body: any = {}) {
                 run(async () => {
@@ -1085,7 +1137,7 @@ function Queue({ u }: { u: User }) {
                 });
               }
               return (
-                <div key={o.id + o.version} className="box stack">
+                <div key={o.id + o.version + o.action} className="box stack">
                   <div className="row">
                     <strong>{o.id}</strong>
                     <span className="status">{o.state}</span>
@@ -1095,7 +1147,7 @@ function Queue({ u }: { u: User }) {
                     {o.expiresAt ? "· Deadline " + stamp(o.expiresAt) : ""}
                   </small>
                   <h3>
-                    {[o.classLabel, o.language2, o.language3]
+                    {["Class " + o.classLabel, o.language2, o.language3]
                       .filter(Boolean)
                       .join(" · ")}
                   </h3>
@@ -1119,11 +1171,15 @@ function Queue({ u }: { u: User }) {
                     </p>
                   )}
                   <Lines items={o.items?.filter((i: any) => !i.released)} />
-                  {!o.listReplaced && u.role === "REVIEWER" &&
-                    (o.state === "SUBMITTED" ? (
+                  {o.action === "WAIT" && o.state === "IN_REVIEW" && !o.listReplaced &&
+                    <p>Waiting for the assigned reviewer.</p>}
+                  {o.action === "WAIT" && o.packed && u.role === "PACKER" &&
+                    <p>Ask the family to generate a fresh pickup code on their order.</p>}
+                  {u.role === "REVIEWER" &&
+                    (o.action === "CLAIM" ? (
                       <button onClick={() => act("claim")}>Claim</button>
                     ) : (
-                      o.state === "IN_REVIEW" && (
+                      o.action === "REVIEW" && (
                         <div className="actions">
                           <details>
                             <summary>Propose changes</summary>
@@ -1176,7 +1232,7 @@ function Queue({ u }: { u: User }) {
                     ))}
                   {u.role === "CASHIER" &&
                     o.state === "APPROVED" &&
-                    (o.cashDue ? (
+                    (o.action === "CASH" ? (
                       <form
                         onSubmit={(e) => {
                           e.preventDefault();
@@ -1203,11 +1259,11 @@ function Queue({ u }: { u: User }) {
                         <button>Confirm cash</button>
                       </form>
                     ) : (
-                      <p>Waiting for customer to select cash.</p>
+                      <p>{o.cashDue ? "Hold expired. Do not take payment." : "Waiting for customer to select cash."}</p>
                     ))}
                   {u.role === "PACKER" &&
-                    ["FUNDED", "PART_RELEASED"].includes(o.state) &&
-                    (!o.packed ? (
+                    ["PACK", "RELEASE"].includes(o.action) &&
+                    (o.action === "PACK" ? (
                       <form
                         onSubmit={(e) => {
                           e.preventDefault();
@@ -1231,8 +1287,12 @@ function Queue({ u }: { u: User }) {
                         onSubmit={(e) => {
                           e.preventDefault();
                           const f = new FormData(e.currentTarget);
+                          if (!f.getAll("sku").length) {
+                            done("Select at least one title to release.");
+                            return;
+                          }
                           act("handover", {
-                            proof: f.get("proof"),
+                            proof: String(f.get("proof")).trim(),
                             skuIds: f.getAll("sku"),
                           });
                         }}
@@ -1247,12 +1307,12 @@ function Queue({ u }: { u: User }) {
                                 name="sku"
                                 value={i.skuId}
                               />
-                              {i.title}
+                              {i.quantity} × {i.title}{i.edition && " · " + i.edition}
                             </label>
                           ))}
                         <label>
                           Pickup code
-                          <input name="proof" autoComplete="off" required />
+                          <input name="proof" autoComplete="off" minLength={6} maxLength={64} required />
                         </label>
                         <button>Verify and release</button>
                       </form>

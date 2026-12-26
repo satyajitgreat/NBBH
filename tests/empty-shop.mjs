@@ -46,6 +46,11 @@ async function enrol(userId, role, locationId, admin) {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   const seed = Array.from(randomBytes(32), (b) => alphabet[b % 32]).join("");
   const code = (offset) => otp(seed, Math.floor(Date.now() / 30000) + offset);
+  // Activation uses the prior step so the next code is fresh for sign-in.
+  // Avoid sending the prior code just as its acceptance window closes.
+  const untilNextStep = 30000 - Date.now() % 30000;
+  if (untilNextStep < 4000)
+    await new Promise(resolve => setTimeout(resolve, untilNextStep + 100));
   await call("activate", {
     base,
     body: { invitation, password, seed, otp: code(-1) },
@@ -231,27 +236,47 @@ test("Vacant shop to one sealed school set, one paid family collection and zero 
   );
   assert.equal(quote.totalPaise, 15000);
   const submitted = await family("submit", { quoteId: quote.quoteId }, quote);
+  const verifyQueue = async (operator, expected) => {
+    const result = await operator("queue", {}, {id:station});
+    assert.equal(result.matched, expected ? 1 : 0);
+    assert.equal(result.ready, expected && expected !== "WAIT" ? 1 : 0);
+    assert.equal(result.items[0]?.action, expected);
+    if (expected) {
+      assert.equal(result.items[0].id, submitted.id);
+      for (const field of ["proof","secret","claimant","owner"])
+        assert.equal(field in result.items[0], false);
+    }
+  };
+  await verifyQueue(reviewer, "CLAIM");
+  await verifyQueue(cashier, "WAIT");
   const claimed = await reviewer("claim", {}, submitted);
+  await verifyQueue(reviewer, "REVIEW");
   const approved = await reviewer("approve", {}, claimed);
+  await verifyQueue(cashier, "WAIT");
   const tender = await family("tender", {}, approved);
+  await verifyQueue(cashier, "CASH");
   const shift = await cashier("openShift", {
     locationId: station,
     deviceId: (await cashier("me")).deviceId,
     openingCashPaise: 0,
   });
   const paid = await cashier("cash", { amountPaise: 15000 }, tender);
+  await verifyQueue(packer, "PACK");
   const packed = await packer(
     "pack",
     { books: true, notebooks: true, stationery: true },
     paid,
   );
+  await verifyQueue(packer, "WAIT");
   const proof = await family("proof", {}, packed);
+  await verifyQueue(packer, "RELEASE");
   const closed = await packer(
     "handover",
     { proof: proof.proof, skuIds: [skuId] },
     proof,
   );
   assert.equal(closed.state, "CLOSED");
+  await verifyQueue(packer, undefined);
   await cashier(
     "closeShift",
     { countPaise: 15000 },

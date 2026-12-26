@@ -301,7 +301,7 @@ async function handler(req: Request, res: Response) {
           result=await offline(db,op,a,b,id,key);
         } else if (op==="guestUpdates") result=await sales(db,op,a,b,id,v,key,req.query);
         else if (["A16", "A17", "A18"].includes(group))
-          result = await orders(db, op, a, b, id, v);
+          result = await orders(db, op, a, b, id, v, req.query);
         else if (pickupOps.has(op)) result = await pickup(db, op, a, b, id, v);
         else if(op==="schoolFulfilment")result=await schoolFulfilment(db,a);
         else if(routeOps.has(op))result=await schoolRoutes(db,op,a.uid,b,id);

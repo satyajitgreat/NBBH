@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   type DB,
   check,
@@ -8,6 +9,15 @@ import {
   sort,
   releaseHolds,
 } from "./core.js";
+
+const queueFilters = z.strictObject({
+  scope: z.enum(["all", "ready"]).default("all"),
+  q: z.string().trim().max(100).default(""),
+  grade: z.string().trim().max(40).default(""),
+  page: z.string().regex(/^[1-9][0-9]{0,5}$/).default("1").transform(Number),
+});
+const pageSize = 20;
+
 export async function orders(
   db: DB,
   op: string,
@@ -15,6 +25,7 @@ export async function orders(
   b: any,
   id: string,
   v: number,
+  query: unknown = {},
 ) {
   const { one, all, move, post } = db;
   const readOrder = `select o.*, exists(
@@ -80,14 +91,54 @@ export async function orders(
     };
   if (op === "queue") {
     check(id === a.loc, "FORBIDDEN", 403);
+    const { scope, q, grade, page } = queueFilters.parse(query);
+    // Use the same snapshot for the counts and the page. Only load line
+    // details for the page, never return staff identities or collection codes.
+    const rows = await all(
+      `with open_orders as (
+         select o.id, o.created, o.state, o.deadline, o.claimant,
+                o.detail->>'classLabel' grade, o.detail->>'cashDue' cash_due,
+                o.detail->>'packed' packed, o.proof is not null as has_code,
+                o.detail->>'language2' second_language, o.detail->>'language3' third_language,
+                o.detail->>'section' section, o.detail->>'academicYear' school_year,
+                r.previous is not null as replaced
+           from orders o left join recipe_replacements r on r.previous=o.detail->>'recipeId'
+          where o.event=$1 and o.state in ('SUBMITTED','IN_REVIEW','REVISION_REQUIRED',
+                                            'APPROVED','FUNDED','PART_RELEASED')
+       ), matches as (
+         select id, created, replaced,
+           case
+             when $2='REVIEWER' and not replaced and state='SUBMITTED' then 'CLAIM'
+             when $2='REVIEWER' and not replaced and state='IN_REVIEW'
+               and claimant=$3 and deadline>now() then 'REVIEW'
+             when $2='CASHIER' and state='APPROVED' and cash_due='true'
+               and deadline>now() then 'CASH'
+             when $2='PACKER' and state='FUNDED' and packed='false' then 'PACK'
+             when $2='PACKER' and state in ('FUNDED','PART_RELEASED')
+               and packed='true' and has_code then 'RELEASE'
+             else 'WAIT' end as action
+           from open_orders where ($4='' or grade=$4)
+             and ($5='' or strpos(lower(concat_ws(' ',id,second_language,third_language,section,school_year)),
+                                  lower($5))>0)
+       ), totals as (
+         select count(*)::int as matched, (count(*) filter(where action<>'WAIT'))::int as ready,
+                array(select distinct grade from open_orders where grade is not null order by grade) as grades
+           from matches
+       ), current_page as (
+         select * from matches where $6='all' or action<>'WAIT'
+          order by created, id limit $7 offset $8
+       )
+       select t.*, p.replaced, p.action, o.id, o.event, o.detail, o.version, o.state, o.deadline, o.created
+         from totals t left join current_page p on true left join orders o on o.id=p.id
+         order by p.created,p.id`,
+      id, a.role, a.uid, grade, q, scope, pageSize, (page - 1) * pageSize,
+    );
+    const { matched, ready, grades } = rows[0];
+    const more = page * pageSize < (scope === "ready" ? ready : matched);
     return {
-      items: (
-        await all(
-          readOrder + " where event=$1 and state not in ('DRAFT','CLOSED','CANCELLED','EXPIRED') order by created",
-          id,
-        )
-      ).map(view),
-      nextCursor: null,
+      items: rows.filter((o) => o.id).map((o) => ({ ...view(o), action: o.action })),
+      page, grades, matched, ready,
+      nextCursor: more ? String(page + 1) : null,
     };
   }
   if (op === "draft") {

@@ -29,6 +29,12 @@ Run this build against synthetic records. Follow the [local setup](../../README.
 6. For another child, select **Switch or add order**. Save the current reference and secret, then select **Start another order**. Use the school, class, languages and last eight characters of the reference to pick the right order. A family can create up to three open requests before payment. Only paid orders can produce pickup codes.
 7. **Find my order** shows open and recently finished orders on this device. Recovery adds one selected order to the current family session. Siblings’ orders stay on their original devices. Use **Clear family session** before sharing a phone. This removes access in every tab for the current session.
 
+### Staff pickup queue
+
+Choose **Sales → Orders** at the school. **Ready for my desk** shows the work your role can perform. Search using the last eight characters of an order reference, a language, section or year. Filter by class and check the full reference before acting. The counts apply to the current filters. The queue displays up to 20 orders per page. Switch to **All open orders** to see why a family is waiting.
+
+The reviewer claims a submitted request, then checks the items. Only the assigned reviewer can approve it. Cashiers see a payment task after the family chooses cash during a valid hold. Packers see paid sets first. After packing, ask the family to generate their pickup code. Enter it only in the pickup code field. Tick the titles being released, checking all copies and editions. The next partial collection requires another code.
+
 ### When the school changes a list
 
 Publishing a replacement stops approval of earlier quotes, even if the amount is unchanged. In the family order, select **Choose updated booklist**. Check the class, section, languages and each edition again. Review any optional titles again before submitting. Your reference and saved restore secret remain valid. The earlier consent stays in the order history.

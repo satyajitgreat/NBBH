@@ -150,8 +150,11 @@ test("Publishing a new edition stops pending approvals, preserves holds and allo
   await assert.rejects(sibling("amend", {remove:["BK4"]}, held), conflict);
   assert.equal((await guest("track", {}, review)).listReplaced, true);
   const queue = (await reviewer("queue", {}, {id:"A"})).items;
-  for (const row of [submitted, review, revised, held])
-    assert.equal(queue.find(o=>o.id===row.id).listReplaced, true);
+  for (const row of [submitted, review, revised, held]) {
+    const found = queue.find(o=>o.id===row.id);
+    assert.equal(found.listReplaced, true);
+    assert.equal(found.action, "WAIT");
+  }
   const withdraw = {reason:"End of family order rehearsal"};
   const tendered = await sibling("tender", {}, held);
   assert.equal(tendered.cashDue, true);
