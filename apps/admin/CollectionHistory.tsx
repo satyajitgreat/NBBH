@@ -34,7 +34,7 @@ export function CollectionHistory({
     <details
       className="box"
       onToggle={(e) => {
-        if (e.currentTarget.open) run(load);
+        if (e.target === e.currentTarget && e.currentTarget.open) run(load);
       }}
     >
       <summary>Collection history and reversals</summary>

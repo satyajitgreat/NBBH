@@ -167,6 +167,7 @@ try {
   await terms.getByLabel("Agent remittance").check();
   await terms.getByLabel("Documented publisher adjustment").check();
   await terms.locator("input[type=file]").setInputFiles(file("contract"));
+  assert(await terms.getByLabel("Agent remittance").isChecked());
   const [submission] = await Promise.all([
     a.waitForResponse(r => r.request().method() === "POST" &&
       r.url().endsWith("/route-agreements/proposals")),

@@ -311,6 +311,26 @@ test("Returned copies go back to their issuing warehouse and damaged copies stay
     1,
   );
 });
+test("exchanging warehouse stock keeps the original authority and never creates a publisher payable", async () => {
+  const before = await stock();
+  const held = async () => (await read("select units from stock where sku='BK5' and loc='warehouse#inspection'")).units;
+  const damaged = await held();
+  const receipt = await admin("receiveCustomerReturn", {
+    reason, reference: "EX-WH59", proof: "RET-WH59",
+    lines: [{ skuId: "BK5", quantity: 1, damaged: 1 }],
+    replacement: { reference: "WH-SWAP59", proof: "NEW-WH59", dueDate: order.dueDate,
+      lines: [{ skuId: "BK5", quantity: 1, unitPaise: 10000 }] },
+  }, await item("PHYSICAL59"));
+  await controller("reviewCustomerAction", approve, receipt);
+  const replacement = await item("WH-SWAP59");
+  assert.equal(replacement.stock_from, "warehouse");
+  assert.equal(replacement.authority, order.authority);
+  assert.equal((await stock()).units, before.units - 1);
+  assert.equal(await held(), damaged + 1);
+  assert.deepEqual(await read("select credit,amount from journal where source=$1 and debit='COGS'", replacement.id),
+    { credit: "Inventory", amount: "7000" });
+  assert.equal(await read("select from route_payables where trade_id=$1", replacement.id), undefined);
+});
 test("Reviewed cancellation of first purchase line retains the header and closes only live goods", async () => {
   const lines = [
     { skuId: "BK450", quantity: 2 },

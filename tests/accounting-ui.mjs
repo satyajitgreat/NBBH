@@ -214,6 +214,7 @@ try {
   await c.getByText(/DEPOSIT-UI.*REVERSED/).waitFor();
   console.log("PASS browser undo grouped settlement and compensate its fee");
   await refresh(a);
+  await a.getByText(/DEPOSIT-UI.*REVERSED/).waitFor();
   await a.getByText("Unmatched bank book", { exact: true }).click();
   const journal = a
     .locator("article")

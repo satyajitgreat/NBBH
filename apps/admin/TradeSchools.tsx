@@ -104,7 +104,7 @@ export function TradeSchools({
     <details
       className="box"
       onToggle={(e) => {
-        if (e.currentTarget.open) run(load);
+        if (e.target === e.currentTarget && e.currentTarget.open) run(load);
       }}
     >
       <summary>Trade accounts and school supplies</summary>

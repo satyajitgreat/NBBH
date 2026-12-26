@@ -53,7 +53,7 @@ function Policies({ user }: { user: string }) {
     <details
       className="box"
       onToggle={(e) => {
-        if (e.currentTarget.open) run(load);
+        if (e.target === e.currentTarget && e.currentTarget.open) run(load);
       }}
     >
       <summary>Return windows</summary>
@@ -176,7 +176,7 @@ function Bank({ user }: { user: string }) {
     <details
       className="box"
       onToggle={(e) => {
-        if (e.currentTarget.open) run(load);
+        if (e.target === e.currentTarget && e.currentTarget.open) run(load);
       }}
     >
       <summary>Bank and UPI reconciliation</summary>

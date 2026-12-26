@@ -51,6 +51,7 @@ export function schoolTabs(
         day,
         sunday: new Date(day + "T00:00:00Z").getUTCDay() === 0,
         classes: Array(classes.length).fill(0),
+        byClass: [],
         full: 0,
         partial: 0,
         loose: 0,
@@ -116,6 +117,15 @@ export function schoolTabs(
       day(x.loc, x.day)[i < 12 ? i : i + 2]++;
       const row = metric(x.loc, x.day);
       row.classes[i]++;
+      // Keep the legacy column positions for existing exports. Send the
+      // actual school labels too, including local names such as LKG.
+      let group = row.byClass.find((g: { label: string }) => g.label === label);
+      if (!group) {
+        group = { label, full: 0, partial: 0 };
+        row.byClass.push(group);
+      }
+      if (broken) group.partial++;
+      else group.full++;
       if (broken) row.partial++;
       else row.full++;
       (broken ? partial : full)?.addRow([x.loc, x.day, x.number, label]);
@@ -152,7 +162,9 @@ export function schoolTabs(
   for (const { school, start, days } of weeks.values()) {
     const totals = Array(classes.length+2).fill(0);
     for (const [i, values] of days.entries()) {
-      values[12] /= 100;
+      // Accumulate integer paise and convert only when writing each row.
+      const display = [...values];
+      display[12] /= 100;
       const date = new Date(start + i * 86400000).toISOString().slice(0, 10);
       if (
         (range.start && date < range.start) ||
@@ -160,12 +172,13 @@ export function schoolTabs(
       )
         continue;
       if (i === 6) {
-        if (values.some(Boolean)) sunday?.addRow([school, date, ...values]);
+        if (values.some(Boolean)) sunday?.addRow([school, date, ...display]);
         continue;
       }
-      register?.addRow([school, date, ...values]);
+      register?.addRow([school, date, ...display]);
       values.forEach((v, j) => (totals[j] += v));
     }
+    totals[12] /= 100;
     if (
       register &&
       (!range.start ||
