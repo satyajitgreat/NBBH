@@ -20,6 +20,8 @@ Follow [Carton sorting](carton-sorting.md) for LR registration, counting and bin
 
 ## Supplier settlement
 
+**Finance → Download Excel** keeps the physical delivery register separate from sales. In **Delivery by class**, dispatch attempts equal rejections plus sets in transit plus acknowledgements. Verified seals and acknowledged replacements are subsets of acknowledgements. **Transfer history** links a replacement to the rejected reference, records the class actually sent and shows any expected class separately. Only the seal check result is exported. Weekly school sales append extra class labels after the existing columns.
+
 1. Check the purchase invoice, publisher credit or replacement and remaining balance in **Supplier ledger**. Reviewers must use a different account from the proposer. Record payments only against evidence. This ERP does not instruct a bank to transfer funds.
 2. In **Bank reconciliation**, import an INR debit extract in the exact column order below. Use a unique statement reference. Do not upload a complete bank statement or any account credentials. Use up to 200 rows. Dates are YYYY-MM-DD in IST and amounts are whole paise. Enter the ERP publisher ID. For a payment, include the matching invoice reference. Quote a list of invoices containing commas. Leave the final column empty for an advance.
 

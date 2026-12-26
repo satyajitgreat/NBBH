@@ -1,6 +1,7 @@
 import type Excel from "exceljs";
 import type { DB } from "./core.js";
 import {openPayments} from "./bank.js";
+import {deliveryRegister,addDeliveryRegister} from "./deliveryRegister.js";
 export async function registerData(db: DB) {
   const tickets = await db.all(
     `select i.loc,to_char(coalesce(s.issued_at,i.at) at time zone 'Asia/Kolkata','YYYY-MM-DD') as "day",i.number,i.items,o.detail from invoices i join events e on e.id=i.loc left join orders o on o.id::text=i.intent left join pos_pickups p on p.invoice=i.id left join pos_issues s on s.invoice=i.id where p.invoice is null or (s.invoice is not null and not exists(select from pos_releases where invoice=i.id))
@@ -16,6 +17,7 @@ union all select i.loc,to_char(x.issued_at at time zone 'Asia/Kolkata','YYYY-MM-
     `select loc,number,f.sku,f.qty,f.amount,f.payment_shift,f.refund_shift,f.approved from return_drawers f join invoices i on f.invoice=i.id where approved is not null`,
   );
   return {
+    deliveries:await deliveryRegister(db),
     supplierBalances:await db.all("select publisher,reference,invoice,billed,credited,paid,balance from purchase_balances order by publisher,reference"),
     bankEvidence:await db.all(`select d.*,to_char(d.value_date,'YYYY-MM-DD') day_ist,s.reason import_note from supplier_bank_status d join supplier_statements s on d.statement_id=s.id order by d.imported,d.reference,d.id`),
     bankUnmatched:await db.all(openPayments),
@@ -83,6 +85,7 @@ export function addRegisters(wb: Excel.Workbook, data: any) {
     w.columns.forEach((x) => (x.width = 18));
     return w;
   };
+  addDeliveryRegister(tab,data.deliveries);
   const balances=tab("Supplier balances",["Publisher","PO reference","Invoice","Billed INR","Credits INR","Paid or allocated INR","Balance INR"]);
   for(const x of data.supplierBalances)balances.addRow([x.publisher,x.reference,x.invoice,Number(x.billed)/100,Number(x.credited)/100,Number(x.paid)/100,Number(x.balance)/100]);
   const bank=tab("Supplier bank",["Statement","Reference","Date IST","Publisher","Invoice","Debit INR","ERP INR","Status","Imported by","Import note","Proposed by","Approved by","Reviewed by","Review UTC","Review note"]);
@@ -289,7 +292,17 @@ export function addRegisters(wb: Excel.Workbook, data: any) {
     "Nur 2",
     ...Array.from({ length: 10 }, (_, i) => String(i + 1)),
   ];
-  const heads = ["School", "Date", ...classes, "Cash INR", "UPI INR"];
+  const labels = new Map<string,string>(data.bags.map((x: any) => [x.id,x.label]));
+  // Preserve the established weekly column positions. Append newer grades or
+  // local school labels after the existing cash and UPI fields.
+  const additional = new Set<string>();
+  for(const x of data.tickets) {
+    const names=x.detail?[x.detail.classLabel]:x.items.filter((g:any)=>g.bagId).map((g:any)=>labels.get(g.bagId));
+    for(const name of names) if(name && !classes.includes(name))additional.add(name);
+  }
+  const extra=[...additional].sort((a,b)=>a.localeCompare(b,"en-IN",{numeric:true}));
+  const heads = ["School", "Date", ...classes, "Cash INR", "UPI INR",...extra.map(name=>"Class "+name)];
+  const width=heads.length-2;
   const register = tab("Mon-Sat", heads),
     sunday = tab("Sunday exceptions", heads);
   const weeks = new Map<
@@ -305,15 +318,15 @@ export function addRegisters(wb: Excel.Workbook, data: any) {
       weeks.set(key, {
         school,
         start,
-        days: Array.from({ length: 7 }, () => Array(14).fill(0)),
+        days: Array.from({ length: 7 }, () => Array(width).fill(0)),
       });
     return weeks.get(key)!.days[i];
   };
-  const labels = new Map(data.bags.map((x: any) => [x.id, x.label]));
   for (const x of data.tickets) {
     const add = (label: string, broken: boolean) => {
-      const i = classes.indexOf(label);
-      if (i < 0) throw Error("Unmapped class");
+      const fixed=classes.indexOf(label);
+      const i=fixed>=0?fixed:extra.indexOf(label)>=0?14+extra.indexOf(label):-1;
+      if(i<0)throw Error("Missing class on school invoice");
       day(x.loc, x.day)[i]++;
       (broken ? partial : full).addRow([x.loc, x.day, x.number, label]);
     };
@@ -336,7 +349,7 @@ export function addRegisters(wb: Excel.Workbook, data: any) {
     cash.addRow([c.loc, c.day, c.id, Number(c.amount) / 100]);
   }
   for (const { school, start, days } of weeks.values()) {
-    const totals = Array(14).fill(0);
+    const totals = Array(width).fill(0);
     for (const [i, values] of days.entries()) {
       values[12] /= 100;
       const date = new Date(start + i * 86400000).toISOString().slice(0, 10);

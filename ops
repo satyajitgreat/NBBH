@@ -59,6 +59,7 @@ up|verify)
  node dist/apps/api/main.js & pids[0]=$!
  curl --retry 12 --retry-connrefused --retry-delay 1 -sf http://127.0.0.1:4100/readyz >/dev/null
  node --test tests/erp.mjs
+ node --test tests/register.mjs
  node --test tests/catalogue.mjs
  node tests/trade-ui.mjs
  node apps/admin/school.mjs

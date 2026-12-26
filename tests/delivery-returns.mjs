@@ -5,6 +5,7 @@ import { randomUUID as uuid } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import Excel from "exceljs";
 import { chromium } from "playwright-core";
 import { target } from "../database/target.mjs";
 import { call } from "../packages/api-client/index.ts";
@@ -207,6 +208,19 @@ test("Returns preserve custody, permit one matched replacement and reconcile wit
   assert.equal(total.open.size, 0);
   assert.equal(total.total.received, 3);
   assert.equal(total.total.sent, 3);
+  const book=new Excel.Workbook();
+  await book.xlsx.load(Buffer.from(await (await admin("excel")).arrayBuffer()));
+  const selectRows=sheet=>book.getWorksheet(sheet).getSheetValues().filter(x=>ids.includes(x?.[9]));
+  const byClass=selectRows("Delivery by class").sort((a,b)=>Number(a[4])-Number(b[4]));
+  assert.deepEqual(byClass.map(row=>[row[4],...row.slice(12,18)]),[
+    ["5",5,3,0,2,2,2],
+    ["6",1,0,0,1,1,1]
+  ]);
+  const history=selectRows("Transfer history");
+  assert.equal(history.length,6);
+  assert.equal(history.filter(x=>x[16]==="ACKNOWLEDGED" && x[18] && x[21]).length,3);
+  assert(history.filter(x=>x[16]==="REJECTED").every(x=>!x[18] && x[25]));
+  assert.equal(history.find(x=>x[22]==="WRONG_CLASS")[23],"6");
   const done = report();
   for (const key of [
     "return_drift",
