@@ -33,6 +33,9 @@ const staff = "ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER",
   admin = "ADMIN",
   cash = "CASHIER",
   guest = "GUEST";
+const returnedBags = z.array(z.strictObject({
+  bagId: id, seal: id.optional(), intact: z.literal(true)
+})).max(10).optional();
 const offlineEntry=z.strictObject({
     shiftId,sequence:quantity,quantities:z.array(z.int().min(0).max(100)).max(100).optional(),saleIntentId:z.uuid(),soldAt:z.iso.datetime(),quantity,totalPaise:amount,tenderPaise:amount,
     handoverConfirmed:z.literal(true)
@@ -297,6 +300,7 @@ export const routes: Record<
   deviceCheck:["A08","offline/check","PUBLIC",z.strictObject({grantId:z.uuid(),deviceSecret:z.string().regex(/^[a-f0-9]{64}$/)})],
   stepUp:["A01","sessions/verify",admin,z.strictObject({otp:z.string().regex(/^[0-9]{6}$/)})],
   requestRecovery:["A08","admin/offline/{id}/recovery",admin,z.strictObject({
+    returnedBags,
     sequence:quantity,entries:z.array(offlineEntry).max(100),counts:z.array(z.int().min(0).max(100)).min(1).max(100),
     cashPaise:amount,deviceSecured:z.boolean(),verified:z.literal(true),reason
   })],
@@ -304,6 +308,7 @@ export const routes: Record<
   offlineReview:["A08","admin/offline",admin],
   syncOffline:["A08","offline/grants/{id}/sales",cash,offlineEntry],
   returnOffline:["A08","offline/grants/{id}/return",cash,z.strictObject({
+    returnedBags,
     shiftId,sequence:quantity,counts:z.array(z.int().min(0).max(100)).max(100).optional(),remaining:z.int().min(0).max(100),countConfirmed:z.literal(true)
   })],
   login: [

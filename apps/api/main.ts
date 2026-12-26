@@ -379,7 +379,8 @@ async function handler(req: Request, res: Response) {
       await c
         .query(
           "insert into audit(actor,role,loc,device,shift,op,ref,rid,outcome,reason) values($1,$2,$3,$4,$5,$6,$7,$8,'DENIED',$9)",
-          [...audit(), op==="receiveBag" && ["WRONG_SECURITY_SEAL","WRONG_SEAL","ALREADY_RECEIVED"].includes(e.code) ? e.code : null],
+          [...audit(), ["receiveBag","returnOffline","requestRecovery","decideRecovery"].includes(op)
+            && ["WRONG_SECURITY_SEAL","WRONG_SEAL","ALREADY_RECEIVED","CHECK_EVERY_INTACT_BAG","RETURN_EVIDENCE_CHANGED"].includes(e.code) ? e.code : null],
         )
         .catch(() => {});
     }

@@ -39,6 +39,7 @@ function Recovery({grant:g,run,busy,refresh}:any){
    <p>{r.proposer} submitted {r.evidence.entries.length} unsynced receipts. A different administrator must verify the original records. If unavailable, leave this case pending.</p>
    <p>Drawer ₹{(r.evidence.cashPaise/100).toFixed(2)} · {r.evidence.deviceSecured?"Device secured":"Lease expired, phone missing"}</p>
    <p>{r.evidence.reason}</p>
+   {r.evidence.checks?.map((x:any)=><p key={x.bagId}>{x.bagId} · {x.sample?"Matched independent security seal":"Intact bag ID only, no recorded serial"}</p>)}
    {lines.map((x:any,i:number)=><span key={i}>{x.bagId??"Loose"} · {x.skuId} · counted {r.evidence.counts[i]}</span>)}
    {r.evidence.entries.map((e:any)=><details key={e.sequence}><summary>Receipt {e.sequence} · ₹{(e.totalPaise/100).toFixed(2)}</summary>
       <code style={{overflowWrap:"anywhere"}}>{JSON.stringify(e)}</code></details>)}
@@ -55,7 +56,15 @@ function Recovery({grant:g,run,busy,refresh}:any){
      if(!/^\d+(\.\d{1,2})?$/.test(cash))throw Error("Enter the complete drawer count in rupees.");
      const entries=JSON.parse(String(data.get("entries")));
      if(!Array.isArray(entries))throw Error("Enter a list of receipt records.");
-     const body={sequence:g.nextSequence,entries,counts:lines.map((_:any,i:number)=>Number(data.get("line"+i))),
+     const returnedBags=lines.flatMap((x:any,i:number)=>{
+       if(!x.bagId||x.opened||lines.findIndex((y:any)=>y.bagId===x.bagId)!==i)return [];
+       const bagId=String(data.get("bag"+i)??"").trim();
+       const seal=String(data.get("seal"+i)??"").trim();
+       if(!bagId&&!seal)return [];
+       if(bagId!==x.bagId)throw Error("Check the physical ID against the correct bag.");
+       return [{bagId,intact:true,...(seal?{seal}:{})}];
+     });
+     const body={sequence:g.nextSequence,entries,returnedBags,counts:lines.map((_:any,i:number)=>Number(data.get("line"+i))),
        cashPaise:Math.round(Number(cash)*100),deviceSecured:data.has("secured"),verified:data.has("verified"),reason:data.get("reason")};
      await call("requestRecovery",{id:g.id,body});await refresh();
    });
@@ -66,6 +75,13 @@ function Recovery({grant:g,run,busy,refresh}:any){
      <textarea required name="entries" autoComplete="off" /></label>
    {lines.map((x:any,i:number)=><label key={i}>{x.bagId??"Loose"} · {x.skuId} remaining after all sales
      <input required type="number" min="0" max={x.remaining} name={"line"+i}/></label>)}
+   {lines.map((x:any,i:number)=>x.bagId&&!x.opened&&lines.findIndex((y:any)=>y.bagId===x.bagId)===i&&
+     <fieldset key={x.bagId}>
+       <legend>Bag {x.bagId}</legend>
+       <p>Leave both fields empty if the recovered sales opened this bag. Stop for inspection if the seal is damaged.</p>
+       <label>Confirm intact bag ID<input name={"bag"+i} autoComplete="off"/></label>
+       <label>Separate security seal, if issued<input name={"seal"+i} type="password" autoComplete="off"/></label>
+     </fieldset>)}
    <label>Total cash counted including float (₹)<input name="cash" required inputMode="decimal"/></label>
    <label>Evidence reference and reason<input name="reason" required minLength={3} maxLength={300}/></label>
    <label><input type="checkbox" name="secured"/>Phone physically secured and offline billing stopped</label>

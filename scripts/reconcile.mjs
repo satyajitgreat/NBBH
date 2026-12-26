@@ -371,7 +371,10 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
     or i.uid<>g.uid or i.loc<>g.loc or i.shift<>g.shift or (g.lines is null and i.total<>g.price*s.quantity)
     or r.amount is distinct from i.total or r.shift is distinct from g.shift
     or (g.lines is null and (m.units is distinct from -s.quantity or m.held is distinct from -s.quantity))))) offline_drift,
-(select count(*) from outbox where done is null) pending,
+ (select count(*) from offline_return_drift) offline_return_drift,
+ (select count(*) from offline_return_checks where sample is not null) offline_seal_matches,
+ (select count(*) from offline_return_checks where sample is null) offline_bag_only,
+ (select count(*) from outbox where done is null) pending,
 (select count(*) from shifts s where counted is not null and counted<>opening+coalesce((select sum(amount-card) from receipts where shift=s.id),0)-coalesce((select sum(f.amount) from return_drawers f where f.refund_shift=s.id and f.approved is not null),0)-coalesce((select sum(c.amount) from pos_cancellations c where c.shift=s.id),0)) cash_differences`);
   const bank_reconciled = Number(r.bank_match_drift)===0 &&
     Number(r.unresolved_bank_debits)===0 && Number(r.unreconciled_supplier_payments)===0 &&
@@ -383,7 +386,7 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
     [
       "dock_issue_drift",
       "dock_sort_drift",
-      "pickup_drift","cancellation_drift","allocation_drift","offline_drift",
+      "pickup_drift","cancellation_drift","allocation_drift","offline_drift","offline_return_drift",
       "price_drift",
       "refund_drift",
       "stock_drift",

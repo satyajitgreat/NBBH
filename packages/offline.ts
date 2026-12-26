@@ -54,6 +54,7 @@ export type CashEntry = {
 };
 export type Ledger = {
   eventCursor?:string; grant:Grant; pending:CashEntry[]; latest?:CashEntry; closing?:string;
+  returnedBags?:{bagId:string;seal?:string;intact:true}[];
 };
 export function prepareCash(book:Ledger, selection:number|number[], tenderPaise:number, now:number, intent:string):Ledger {
   const g=book.grant;
@@ -81,12 +82,17 @@ export function acknowledge(book:Ledger, result:{commandId:string;offlineNumber:
   return {...book,pending:book.pending.slice(1)};
 }
 
-export function startReturn(book:Ledger,count:number|number[],key:string):Ledger {
+export function startReturn(book:Ledger,count:number|number[],key:string,observations:Ledger["returnedBags"]=[]):Ledger {
   if(book.pending.length || book.grant.state!=="OPEN" || book.closing==="CLOSED")
     throw Error("Sync all receipts before returning stock.");
   if(book.grant.lines ? !Array.isArray(count)||count.length!==book.grant.lines.length||book.grant.lines.some((x,i)=>count[i]!==x.remaining) : !Number.isSafeInteger(count) || count!==book.grant.remaining)
     throw Error("Count does not match the allocation. Keep copies aside for review.");
-  return {...book,closing:book.closing || key};
+  if(book.closing) return book;
+  const sealed = [...new Set(book.grant.lines?.filter(x=>x.bagId&&!x.opened).map(x=>x.bagId!))];
+  if(sealed.length!==observations.length || sealed.some(id=>!observations.some(
+    x=>x.intact && x.bagId===id && x.seal?.toUpperCase()!==id.toUpperCase())))
+    throw Error("Check each intact bag ID and enter its separate security seal.");
+  return {...book,closing:key,...(sealed.length?{returnedBags:observations}:{})};
 }
 
 // Reapply only commands the server has not acknowledged. Never restore spent stock.
@@ -109,7 +115,7 @@ function consistent(book:Ledger,remote:Grant){
     }
   }catch{return false}
   const snapshot=(xs?:AllocationLine[])=>JSON.stringify(xs?.map(x=>[x.skuId,x.title,x.quantity,x.remaining,x.pricePaise,
-    x.bagId,x.opened,x.recipeId,x.ruleId,x.rateBps]));
+    x.bagId,x.opened,x.recipeId,x.edition,x.recipeVersion,x.ruleId,x.rateBps]));
   return nextSequence===local.nextSequence && remaining===local.remaining && snapshot(lines)===snapshot(local.lines);
 }
 // Events invalidate the snapshot. Never apply a delta to local balances:
@@ -133,7 +139,7 @@ export function refreshAllocation(book:Ledger|null, remote:Grant|null): Ledger|n
     // server snapshot. Expiry still prevents new sales in prepareCash.
     return {...book,grant:{...book.grant,state:remote.state}};
   }
-  if(!remote) return book ? {...book,grant:{...book.grant,state:"CLOSED",remaining:0},closing:"CLOSED"} : null;
+  if(!remote) return book ? {...book,returnedBags:undefined,grant:{...book.grant,state:"CLOSED",remaining:0},closing:"CLOSED"} : null;
   if(!book || remote.id!==book.grant.id) return {grant:remote,pending:[]};
   if(!consistent(book,remote))
     return {...book,grant:{...book.grant,state:"QUARANTINED"}};

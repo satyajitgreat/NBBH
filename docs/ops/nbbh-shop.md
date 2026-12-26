@@ -1,6 +1,6 @@
 # NBBH pilot for nbbh.shop
 
-Run this build against synthetic records. Follow the [local setup](../../README.md#run-locally) to install dependencies, run the migrations through 048 and start PostgreSQL, the API, worker and both web apps. Keep the local database, demo credentials and recovery secrets private.
+Run this build against synthetic records. Follow the [local setup](../../README.md#run-locally) to install dependencies, run the migrations through 049 and start PostgreSQL, the API, worker and both web apps. Keep the local database, demo credentials and recovery secrets private.
 
 ## Family collection
 
@@ -25,6 +25,16 @@ Follow [Carton sorting](carton-sorting.md) for LR registration, counting and bin
 **By publisher** always covers the entire receiving site. Compare late deliveries and pending orders before creating a draft. The server recomputes each shortage, subtracts other inbound copies and unexpired drafts, and enforces the proposed arrival date. Reduce a quantity or set it to zero to skip a title. A different administrator approves the draft in **Stock control**. No order is emailed or sent automatically. Confirm carrier dates and physically isolate damaged copies.
 
 **Stock control → Purchase orders** checks school demand again at approval. If new arrivals, booklist changes or other requests reduce the need, review the quantities in Shortages. The creator can withdraw an obsolete draft and another administrator can decline it. Use **Close unapproved draft**, record the reason and verify the updated quantities. Each closed reference stays in the history and cannot be approved. Create any replacement with a new reference. This applies only before approval.
+
+## Android counter returns
+
+Update the phone and server together. A phone with an older build must finish synchronising any outstanding receipts before upgrading. Preserve its app data. Old builds cannot confirm a new return of an unopened bag.
+
+1. Check each offline sale before confirming cash and handover. Changing quantities clears the previous tender. Sync every receipt and compare the physical count to the remaining allocation.
+2. Count each loose line and each leftover line from an opened bag, including zeros. For an unopened bag, enter the physical bag ID once and check the seal is intact. Enter its separate serial when one was issued. Only the most recent independently recorded serial matches. A batch can contain a sampled bag and other bags without a recorded serial.
+3. Keep a damaged bag aside for inspection. A rejected return leaves the allocation reserved. If the phone loses the response, choose **Retry stock return** to replay the saved request. A definitive count or seal rejection allows fresh entry.
+4. If an account is revoked, open **Staff access**. Reconstruct the unsynced receipts first. Enter ID and seal observations only for bags remaining intact after all those sales. Another administrator checks the cash, copies, receipts and observations before closing the allocation. If older pending evidence lacks a required observation, decline it and resubmit after a physical check.
+5. In reconciliation, `offline_seal_matches` counts confirmed serials. `offline_bag_only` counts physical bag ID observations without serials on file. `offline_return_drift` must be zero. Closed allocations from before migration 049 are excluded from these new requirements.
 
 ## Supplier settlement
 

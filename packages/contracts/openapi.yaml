@@ -31206,6 +31206,32 @@
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
                 "properties": {
+                  "returnedBags": {
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "bagId": {
+                          "type": "string",
+                          "pattern": "^[\\w.-]{1,100}$"
+                        },
+                        "seal": {
+                          "type": "string",
+                          "pattern": "^[\\w.-]{1,100}$"
+                        },
+                        "intact": {
+                          "type": "boolean",
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "bagId",
+                        "intact"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
                   "sequence": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
@@ -32749,6 +32775,32 @@
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
                 "properties": {
+                  "returnedBags": {
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "bagId": {
+                          "type": "string",
+                          "pattern": "^[\\w.-]{1,100}$"
+                        },
+                        "seal": {
+                          "type": "string",
+                          "pattern": "^[\\w.-]{1,100}$"
+                        },
+                        "intact": {
+                          "type": "boolean",
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "bagId",
+                        "intact"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
                   "shiftId": {
                     "type": "string",
                     "pattern": "^[\\w.-]{1,100}$"
