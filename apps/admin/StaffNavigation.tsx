@@ -40,6 +40,7 @@ const groups = [
   [
     "Schools",
     [
+      "School setup",
       "Booklists",
       "School receiving",
       "Mobile handover",

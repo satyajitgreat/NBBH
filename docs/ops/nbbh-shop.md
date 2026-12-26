@@ -1,6 +1,15 @@
 # NBBH pilot for nbbh.shop
 
-Run this build against synthetic records. Follow the [local setup](../../README.md#run-locally) to install dependencies, run the migrations through 052 and start PostgreSQL, the API, worker and both web apps. Keep the local database, demo credentials and recovery secrets private.
+Run this build against synthetic records. Follow the [local setup](../../README.md#run-locally) to install dependencies, run the migrations through 053 and start PostgreSQL, the API, worker and both web apps. Keep the local database, demo credentials and recovery secrets private.
+
+## Register a school
+
+1. In **Schools → School setup → Add school**, enter the campus name and a unique, permanent location code. Enter the agreed commission percentage on books and the fixed expense in rupees per family order. Enter zero explicitly where applicable. Use a reference the reviewer can check. Avoid recording private personal details.
+2. A second administrator checks the code, campus and agreement, then approves or declines. A proposer may withdraw a pending request. Approval adds a school with public intake paused. The terms apply to collections, with the expense posted once on the first collection and commission on each collection of books. This screen does not amend previously approved terms.
+3. Use **Booklists** to propose the class, languages, edition and quantities. Arrange a separate review. Refresh **School setup** after approval. Use **Staff access** to assign staff at the exact school code. An invitation alone does not count as an active staff member.
+4. For bulk deliveries assign WAREHOUSE staff at the packing station and at a different receiving site. In **Packing & dispatch → School receiving points**, propose the destination and get independent approval. Use **Carton sorting** to assign a shelf to the published class. Family intake can remain paused throughout.
+5. To take family orders, staff the school with a REVIEWER, CASHIER and PACKER and publish at least one list. Enter a reason and open family orders. If a required role loses coverage, the school disappears from new family searches and orders until coverage returns. Choose **Pause family orders** to keep intake closed after coverage returns. Complete existing approved and paid collections with authorised staff.
+6. Schools present before this upgrade continue to use **Stock control → School intake** with their existing rules. Before a pilot, check each existing school's assignments, terms and public availability independently.
 
 ## Family collection
 

@@ -166,6 +166,8 @@ export const examples = {
   },
   decideCounterDiscount: { approve: true },
   eventSwitch: { active: false, reason },
+  proposeSchool:{code:"DEMO-1",name:"Example School",commissionBps:500,expensePaise:1000,reason,checked:true},
+  decideSchool:{approve:true,reason,checked:true},
 };
 export const replies = {
   schoolFulfilment: { asOf: "2027-01-02T12:00:00.000Z", plans: [], waiting: [], shipments: [], destinations: [] },

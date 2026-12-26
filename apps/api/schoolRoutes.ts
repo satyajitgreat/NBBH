@@ -66,8 +66,8 @@ export async function schoolRoutes(
       sites: await activeSites(db),
       schools:
         await all(`select e.id,coalesce(e.name,e.id) name,c.id "routeId",coalesce(c.destinations,'{}') destinations
-        from events e left join current_school_routes c on c.school=e.id
-        where e.active or c.id is not null order by e.name,e.id`),
+        from school_logistics e left join current_school_routes c on c.school=e.id
+        where e.logistics or c.id is not null order by e.name,e.id`),
       requests:
         await all(`select r.id,r.school,r.destinations,r.proposer,r.reason,r.created,
         d.reviewer,d.approved,d.reason "reviewNote",d.decided

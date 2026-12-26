@@ -675,7 +675,8 @@ export function StockDesk({ user }: { user: User }) {
               <h3>School intake</h3>
               <p>
                 Pausing blocks new requests and approvals. Existing approved and
-                paid orders remain accessible.
+                paid orders remain accessible. For newly registered schools, check
+                the booklist and staff assignments in School setup before opening.
               </p>
               {desk.events.map((event: any) => (
                 <details className="box" key={event.id + ":" + event.version}>

@@ -449,5 +449,11 @@ export const responses: Record<string, z.ZodType> = {
   countReview: count,
   resolveCount: count,
   eventSwitch: event,
+  schoolSetup:z.object({
+    schools:z.array(z.object({id,active:z.boolean(),version,lists:qty,missing:z.array(id),packing:z.boolean(),receiving:z.array(id)})),
+    requests:z.array(z.object({id,code:id,name:id,commissionBps:qty,expensePaise:qty,proposer:id,reason:id,created:date,
+      reviewer:id.nullable(),approved:z.boolean().nullable(),reviewNote:id.nullable(),decided:date.nullable()}))
+  }),
+  proposeSchool:status,decideSchool:status,
   serviceEvents: z.object({ items: z.array(event), ...page }),
 };

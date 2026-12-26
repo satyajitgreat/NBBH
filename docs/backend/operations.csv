@@ -63,6 +63,9 @@ A04,acceptGoods,post,procurement/{id}/receive,WAREHOUSE,9.12.0,contract
 A04,splitInvoice,post,procurement/{id}/invoices,ADMIN,9.12.0,contract
 A04,matchInvoice,post,procurement/{id}/match,ADMIN,9.12.0,contract
 A13,serviceEvents,get,admin/events,ADMIN,9.12.0,contract
+A13,schoolSetup,get,admin/school-setup,ADMIN,9.12.0,contract
+A13,proposeSchool,post,admin/school-setup,ADMIN,9.12.0,contract
+A13,decideSchool,post,admin/school-setup/{id}/decision,ADMIN,9.12.0,contract
 A13,eventSwitch,post,admin/events/{id}/status,ADMIN,9.12.0,contract
 A09,tradeList,get,trade,ADMIN,9.12.0,contract
 A09,tradeDraft,post,trade,ADMIN,9.12.0,contract

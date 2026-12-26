@@ -52,13 +52,13 @@ export async function schoolFulfilment(
   ];
   const rows = await all(
     `select r.id,r.event,coalesce(e.name,r.event) school,r.detail,
- ($1 or r.event=$2) station,p.id is not null and e.active active,
+ ($1 or r.event=$2) station,p.id is not null and e.logistics active,
  coalesce((select json_agg(json_build_object('site',b.loc,'label',b.label,'target',b.sets,'due',b.due::text) order by b.due,b.label)
  from sort_bins b where b.recipe=r.id and ($1 or r.event=$2)),'[]'::json) bins,
  case when $1 or r.event=$2 then coalesce((select min(coalesce(s.units-s.held,0)/(x->>'quantity')::int)
  from jsonb_array_elements(r.detail->'items') x left join stock s on s.loc=r.event and s.sku=x->>'skuId'),0) else 0 end buildable
- from recipes r join events e on e.id=r.event left join published_recipes p on p.id=r.id
- where r.id=any($3::text[]) or (($1 or r.event=$2) and p.id is not null and e.active)
+ from recipes r join school_logistics e on e.id=r.event left join published_recipes p on p.id=r.id
+ where r.id=any($3::text[]) or (($1 or r.event=$2) and p.id is not null and e.logistics)
  order by e.name,r.detail->>'classLabel',r.id`,
     admin,
     site,

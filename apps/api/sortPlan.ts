@@ -29,8 +29,8 @@ export async function state(
 ) {
   const rows = await all(
     `select b.id,b.label,b.sets,b.due::text,r.id recipe,r.detail,r.event,e.name,
-      p.id is not null and e.active active from sort_bins b join recipes r on r.id=b.recipe
-      join events e on e.id=r.event left join published_recipes p on p.id=r.id
+      p.id is not null and e.logistics active from sort_bins b join recipes r on r.id=b.recipe
+      join school_logistics e on e.id=r.event left join published_recipes p on p.id=r.id
       where b.loc=$1 order by b.due,b.label`,
     loc,
   );

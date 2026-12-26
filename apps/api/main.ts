@@ -15,6 +15,7 @@ import { stockDesk, deskOps } from "./stock.js";
 import {dock,dockOps} from "./dock.js";
 import {schoolFulfilment} from "./fulfilment.js";
 import {routeOps,schoolRoutes} from "./schoolRoutes.js";
+import {setupOps,schoolSetup} from "./schoolSetup.js";
 import {schoolWorkflow} from "./workflow.js";
 import { trade } from "./trade.js";
 import "reflect-metadata";
@@ -159,7 +160,7 @@ async function handler(req: Request, res: Response) {
       await throttle(db,op==="login" ? "account:"+b.userId : "activate:"+req.ip);
     }
     await all(
-      ["report","excel","purchasePdf","purchaseExcel","supplierDesk","supplierBank","stockHistory","packingDesk","supplyPlan","dockDesk","schoolFulfilment","schoolRoutes","schoolWorkflow","deliveryDesk","returnInventory"].includes(op) ? "begin isolation level repeatable read" : "begin",
+      ["report","excel","purchasePdf","purchaseExcel","supplierDesk","supplierBank","stockHistory","packingDesk","supplyPlan","dockDesk","schoolFulfilment","schoolRoutes","schoolSetup","schoolWorkflow","deliveryDesk","returnInventory"].includes(op) ? "begin isolation level repeatable read" : "begin",
     );
     let result: any;
     const session = async (uid: string) => {
@@ -304,6 +305,7 @@ async function handler(req: Request, res: Response) {
         else if (pickupOps.has(op)) result = await pickup(db, op, a, b, id, v);
         else if(op==="schoolFulfilment")result=await schoolFulfilment(db,a);
         else if(routeOps.has(op))result=await schoolRoutes(db,op,a.uid,b,id);
+        else if(setupOps.has(op))result=await schoolSetup(db,op,a.uid,b,id);
         else if(deliveryOps.has(op))result=await deliveries(db,op,a,b,id);
         else if(returnOps.has(op))result=await returnInventory(db,op,a,b,id,v);
         else if(op==="schoolWorkflow")result=await schoolWorkflow(db,a);

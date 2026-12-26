@@ -62,14 +62,14 @@ export async function orders(
   }
   if (op === "events")
     return {
-      items: await all("select id,name from events where active order by id"),
+      items: await all("select id,name from family_events where active order by id"),
       nextCursor: null,
     };
   if (op === "catalogue")
     return {
       items: (
         await all(
-          "select detail from published_recipes r join events on event=events.id where active and event=$1 order by r.id",
+          "select detail from published_recipes r join family_events on event=family_events.id where active and event=$1 order by r.id",
           id,
         )
       ).map((x) => x.detail),
@@ -90,7 +90,7 @@ export async function orders(
     await all("select pg_advisory_xact_lock(hashtextextended($1,2))", a.uid);
     check(
       await one(
-        "select 1 from events where id=$1 and active for share",
+        "select 1 from family_events where id=$1 and active for share",
         b.eventId,
       ),
       "EVENT_CLOSED",
@@ -158,7 +158,7 @@ export async function orders(
     ["estimate", "submit", "approve", "claim", "revise", "amend"].includes(op)
   )
     check(
-      await one("select 1 from events where id=$1 and active for share", l),
+      await one("select 1 from family_events where id=$1 and active for share", l),
       "EVENT_CLOSED",
     );
   if (["approve", "reject", "revise"].includes(op))

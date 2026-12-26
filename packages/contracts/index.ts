@@ -240,6 +240,14 @@ export const routes: Record<
     true,
   ],
   serviceEvents: ["A13", "admin/events", "ADMIN"],
+  schoolSetup: ["A13", "admin/school-setup", admin],
+  proposeSchool: ["A13", "admin/school-setup", admin, z.strictObject({
+    code:z.string().regex(/^[A-Z][A-Z0-9-]{1,29}$/),name:z.string().trim().min(2).max(140),
+    commissionBps:z.int().min(0).max(10000),expensePaise:amount,reason,checked:z.literal(true)
+  })],
+  decideSchool: ["A13", "admin/school-setup/{id}/decision", admin, z.strictObject({
+    approve:z.boolean(),reason,checked:z.literal(true)
+  })],
   eventSwitch: [
     "A13",
     "admin/events/{id}/status",

@@ -126,7 +126,7 @@ export function StaffAccess(){
     {staff.map(s=><div className="box" key={s.id}>
       <strong>{s.userId} · {s.role} · {s.locationId}</strong>
       <p>{s.status}{s.paired?" · Paired":""} · {s.id}</p>
-      {s.status!=="DISABLED" && (s.status==="USED"?["REVOKE"]:["REVOKE","RESEND"]).map(action=>
+      {!["DISABLED","REVOKED"].includes(s.status) && (s.status==="USED"?["REVOKE"]:["REVOKE","RESEND"]).map(action=>
         <button disabled={busy} key={action} onClick={()=>{
           const reason=prompt(action+" for "+s.userId+". Enter a reason. Revocation of active access also quarantines outstanding offline stock.");
           if(reason)run(async()=>{await call("manageStaff",{id:s.id,body:{action,reason}});await refresh()});

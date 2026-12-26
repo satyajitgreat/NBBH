@@ -63,6 +63,9 @@ A04,acceptGoods,post,procurement/{id}/receive,WAREHOUSE,9.12.0,Stock control,bro
 A04,splitInvoice,post,procurement/{id}/invoices,ADMIN,9.12.0,Order documents and corrections,implemented,role and destination,refresh order,procurement.mjs
 A04,matchInvoice,post,procurement/{id}/match,ADMIN,9.12.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
 A13,serviceEvents,get,admin/events,ADMIN,9.12.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
+A13,schoolSetup,get,admin/school-setup,ADMIN,9.12.0,School setup,implemented,two administrators,refresh school setup,school-setup.mjs
+A13,proposeSchool,post,admin/school-setup,ADMIN,9.12.0,School setup,implemented,two administrators,refresh school setup,school-setup.mjs
+A13,decideSchool,post,admin/school-setup/{id}/decision,ADMIN,9.12.0,School setup,implemented,two administrators,refresh school setup,school-setup.mjs
 A13,eventSwitch,post,admin/events/{id}/status,ADMIN,9.12.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
 A09,tradeList,get,trade,ADMIN,9.12.0,Trade,browser-exercised,admin only,refresh authoritative state,V09
 A09,tradeDraft,post,trade,ADMIN,9.12.0,Trade,API-tested,admin only,refresh authoritative state,V09

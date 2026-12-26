@@ -23,8 +23,8 @@ async function desk(db: DB, loc: string, admin: boolean) {
   const data = await state(db, loc);
   const recipes = admin
     ? (
-        await all(`select r.id,r.detail,e.name from published_recipes r join events e on e.id=r.event
-    where e.active order by e.name,r.id`)
+        await all(`select r.id,r.detail,e.name from published_recipes r join school_logistics e on e.id=r.event
+    where e.logistics order by e.name,r.id`)
       ).map((r) => ({ id: r.id, school: r.name, variant: variant(r.detail) }))
     : [];
   const orders = await all(
@@ -93,7 +93,7 @@ export async function dock(
       );
     }
     const r = await one(
-      "select e.id from recipes r join events e on r.event=e.id where r.id=$1 and e.active for share of e",
+      "select e.id from recipes r join school_logistics e on r.event=e.id where r.id=$1 and e.logistics for share of e",
       b.recipeId,
     );
     check(
