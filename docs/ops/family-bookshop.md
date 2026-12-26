@@ -1,12 +1,20 @@
 # Navin Bharati Book House · Family shopping and release review
 
-**V9.34 · Local candidate · Release on hold**
+**V9.34 · Deployment on hold**
+
+## Running the integrated shop
+
+1. Apply migration 080 with the normal migration runner before starting the new API. Keep the staff and family sites on their separate hosts. The family site uses nbbh.shop, with staff.nbbh.shop for staff. Local development uses ports 4102 and 4101 respectively.
+2. Sign in as an administrator. Under **Schools → Family bookshop**, choose a school. Review its queue counts and confirm the public collection point, dates, opening hours and institutional help number. Publish only information intended for customers. Older editors must refresh after another administrator saves a change. Unpublishing removes the notice from subsequent directory reads.
+3. Check school staffing, intake and independently approved lists. A closed school has no public link on this screen. Select a published class and language. Check the set in **Open family view** or copy the school link. A local QR code points at the local computer. Use the hosted code only after the intended domain is live.
+4. Families can switch the main shopping controls, guide and order actions between English, Hindi and Bengali. The device remembers the language. School data, item names, technical statuses and some recovery or error messages retain their original text. Confirm translations with local speakers before rollout.
+5. **Test online payment and home delivery** is an administrator training tool. It simulates payment decline, retry, capture, duplicate events, packing, delivery failure, redelivery, checked return, cancellation and full refund. It uses the displayed set price and a synthetic ₹50 fee. State lasts only in the open screen. No provider requests, addresses, order updates, ledger entries or courier bookings occur. The family app offers cash at school and pickup only.
 
 ## The family journey
 
 A parent needs to answer three questions quickly. Is this the right school list? Which books do we still need? What will we pay and when? The storefront starts with the school’s published list and gives the family control over additions. It preserves the existing school approval, cash collection and pickup process.
 
-For a local walkthrough, open [the shop](http://127.0.0.1:4102/), search for **Lakeview** and select **Class 3**. The sample Bengali list has Maths and Geography at ₹800 together. Two optional notebooks cost ₹400. Add the notebooks, refresh the page and remove them. Open **Review quote** to compare the ERP amount and save the private reference and secret. Submitting sends the request for review. Only approval reserves copies.
+For a local walkthrough, open [the shop](http://127.0.0.1:4102/) and pick a published school list. In the standard seed try School A, Class 5. In the extended local preview the Lakeview Class 3 Bengali list has Maths and Geography at ₹800 together. Two optional notebooks cost ₹400. Add the notebooks, refresh the page and remove them. Open **Review quote** to compare the ERP amount and save the private reference and secret. Submitting sends the request for review. Only approval reserves copies.
 
 The example schools, prices and stock in the local database are synthetic. They are separate from deployed data. Production school names and booklists come from ERP approval and school readiness.
 
@@ -26,7 +34,8 @@ The example schools, prices and stock in the local database are synthetic. They 
 - 17 core ERP tests, 8 selection tests, 7 access and reconciliation tests, 3 curriculum and packing tests and 1 school fulfilment test passed.
 - The core suite checks the existing 115-receipt replay. The separate transactional database recorded one verified handover. The rehearsal and replay have different counts by design.
 - The customer production build, TypeScript checks and generated API contract verification passed. The report ran with the bank, dock and school completion checks enabled. The synthetic database had no live banking activity.
-- The browser walkthrough used desktop and emulated phone widths. The extended staff browser suite and the complete release matrix still need a clean run. Local success does not certify the complete repository for production.
+- The extended tests cover admin-only publication, stale edits, public and staff list consistency, review counts, order withdrawal, language persistence, duplicate events and refund scenarios. The browser suite uses emulated phone widths. Local success does not certify the complete repository for production.
+- A local synthetic run of `APP_ENV=test node scripts/bookshop-load.mjs` exercised 144 searches with 12 concurrent clients against four schools. It completed in 1.71 seconds with 18 ms median and 727 ms p95. Use a new test database and record timings per release. This small sample does not establish peak capacity.
 
 ## Remaining decisions and release work
 

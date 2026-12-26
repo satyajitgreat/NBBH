@@ -32,10 +32,42 @@ export const publicCatalogue = z.object({
     }),
   ),
 });
+const instructions = z.strictObject({
+  desk: z.string().trim().min(2).max(140),
+  hours: z.string().trim().min(2).max(100),
+  phone: z
+    .string()
+    .trim()
+    .regex(/^(?:\+91[ -]?)?[0-9]{10}$/),
+});
+export const publishNotice = z.strictObject({
+  collection: instructions.nullable(),
+});
+export const publicSchool = z.object({
+  id: name,
+  name,
+  collection: instructions.nullish(),
+});
+export type PublicSchool = z.infer<typeof publicSchool>;
 export const schoolDirectory = z.object({
-  items: z.array(z.object({ id: name, name })),
+  items: z.array(publicSchool),
   nextCursor: z.null(),
 });
+export const shopDesk = z.object({
+  schools: z.array(
+    publicSchool.extend({
+      active: z.boolean(),
+      version: z.int().positive(),
+      changed: z.iso.datetime().nullable(),
+      lists: amount,
+      review: amount,
+      awaitingPayment: amount,
+      packing: amount,
+      collectionReady: amount,
+    }),
+  ),
+});
+export type ShopSchool = z.infer<typeof shopDesk>["schools"][number];
 export const findListsQuery = z.strictObject({
   q: z.string().trim().max(80).optional(),
   school: z.string().max(100).optional(),

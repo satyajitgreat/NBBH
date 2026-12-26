@@ -264,6 +264,9 @@ A12,report,get,reports/shift-control,ADMIN,9.34.0,Finance,browser-exercised,refu
 A12,excel,get,reports/shift-control.xlsx,ADMIN,9.34.0,Finance,connected-unverified,refuse outside role,refresh authoritative state,J01
 A13,audit,get,audit,ADMIN,9.34.0,Finance,connected-unverified,refuse outside role,refresh authoritative state,J01
 A20,economics,get,admin/school-results,ADMIN,9.34.0,Finance,connected-unverified,refuse outside role,refresh authoritative state,J01
+A17,shopDesk,get,admin/bookshop,ADMIN,9.34.0,Family bookshop,implemented,admin,refresh published school details,bookshop.mjs
+A17,shopLists,get,admin/bookshop/lists,ADMIN,9.34.0,Family bookshop,implemented,admin,refresh published school details,bookshop.mjs
+A17,publishNotice,post,admin/bookshop/{id}/collection,ADMIN,9.34.0,Family bookshop,implemented,admin,refresh published school details,bookshop.mjs
 A16,events,get,public/events,PUBLIC,9.34.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01
 A16,findBooklists,get,public/booklists,PUBLIC,9.34.0,Family bookshop,implemented,published and open schools,retry search,family-access.mjs
 A16,catalogue,get,public/events/{id}/catalogue,PUBLIC,9.34.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01

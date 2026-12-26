@@ -1,9 +1,9 @@
+import { useText } from "./Language";
 import React, { useEffect, useState } from "react";
 import { money, stamp } from "../../packages/ui/shared";
 import { selectionTotals, type Booklist } from "./selection";
 import { Icon, Jacket } from "./Bookshop";
 
-const count = (n: number) => n + (n === 1 ? " copy" : " copies");
 export function Basket({
   list,
   exclude,
@@ -17,6 +17,8 @@ export function Basket({
   review: () => void;
   school: string;
 }) {
+  const t = useText();
+  const count = (n: number) => n + " " + t(n === 1 ? "copy" : "copies");
   const [query, search] = useState("");
   const [filter, show] = useState("All");
   const words = query.toLocaleLowerCase().trim().split(/\s+/);
@@ -40,20 +42,23 @@ export function Basket({
     <section className="basket" id="school-set">
       <div className="items">
         <div className="row">
-          <h2>School set</h2>
+          <h2>{t("School set")}</h2>
           <small>
             {items.length} {items.length === 1 ? "title" : "titles"} ·{" "}
-            {list.academicYear || "Current list"}
+            {list.academicYear || t("Current list")}
             {list.recipeVersion ? " · v" + list.recipeVersion : ""}
           </small>
         </div>
         <a href="#basket-summary" className="mobile-estimate">
-          <span>{count(totals.copies)} · {money(totals.total)}</span>
-          <span>View estimate ↓</span>
+          <span>
+            {count(totals.copies)} · {money(totals.total)}
+          </span>
+          <span>{t("View estimate ↓")}</span>
         </a>
         <p>
-          Already have a book? Check the edition before removing it. Optional
-          items are yours to add.
+          {t(
+            "Already have a book? Check the edition before removing it. Optional items are yours to add.",
+          )}{" "}
         </p>
         {(items.length > 5 || items.some((i) => i.optional)) && (
           <div className="item-filter">
@@ -61,7 +66,7 @@ export function Basket({
               aria-label="Search this set"
               type="search"
               value={query}
-              placeholder="Find a book or edition"
+              placeholder={t("Find a book or edition")}
               onChange={(e) => search(e.target.value)}
             />
             <select
@@ -71,7 +76,7 @@ export function Basket({
             >
               {["All", "Included", "Optional", "Excluded"].map((x) => (
                 <option key={x} value={x}>
-                  {x} titles
+                  {t(x)} {t("titles")}{" "}
                 </option>
               ))}
             </select>
@@ -79,7 +84,7 @@ export function Basket({
         )}
         {!matching.length && (
           <p className="line">
-            No matching titles.{" "}
+            {t("No matching titles.")}{" "}
             <button
               className="text-button"
               onClick={() => {
@@ -87,7 +92,7 @@ export function Basket({
                 search("");
               }}
             >
-              Reset filters
+              {t("Reset filters")}{" "}
             </button>
           </p>
         )}
@@ -104,23 +109,32 @@ export function Basket({
               <div>
                 <small>
                   {i.category || "Book"}
-                  {i.optional ? " · Optional" : ""}
+                  {i.optional ? " · " + t("Optional") : ""}
                 </small>
                 <h3>
                   {i.quantity} × {i.title}
                   {i.edition && " · " + i.edition}
                 </h3>
                 <b>{money(i.pricePaise * i.quantity)}</b>
-                {i.quantity > 1 && <small> · {money(i.pricePaise)} each</small>}
+                {i.quantity > 1 && (
+                  <small>
+                    {" "}
+                    · {money(i.pricePaise)} {t("each")}
+                  </small>
+                )}
               </div>
               <button
                 className={included ? "light" : "soft"}
                 aria-label={
-                  (included
-                    ? "Remove "
-                    : i.optional
-                      ? "Add "
-                      : "Undo removal of ") + i.title
+                  t(
+                    included
+                      ? "Remove"
+                      : i.optional
+                        ? "Add"
+                        : "Undo removal of",
+                  ) +
+                  " " +
+                  i.title
                 }
                 onClick={() =>
                   omit(
@@ -130,18 +144,18 @@ export function Basket({
                   )
                 }
               >
-                {included ? "Remove" : i.optional ? "Add" : "Undo"}
+                {t(included ? "Remove" : i.optional ? "Add" : "Undo")}
               </button>
             </article>
           );
         })}
       </div>
       <aside className="summary box stack" id="basket-summary" tabIndex={-1}>
-        <span className="tag">Your selection</span>
+        <span className="tag">{t("Your selection")}</span>
         <h2>{school}</h2>
         <p>
           {[
-            "Class " + list.classLabel,
+            t("Class") + " " + list.classLabel,
             list.section && "Section " + list.section,
             list.language2,
             list.language3,
@@ -151,19 +165,22 @@ export function Basket({
         </p>
         <div className="summary-lines" aria-live="polite">
           <div className="row">
-            <span>{count(totals.copies)} selected</span>
+            <span>
+              {count(totals.copies)} {t("selected")}
+            </span>
             <b>{money(totals.total)}</b>
           </div>
           {totals.optionalCopies > 0 && (
             <small>
-              Includes {count(totals.optionalCopies)} of optional items
+              {t("Includes")} {count(totals.optionalCopies)}{" "}
+              {t("of optional items")}{" "}
             </small>
           )}
           {removed.length > 0 && (
             <details>
               <summary>
-                {count(totals.skipped)} left out · {money(totals.skippedPaise)}{" "}
-                less
+                {count(totals.skipped)} {t("left out ·")}{" "}
+                {money(totals.skippedPaise)} {t("less")}{" "}
               </summary>
               {removed.map((i) => (
                 <p key={i.skuId}>
@@ -173,20 +190,23 @@ export function Basket({
             </details>
           )}
           <div className="row">
-            <span>Due online</span>
+            <span>{t("Due online")}</span>
             <b>₹0</b>
           </div>
           <div className="row estimate">
-            Estimate <b>{money(totals.total)}</b>
+            {t("Estimate")} <b>{money(totals.total)}</b>
           </div>
-          {!totals.copies && <p>Include at least one item to continue.</p>}
+          {!totals.copies && (
+            <p>{t("Include at least one item to continue.")}</p>
+          )}
         </div>
         <button disabled={!totals.copies} onClick={review}>
-          Review quote <Icon name="arrow" />
+          {t("Review quote")} <Icon name="arrow" />
         </button>
         <small>
-          Check the final amount before submitting. Your school reviews the
-          order before reserving copies. Pay cash at school.
+          {t(
+            "Check the final amount before submitting. Your school reviews the order before reserving copies. Pay cash at school.",
+          )}{" "}
         </small>
       </aside>
     </section>
@@ -194,6 +214,7 @@ export function Basket({
 }
 
 export function CopyValue({ value, label }: { value: string; label: string }) {
+  const t = useText();
   const [message, set] = useState("");
   useEffect(() => {
     set("");
@@ -212,7 +233,7 @@ export function CopyValue({ value, label }: { value: string; label: string }) {
       }}
     >
       <Icon name="copy" />
-      {message || label}
+      {t(message || label)}
     </button>
   );
 }
@@ -224,6 +245,7 @@ export function Deadline({
   expires: string;
   serverTime: string;
 }) {
+  const t = useText();
   const [left, tick] = useState<number>();
   useEffect(() => {
     const start = Date.now();
@@ -238,15 +260,17 @@ export function Deadline({
     <aside className="deadline">
       <b>
         {left === undefined
-          ? "Reservation"
+          ? t("Reservation")
           : left
             ? Math.floor(left / 60) +
               "m " +
               String(left % 60).padStart(2, "0") +
-              "s left to pay"
-            : "Deadline reached. Check with the school desk."}
+              t("s left to pay")
+            : t("Deadline reached. Check with the school desk.")}
       </b>
-      <small>Cash payment deadline · {stamp(expires)}</small>
+      <small>
+        {t("Cash payment deadline ·")} {stamp(expires)}
+      </small>
     </aside>
   );
 }

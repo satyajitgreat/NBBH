@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { issue } from "./deliveries.ts";
+import { publishNotice } from "./bookshop.ts";
 import {condition} from "./returns.ts";
 const deliveryCounts=z.array(z.strictObject({skuId:z.string().min(1).max(100),quantity:z.int().min(0).max(100000)})).max(200);
 const id = z.string().regex(/^[\w.-]{1,100}$/),
@@ -627,6 +628,9 @@ export const routes: Record<
   excel: ["A12", "reports/shift-control.xlsx", admin],
   audit: ["A13", "audit", admin],
   economics: ["A20", "admin/school-results", admin],
+  shopDesk: ["A17", "admin/bookshop", admin],
+  shopLists: ["A17", "admin/bookshop/lists", admin],
+  publishNotice: ["A17", "admin/bookshop/{id}/collection",admin,publishNotice,true],
   events: ["A16", "public/events", "PUBLIC"],
   findBooklists: ["A16", "public/booklists", "PUBLIC"],
   catalogue: ["A16", "public/events/{id}/catalogue", "PUBLIC"],

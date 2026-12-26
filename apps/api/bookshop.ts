@@ -1,7 +1,57 @@
-import type { DB } from "./core.js";
+import { check, type DB } from "./core.js";
 import { findListsQuery } from "../../packages/contracts/bookshop.js";
 
 const size = 8;
+
+export async function shopSchools({ all }: DB) {
+  return {
+    schools: await all(`
+    with totals as (
+      select event,
+        count(*) filter(where state in ('SUBMITTED','IN_REVIEW','REVISION_REQUIRED'))::int review,
+        count(*) filter(where state='APPROVED')::int "awaitingPayment",
+        count(*) filter(where state='FUNDED' and not coalesce((detail->>'packed')::boolean,false))::int packing,
+        count(*) filter(where state='PART_RELEASED' or (state='FUNDED' and (detail->>'packed')::boolean))::int "collectionReady"
+      from orders where state in ('SUBMITTED','IN_REVIEW','REVISION_REQUIRED','APPROVED','FUNDED','PART_RELEASED')
+      group by event
+    )
+    select e.id,e.name,(f.id is not null) active, coalesce(n.revision,1) version,
+      n.instructions collection, n.changed, coalesce(l.lists,0) lists,
+      coalesce(t.review,0) review, coalesce(t."awaitingPayment",0) "awaitingPayment",
+      coalesce(t.packing,0) packing, coalesce(t."collectionReady",0) "collectionReady"
+    from events e left join family_events f on f.id=e.id and f.active
+    left join current_collection_notices n on n.school=e.id
+    left join (select event,count(*)::int lists from published_recipes group by event) l on l.event=e.id
+    left join totals t on t.event=e.id order by (f.id is not null) desc, e.name,e.id`),
+  };
+}
+
+export async function publishCollection(
+  { one }: DB,
+  id: string,
+  version: number,
+  collection: unknown,
+  actor: string,
+) {
+  check(
+    await one("select id from events where id=$1 for update", id),
+    "UNKNOWN_EVENT",
+    404,
+  );
+  const current = await one(
+    "select revision from current_collection_notices where school=$1",
+    id,
+  );
+  check((current?.revision ?? 1) === version, "STALE_VERSION", 412);
+  return one(
+    `insert into school_collection_notices(school,revision,instructions,actor)
+    values($1,$2,$3,$4) returning school id,revision as version`,
+    id,
+    version + 1,
+    collection,
+    actor,
+  );
+}
 
 export async function findBooklists({ one }: DB, query: unknown) {
   const {
@@ -19,16 +69,16 @@ export async function findBooklists({ one }: DB, query: unknown) {
       select e.id school_id,e.name school,r.id,r.detail d,r.detail->>'classLabel' grade
       from family_events e join published_recipes r on e.id=r.event
       where e.active and ($1='' or e.id=$1)
+    ), candidates as materialized (
+      select *,case when $3<>'' then lower(concat_ws(' ',school,school_id,'Class',grade,d->>'section',
+        d->>'academicYear',d->>'language2',d->>'language3',d->>'kind',
+        (select string_agg(concat_ws(' ',i->>'title',i->>'edition',i->>'category'),' ')
+          from jsonb_array_elements(d->'items') i))) end as search_text
+      from eligible where ($2='' or grade=$2)
     ), matched as (
-      select * from eligible
-      where ($2='' or grade=$2) and ($3='' or not exists (
-        select from unnest(string_to_array(lower($3),' ')) word
-        where strpos(lower(concat_ws(' ',school,school_id,'Class',grade,d->>'section',
-          d->>'academicYear',d->>'language2',d->>'language3',d->>'kind')),word)=0
-          and not exists (
-            select from jsonb_array_elements(d->'items') i
-            where strpos(lower(concat_ws(' ',i->>'title',i->>'edition',i->>'category')),word)>0
-          )
+      select school_id,school,id,d,grade from candidates
+      where ($3='' or not exists (
+        select from unnest(string_to_array(lower($3),' ')) word where strpos(search_text,word)=0
       ))
     ), ranked as (
       select *, row_number() over (partition by school_id order by length(grade),grade,

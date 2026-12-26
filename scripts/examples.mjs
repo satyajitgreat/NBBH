@@ -141,6 +141,7 @@ export const examples = {
   declineCollection:{reason},reverseCollection:{reference,proof:"REVERSE001",reason,amountPaise},reviewCollectionReversal:{reason,approve:true},
   collection: { kind: "COLLECT", amountPaise, reference, proof: "P2" },
   draft: { eventId: "A" },
+  publishNotice: { collection: {desk:"Library entrance, counter 2",hours:"Monday to Friday, 10 am to 3 pm",phone:"0000000000"} },
   estimate: { recipeId, exclude: ["BK3"] },
   submit: { quoteId },
   withdraw: { reason },

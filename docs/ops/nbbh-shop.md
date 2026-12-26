@@ -31,6 +31,8 @@ Run this build against synthetic records. Follow the [local setup](../../README.
 
 ### Staff pickup queue
 
+Administrators can publish pickup details and share QR links in **Schools → Family bookshop**. See [the family bookshop guide](family-bookshop.md) for access, language support, checkout simulation and reconciliation.
+
 Choose **Sales → Orders** at the school. **Ready for my desk** shows the work your role can perform. Search using the last eight characters of an order reference, a language, section or year. Filter by class and check the full reference before acting. The counts apply to the current filters. The queue displays up to 20 orders per page. Switch to **All open orders** to see why a family is waiting.
 
 The reviewer claims a submitted request, then checks the items. Only the assigned reviewer can approve it. Cashiers see a payment task after the family chooses cash during a valid hold. Packers see paid sets first. After packing, ask the family to generate their pickup code. Enter it only in the pickup code field. Tick the titles being released, checking all copies and editions. The next partial collection requires another code.

@@ -1,3 +1,4 @@
+import { useText } from "../Language";
 import React, { useState, useEffect, useRef } from "react";
 import {
   Lines,
@@ -48,6 +49,7 @@ const next: Record<string, string> = {
   EXPIRED: "Hold expired. Contact the school desk.",
 };
 export default function Guest() {
+  const t = useText();
   const [events, list] = useState<School[]>([]),
     [event, choose] = useState(""),
     [order, setOrder] = useState<any>(),
@@ -482,7 +484,7 @@ export default function Guest() {
   ) =>
     options.some(Boolean) && (
       <label>
-        {label}
+        {t(label)}
         <select
           value={value}
           onChange={(e) => {
@@ -490,32 +492,36 @@ export default function Guest() {
             omit(null);
           }}
         >
-          <option value="">Choose…</option>
+          <option value="">{t("Choose…")}</option>
           {[...new Set(options.filter(Boolean))].map((s) => (
             <option key={s}>{s}</option>
           ))}
         </select>
       </label>
     );
-  const school = events.find((e) => e.id === event)?.name;
+  const selectedSchool = events.find((e) => e.id === event);
+  const school = selectedSchool?.name;
+  const pickup = selectedSchool?.collection;
   const familyPanel = (
     <div className="familyOrders stack no-print">
       {siblings === null ? (
         <button type="button" className="light" onClick={listFamily}>
-          {order ? "Switch or add order" : "Show orders on this device"}
+          {order ? t("Switch or add order") : t("Show orders on this device")}
         </button>
       ) : (
         <>
-          <h3>Orders on this device</h3>
+          <h3>{t("Orders on this device")}</h3>
           {!siblings.length ? (
             <p>
-              No orders found in this session. Use your order reference and
-              private restore secret below.
+              {t(
+                "No orders found in this session. Use your order reference and private restore secret below.",
+              )}{" "}
             </p>
           ) : (
             <p>
-              Open orders and the last 20 finished orders in this family
-              session. Each order has its own restore secret and pickup code.
+              {t(
+                "Open orders and the last 20 finished orders in this family session. Each order has its own restore secret and pickup code.",
+              )}{" "}
             </p>
           )}
           {secret && (
@@ -525,8 +531,9 @@ export default function Guest() {
                 checked={saved}
                 onChange={(e) => setSaved(e.target.checked)}
               />
-              I saved this order’s reference and private restore secret before
-              leaving.
+              {t(
+                "I saved this order’s reference and private restore secret before leaving.",
+              )}{" "}
             </label>
           )}
           {siblings.map((row) => (
@@ -550,7 +557,7 @@ export default function Guest() {
                 </small>
               </div>
               {row.id === order?.id ? (
-                <strong>Current</strong>
+                <strong>{t("Current")}</strong>
               ) : (
                 <button
                   type="button"
@@ -559,7 +566,7 @@ export default function Guest() {
                   aria-label={"Open order " + row.id.slice(-8)}
                   onClick={() => switchOrder(row.id)}
                 >
-                  Open
+                  {t("Open")}{" "}
                 </button>
               )}
             </div>
@@ -571,7 +578,7 @@ export default function Guest() {
                 disabled={!!secret && !saved}
                 onClick={leave}
               >
-                Start another order
+                {t("Start another order")}{" "}
               </button>
             )}
             {!order && siblings.length > 0 && (
@@ -580,18 +587,18 @@ export default function Guest() {
                 className="light"
                 onClick={() => clear(true)}
               >
-                Clear family session
+                {t("Clear family session")}{" "}
               </button>
             )}
             <button type="button" className="light" onClick={listFamily}>
-              Refresh orders
+              {t("Refresh orders")}{" "}
             </button>
             <button
               type="button"
               className="light"
               onClick={() => setSiblings(null)}
             >
-              Hide orders
+              {t("Hide orders")}{" "}
             </button>
           </div>
         </>
@@ -615,18 +622,29 @@ export default function Guest() {
         )}
         {event && !order && (
           <a className="backlink" href="/">
-            ← Browse all booklists
+            {t("← Browse all booklists")}{" "}
           </a>
         )}
         {(order || event) && (
           <>
             <h1 className="schoolTitle">{school || "Your school order"}</h1>
             <Steps state={order?.state} />
+            {pickup && (
+              <aside className="pickupDetails">
+                <b>{t("Pickup details")}</b>
+                <span>
+                  {pickup.desk} · {pickup.hours} IST
+                </span>
+                <a href={"tel:" + pickup.phone.replace(/[^0-9+]/g, "")}>
+                  {t("Help desk")} · {pickup.phone}
+                </a>
+              </aside>
+            )}
           </>
         )}
         {uncertain && (
           <button className="light no-print" onClick={() => location.reload()}>
-            Reopen order
+            {t("Reopen order")}{" "}
           </button>
         )}
         <fieldset
@@ -646,11 +664,11 @@ export default function Guest() {
               {!order && (
                 <>
                   <button className="light" onClick={() => location.reload()}>
-                    Retry
+                    {t("Retry")}{" "}
                   </button>
                   {!fetchFailed && (
                     <button className="text-button" onClick={leave}>
-                      Browse booklists instead
+                      {t("Browse booklists instead")}{" "}
                     </button>
                   )}
                 </>
@@ -663,7 +681,7 @@ export default function Guest() {
                 <div className={"find" + (event ? " selected-school" : "")}>
                   {event && (
                     <label>
-                      School
+                      {t("School")}{" "}
                       <select
                         value={event}
                         onChange={(e) => {
@@ -689,12 +707,12 @@ export default function Guest() {
                     </label>
                   )}
                   <details ref={recovery} className="recovery box">
-                    <summary>Recover an existing order</summary>
+                    <summary>{t("Recover an existing order")}</summary>
                     {familyPanel}
                     <p>
-                      This order will join any family orders on this device. Use
-                      a private device. Recovery cancels the previous secret and
-                      pickup code.
+                      {t(
+                        "This order will join any family orders on this device. Use a private device. Recovery cancels the previous secret and pickup code.",
+                      )}{" "}
                     </p>
                     <form
                       onSubmit={(e) => {
@@ -724,11 +742,10 @@ export default function Guest() {
                       }}
                     >
                       <label>
-                        Order reference
-                        <input required name="id" />
+                        {t("Order reference")} <input required name="id" />
                       </label>
                       <label>
-                        Private restore secret
+                        {t("Private restore secret")}{" "}
                         <input
                           required
                           autoComplete="off"
@@ -736,7 +753,7 @@ export default function Guest() {
                           name="secret"
                         />
                       </label>
-                      <button>Recover order</button>
+                      <button>{t("Recover order")}</button>
                     </form>
                   </details>
                 </div>
@@ -744,24 +761,25 @@ export default function Guest() {
           {order && (
             <div className="box stack order-info" id="order-detail">
               <div className="row">
-                <span className="tag">Order reference</span>
-                <CopyValue value={order.id} label="Copy reference" />
+                <span className="tag">{t("Order reference")}</span>
+                <CopyValue value={order.id} label={t("Copy reference")} />
               </div>
               <strong className="order-number">{order.id}</strong>
               <details ref={privatePanel} className="private no-print">
                 <summary>
                   {secret
-                    ? "Save your private restore secret"
-                    : "Need a new restore secret?"}
+                    ? t("Save your private restore secret")
+                    : t("Need a new restore secret?")}
                 </summary>
                 {secret ? (
                   <>
                     <p>
-                      Keep this separate from your pickup code. It disappears
-                      when you leave this page.
+                      {t(
+                        "Keep this separate from your pickup code. It disappears when you leave this page.",
+                      )}{" "}
                     </p>
                     <b>{secret}</b>
-                    <CopyValue value={secret} label="Copy secret" />
+                    <CopyValue value={secret} label={t("Copy secret")} />
                   </>
                 ) : (
                   <>
@@ -771,7 +789,7 @@ export default function Guest() {
                       the new secret immediately.
                     </p>
                     <button type="button" onClick={replaceSecret}>
-                      Replace restore secret
+                      {t("Replace restore secret")}{" "}
                     </button>
                   </>
                 )}
@@ -779,17 +797,17 @@ export default function Guest() {
               <span className="status">{order.state}</span>
               {needsRefresh ? (
                 <div className="note stack" role="status">
-                  <strong>Your school has changed the booklist.</strong>
+                  <strong>{t("Your school has changed the booklist.")}</strong>
                   Choose your class again and check the new items. Your order
                   reference stays the same. You will need to accept a new quote.
                   {!editing && (
                     <button onClick={refreshBooklist}>
-                      Choose updated booklist
+                      {t("Choose updated booklist")}{" "}
                     </button>
                   )}
                 </div>
               ) : (
-                <p>{next[order.state]}</p>
+                <p>{t(next[order.state] ?? order.state)}</p>
               )}
               {order.listReplaced && order.state === "APPROVED" && (
                 <p className="note">
@@ -812,18 +830,18 @@ export default function Guest() {
           {draft && event && (!reviewing || catalogue !== "ready") && (
             <div className="list-config stack">
               <div className="box choices">
-                <h2>Choose your booklist</h2>
+                <h2>{t("Choose your booklist")}</h2>
                 <div className="choices-grid">
                   {catalogue === "loading" && (
-                    <p role="status">Loading the school booklists…</p>
+                    <p role="status">{t("Loading the school booklists…")}</p>
                   )}
                   {catalogue === "failed" && (
                     <>
                       <p role="alert">
-                        We couldn’t load this school’s booklists.
+                        {t("We couldn’t load this school’s booklists.")}{" "}
                       </p>
                       <button onClick={() => refresh((n) => n + 1)}>
-                        Retry booklists
+                        {t("Retry booklists")}{" "}
                       </button>
                     </>
                   )}
@@ -852,7 +870,9 @@ export default function Guest() {
                       setThird("");
                     })}
                   {seconds.length === 1 ? (
-                    <p>Second language · {seconds[0]}</p>
+                    <p>
+                      {t("Second language ·")} {seconds[0]}
+                    </p>
                   ) : (
                     picker("Second language", seconds, second, (s) => {
                       setSecond(s);
@@ -860,7 +880,9 @@ export default function Guest() {
                     })
                   )}
                   {thirds.length === 1 ? (
-                    <p>Third language · {thirds[0]}</p>
+                    <p>
+                      {t("Third language ·")} {thirds[0]}
+                    </p>
                   ) : (
                     picker("Third language", thirds, third, setThird)
                   )}
@@ -917,7 +939,7 @@ export default function Guest() {
           {order?.items && (!draft || reviewing) && (
             <div className="box stack" ref={quotePanel} tabIndex={-1}>
               <h2>
-                Class {order.classLabel} ·{" "}
+                {t("Class")} {order.classLabel} ·{" "}
                 {[order.language2, order.language3].filter(Boolean).join(" / ")}
               </h2>
               {order.recipeVersion && (
@@ -925,17 +947,20 @@ export default function Guest() {
                   {label(order)} · v{order.recipeVersion}
                 </p>
               )}
-              {needsRefresh && <p>Previous quote · for reference only</p>}
+              {needsRefresh && (
+                <p>{t("Previous quote · for reference only")}</p>
+              )}
               <Lines items={order.items} />
               {reviewing && (
                 <p>
-                  Nothing is due online. Approval reserves these books for 15
-                  minutes. Pay cash at the school desk during that time.
+                  {t(
+                    "Nothing is due online. Approval reserves these books for 15 minutes. Pay cash at the school desk during that time.",
+                  )}{" "}
                 </p>
               )}
               {order.exclude?.length > 0 && (
                 <p className="note">
-                  Removed ·{" "}
+                  {t("Removed ·")}{" "}
                   {removedTitles(
                     order.exclude,
                     order.omittedItems?.length === order.exclude.length
@@ -945,13 +970,13 @@ export default function Guest() {
                 </p>
               )}
               <div className="total row">
-                Order total <b>{money(order.totalPaise)}</b>
+                {t("Order total")} <b>{money(order.totalPaise)}</b>
               </div>
               {!needsRefresh &&
                 order.state === "REVISION_REQUIRED" &&
                 order.previous && (
                   <section className="stack">
-                    <h3>What changed</h3>
+                    <h3>{t("What changed")}</h3>
                     <p>{order.changeReason}</p>
                     {order.previous.items.map((i: any) => {
                       const n = order.items.find(
@@ -966,13 +991,14 @@ export default function Guest() {
                       );
                     })}
                     <p>
-                      Previous total {money(order.previous.totalPaise)} · Change{" "}
+                      {t("Previous total")} {money(order.previous.totalPaise)} ·
+                      Change{" "}
                       {money(order.totalPaise - order.previous.totalPaise)}
                     </p>
                     <button
                       onClick={() => act("submit", { quoteId: order.quoteId })}
                     >
-                      Accept revised quote
+                      {t("Accept revised quote")}{" "}
                     </button>
                   </section>
                 )}
@@ -980,7 +1006,7 @@ export default function Guest() {
                 order.state === "APPROVED" &&
                 order.items.length > 1 && (
                   <details>
-                    <summary>Change approved items</summary>
+                    <summary>{t("Change approved items")}</summary>
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
@@ -1007,22 +1033,23 @@ export default function Guest() {
                             name="remove"
                             value={i.skuId}
                           />
-                          Remove {i.title}
+                          {t("Remove")} {i.title}
                         </label>
                       ))}
-                      <button>Release hold and revise</button>
+                      <button>{t("Release hold and revise")}</button>
                     </form>
                   </details>
                 )}
               {order.receiptId && (
                 <p>
-                  Cash receipt · {order.receiptId} · Change{" "}
+                  {t("Cash receipt ·")} {order.receiptId} · Change{" "}
                   {money(order.changePaise)}
                 </p>
               )}
               {order.invoiceNumber && (
                 <p>
-                  Invoice {order.invoiceNumber} · {stamp(order.lastReleaseAt)}
+                  {t("Invoice")} {order.invoiceNumber} ·{" "}
+                  {stamp(order.lastReleaseAt)}
                 </p>
               )}
               {order.receiptId && (
@@ -1030,7 +1057,7 @@ export default function Guest() {
                   className="light no-print"
                   onClick={() => window.print()}
                 >
-                  Print collection summary
+                  {t("Print collection summary")}{" "}
                 </button>
               )}
               {reviewing && !needsRefresh && (
@@ -1045,7 +1072,7 @@ export default function Guest() {
                     disabled={!validQuote || catalogue !== "ready"}
                     onClick={() => act("submit", { quoteId: order.quoteId })}
                   >
-                    Accept this quote and submit
+                    {t("Accept this quote and submit")}{" "}
                   </button>
                   <button
                     className="light"
@@ -1066,28 +1093,30 @@ export default function Guest() {
                       edit(true);
                     }}
                   >
-                    Edit booklist
+                    {t("Edit booklist")}{" "}
                   </button>
                 </>
               )}
               {order.state === "APPROVED" &&
                 (order.cashDue ? (
-                  <p className="note">Cash still due</p>
+                  <p className="note">{t("Cash still due")}</p>
                 ) : (
                   <button onClick={() => act("tender")}>
-                    Pay cash at pickup
+                    {t("Pay cash at pickup")}{" "}
                   </button>
                 ))}
               {["FUNDED", "PART_RELEASED"].includes(order.state) && (
                 <>
-                  <p>{order.packed ? "Packed" : "Waiting for packing"}</p>
-                  <h3>Still to collect</h3>
+                  <p>{order.packed ? t("Packed") : t("Waiting for packing")}</p>
+                  <h3>{t("Still to collect")}</h3>
                   <Lines items={order.items.filter((i: any) => !i.released)} />
                   {proof && (
-                    <div className="bill no-print">Pickup code · {proof}</div>
+                    <div className="bill no-print">
+                      {t("Pickup code ·")} {proof}
+                    </div>
                   )}
                   <button onClick={() => act("proof")}>
-                    {proof ? "Replace" : "Generate"} pickup code
+                    {proof ? "Replace" : "Generate"} {t("pickup code")}{" "}
                   </button>
                 </>
               )}
@@ -1109,7 +1138,7 @@ export default function Guest() {
                     clear(false);
                   }}
                 >
-                  Withdraw
+                  {t("Withdraw")}{" "}
                 </button>
               )}
               <button
@@ -1119,7 +1148,7 @@ export default function Guest() {
                   withdraw(false);
                 }}
               >
-                Clear family session
+                {t("Clear family session")}{" "}
               </button>
             </div>
           )}
@@ -1142,7 +1171,7 @@ export default function Guest() {
                 }}
               >
                 <label>
-                  Reason for withdrawing
+                  {t("Reason for withdrawing")}{" "}
                   <input
                     name="reason"
                     required
@@ -1151,15 +1180,19 @@ export default function Guest() {
                     pattern=".*\S.*\S.*\S.*"
                   />
                 </label>
-                <p>This cancels the order and releases any reserved copies.</p>
+                <p>
+                  {t(
+                    "This cancels the order and releases any reserved copies.",
+                  )}
+                </p>
                 <div className="actions">
-                  <button className="warn">Confirm withdrawal</button>
+                  <button className="warn">{t("Confirm withdrawal")}</button>
                   <button
                     type="button"
                     className="light"
                     onClick={() => withdraw(false)}
                   >
-                    Keep order
+                    {t("Keep order")}{" "}
                   </button>
                 </div>
               </form>
@@ -1185,10 +1218,10 @@ export default function Guest() {
                     })
                   }
                 >
-                  Clear this device
+                  {t("Clear this device")}{" "}
                 </button>
                 <button className="light" onClick={() => clear(false)}>
-                  Go back
+                  {t("Go back")}{" "}
                 </button>
               </div>
             </div>

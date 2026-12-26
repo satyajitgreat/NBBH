@@ -4,6 +4,7 @@ import "../../../packages/ui/bookhouse.css";
 import "../fulfilment.css";
 import "../workflow.css";
 import "../desk.css";
+import "../bookshop.css";
 export default function App({ Component, pageProps }: AppProps) {
   return (
     <>

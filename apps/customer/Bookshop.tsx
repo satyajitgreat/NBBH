@@ -1,9 +1,11 @@
+import { useText, LanguageSelect } from "./Language";
 import React, { useEffect, useRef, useState } from "react";
 import { call } from "./requests";
 import type { BookshopResults } from "../../packages/contracts/bookshop";
 import { money } from "../../packages/ui/shared";
 
-export type School = { id: string; name: string };
+export type { PublicSchool as School } from "../../packages/contracts/bookshop";
+import type { PublicSchool as School } from "../../packages/contracts/bookshop";
 const paths = {
   arrow: "M4 12h16m-7-7 7 7-7 7",
   search: "M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5",
@@ -39,6 +41,7 @@ export function ShopHeader({
   find?: () => void;
   active: boolean;
 }) {
+  const t = useText();
   return (
     <header className="mast">
       <div className="wrap">
@@ -84,18 +87,19 @@ export function ShopHeader({
           </span>
         </a>
         <nav aria-label="Bookshop">
-          {!active && <a href="/#booklists">Booklists</a>}
-          <a href="#collection-guide">How it works</a>
+          <LanguageSelect />
+          {!active && <a href="/#booklists">{t("Booklists")}</a>}
+          <a href="#collection-guide">{t("How it works")}</a>
           {find && (
             <button className="recoverLink" onClick={find}>
               <Icon name="bag" />
-              Find my order
+              {t("Find my order")}{" "}
             </button>
           )}
           {active && (
             <a href="#order-detail">
               <Icon name="bag" />
-              My order
+              {t("My order")}{" "}
             </a>
           )}
         </nav>
@@ -180,6 +184,7 @@ export function Jacket({ grade, theme }: { grade: string; theme: number }) {
 }
 
 function Listing({ item: r }: { item: BookshopResults["items"][number] }) {
+  const t = useText();
   const theme =
     Array.from(r.eventId + r.classLabel).reduce(
       (sum, c) => sum + c.codePointAt(0)!,
@@ -187,7 +192,7 @@ function Listing({ item: r }: { item: BookshopResults["items"][number] }) {
     ) % 4;
   const languages = [r.language2, r.language3].filter(Boolean).join(" + ");
   const title = [
-    "Class " + r.classLabel,
+    t("Class") + " " + r.classLabel,
     r.section && "Sec. " + r.section,
     languages,
   ]
@@ -209,11 +214,11 @@ function Listing({ item: r }: { item: BookshopResults["items"][number] }) {
             {[
               r.academicYear,
               r.kind === "BOOKS"
-                ? "Books"
+                ? t("Books")
                 : r.kind === "COMBINED"
-                  ? "Complete set"
+                  ? t("Complete set")
                   : r.kind === "STATIONERY"
-                    ? "Stationery"
+                    ? t("Stationery")
                     : r.kind,
             ]
               .filter(Boolean)
@@ -226,17 +231,18 @@ function Listing({ item: r }: { item: BookshopResults["items"][number] }) {
             <b>{money(price)}</b>
             <small>
               {r.copies === r.optionalCopies
-                ? "All optional"
+                ? t("All optional")
                 : r.copies -
                   r.optionalCopies +
-                  " in set" +
+                  " " +
+                  t("in set") +
                   (r.optionalCopies
-                    ? " · " + r.optionalCopies + " optional"
+                    ? " · " + r.optionalCopies + " " + t("optional")
                     : "")}
             </small>
           </div>
           <span className="view-list">
-            View set <Icon name="arrow" />
+            {t("View set")} <Icon name="arrow" />
           </span>
         </div>
       </div>
@@ -246,6 +252,7 @@ function Listing({ item: r }: { item: BookshopResults["items"][number] }) {
 
 const initial = { q: "", school: "", grade: "", page: 1 };
 export function Bookshop({ schools }: { schools: School[] }) {
+  const t = useText();
   const [query, setQuery] = useState(initial);
   const [results, setResults] = useState<BookshopResults>();
   const [state, setState] = useState<"loading" | "done" | "error">("loading");
@@ -293,15 +300,15 @@ export function Bookshop({ schools }: { schools: School[] }) {
     <>
       <section className="welcome">
         <div className="hero-copy">
-          <span className="kicker">School bookshop</span>
+          <span className="kicker">{t("School bookshop")}</span>
           <h1>
-            School books,
-            <br />
-            <em>sorted.</em>
+            {t("School books,")} <br />
+            <em>{t("sorted.")}</em>
           </h1>
           <p>
-            Find your class booklist, keep the titles you need and collect your
-            set at school.
+            {t(
+              "Find your class booklist, keep the titles you need and collect your set at school.",
+            )}{" "}
           </p>
           <form
             role="search"
@@ -313,13 +320,13 @@ export function Bookshop({ schools }: { schools: School[] }) {
             <Icon name="search" />
             <input
               type="search"
-              aria-label="Search school, title or language"
-              placeholder="School or title"
+              aria-label={t("Search school, title or language")}
+              placeholder={t("School or title")}
               maxLength={80}
               value={query.q}
               onChange={(e) => change({ q: e.target.value })}
             />
-            <button>Search</button>
+            <button>{t("Search")}</button>
           </form>
         </div>
         <img
@@ -340,25 +347,29 @@ export function Bookshop({ schools }: { schools: School[] }) {
       >
         <div className="row filterline">
           <div>
-            <h2 id="shelf-heading">Find your booklist</h2>
+            <h2 id="shelf-heading">{t("Find your booklist")}</h2>
             <p aria-live="polite">
               {state === "loading"
-                ? "Looking up school lists…"
+                ? t("Looking up school lists…")
                 : state === "error"
-                  ? "Search unavailable"
+                  ? t("Search unavailable")
                   : results?.total +
-                    " published " +
-                    (results?.total === 1 ? "booklist" : "booklists") +
-                    " · Pay cash at school"}
+                    " " +
+                    (results?.total === 1 &&
+                    t("published booklists") === "published booklists"
+                      ? "published booklist"
+                      : t("published booklists")) +
+                    " · " +
+                    t("Pay cash at school")}
             </p>
           </div>
           <div className="filters">
             <select
-              aria-label="School"
+              aria-label={t("School")}
               value={query.school}
               onChange={(e) => change({ school: e.target.value, grade: "" })}
             >
-              <option value="">All schools</option>
+              <option value="">{t("All schools")}</option>
               {[...schools]
                 .sort((a, b) => a.name.localeCompare(b.name))
                 .map((s) => (
@@ -368,14 +379,14 @@ export function Bookshop({ schools }: { schools: School[] }) {
                 ))}
             </select>
             <select
-              aria-label="Class"
+              aria-label={t("Class")}
               value={query.grade}
               onChange={(e) => change({ grade: e.target.value })}
             >
-              <option value="">All classes</option>
+              <option value="">{t("All classes")}</option>
               {grades.map((s) => (
                 <option value={s} key={s}>
-                  Class {s}
+                  {t("Class")} {s}
                 </option>
               ))}
             </select>
@@ -387,21 +398,22 @@ export function Bookshop({ schools }: { schools: School[] }) {
               {[
                 query.q.trim() && "“" + query.q.trim() + "”",
                 schools.find((s) => s.id === query.school)?.name,
-                query.grade && "Class " + query.grade,
+                query.grade && t("Class") + " " + query.grade,
               ]
                 .filter(Boolean)
                 .join(" · ")}
             </span>
             <button className="text-button" onClick={() => change(initial)}>
-              Clear filters
+              {t("Clear filters")}{" "}
             </button>
           </div>
         )}
         {state === "error" && (
           <div role="alert" className="box stack">
             <p>
-              Booklists could not be loaded. Your orders are still available
-              below.
+              {t(
+                "Booklists could not be loaded. Your orders are still available below.",
+              )}{" "}
             </p>
             <button
               onClick={() => {
@@ -409,7 +421,7 @@ export function Bookshop({ schools }: { schools: School[] }) {
                 retry(attempt + 1);
               }}
             >
-              Retry search
+              {t("Retry search")}{" "}
             </button>
           </div>
         )}
@@ -426,13 +438,17 @@ export function Bookshop({ schools }: { schools: School[] }) {
               <div className="box stack">
                 <h3>
                   {filtered
-                    ? "No matching booklists"
-                    : "No collections are open right now"}
+                    ? t("No matching booklists")
+                    : t("No collections are open right now")}
                 </h3>
                 <p>
                   {filtered
-                    ? "Try a shorter title or clear the filters to see every school."
-                    : "Check with the school desk for the next collection. Existing orders can still be recovered."}
+                    ? t(
+                        "Try a shorter title or clear the filters to see every school.",
+                      )
+                    : t(
+                        "Check with the school desk for the next collection. Existing orders can still be recovered.",
+                      )}
                 </p>
               </div>
             )}
@@ -451,9 +467,11 @@ export function Bookshop({ schools }: { schools: School[] }) {
                     focus();
                   }}
                 >
-                  Previous
+                  {t("Previous")}{" "}
                 </button>
-                <span>Page {results.page}</span>
+                <span>
+                  {t("Page")} {results.page}
+                </span>
                 <button
                   className="light"
                   disabled={!results.hasMore}
@@ -462,7 +480,7 @@ export function Bookshop({ schools }: { schools: School[] }) {
                     focus();
                   }}
                 >
-                  Next
+                  {t("Next")}{" "}
                 </button>
               </div>
             )}
