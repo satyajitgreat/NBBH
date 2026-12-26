@@ -131,6 +131,23 @@ try {
   const family = await browser.newContext({ viewport: { width: 320, height: 740 } });
   const g = await family.newPage();
   g.setDefaultTimeout(8000);
+  await g.goto(guest + "/");
+  await g.getByRole("searchbox").fill("Hindi Maths");
+  await g.getByLabel("School", {exact:true}).selectOption("A");
+  await g.getByLabel("Class", {exact:true}).selectOption("5");
+  const set = g.getByRole("link", {name:/School A Class 5 .*Hindi/});
+  await set.waitFor();
+  assert.ok(await g.evaluate(() => document.body.scrollWidth <= innerWidth));
+  await set.click();
+  await click(g, "Remove Maths");
+  await g.reload();
+  await g.getByRole("button", {name:"Undo removal of Maths"}).waitFor();
+  await g.getByLabel("Second language").selectOption("Bengali");
+  await g.getByRole("button", {name:"Remove Maths"}).waitFor();
+  await g.reload();
+  await g.getByRole("button", {name:"Remove Maths"}).waitFor();
+  assert.equal(await g.getByLabel("Second language").inputValue(), "Bengali");
+  console.log("PASS phone bookshop search, basket restoration and language isolation");
   await g.goto(guest + "/?event=A");
   await g.getByLabel("Class").selectOption({ index: 1 });
   for (const label of ["Second language", "Third language"])

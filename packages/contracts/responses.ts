@@ -4,6 +4,7 @@ import {returnInventory,returnAction,publisherClaim} from "./returns.ts";
 import { fulfilmentResponse } from "./fulfilment.ts";
 import { workflowResponse } from "./workflow.ts";
 import { trainingResponse } from "./training.ts";
+import { bookshopResults, publicCatalogue, schoolDirectory } from "./bookshop.ts";
 const id = z.string(),
   qty = z.int().nonnegative(),
   date = z.iso.datetime({ offset: true }),
@@ -211,6 +212,9 @@ export const responses: Record<string, z.ZodType> = {
   proposeSchoolRoute:status,decideSchoolRoute:status,
   schoolWorkflow:workflowResponse,
   trainingReplay:trainingResponse,
+  findBooklists: bookshopResults,
+  catalogue: publicCatalogue,
+  events: schoolDirectory,
   proposeDockIssue:z.object({id}),
   reviewDockIssue:z.object({id,receipt:id.nullable()}),
   dockDesk:z.object({

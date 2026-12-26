@@ -628,6 +628,7 @@ export const routes: Record<
   audit: ["A13", "audit", admin],
   economics: ["A20", "admin/school-results", admin],
   events: ["A16", "public/events", "PUBLIC"],
+  findBooklists: ["A16", "public/booklists", "PUBLIC"],
   catalogue: ["A16", "public/events/{id}/catalogue", "PUBLIC"],
   guestSession: ["A16", "guest/sessions", "PUBLIC", z.strictObject({})],
   guestLogout: ["A16", "guest/logout", guest, z.strictObject({})],

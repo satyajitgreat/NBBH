@@ -1,5 +1,5 @@
 export type Operation=keyof typeof operations
-export type Options={id?:string;body?:unknown;query?:Record<string,string>;key?:string;version?:number|string;base?:string;token?:string;newId?:()=>string}
+export type Options={signal?:AbortSignal;id?:string;body?:unknown;query?:Record<string,string>;key?:string;version?:number|string;base?:string;token?:string;newId?:()=>string}
 export async function call(op:Operation,o:Options={}):Promise<any>{
  const [path,method]=operations[op]
  const newId=o.newId??(()=>crypto.randomUUID())
@@ -8,7 +8,7 @@ export async function call(op:Operation,o:Options={}):Promise<any>{
  if(o.version!=null)h['If-Match']=String(o.version)
  if(o.token)h.Authorization='Bearer '+o.token
  const query=Object.entries(o.query??{}).map(([k,v])=>encodeURIComponent(k)+'='+encodeURIComponent(v)).join('&')
- const r=await fetch((o.base??'')+'/api/v1/'+path.replace('{id}',encodeURIComponent(o.id??''))+(query?'?'+query:''),{method,headers:h,credentials:o.token?'omit':'include',body:method==='POST'?JSON.stringify(o.body??{}):undefined,cache:'no-store'})
+ const r=await fetch((o.base??'')+'/api/v1/'+path.replace('{id}',encodeURIComponent(o.id??''))+(query?'?'+query:''),{method,headers:h,signal:o.signal,credentials:o.token?'omit':'include',body:method==='POST'?JSON.stringify(o.body??{}):undefined,cache:'no-store'})
  if(r.ok&&(op==='pdf'||op==='excel'||op==='profitExcel'||op==='schoolExcel'||op==='financialExcel'||op==='settlementExcel'||op==='creditPickExcel'||op==='challanExcel'||op==='creditQuoteExcel'||op==='packingSlipExcel'||op==='requisitionPdf'||op==='requisitionExcel'||op==='purchasePdf'||op==='purchaseExcel'))return r.blob()
  const data=await r.json()
  if(!r.ok)throw Object.assign(new Error(data.message??data.code),data,{status:r.status})

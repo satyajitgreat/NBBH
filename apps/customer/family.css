@@ -1,80 +1,1048 @@
-.family {--ink:#123e36;--green:#075a48;--line:#d9e1d9;--paper:#f8f7f2;min-height:100vh;background:var(--paper);color:var(--ink)}
-.family main,.family .head{max-width:1060px;padding:0 32px}
-.family header{background:#fffefb;color:var(--ink);border-bottom:1px solid #dce3da}
-.family .head {min-height:84px;gap:18px}
-.family .head svg{background:#0e483c;border-radius:13px;padding:6px;height:49px;width:49px}
-.family .head small{font-size:.69rem;color:#526c63}
-.family .head b{font-size:1.4rem;margin-bottom:4px}
-.family .head a{font-weight:600;color:#175342;text-underline-offset:4px;text-decoration:none;font-size:.92rem}
-.family .head a:hover{text-decoration:underline}
-.family .recoverLink{margin-left:6px;padding:10px 19px;font-size:.94rem}
-.family .welcome{position:relative;display:grid;grid-template-columns:1.1fr 1fr;align-items:center;overflow:hidden;color:#fffefa;background:linear-gradient(105deg,#103e35,#145847);border-radius:24px;margin-top:30px;min-height:292px}
-.family .welcome>div{padding:32px 0 34px 44px;z-index:1}
-.family .welcome span,.family .tag{font-size:.71rem;letter-spacing:.16em;text-transform:uppercase;font-weight:700}
-.family .welcome span{color:#fbcc77}
-.family .welcome h1{font:normal clamp(2.15rem,4.35vw,3.7rem)/1.01 Georgia,serif;letter-spacing:-.042em;margin:12px 0 15px}
-.family .welcome em{color:#ffda91}
-.family .welcome p{max-width:395px;color:#e2eee8;line-height:1.55}
-.family .shelf{width:100%;padding:14px 20px 4px 0}
-.family .schoolTitle{margin-top:32px}
-.family .steps {display:flex;align-items:center;list-style:none;padding:0 8px;margin:27px 0}
-.family .steps li{display:flex;align-items:center;white-space:nowrap;gap:10px;color:#536561;font-size:.93rem;font-weight:550}
-.family .steps li:not(:last-of-type){flex:1}
-.family .steps li:not(:last-of-type):after{content:"";height:1px;flex:1;margin:0 clamp(10px,2vw,25px) 0 clamp(0px,1vw,15px);background:#cbd8cf}
-.family .steps span{display:grid;place-items:center;width:30px;height:30px;border:1px solid #c5d0c9;border-radius:50%;font-size:.88rem;background:white}
-.family .steps .current,.family .steps .complete{color:var(--green);font-weight:700}
-.family .steps :is(.current,.complete) span{background:var(--green);border-color:var(--green);color:white}
-.family .steps .complete:after{background:#77a99b!important}
-.family fieldset{max-width:850px;margin:auto;gap:16px}
-.family .box{padding:clamp(18px,3vw,32px);gap:16px;border-radius:18px;box-shadow:0 6px 20px rgba(16,53,41,.04)}
-.family .box h2,.family .guide h2{font-size:1.72rem}
-.family label{font-size:.94rem}
-.family :is(select,input:not([type=checkbox])){min-height:51px;font-weight:450;font-size:1rem;border-color:#99b1a8;border-radius:10px}
-.family select{width:100%;padding-right:14px}
-.family summary{font-weight:600;color:#165846;font-size:.97rem}
-.family .find details{border-top:1px solid var(--line);padding-top:3px}
-.family .find summary{padding-bottom:0}
-.family .find details[open] summary{margin-bottom:18px}
-.family .guide,.family footer{max-width:850px;margin:34px auto 0}
-.family .guide h2{margin-bottom:10px}
-.family .guide details{border-bottom:1px solid #d4dfd6;padding:3px 0}
-.family .guide details p{margin:0 0 12px;font-size:.96rem;color:#425e55;max-width:74ch}
-.family footer{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;color:#526b61;padding-bottom:24px;font-size:.85rem}
-.family .status{width:fit-content;font-size:.86rem}
-.family .private b{display:block;font-family:monospace;overflow-wrap:anywhere;user-select:all;padding:12px;background:#f6f2e8}
-.family .private p{margin:12px 0}
-.family .familyOrders{margin:8px 0;gap:12px}
-.family .familyOrders>button{justify-self:start}
-.family .familyRow{display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:space-between;border-top:1px solid var(--line);padding-top:12px}
-.family .familyRow>div{flex:1 1 190px;min-width:0;overflow-wrap:anywhere}
-.family .familyRow small{display:block;margin-top:4px;color:#425e55}
-.family .familyOrders .savedCheck{display:flex;align-items:center;gap:10px;padding:12px;background:#fff5dc;border-radius:10px}
-.family .savedCheck input{flex:none;width:20px;height:20px}
-@media print{.family .no-print,.family button,.family .error,.family .actions{display:none!important}.family header{background:white;color:#163e36}.family .line{break-inside:avoid}}
-.family .line b,.family .total b{font-variant-numeric:tabular-nums}
-.family .actions label{display:flex;align-items:center}
-.family .box[tabindex="-1"]:focus{outline:none}
-@media(max-width:760px){
-.family main,.family .head{padding:0 16px}
-.family .head{gap:9px;min-height:72px}
-.family .head svg{width:38px;height:38px}
-.family .head b{font-size:1.04rem}
-.family .head small{font-size:.58rem;letter-spacing:.05em}
-.family .head a{display:none}
-.family .head .grow{min-width:100px}
-.family .recoverLink{font-size:.8rem;min-height:40px;padding:7px 10px;margin:0}
-.family .welcome{margin-top:16px;border-radius:18px;min-height:222px;grid-template-columns:1fr}
-.family .welcome>div{padding:22px 18px}
-.family .welcome h1{font-size:clamp(1.85rem,6.5vw,2.5rem);margin:10px 0}
-.family .welcome p{max-width:62%;font-size:.9rem}
-.family .shelf{position:absolute;width:44%;right:-4%;bottom:5%;padding:0}
-.family .welcome span{font-size:.63rem;letter-spacing:.11em}
-.family .steps{padding:0;display:grid;grid-template-columns:repeat(4,1fr);margin:20px 0}
-.family .steps li{flex-direction:column;gap:5px;font-size:clamp(.63rem,2.65vw,.8rem);position:relative}
-.family .steps li:not(:last-of-type):after{position:absolute;left:calc(50% + 20px);width:calc(100% - 40px);top:14px;margin:0}
-.family .box h2,.family .guide h2{font-size:1.45rem}
-.family .guide{margin-top:22px}
-.family .box{gap:12px}
+.family {
+  --ink: #123e36;
+  --green: #07564a;
+  --line: #d7e1db;
+  --paper: #fdfcf8;
+  --rust: #ba4427;
+  min-height: 100vh;
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    1rem/1.5 "Segoe UI",
+    system-ui,
+    sans-serif;
 }
-@media(max-width:390px){.family .shelf{bottom:6%;width:43%}.family .head svg{display:none}.family .head .grow{flex-basis:120px}.family .welcome p{max-width:65%}}
-@media print{.family .guide,.family .steps,.family .welcome,.family form,.family details{display:none}.family main{padding:0}.family .box{box-shadow:none}}
+.family .wrap {
+  max-width: 1224px;
+  margin: auto;
+  padding: 0 34px;
+}
+.family :is(a, button, select, input, summary) {
+  touch-action: manipulation;
+}
+.family a {
+  color: inherit;
+  text-decoration: none;
+}
+.family a:hover {
+  color: #9f3417;
+}
+.family button,
+.family nav a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  font-size: 0.94rem;
+}
+.family button {
+  border-radius: 12px;
+}
+.family button svg,
+.family nav svg {
+  flex-shrink: 0;
+}
+.family .text-button {
+  background: transparent;
+  padding: 6px 2px;
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.family .mast {
+  color: var(--ink);
+  background: #fffefa;
+  border-bottom: 1px solid #edece3;
+}
+.family .mast .wrap,
+.wordmark,
+.mast nav {
+  display: flex;
+  align-items: center;
+}
+.family .mast .wrap {
+  min-height: 82px;
+  justify-content: space-between;
+  gap: 12px;
+}
+.family .wordmark {
+  gap: 10px;
+  font:
+    bold 1.46rem/1 Georgia,
+    serif;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+}
+.family .wordmark small {
+  display: block;
+  margin: 6px 0 0 2px;
+  text-transform: uppercase;
+  font:
+    700 0.68rem/1 "Segoe UI",
+    sans-serif;
+  letter-spacing: 0.28em;
+  color: var(--green);
+}
+.mast nav {
+  gap: clamp(1rem, 3vw, 2.3rem);
+  font-weight: 600;
+}
+.family .recoverLink {
+  padding-inline: 20px;
+}
+.family .welcome {
+  display: grid;
+  grid-template-columns: 1fr 1.03fr;
+  align-items: center;
+  background:
+    radial-gradient(ellipse at 79% 72%, #ffe9b4 0, transparent 46%),
+    linear-gradient(100deg, #fff5dd, #fcedce);
+  border: 1px solid #f5e4bd;
+  border-radius: 28px;
+  margin: 26px auto 38px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.hero-copy {
+  padding: clamp(30px, 3.3vw, 52px) 0 clamp(32px, 3.8vw, 54px)
+    clamp(30px, 4.4vw, 65px);
+  z-index: 1;
+  min-width: 0;
+}
+.kicker {
+  font-weight: 750;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.17em;
+  color: #94511d;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.kicker:before {
+  content: "";
+  width: 24px;
+  height: 2px;
+  background: #d78028;
+}
+.family .welcome h1 {
+  font:
+    600 clamp(3.3rem, 5.75vw, 5.05rem)/0.96 Georgia,
+    serif;
+  letter-spacing: -0.061em;
+  margin: 17px 0 22px;
+}
+.family .welcome em {
+  color: var(--rust);
+  position: relative;
+  display: inline-block;
+  font-weight: 500;
+}
+.family .welcome em:after {
+  position: absolute;
+  content: "";
+  bottom: -0.13em;
+  left: 0;
+  width: 108%;
+  height: 0.1em;
+  border-top: 4px solid #f9af33;
+  border-radius: 50%;
+  transform: rotate(-2deg);
+}
+.welcome p {
+  max-width: 405px;
+  color: #43564b;
+  font-size: clamp(1rem, 1.32vw, 1.12rem);
+  line-height: 1.5;
+  margin-bottom: 24px;
+}
+.family .book-art {
+  width: 100%;
+  height: auto;
+  display: block;
+  align-self: center;
+  padding: 3% 5% 2% 0;
+  filter: drop-shadow(1px 10px 7px #7f471722);
+}
+.family .welcome form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: #fff;
+  border-radius: 15px;
+  box-shadow: 0 5px 14px #78400210;
+  border: 1px solid #ebdabc;
+  padding: 6px 6px 6px 16px;
+  max-width: 485px;
+}
+.welcome form > svg {
+  flex-shrink: 0;
+}
+.family .welcome input {
+  min-width: 0;
+  width: 0;
+  flex: 1;
+  padding: 4px;
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  font-size: 1rem;
+}
+.family .welcome input::placeholder {
+  color: #64796f;
+}
+.family .welcome button {
+  padding-inline: 22px;
+}
+.family .browse {
+  scroll-margin-top: 22px;
+  outline: none;
+}
+.family h2 {
+  font-size: clamp(1.65rem, 2.7vw, 2.15rem);
+  letter-spacing: -0.04em;
+}
+.family .filterline {
+  align-items: center;
+  margin: 0 0 21px;
+}
+.filterline p,
+.family .items > p {
+  color: #55665d;
+  font-size: 0.95rem;
+  margin-top: 6px;
+}
+.filters,
+.item-filter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+.family :is(select, input:not([type="checkbox"])) {
+  border-color: #c3d1c8;
+  font-weight: 450;
+  font-size: 1rem;
+  border-radius: 11px;
+}
+.family label {
+  font-size: 0.94rem;
+  min-width: 0;
+}
+.family select,
+.item-filter input {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+.family .filters select {
+  width: auto;
+  min-width: 138px;
+  max-width: 230px;
+}
+.family .active-search {
+  margin-bottom: 16px;
+}
+.family .shelf-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+}
+.family .placeholder {
+  background: #f0f2eb;
+  border-radius: 18px;
+  min-height: 330px;
+}
+.family .listing {
+  border-radius: 18px;
+  background: white;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #dee4df;
+  color: var(--ink);
+  transition:
+    box-shadow 0.18s ease,
+    transform 0.18s ease;
+}
+.family .listing:hover,
+.family .listing:focus-visible {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 26px #18392512;
+  color: var(--ink);
+  border-color: #a6bcb2;
+}
+.family .listing-info {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding: 17px 18px;
+  gap: 5px;
+}
+.campus {
+  font-weight: 650;
+  color: #376b61;
+  font-size: 0.89rem;
+}
+.listing h3 {
+  font:
+    bold 1.26rem/1.25 Georgia,
+    serif;
+  letter-spacing: -0.025em;
+}
+.listing-info p {
+  font-size: 0.89rem;
+  color: #586560;
+  margin: 0 0 14px;
+}
+.listing-bottom {
+  margin-top: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  border-top: 1px solid #edf0eb;
+  padding-top: 13px;
+}
+.listing-bottom b,
+.listing-bottom small {
+  display: block;
+}
+.listing-bottom b {
+  font-size: 1.09rem;
+}
+.listing-bottom small {
+  font-size: 0.81rem;
+}
+.view-list {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+  color: #166756;
+  font-size: 0.91rem;
+}
+.pages {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  margin-top: 23px;
+}
+.jacket {
+  height: 166px;
+  background: var(--mist);
+  display: grid;
+  place-items: center;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.cover0 {
+  --mist: #e0f0e9;
+  --cover: #187f74;
+  --paperback: #e7ab40;
+}
+.cover1 {
+  --mist: #e8eaf9;
+  --cover: #42458a;
+  --paperback: #ed9060;
+}
+.cover2 {
+  --mist: #fce6d9;
+  --cover: #c74929;
+  --paperback: #e9ac41;
+}
+.cover3 {
+  --mist: #fbefd3;
+  --cover: #285b83;
+  --paperback: #6bb5a6;
+}
+.jacket:before,
+.jacket:after {
+  content: "";
+  position: absolute;
+  width: 90px;
+  height: 90px;
+  border: 1px solid #fff9;
+  border-radius: 50%;
+  left: -24px;
+  top: -32px;
+  box-shadow:
+    0 0 0 9px #ffffff38,
+    0 0 0 18px #ffffff29;
+}
+.jacket:after {
+  left: auto;
+  top: auto;
+  bottom: -40px;
+  right: -30px;
+}
+.paper,
+.hardback {
+  position: absolute;
+  height: 74%;
+  aspect-ratio: 0.76;
+  border-radius: 3px 5px 5px 3px;
+  box-shadow:
+    0 2px #fff8e5,
+    0 4px #eee6ce,
+    0 5px var(--cover),
+    0 9px 12px #16373038;
+  background: var(--cover);
+}
+.paper {
+  background: var(--paperback);
+  transform: translate(18%, -1%) rotate(11deg);
+}
+.hardback {
+  transform: translate(-10%, -2%) rotate(-8deg);
+  color: #fffcef;
+  text-align: center;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  overflow: hidden;
+}
+.hardback:after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 7%;
+  background: linear-gradient(90deg, #0002, #fff2, #0003);
+  border-right: 1px solid #0003;
+}
+.family .hardback small {
+  font: bold 8px/1 sans-serif;
+  color: inherit;
+  letter-spacing: 2px;
+  margin: 13% 0 2px 4px;
+}
+.hardback strong {
+  font:
+    bold 36px/1 Georgia,
+    serif;
+  letter-spacing: -0.05em;
+  display: block;
+  max-width: 100%;
+  padding-inline: 9%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.hardback svg {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+}
+.family .backlink {
+  display: inline-block;
+  margin-top: 26px;
+  color: #1a6256;
+  font-weight: 600;
+}
+.schoolTitle {
+  font-size: clamp(2.1rem, 4vw, 3.25rem);
+  margin: 20px 0;
+}
+.family .steps {
+  display: flex;
+  align-items: center;
+  list-style: none;
+  padding: 0;
+  margin: 25px 0 30px;
+}
+.family .steps li {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  gap: 10px;
+  color: #516459;
+  font-size: 0.94rem;
+  font-weight: 550;
+}
+.family .steps li:not(:last-of-type) {
+  flex: 1;
+}
+.family .steps li:not(:last-of-type):after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  margin: 0 clamp(8px, 2vw, 25px) 0 6px;
+  background: #cbd8cf;
+}
+.family .steps span {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid #c5d0c9;
+  border-radius: 50%;
+  font-size: 0.88rem;
+  background: white;
+}
+.family .steps .current,
+.family .steps .complete {
+  color: var(--green);
+  font-weight: 700;
+}
+.family .steps :is(.current, .complete) span {
+  background: var(--green);
+  border-color: var(--green);
+  color: white;
+}
+.family .steps .complete:after {
+  background: #77a99b !important;
+}
+.family .box {
+  padding: clamp(16px, 2.5vw, 28px);
+  gap: 16px;
+  border-radius: 17px;
+  box-shadow: 0 5px 13px #10352906;
+}
+.family fieldset {
+  gap: 20px;
+}
+.family .find {
+  display: grid;
+  gap: 16px;
+}
+.family .find:not(.selected-school) {
+  margin-top: 28px;
+}
+.family .selected-school {
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  align-items: end;
+}
+.family .selected-school:has(details[open]) {
+  grid-template-columns: 1fr;
+}
+.family .recovery {
+  padding: 0 18px;
+  scroll-margin-top: 24px;
+  min-width: 0;
+}
+.family .recovery[open] {
+  padding-bottom: 24px;
+}
+.recovery form,
+.recovery > p,
+.private button {
+  margin-top: 14px;
+}
+.family summary {
+  font-weight: 650;
+  color: var(--green);
+}
+.family .choices h2 {
+  font-size: 1.54rem;
+}
+.choices-grid {
+  display: grid;
+  gap: 15px;
+  grid-template-columns: repeat(auto-fit, minmax(min(195px, 100%), 1fr));
+  align-items: end;
+  margin-top: 15px;
+}
+.choices-grid p {
+  padding-block: 10px;
+}
+.family .basket {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(290px, 1fr);
+  gap: 28px;
+  margin: 18px 0;
+  align-items: start;
+}
+.item-filter {
+  margin-top: 18px;
+}
+.item-filter input {
+  flex: 2;
+}
+.item-filter select {
+  flex: 1;
+}
+.family .book-row {
+  display: grid;
+  grid-template-columns: 83px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 18px;
+  border-bottom: 1px solid var(--line);
+  padding: 20px 0;
+}
+.family .book-row h3 {
+  line-height: 1.35;
+  margin-bottom: 5px;
+}
+.family .book-row small {
+  text-transform: capitalize;
+}
+.book-row.off .thumb {
+  filter: saturate(0.3);
+}
+.thumb .jacket {
+  height: 98px;
+  border-radius: 10px;
+}
+.family .thumb .hardback small {
+  font-size: 5px;
+  letter-spacing: 1px;
+}
+.thumb .hardback strong {
+  font-size: 20px;
+}
+.family .summary {
+  position: sticky;
+  top: 20px;
+  gap: 10px;
+  background: #fff6e4;
+  border-color: #ebdabc;
+}
+.family .summary h2 {
+  font-size: 1.6rem;
+}
+.summary-lines {
+  display: grid;
+  gap: 9px;
+  border-top: 1px solid #e8dac1;
+  padding-block: 15px;
+}
+.family .estimate {
+  border-top: 1px solid #e8dac1;
+  padding-top: 14px;
+  font-size: 1.1rem;
+}
+.family .estimate b {
+  font-size: 1.46rem;
+}
+.family .order-flow {
+  max-width: 820px;
+  margin: auto;
+}
+.family .status {
+  width: fit-content;
+  font-size: 0.86rem;
+}
+.deadline {
+  padding: 16px;
+  background: #fff3d8;
+  border-radius: 14px;
+}
+.deadline small {
+  display: block;
+}
+.family .private b,
+.family .order-number {
+  font-family: monospace;
+  overflow-wrap: anywhere;
+  user-select: all;
+  padding: 12px;
+  border-radius: 7px;
+  background: #f6f2e8;
+}
+.family .private b {
+  display: block;
+}
+.family .private p {
+  margin: 12px 0;
+}
+.family .familyOrders {
+  margin: 8px 0;
+  gap: 12px;
+}
+.family .familyOrders > button {
+  justify-self: start;
+}
+.family .familyRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.family .familyRow > div {
+  flex: 1 1 190px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.family .familyRow small {
+  display: block;
+  margin-top: 4px;
+  color: #425e55;
+}
+.family .familyOrders .savedCheck {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  background: #fff5dc;
+  border-radius: 10px;
+}
+.family .savedCheck input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.family .guide {
+  margin: 52px auto 0;
+  scroll-margin-top: 16px;
+}
+.family .guide h2 {
+  margin: 9px 0 18px;
+}
+.guide-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 25px;
+  border-radius: 18px;
+  padding: 26px;
+  background: #eff3eb;
+  margin: 0 0 14px;
+}
+.guide-steps b {
+  color: #a84325;
+  font:
+    italic 1.6rem Georgia,
+    serif;
+}
+.guide-steps p,
+.guide details p {
+  font-size: 0.95rem;
+  color: #41564c;
+  margin-top: 4px;
+}
+.family .guide details {
+  border-bottom: 1px solid var(--line);
+  padding: 4px 0;
+}
+.family .guide details p {
+  margin: 0 0 14px;
+  max-width: 77ch;
+}
+.family footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  color: #50695e;
+  padding: 26px 0;
+  font-size: 0.9rem;
+}
+@media (max-width: 1000px) {
+  .family .shelf-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .family .wrap {
+    padding-inline: 24px;
+  }
+  .hero-copy {
+    padding-left: 28px;
+  }
+  .family .welcome {
+    grid-template-columns: 1.12fr 1fr;
+  }
+}
+@media (max-width: 820px) {
+  .family .shelf-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .family .basket {
+    grid-template-columns: 1fr;
+    gap: 22px;
+  }
+  .family .summary {
+    position: static;
+  }
+  .family .mast nav a {
+    display: none;
+  }
+  .family .mast nav a[href="#order-detail"] {
+    display: flex;
+  }
+  .family .welcome {
+    grid-template-columns: 1.3fr 1fr;
+    margin-block: 18px 26px;
+  }
+  .family .welcome h1 {
+    font-size: clamp(2.5rem, 6.6vw, 3.4rem);
+  }
+  .family .welcome p {
+    font-size: 0.94rem;
+    margin: 0;
+  }
+  .hero-copy {
+    padding: 26px 0 97px 24px;
+  }
+  .family .welcome form {
+    position: absolute;
+    bottom: 18px;
+    left: 22px;
+    right: 22px;
+    max-width: none;
+  }
+  .family .book-art {
+    align-self: start;
+    margin-top: 17%;
+  }
+  .family .filterline {
+    gap: 16px;
+  }
+  .family .steps li {
+    font-size: 0.8rem;
+  }
+  .family .steps {
+    margin-block: 15px 22px;
+  }
+  .family .selected-school {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 620px) {
+  .family .wrap {
+    padding-inline: 16px;
+  }
+  .family .mast .wrap {
+    min-height: 70px;
+  }
+  .family .wordmark {
+    font-size: 1.1rem;
+    gap: 6px;
+  }
+  .family .wordmark small {
+    font-size: 0.56rem;
+    letter-spacing: 0.2em;
+  }
+  .family .wordmark svg {
+    width: 36px;
+  }
+  .family .recoverLink {
+    font-size: 0.81rem;
+    padding: 7px 11px;
+    gap: 6px;
+  }
+  .family .welcome {
+    border-radius: 19px;
+    display: block;
+    margin-top: 15px;
+  }
+  .family .hero-copy {
+    padding: 23px 18px 94px;
+  }
+  .family .welcome h1 {
+    font-size: clamp(2rem, 7.5vw, 2.85rem);
+    margin: 14px 0 22px;
+  }
+  .family .kicker {
+    font-size: 0.63rem;
+  }
+  .family .book-art {
+    position: absolute;
+    right: -2%;
+    width: 41%;
+    margin: 0;
+    padding: 0;
+    top: 18%;
+    z-index: 0;
+  }
+  .family .welcome p {
+    max-width: 64%;
+    font-size: 0.88rem;
+  }
+  .family .welcome form {
+    left: 12px;
+    right: 12px;
+    gap: 4px;
+    padding: 4px 4px 4px 10px;
+  }
+  .family .welcome button {
+    padding: 8px 11px;
+    font-size: 0.84rem;
+  }
+  .family .welcome input {
+    font-size: 1rem;
+  }
+  .family .steps {
+    justify-content: space-between;
+  }
+  .family .steps li {
+    font-size: 0.71rem;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .family .steps li:not(:last-of-type) {
+    flex: auto;
+  }
+  .family .steps li:not(:last-of-type):after {
+    display: none;
+  }
+  .family .steps span {
+    width: 25px;
+    height: 25px;
+  }
+  .filters {
+    width: 100%;
+  }
+  .family .filters select {
+    width: 0;
+    min-width: 0;
+    flex: 1;
+    max-width: none;
+  }
+  .guide-steps {
+    grid-template-columns: 1fr;
+    gap: 16px;
+    padding: 19px;
+  }
+  .family .book-row {
+    grid-template-columns: 57px minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+  .family .book-row h3 {
+    font-size: 0.99rem;
+  }
+  .family .book-row button {
+    font-size: 0.85rem;
+    padding-inline: 9px;
+  }
+  .thumb .jacket {
+    height: 68px;
+  }
+  .family .thumb .hardback small {
+    font-size: 4px;
+  }
+  .thumb .hardback strong {
+    font-size: 16px;
+  }
+  .family .summary button {
+    min-height: 50px;
+  }
+  .family .items .item-filter {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+  .family .shelf-grid {
+    gap: 10px;
+  }
+  .jacket {
+    height: 126px;
+  }
+  .hardback strong {
+    font-size: 27px;
+  }
+  .family .hardback small {
+    font-size: 6px;
+  }
+  .family .listing-info {
+    padding: 12px;
+    gap: 5px;
+  }
+  .listing h3 {
+    font-size: 1.05rem;
+  }
+  .listing-info p {
+    display: none;
+  }
+  .listing-bottom {
+    margin-top: auto;
+    display: grid;
+    gap: 10px;
+  }
+  .listing-bottom b {
+    font-size: 1.02rem;
+  }
+  .view-list {
+    font-size: 0.86rem;
+  }
+  .listing-bottom small,
+  .listing-info small,
+  .campus {
+    font-size: 0.8rem;
+  }
+  .family .listing {
+    border-radius: 14px;
+  }
+  .family .order-flow .box {
+    padding: 15px;
+  }
+  .family .pages {
+    gap: 8px;
+  }
+}
+.mobile-estimate {
+  display: none;
+}
+@media screen and (max-width: 820px) {
+  .family .mobile-estimate {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 12px;
+    border-radius: 12px;
+    background: #e5f3e9;
+    color: var(--ink);
+    justify-content: space-between;
+    text-decoration: none;
+    font-size: 0.92rem;
+    font-weight: 650;
+  }
+}
+@media (max-width: 390px) {
+  .family .wrap {
+    padding-inline: 12px;
+  }
+  .family .recoverLink svg {
+    display: none;
+  }
+  .family .welcome h1 {
+    font-size: clamp(1.3rem, 7.3vw, 1.85rem);
+  }
+  .family .welcome p {
+    max-width: none;
+  }
+  .family .book-art {
+    width: 34%;
+    top: 16%;
+    right: 1%;
+  }
+  .family .welcome form > svg {
+    display: none;
+  }
+  .family .steps li {
+    font-size: 0.66rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .family .listing {
+    transition: none;
+  }
+  .family .listing:hover {
+    transform: none;
+  }
+}
+@media print {
+  .family .guide,
+  .family button,
+  .family .no-print,
+  .family .mast,
+  .family .error,
+  .family .actions,
+  .family .steps,
+  .family .private {
+    display: none !important;
+  }
+  .family {
+    background: white;
+  }
+  .family .box {
+    box-shadow: none;
+  }
+  .family main.wrap {
+    padding: 0;
+  }
+}

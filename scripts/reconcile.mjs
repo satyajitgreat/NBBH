@@ -1,3 +1,4 @@
+import { familyQuoteDriftSQL } from "./family-control.mjs";
 import pg from "pg";
 import { target } from "../database/target.mjs";
 const flags = new Set(["--require-bank-match","--require-dock-clear","--require-school-clear"]);
@@ -525,6 +526,7 @@ try {
 ) tender_drift,
 (select coalesce(sum(total),0) from invoices) billed,
 (select count(*) from stock full join (select loc,sku,sum(units) u,sum(held) h from moves group by loc,sku) m using(loc,sku) where stock.units is distinct from u or stock.held is distinct from h) stock_drift,
+(${familyQuoteDriftSQL}) family_quote_drift,
 (select count(*) from invoices i left join receipts r using(intent) where r.amount is distinct from i.total) missing_receipts,
 (select count(*) from receipts r left join invoices i using(intent) left join orders o on o.id::text=r.intent where i.id is null and o.state is distinct from 'FUNDED') unmatched,
 (select count(*) from receipts r left join invoices i using(intent) where
@@ -675,6 +677,7 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
       "dock_sort_drift",
       "pickup_drift","cancellation_drift","allocation_drift","offline_drift","offline_return_drift",
       "price_drift",
+      "family_quote_drift",
       "refund_drift",
       "stock_drift",
       "transit_drift","seal_drift","seal_check_drift","return_drift","orphan_return_inspections",

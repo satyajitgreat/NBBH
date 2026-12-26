@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { findBooklists } from "./bookshop.js";
 import {recordCosts} from "./costing.js";
 import {commission} from "./accounting.js";
 import {
@@ -77,6 +78,7 @@ export async function orders(
     check(restored, "INVALID_RECOVERY", 403);
     return { ...view(restored), secret: rotated };
   }
+  if (op === "findBooklists") return findBooklists(db, query);
   if (op === "events")
     return {
       items: await all("select id,name from family_events where active order by id"),

@@ -44,10 +44,20 @@ test("Curriculum rejects duplicate items, unapproved publication, bad variants a
     {items:[input.items[0],input.items[0]]},{items:[{...input.items[0],skuId:"UNKNOWN"}]}])
     await assert.rejects(admin("proposeRecipe",{...input,...patch}),{status:422});
   const first=await admin("proposeRecipe",input);
+  const browse = async (q="") => (await call("findBooklists", {
+    base, query: {school:"A", grade:"9", q},
+  })).items;
+  assert.equal((await browse()).some(x=>x.recipeId===first.id),false);
   const catalogue=async()=> (await admin("catalogue",{},{id:"A"})).items;
   assert.equal((await catalogue()).some(x=>x.recipeId===first.id),false);
   await assert.rejects(admin("decideRecipe",approve,first),{status:403});
   await controller("decideRecipe",approve,first);
+  const found = (await browse("2026 A4 Hindi")).find(x=>x.recipeId===first.id);
+  assert.equal(found.requiredPaise,60000);
+  assert.equal(found.optionalPaise,60000);
+  assert.equal(found.copies,5);
+  assert.equal(found.optionalCopies,3);
+  assert.equal(found.recipeVersion,1);
   await assert.rejects(controller("decideRecipe",approve,first),{status:412});
   assert.equal((await catalogue()).find(x=>x.recipeId===first.id).items[1].quantity,3);
   await assert.rejects(admin("proposeRecipe",input),{status:409});
@@ -64,6 +74,8 @@ test("Curriculum rejects duplicate items, unapproved publication, bad variants a
   assert.equal(settled.filter(x=>x.status==="fulfilled").length,1);
   const published=settled.find(x=>x.status==="fulfilled").value;
   assert.equal(published.detail.recipeVersion,2);
+  assert.equal((await browse()).some(x=>x.recipeId===first.id),false);
+  assert.equal((await browse("Revised")).find(x=>x.recipeId===published.id).requiredPaise,30000);
   const stale=published.id===a.id?b:a;
   await controller("decideRecipe",{approve:false,reason:"Replaced by approved list"},stale);
   assert.equal((await catalogue()).some(x=>x.recipeId===first.id),false);
