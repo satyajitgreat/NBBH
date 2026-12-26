@@ -279,3 +279,37 @@ test("a changed supplier commitment updates its linked request and cancellation 
   assert.equal((await request()).state, "CANCELLED");
   assert.equal((await order()).remaining, 0);
 });
+
+test("a requisition preserves the approved rate, blocks repricing and resubmits at the new tier", async () => {
+  const row = await wait("BK10", x => x.need === 6);
+  const plan = await admin("supplyPlan", {}, row);
+  const request = () => submit(row, "PURCHASE", plan.version);
+  const term = async (reference, fields) => {
+    const draft = await admin("proposePublisherTerm", {
+      reference, publisher: "P11", minimum: 1, maximum: 100,
+      starts: "2024-01-01", ends: "2099-01-01", reason: "Current publisher contract", ...fields,
+    });
+    await controller("reviewPublisherTerm", {approve:true,reason:"Publisher verified"}, draft);
+  };
+  const pending = await request();
+  await term("PRICE-DEFAULT", { discountBps: 1500 });
+  await assert.rejects(controller("reviewRequisition", approve, pending), { code: "REQUISITION_PRICE_CHANGED" });
+  const supersede = q => admin("reviewRequisition", {...approve,decision:"SUPERSEDED"}, q);
+  await supersede(pending);
+  const frozen = await request();
+  const get = async q => (await admin("requisitions")).items.find(x => x.id === q.id);
+  assert.equal((await get(frozen)).unitCostPaise, 8500);
+  assert.equal((await get(frozen)).stale, false);
+  const signed = await controller("reviewRequisition", approve, frozen);
+  await term("PRICE-TITLE", { sku:"BK10", fixedPaise:7200 });
+  assert.equal((await get(frozen)).stale, true);
+  const convert = q => controller("convertRequisition", {confirmed:true}, q);
+  await assert.rejects(convert(signed), {code:"REQUISITION_PRICE_CHANGED"});
+  assert.equal((await get(frozen)).document, null);
+  await supersede(signed);
+  const revised = await request();
+  assert.equal((await get(revised)).unitCostPaise,7200);
+  const linked = await convert(await controller("reviewRequisition",approve,revised));
+  assert.deepEqual(await read("select unit_cost::int price,valuation_cost::int standard from procurement where id=$1",linked.document),
+    {price:7200,standard:7000});
+});

@@ -8,7 +8,7 @@ export async function dockIssues(db: DB, loc: string) {
     reported_by "reportedBy",checked_at "checkedAt",history,
     coalesce((select json_agg(json_build_object('skuId',p.sku,'remaining',p.quantity-p.received,
        'title',t.title) order by p.sku) from procurement p join products t on t.sku=p.sku
-       where coalesce(p.parent_id,p.id)=x.purchase_id and p.received<p.quantity),'[]'::json) outstanding
+       where coalesce(p.parent_id,p.id)=x.purchase_id and p.cancelled_at is null and p.received<p.quantity),'[]'::json) outstanding
     from dock_issue_lines x where loc=$1
     order by (remaining>0) desc,pending desc,checked_at,ordinal,line_no`,
     loc,
@@ -52,7 +52,7 @@ export async function handleDockIssue(
       check(
         await one(
           `select 1 from procurement where coalesce(parent_id,id)=$1 and sku=$2
-        and approver is not null and quantity-received>=$3 and matched_at is null`,
+        and approver is not null and cancelled_at is null and quantity-received>=$3 and matched_at is null`,
           issue.purchase_id,
           b.skuId,
           b.quantity,

@@ -40,7 +40,8 @@ try {
     ["Return days", "14"],
     ["Agreement terms", "Signed seasonal terms"],
   ])
-    await a.getByLabel(label, { exact: true }).fill(value);
+    await a.locator("form").filter({ hasText: "Submit return policy" })
+      .getByLabel(label, { exact: true }).fill(value);
   await click(a, "Submit return policy");
   await a.getByText(/AGREE-UI.*PENDING/).waitFor();
   await c.getByText("Return windows", { exact: true }).click();

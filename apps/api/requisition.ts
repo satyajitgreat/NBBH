@@ -1,7 +1,22 @@
 import { check, uuid, type DB } from "./core.js";
+import { quoteCost } from "./costing.js";
 import { proposals } from "./replenish.js";
 import { purchasing } from "./purchasing.js";
 import { stockDesk } from "./stock.js";
+
+// A request may outlive the term that priced it. Display the same stale
+// decision in the approval queue and both document formats.
+const changedTerms = `(r.kind='PURCHASE' and (
+  r.publisher is distinct from x.publisher
+  or coalesce((r.evidence#>>'{pricing,standard}')::bigint,r.unit_cost) is distinct from x.cost
+  or ((r.evidence ? 'pricing') and (r.evidence#>>'{pricing,list}')::bigint is distinct from x.price)
+  or (r.evidence#>>'{pricing,term}')::uuid is distinct from (
+    select t.id from publisher_terms t join publisher_term_reviews v on v.term=t.id
+    where v.approved and t.publisher=r.publisher and (t.sku=r.sku or t.sku is null)
+    and t.edition is null and r.quantity between t.minimum and t.maximum
+    and (now() at time zone 'Asia/Kolkata')::date between t.starts and t.ends
+    order by (t.sku is not null) desc limit 1)
+))`;
 
 export async function requisition(
   db: DB,
@@ -23,7 +38,7 @@ export async function requisition(
        s.transfer current_transfer,s.purchase current_purchase,s.timely current_timely,
        s.uncertain current_uncertain, to_char(now() at time zone 'Asia/Kolkata','YYYY-MM-DD HH24:MI:SS') generated,
        s.revision<>r.revision or p.plan_version<>r.plan_version or r.expected_at<=now() or
-       (r.kind='PURCHASE' and (x.cost,x.publisher) is distinct from (r.unit_cost,r.publisher)) stale
+       ${changedTerms} stale
        from requisition_status r join products x on x.sku=r.sku join shortages s on s.id=r.draft
        left join procurement po on po.id=r.purchase_id
        join policy p on p.loc=s.loc and p.sku=s.sku
@@ -49,7 +64,7 @@ export async function requisition(
        coalesce(po.expected_at,r.expected_at) "expectedAt",r.needed_by "neededBy",r.maker,case when po.cancelled_at is not null then 'CANCELLED' else r.state end state,r.actor,r.received,r.document,
        case when r.kind='PURCHASE' then s.purchase else s.transfer end "currentQuantity",
        (s.revision<>r.revision or p.plan_version<>r.plan_version or r.expected_at<=now()
-        or (r.kind='PURCHASE' and (r.unit_cost,r.publisher) is distinct from (x.cost,x.publisher))) stale,
+        or ${changedTerms}) stale,
        po.cancelled_at is null and coalesce(po.expected_at,r.expected_at)<=now() and r.received<coalesce(po.quantity,r.quantity) late,
        ${
          admin
@@ -135,6 +150,9 @@ export async function requisition(
       403,
     );
   }
+  // Follow the site -> product -> publisher lock order used by a direct PO.
+  if (kind === "PURCHASE" && op === "convertRequisition")
+    await all("select pg_advisory_xact_lock(hashtextextended($1,1))", s.loc);
   const product = await one(
     "select publisher,cost from products where sku=$1 for update",
     s.sku,
@@ -177,14 +195,28 @@ export async function requisition(
     "CHECK_DEADLINE",
     422,
   );
-  if (kind === "PURCHASE")
-    check(
-      product.publisher &&
-        Number(product.cost) > 0 &&
-        (submit ||
-          (r.publisher === product.publisher && r.unit_cost === product.cost)),
-      "CHECK_TERMS",
-    );
+  let pricing;
+  if (kind === "PURCHASE") {
+    check(product.publisher && Number(product.cost) > 0, "CHECK_TERMS");
+    // Term approval takes an exclusive lock on this publisher. Hold our
+    // shared lock through creation and signature of the linked purchase.
+    await one("select id from publishers where id=$1 for share", product.publisher);
+    const quote = await quoteCost(db, product.publisher, { skuId: s.sku, quantity });
+    check(Number.isSafeInteger(quote.amount * quantity), "BAD_AMOUNT", 422);
+    pricing = {
+      term: quote.term ?? null, amount: quote.amount,
+      standard: String(product.cost), list: String(quote.price),
+    };
+    if (!submit) {
+      const saved = r.evidence.pricing;
+      check(
+        r.publisher === product.publisher && Number(r.unit_cost) === pricing.amount &&
+        (saved ? saved.term === pricing.term && saved.standard === pricing.standard &&
+          saved.list === pricing.list : !pricing.term),
+        "REQUISITION_PRICE_CHANGED", 412,
+      );
+    }
+  }
   if (submit) {
     check(
       !(await one(
@@ -194,6 +226,7 @@ export async function requisition(
       "OPEN_REQUISITION",
     );
     const evidence = {
+      pricing,
       free: live!.row.free,
       committed: live!.row.waiting,
       legacyInbound: live!.row.inbound,
@@ -226,7 +259,7 @@ export async function requisition(
       s.loc,
       quantity,
       kind === "PURCHASE" ? product.publisher : null,
-      kind === "PURCHASE" ? product.cost : null,
+      pricing?.amount ?? null,
       expected,
       live!.row.needed_by,
       a.uid,

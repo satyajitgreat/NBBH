@@ -210,7 +210,7 @@ export function RouteAgreements({
               debtor: "School account ID",
               authority: "Route authority",
               representative: "Representative ID",
-              reference: "Agreement reference",
+                reference: "Route agreement reference",
               proof: "Agreement evidence",
               reason: "Agreement reason",
             }).map(([name, label]) => (

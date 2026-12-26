@@ -16,6 +16,7 @@ const groups = [
     "Accounts",
     [
       "Finance",
+      "Cash custody",
       "Supplier ledger",
       "Bank reconciliation",
       "Trade",
