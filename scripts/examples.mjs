@@ -12,6 +12,7 @@ const skuId = "BK1",
   destination = "shop",
   deviceId = "cashier-device";
 export const examples = {
+  draftShortagePurchase:{reference,publisher:"P3",expectedAt,lines:[{skuId,quantity}]},
   addBin:{label:"A-05-H",recipeId,sets:40,due:"2030-05-06"},
   addLoad:{carrier:"Example Carrier",lr:"LR-27",mode:"PICKUP",eta:expectedAt,cartons:3},
   checkCarton:{checked:true,lines:[{skuId,quantity}],exceptions:[]},

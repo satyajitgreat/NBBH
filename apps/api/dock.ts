@@ -3,6 +3,8 @@ import { purchasing } from "./purchasing.js";
 import { stockDesk } from "./stock.js";
 import {
   allocate,
+  draftLimit,
+  eligibleCopies,
   type Bin,
   type Stack,
   type Supply,
@@ -10,6 +12,7 @@ import {
 
 export const dockOps = new Set([
   "dockDesk",
+  "draftShortagePurchase",
   "addBin",
   "addLoad",
   "checkCarton",
@@ -86,6 +89,8 @@ async function state({ all }: DB, loc: string) {
   const skus = [...new Set(bins.flatMap((b) => b.items.map((x) => x.skuId)))];
   const supply: Supply[] = await all(
     `select p.sku "skuId",coalesce(p.publisher,'') publisher,coalesce(s.units-s.held,0) free,
+    coalesce((select sum(q.quantity)::bigint from procurement q
+      where q.sku=p.sku and q.destination=$1 and q.approver is null and q.expected_at>now()),0)::float8 pending,
     coalesce((select json_agg(json_build_object('quantity',i.remaining,'eta',
       (i.expected_at at time zone 'Asia/Kolkata')::date::text)) from incoming_lines i
       where i.sku=p.sku and i.destination=$1),'[]'::json) incoming
@@ -135,7 +140,7 @@ export async function dock(
   const { one, all, move } = db,
     admin = a.role === "ADMIN",
     loc = a.loc;
-  if (op === "dockDesk" || op === "addBin") {
+  if (op === "dockDesk" || op === "addBin" || op === "draftShortagePurchase") {
     check(
       (admin || loc === id) &&
         (await one(
@@ -148,6 +153,44 @@ export async function dock(
     if (op === "dockDesk") return desk(db, id, admin);
     check(admin, "FORBIDDEN", 403);
     await all("select pg_advisory_xact_lock(hashtextextended($1,1))", id);
+    if (op === "draftShortagePurchase") {
+      // Serialise with routing, recipe replacement, receipts and other drafts.
+      await all(
+        "select e.id from events e join recipes r on r.event=e.id join sort_bins b on b.recipe=r.id where b.loc=$1 order by e.id for share of e",
+        id,
+      );
+      await all(
+        "select sku from stock where loc=$1 and sku=any($2) order by sku for update",
+        id,
+        b.lines.map((l: { skuId: string }) => l.skuId),
+      );
+      const data = await state(db, id);
+      const { needs, coverage } = allocate(
+        data.bins,
+        data.stacks,
+        data.supply,
+        data.today,
+      );
+      const arrival = new Date(Date.parse(b.expectedAt) + 19800000)
+        .toISOString()
+        .slice(0, 10);
+      for (const line of b.lines) {
+        const need = needs.find((n) => n.skuId === line.skuId);
+        check(
+          need &&
+            need.publisher === b.publisher &&
+            line.quantity <= draftLimit(need),
+          "SHORTAGE_CHANGED",
+          412,
+        );
+        check(
+          line.quantity <= eligibleCopies(coverage, line.skuId, arrival),
+          "ARRIVAL_AFTER_PACK_DATE",
+          422,
+        );
+      }
+      return purchasing(db, "purchase", a, { ...b, destination: id }, "", 0);
+    }
     const r = await one(
       "select e.id from recipes r join events e on r.event=e.id where r.id=$1 and e.active for share of e",
       b.recipeId,

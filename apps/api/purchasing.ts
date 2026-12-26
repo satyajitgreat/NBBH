@@ -56,6 +56,8 @@ export async function purchasing(db:DB,op:string,a:any,b:any,id:string,v:number)
     return {...present(rows,admin),receipts,corrections};
   }
   if(op==="purchase"){
+    // Include manual requests in any concurrent shortage calculation at this site.
+    await all("select pg_advisory_xact_lock(hashtextextended($1,1))", b.destination);
     check(Date.parse(b.expectedAt)>Date.now(),"ARRIVAL_IN_PAST",422);
     check(await one("select 1 from users where active and role='WAREHOUSE' and loc=$1",b.destination),"RECEIVER_REQUIRED",422);
     const lines:Input[]=b.lines??[b];

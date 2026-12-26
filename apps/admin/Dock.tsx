@@ -8,6 +8,7 @@ import {
 } from "../../packages/sorting";
 import { stamp, useTask } from "../../packages/ui/shared";
 import { Scanner } from "./Scanner";
+import { Shortages } from "./Shortages";
 const QRCode = require("./qr/index.js");
 type Carton = {
   id: string;
@@ -332,6 +333,18 @@ export function Dock({
         key: pending.current.key,
       }).catch(async (error) => {
         if (error.status === 412) await refresh(d!.location);
+        if (error.code === "SHORTAGE_CHANGED")
+          throw Error(
+            "Stock, inbound quantities or pending drafts changed. Review the updated shortages before requesting more copies.",
+          );
+        if (error.code === "ARRIVAL_AFTER_PACK_DATE")
+          throw Error(
+            "These copies would arrive after a packing deadline. Check delivery dates or reduce the quantity.",
+          );
+        if (error.code === "ARRIVAL_IN_PAST")
+          throw Error(
+            "Choose an arrival in the future using Indian Standard Time.",
+          );
         if (error.code === "WRONG_BIN")
           throw Error(
             "Wrong bin. Check the label and scan again. No copies moved.",
@@ -342,7 +355,15 @@ export function Dock({
           );
         throw error;
       });
-      notice(res.reference ? "Receipt " + res.reference : "Saved · " + res.id);
+      notice(
+        op === "draftShortagePurchase"
+          ? "Draft " +
+              res.reference +
+              " saved. A different administrator must approve it in Stock control."
+          : res.reference
+            ? "Receipt " + res.reference
+            : "Saved · " + res.id,
+      );
       await refresh(d!.location);
       pending.current.sig = "";
       done?.();
@@ -358,7 +379,7 @@ export function Dock({
         </p>
       </div>
     );
-  const { routes, needs, surplus } = allocate(
+  const { routes, needs, surplus, coverage } = allocate(
     d.bins,
     d.stacks,
     d.supply,
@@ -949,36 +970,19 @@ export function Dock({
         </>
       )}
       {page === "Shortages" && (
-        <>
-          <p>
-            Quantities are for open bin demand. Other inbound includes excess,
-            late or overdue supply. Verify with the publisher before creating a
-            new order in Stock control.
-          </p>
-          {!needs.length && <p>No active bins to plan.</p>}
-          {needs
-            .sort((a, b) => b.gap - a.gap)
-            .map((n) => (
-              <div className="box stack" key={n.skuId}>
-                <div className="row">
-                  <b>
-                    {n.publisher} · {n.skuId}
-                  </b>
-                  <span className={n.gap ? "note" : "status"}>
-                    {n.gap} uncovered
-                  </span>
-                </div>
-                <p>
-                  {n.required} required · {n.dock} at dock · {n.loose} loose ·{" "}
-                  {n.timely} due on time
-                </p>
-                <small>
-                  {n.review} other inbound · Uses open PO and transfer dates.
-                  Confirm any revised carrier ETA.
-                </small>
-              </div>
-            ))}
-        </>
+        <Shortages
+          key={d.location}
+          coverage={coverage}
+          needs={needs}
+          location={d.location}
+          today={d.today}
+          submit={
+            admin
+              ? (body) =>
+                  submit("draftShortagePurchase", d.location, undefined, body)
+              : undefined
+          }
+        />
       )}
       {page === "Labels" && (
         <>

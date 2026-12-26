@@ -203,7 +203,7 @@ export const responses: Record<string, z.ZodType> = {
       purchaseId:id,reference:id,checked:date.nullable(),receipt:id.nullable(),lines:z.array(z.object({skuId:id,quantity:qty,staged:qty})),
       exceptions:z.array(z.object({description:id,quantity:qty}))})),
     stacks:z.array(z.object({carton:id,skuId:id,units:qty,version})),
-    supply:z.array(z.object({skuId:id,publisher:id,free:qty,incoming:z.array(z.object({quantity:qty,eta:id}))}))
+    supply:z.array(z.object({skuId:id,publisher:id,free:qty,pending:qty,incoming:z.array(z.object({quantity:qty,eta:id}))}))
   }),
   addBin:z.object({id}), addLoad:z.object({id}), checkCarton:z.object({id,reference:id}),
   routeStock:z.object({id}), shelfStock:z.object({id}), releaseBin:z.object({id}), sendBin:z.object({id}),
@@ -399,6 +399,7 @@ export const responses: Record<string, z.ZodType> = {
   receivePublisherReplacement:inspection,reviewPublisherReplacement:inspection,resendPublisherReplacement:inspection,
   proposeCorrection:purchase, reviewCorrection:purchase,
   signPurchase: purchase,
+  draftShortagePurchase: purchase,
   acceptGoods: purchase,
   splitInvoice:purchase,
   matchInvoice: purchase,

@@ -20,7 +20,23 @@ export type Supply = {
   skuId: string;
   publisher: string;
   free: number;
+  pending?: number;
   incoming: { quantity: number; eta: string }[];
+};
+export type Coverage = Pick<
+  Bin,
+  "id" | "label" | "school" | "variant" | "due" | "sets"
+> & {
+  assigned: number;
+  available: number;
+  forecast: number;
+  lines: (Component & {
+    assigned: number;
+    dock: number;
+    loose: number;
+    timely: number;
+    gap: number;
+  })[];
 };
 export type Route = Stack & {
   bin: string;
@@ -41,6 +57,7 @@ export function allocate(
   today: string,
 ) {
   const routes: Route[] = [];
+  const coverage: Coverage[] = [];
   const ordered = [...bins]
     .filter((b) => b.active)
     .sort(
@@ -62,11 +79,29 @@ export function allocate(
       loose: number;
       timely: number;
       review: number;
+      pending: number;
       gap: number;
     }
   >();
   const arrivals = new Map<string, { quantity: number; eta: string }[]>();
-  for (const b of ordered)
+  for (const b of ordered) {
+    const { id, label, school, variant, due, sets } = b;
+    // Counts describe component coverage for a target. They are never evidence
+    // of a sealed kit or a signed delivery, which are recorded separately.
+    const target = b.items.length ? sets : 0;
+    const run: Coverage = {
+      id,
+      label,
+      school,
+      variant,
+      due,
+      sets,
+      assigned: target,
+      available: target,
+      forecast: target,
+      lines: [],
+    };
+    coverage.push(run);
     for (const part of b.items) {
       const skuId = part.skuId,
         source = current.get(skuId);
@@ -79,6 +114,7 @@ export function allocate(
           loose: 0,
           timely: 0,
           review: 0,
+          pending: source?.pending ?? 0,
           gap: 0,
         });
         arrivals.set(
@@ -89,7 +125,10 @@ export function allocate(
         );
       }
       const n = requirements.get(skuId)!;
-      let need = Math.max(0, b.sets * part.quantity - part.placed - part.sent);
+      const assigned = part.placed + part.sent;
+      let need = Math.max(0, b.sets * part.quantity - assigned);
+      const dockBefore = n.dock,
+        timelyBefore = n.timely;
       n.required += need;
       for (const s of balance.get(skuId) ?? []) {
         if (!need) break;
@@ -134,12 +173,63 @@ export function allocate(
         n.timely += used;
       }
       n.gap += need;
+      const dock = n.dock - dockBefore,
+        timely = n.timely - timelyBefore;
+      const { title, edition, quantity } = part;
+      run.lines.push({
+        skuId,
+        title,
+        edition,
+        quantity,
+        assigned,
+        dock,
+        loose,
+        timely,
+        gap: need,
+      });
+      // A set lacking several titles is counted once, using the scarcest component.
+      run.assigned = Math.min(run.assigned, Math.floor(assigned / quantity));
+      run.available = Math.min(
+        run.available,
+        Math.floor((assigned + dock + loose) / quantity),
+      );
+      run.forecast = Math.min(
+        run.forecast,
+        Math.floor((assigned + dock + loose + timely) / quantity),
+      );
     }
+  }
   for (const [skuId, x] of requirements)
     x.review = arrivals.get(skuId)!.reduce((n, r) => n + r.quantity, 0);
   return {
     routes,
+    coverage,
     needs: [...requirements.values()],
     surplus: [...balance.values()].flat().filter((s) => s.units > 0),
   };
+}
+
+// An unapproved request or an unallocated inbound copy cannot make a set ready.
+// It still warrants a follow-up before making another purchase commitment.
+export function draftLimit(need: {
+  gap: number;
+  review: number;
+  pending: number;
+}) {
+  return Math.max(0, need.gap - need.review - need.pending);
+}
+
+export function eligibleCopies(
+  coverage: Coverage[],
+  skuId: string,
+  arrival: string,
+) {
+  return coverage.reduce(
+    (sum, bin) =>
+      sum +
+      (bin.due >= arrival
+        ? (bin.lines.find((line) => line.skuId === skuId)?.gap ?? 0)
+        : 0),
+    0,
+  );
 }

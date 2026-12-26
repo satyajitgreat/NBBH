@@ -75,6 +75,10 @@ export const routes: Record<
   ],
   stockDesk: ["A04", "inventory/desk", "WAREHOUSE MANAGER ADMIN"],
   dockDesk:["A04","dock/{id}/desk","WAREHOUSE ADMIN MANAGER"],
+  draftShortagePurchase:["A04","dock/{id}/shortage-purchase",admin,z.strictObject({
+    reference,publisher:id,expectedAt:z.iso.datetime({offset:true}),
+    lines:z.array(z.strictObject({skuId,quantity})).min(1).max(100)
+  })],
   addBin:["A04","dock/{id}/bins",admin,z.strictObject({
     label:z.string().regex(/^[A-Za-z0-9-]{1,16}$/),recipeId:id,sets:z.int().min(1).max(10000),due:z.iso.date()
   })],
