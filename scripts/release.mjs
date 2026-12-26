@@ -10,6 +10,7 @@ import { parseArgs } from "node:util";
 import { execFileSync } from "node:child_process";
 import { dirname, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import { checkShopHosts } from "./shop-hosts.mjs";
 
 export const jobs = ["worker", "api", "admin", "customer", "migrate", "report"];
 export const required = [
@@ -248,6 +249,12 @@ function main() {
     "PROTECTED_TARGET_REQUIRED",
   );
   const t = json(process.env.NBBH_TARGET);
+  checkShopHosts(
+    t.environment,
+    op === "release-check" && t.profile === "lightsail"
+      ? t
+      : { guestHost: t.variables?.guest, staffHost: t.variables?.staff },
+  );
   for (const k of [
     "TF_CLI_ARGS",
     "TF_CLI_ARGS_apply",

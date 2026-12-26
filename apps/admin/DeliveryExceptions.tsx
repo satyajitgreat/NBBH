@@ -583,17 +583,17 @@ function CasePanel({
               {x.quantity} × {x.title} {x.edition} · {x.skuId}
             </p>
           ))}
-          {plan?.active && plan.buildable > 0 ? (
+          {plan && plan.buildable > 0 ? (
             <>
               <label className="row">
-                <input type="checkbox" required /> I verified the class,
+                <input type="checkbox" required /> {!plan.active && "This list was superseded. Use the original approved edition for this replacement only."} I verified the class,
                 editions and quantities.
               </label>
               <button>Pack replacement</button>
             </>
           ) : (
             <p className="note">
-              {plan?.active
+              {plan
                 ? "Insufficient loose stock. Replenish the packing station first."
                 : "Booklist unavailable. Ask the booklist administrator to review this case."}
             </p>

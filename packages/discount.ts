@@ -68,6 +68,8 @@ export function priceCounter(
     .filter((i) => i.disposition !== "EXCLUDE")
     .map((i, idx) => {
       const gross = i.pricePaise * i.quantity;
+      // Repricing a line must not carry forward an earlier rule's allocation.
+      i.discountPaise = 0;
       return { i, idx, gross, cap: Math.max(0, gross - i.quantity) };
     });
   const gross = parts.reduce((s, x) => s + x.gross, 0);
@@ -108,8 +110,11 @@ export function priceCounter(
         (share.p.i.discountPaise ?? 0) + share.part + Number(bonus-- > 0);
     const over = open.filter((p) => p.i.discountPaise > p.cap);
     if (!over.length) break;
+    // Only redistribute the excess. Every other paise has already been
+    // applied in this round. At least one saturated line leaves each time.
+    left = 0;
     for (const p of over) {
-      left -= p.i.discountPaise - p.cap;
+      left += p.i.discountPaise - p.cap;
       p.i.discountPaise = p.cap;
     }
     open = open.filter((p) => p.cap > 0 && p.i.discountPaise < p.cap);

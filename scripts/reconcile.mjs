@@ -1,8 +1,10 @@
 import pg from "pg";
 import { target } from "../database/target.mjs";
+const flags = new Set(["--require-bank-match","--require-dock-clear","--require-school-clear"]);
+if (process.argv.slice(2).some(arg => !flags.has(arg))) throw Error("Unknown reconciliation option");
 const managed = ["staging", "production"].includes(process.env.APP_ENV);
 if (managed && process.env.DB_ROLE !== "report") throw Error("Invalid report role");
-const c = new pg.Client(managed ? target().config : { connectionString: process.env.DATABASE_URL });
+const c = new pg.Client(target().config);
 await c.connect();
 try {
   await c.query("begin isolation level repeatable read read only");
@@ -60,6 +62,28 @@ try {
    or j.amount is distinct from f.quantity*f.cost or j.debit<>'StockVariance' or j.credit<>'Inventory'))
  or (v.approved is not true and (m.id is not null or j.source is not null))
 ) select
+(select count(distinct carton) from dock_issue_lines where remaining>0) open_carton_exceptions,
+(select count(*) from dock_cartons c left join dock_checks x on c.id=x.carton where x.carton is null) unchecked_cartons,
+(select count(*) from dock_cartons c join current_loads l on c.load_id=l.id left join dock_checks x on c.id=x.carton
+ where x.carton is null and l.effective_eta<now()) overdue_cartons,
+(select coalesce(sum(case when action='STAGE' then quantity else -quantity end),0)
+ from sort_log where carton is not null) awaiting_sort,
+(select count(*) from (select carton,sku from sort_log where carton is not null group by carton,sku
+ having sum(case when action='STAGE' then quantity else -quantity end)<0) excess) dock_sort_drift,
+(select coalesce(sum(remaining),0) from dock_issue_lines) pieces_awaiting_dock_review,
+(select coalesce(sum(pending),0) from dock_issue_lines) pending_dock_decisions,
+(select coalesce(sum(recounted),0) from dock_issue_lines) recounted_into_stock,
+(select coalesce(sum(resolved-recounted),0) from dock_issue_lines) returned_before_receipt,
+((select count(*) from dock_issue_lines where remaining<0 or pending>1)
+ +(select count(*) from dock_issue_proposals p
+   left join dock_issue_lines l using(carton,line_no)
+   left join dock_issue_reviews d on d.proposal=p.id
+   left join receiving_notes n on n.reference=d.receipt
+   left join procurement po on po.id=n.po_id
+   where l.carton is null or d.reviewer in (l.reported_by,p.actor)
+     or (d.approved is true and p.action='RECOUNT')<>(d.receipt is not null)
+     or (d.receipt is not null and (n.quantity is distinct from p.quantity or po.sku is distinct from p.sku
+        or n.receiver is distinct from p.actor or coalesce(po.parent_id,po.id) is distinct from l.purchase_id)))) dock_issue_drift,
 (select count(*) from cases) rejected_deliveries,
 (select count(*) from cases where returned is null) awaiting_return,
 (select count(*) from cases where returned is not null) warehouse_returns,
@@ -460,6 +484,13 @@ try {
 (select coalesce(sum(balance),0) from available_advances) supplier_advances,
 (select coalesce(sum(case when debit='SupplierAdvances' then amount when credit='SupplierAdvances' then -amount else 0 end),0) from journal) supplier_ledger,
 (select count(*) from available_advances where balance<0) overallocated_advances,
+(select statement_paise from supplier_bank_control) supplier_statement_paise,
+(select bank_paise from supplier_bank_control) supplier_bank_paise,
+(select statement_paise-bank_paise from supplier_bank_control) supplier_bank_difference_paise,
+(select matched from supplier_bank_control) bank_matches,
+(select open_debits from supplier_bank_control) unresolved_bank_debits,
+(select open_payments from supplier_bank_control) unreconciled_supplier_payments,
+(select invalid from supplier_bank_control) supplier_bank_drift,
 (select count(*) from purchase_balances where balance<0) supplier_credits_due,
 (select count(*) from procurement where invoice is not null and matched_at is null) disputed_invoices,
 (select count(*) from physical_counts c where state in ('REVIEW','INVESTIGATE') or (state='OPEN' and exists(select 1 from count_decisions d where d.replacement=c.id))) unresolved_counts,
@@ -569,6 +600,11 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
     or i.uid<>g.uid or i.loc<>g.loc or i.shift<>g.shift or (g.lines is null and i.total<>g.price*s.quantity)
     or r.amount is distinct from i.total or r.shift is distinct from g.shift
     or (g.lines is null and (m.units is distinct from -s.quantity or m.held is distinct from -s.quantity))))) offline_drift,
+ (select count(*) from school_route_drift) school_route_drift,
+ (select count(*) from blind_count_drift) blind_count_drift,
+ (select count(*) from offline_return_drift) offline_return_drift,
+ (select count(*) from offline_return_checks where sample is not null) offline_seal_matches,
+ (select count(*) from offline_return_checks where sample is null) offline_bag_only,
 (select count(*) from outbox where done is null) pending,
 (select count(*) from deposit_register d where d.maker=d.reviewer or
  d.amount is distinct from (select sum(amount) from cash_handover where id=any(d.members) and accepted and recipient is null and loc=d.loc)
@@ -618,9 +654,18 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
 (select count(*) from shift_control where status<>'SIGNED') unsigned_shifts,
 (select count(*) from shift_control where status='SIGNED' and latest<>expected) signed_variances,
 (select count(*) from shift_control where latest<>expected) cash_differences`);
-  const ok =
+  const bank_reconciled = Number(r.supplier_bank_drift)===0 && Number(r.bank_match_drift)===0 &&
+    Number(r.unresolved_bank_debits)===0 && Number(r.unreconciled_supplier_payments)===0 &&
+    r.supplier_statement_paise===r.supplier_bank_paise;
+  const [physical] = await q("select * from physical_control");
+  const ok = physical.consistentCounts && Number(r.supplier_bank_drift)===0 && Number(r.bank_match_drift)===0 &&
+    (!process.argv.includes("--require-bank-match") || bank_reconciled) &&
+    (!process.argv.includes("--require-dock-clear") || physical.dockClear) &&
+    (!process.argv.includes("--require-school-clear") || (physical.handoverComplete && physical.returnsClear)) &&
     [
-      "pickup_drift","cancellation_drift","allocation_drift","offline_drift",
+      "dock_issue_drift","school_route_drift","blind_count_drift",
+      "dock_sort_drift",
+      "pickup_drift","cancellation_drift","allocation_drift","offline_drift","offline_return_drift",
       "price_drift",
       "refund_drift",
       "stock_drift",
@@ -655,7 +700,7 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
     r.cash === r.journal_cash &&
     r.card_receipts === r.card_journal &&
     r.advances === r.owed;
-  console.log(JSON.stringify({ ...r, ok }));
+  console.log(JSON.stringify({ ...r, physical, bank_reconciled, ok }));
   if (!ok) process.exitCode = 1;
   await c.query("commit");
 } finally {

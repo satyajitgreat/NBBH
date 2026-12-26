@@ -33,6 +33,8 @@ import {routeAgreement} from "./routeAgreements.js";
 import {collectionChange} from "./collectionChanges.js";
 import {dock,dockOps} from "./dock.js";
 import {schoolFulfilment} from "./fulfilment.js";
+import {routeOps,schoolRoutes} from "./schoolRoutes.js";
+import {setupOps,schoolSetup} from "./schoolSetup.js";
 import {schoolWorkflow} from "./workflow.js";
 import { trade } from "./trade.js";
 import "reflect-metadata";
@@ -45,13 +47,14 @@ import { routes } from "../../packages/contracts/index.js";
 import { hosted, pool, sql, uuid, secret, digest, check } from "./core.js";
 import { sales } from "./sales.js";
 import { orders } from "./orders.js";
+import { bank, bankOps } from "./bank.js";
 import { office, sendFile } from "./office.js";
 @Module({})
 class ApiModule {}
 const app = await NestFactory.create(ApiModule, { logger: ["error", "warn"] });
 const server = app.getHttpAdapter().getInstance();
 if (hosted) {
-  if (process.env.APP_ENV === "production")
+  if (process.env.APP_ENV === "production" && process.env.DB_PROVIDER !== "gce-socket")
     throw Error("Production identity approval pending");
   server.set("trust proxy", 1);
 }
@@ -143,6 +146,8 @@ async function handler(req: Request, res: Response) {
           "proof",
           "handover",
           "recover",
+          "restoreToFamily",
+          "replaceRestoreSecret",
           "inspectPickup",
           "issuePickup",
           "replacePickup",
@@ -174,7 +179,7 @@ async function handler(req: Request, res: Response) {
       await throttle(db,op==="login" ? "account:"+b.userId : "activate:"+req.ip);
     }
     await all(
-      ["dockDesk","schoolFulfilment","schoolWorkflow","deliveryDesk","returnInventory","routeChecks","routeAgreements","collectionDesk","saleCosts","tradeSchools","schoolDirectory","schoolProfit","profitExcel","accountingDesk","attributionDesk","schoolRegister","schoolExcel","excel","financialExcel","settlementExcel","creditPickExcel","challanExcel","creditQuoteExcel","packingSlipExcel","requisitionPdf","requisitionExcel","purchasePdf","purchaseExcel","supplierDesk","stockHistory","packingDesk","supplyPlan"].includes(op) ? "begin isolation level repeatable read" : "begin",
+      ["report","excel","purchasePdf","purchaseExcel","supplierDesk","supplierBank","stockHistory","packingDesk","supplyPlan","dockDesk","schoolFulfilment","schoolRoutes","schoolSetup","checkImport","publisherDirectory","schoolWorkflow","deliveryDesk","returnInventory","routeChecks","routeAgreements","collectionDesk","saleCosts","tradeSchools","schoolDirectory","schoolProfit","profitExcel","accountingDesk","attributionDesk","schoolRegister","schoolExcel","financialExcel","settlementExcel","creditPickExcel","challanExcel","creditQuoteExcel","packingSlipExcel","requisitionPdf","requisitionExcel"].includes(op) ? "begin isolation level repeatable read" : "begin",
     );
     let result: any;
     const session = async (uid: string) => {
@@ -243,24 +248,8 @@ async function handler(req: Request, res: Response) {
           uid,
         );
         if (op === "recover") {
-          const o = await one(
-            "update orders set owner=$1,secret=$2,proof=null,version=version+1 where id=$3 and secret=$4 returning *",
-            uid,
-            digest(key + uid),
-            b.id,
-            digest(b.secret),
-          );
-          check(o, "INVALID_RECOVERY", 403);
-          const rotated = secret();
-          await all(
-            "update orders set secret=$2 where id=$1",
-            b.id,
-            digest(rotated),
-          );
-          result = {
-            ...(await orders(db, "track", a, {}, b.id, 0)),
-            secret: rotated,
-          };
+          result = await orders(db, "restoreToFamily", a, b, "", 0);
+          ref = result.id;
         }
       }
       a.shift = (
@@ -321,7 +310,7 @@ async function handler(req: Request, res: Response) {
       if (!result) {
         if(op==="stepUp") result=await verifySession(db,a.uid,digest(token),b.otp);
         else if (op === "me") result = me();
-        else if (op === "logout") {
+        else if (op === "logout" || op === "guestLogout") {
           await all("delete from sessions where hash=$1", digest(token));
           res.clearCookie(cookie, { path: "/api/v1" });
           result = { signedOut: true };
@@ -333,9 +322,11 @@ async function handler(req: Request, res: Response) {
         else if (["depositCash","reviewDeposit","cashDesk","offerCash","signCash","recountCash"].includes(op)) result=await custody(db,op,a,b,id,v);
         else if (op==="guestUpdates") result=await sales(db,op,a,b,id,v,key,req.query);
         else if (["A16", "A17", "A18"].includes(group))
-          result = await orders(db, op, a, b, id, v);
+          result = await orders(db, op, a, b, id, v, req.query);
         else if (pickupOps.has(op)) result = await pickup(db, op, a, b, id, v);
         else if(op==="schoolFulfilment")result=await schoolFulfilment(db,a);
+        else if(routeOps.has(op))result=await schoolRoutes(db,op,a.uid,b,id);
+        else if(setupOps.has(op))result=await schoolSetup(db,op,a.uid,b,id);
         else if(deliveryOps.has(op))result=await deliveries(db,op,a,b,id);
         else if(returnOps.has(op))result=await returnInventory(db,op,a,b,id,v);
         else if(op==="schoolWorkflow")result=await schoolWorkflow(db,a);
@@ -344,6 +335,7 @@ async function handler(req: Request, res: Response) {
         else if(sampleOps.has(op))result=await samples(db,op,a,b,id,v);
         else if(sealOps.has(op))result=await sealCounts(db,op,a,b,id,v);
         else if(adjustmentOps.has(op))result=await adjustments(db,op,a,b,id,v);
+        else if(bankOps.has(op))result=await bank(db,op,a.uid,b,id,v,req.query);
         else if(supplierOps.has(op))result=await suppliers(db,op,a,b,id,v);
         else if(inspectionOps.has(op))result=await inspection(db,op,a,b,id,v);
         else if (dockOps.has(op)) result = await dock(db, op, a, b, id, v);
@@ -373,7 +365,7 @@ async function handler(req: Request, res: Response) {
             "excel",
             "audit",
             "economics",
-            "stage", "reviseImport", "importHistory",
+            "stage", "reviseImport", "importHistory", "checkImport", "publisherDirectory",
             "imports",
             "publish",
             "refund",
@@ -429,7 +421,8 @@ async function handler(req: Request, res: Response) {
       await c
         .query(
           "insert into audit(actor,role,loc,device,shift,op,ref,rid,outcome,reason) values($1,$2,$3,$4,$5,$6,$7,$8,'DENIED',$9)",
-          [...audit(), op==="receiveBag" && ["WRONG_SECURITY_SEAL","WRONG_SEAL","ALREADY_RECEIVED"].includes(e.code) ? e.code : null],
+          [...audit(), ["receiveBag","returnOffline","requestRecovery","decideRecovery"].includes(op)
+            && ["WRONG_SECURITY_SEAL","WRONG_SEAL","ALREADY_RECEIVED","CHECK_EVERY_INTACT_BAG","RETURN_EVIDENCE_CHANGED"].includes(e.code) ? e.code : null],
         )
         .catch(() => {});
     }
@@ -462,6 +455,8 @@ async function handler(req: Request, res: Response) {
   }
 }
 import { json } from "express";
+// Up to 10,000 bag IDs paired with separate physical serials.
+app.use("/api/v1/seal-counts/:id/reading", json({ limit: "2200kb" }));
 app.use(json({ limit: "1500kb" }));
 app.use(handler);
 await app.listen(

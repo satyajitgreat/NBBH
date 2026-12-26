@@ -5,7 +5,7 @@ import {Attribution} from "../Attribution";
 import {SchoolRegister} from "../SchoolRegister";
 import {Custody,Count} from "../Custody";
 import {countTotal,type Piece} from "../../../packages/cash";
-import { Finance } from "../Finance";
+import { FinanceOverview } from "../FinanceOverview";
 import { Settlements } from "../Settlements";
 import { WorkOrders } from "../WorkOrders";
 import { Requisitions } from "../Requisitions";
@@ -13,7 +13,11 @@ import { Planning, Forecast } from "../Planning";
 import { Scanner } from "../Scanner";
 import { Packing } from "../Packing";
 import { Curriculum } from "../Curriculum";
+import { SchoolSetup } from "../SchoolSetup";
 import { Suppliers } from "../Suppliers";
+import { BankReconciliation } from "../BankReconciliation";
+import { Finance } from "../Finance";
+import { StaffNavigation } from "../StaffNavigation";
 import { Aliases } from "../Aliases";
 import { Imports } from "../Imports";
 import { Enrollment, StaffAccess } from "../Access";
@@ -230,6 +234,8 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
           "Pickup review",
           "Trade",
           "Supplier ledger",
+          "Bank reconciliation",
+          "School setup",
           "Booklists",
           "Economics",
           "Approvals",
@@ -244,28 +250,19 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
     ...(warehouse ? ["Receive", "Seal","Packing bench"] : []),
     ...(admin || warehouse || u.role === "MANAGER" ? ["Stock control","Live workflow","Carton sorting","Packing & dispatch","School receiving"] : []),
     "Restock",
-    "Import old records",
+    ...(!admin ? ["Import old records"] : []),
     ...(admin||cashier?["Cash custody"]:[]),
     ...(cashier ? ["Close shift"] : []),
   ];
   return (
     <>
-      <div className="row">
+      <div className="deskFrame">
+      <StaffNavigation tabs={tabs} view={view} select={v=>{setProblem("");focusReturn("");tab(v)}}/>
+      <div className="deskBody stack">
+      <div className="row deskTitle">
         <h1>{admin ? "Business overview" : loc(u)}</h1>
         {cashier && <small>Shift · {u.activeShiftId}</small>}
       </div>
-      <nav className="actions">
-        {tabs.map((v) => (
-          <button
-            key={v}
-            className={view === v ? "" : "light"}
-            aria-pressed={view === v}
-            onClick={() => {setProblem("");focusReturn("");tab(v)}}
-          >
-            {v}
-          </button>
-        ))}
-      </nav>
       {alert}
       {cashier && (
         <div hidden={view !== "Checkout"}>
@@ -301,8 +298,10 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       )}
       {view === "Orders" && queue && <Queue u={u} />}
       {view==="Packing bench"&&warehouse&&<Packing location={loc(u)} user={u}/>}
+      {view === "School setup" && admin && <SchoolSetup user={u.userId} navigate={tab}/>}
       {view === "Booklists" && admin && <Curriculum user={u.userId}/>}
       {view === "Supplier ledger" && admin && <Suppliers user={u.userId}/>}
+      {view === "Bank reconciliation" && admin && <BankReconciliation user={u.userId}/>}
       {view === "Trade" && admin && <Trade user={u.userId} />}
       {view === "Stock control" && <StockDesk user={u} />}
       {view === "Delivery exceptions" && (admin || warehouse || u.role==="MANAGER") && (
@@ -328,20 +327,13 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       {view === "Staff access" && admin && <StaffAccess />}
       {["Imports","Import old records"].includes(view) && <Imports admin={admin} user={u.userId}/>}
       {view==="Search names"&&admin&&<Aliases location={loc(u)}/>}
-      {!["Search names","Imports","Import old records"].includes(view) && view !== "Staff access" && view !== "Hand over" &&
-        view !== "Paid pickups" &&
-        view !== "Pickup review" &&
-        view !== "Stock control" && view !== "Carton sorting" &&
-        view !== "Live workflow" && view !== "Mobile handover" && view !== "Delivery exceptions" && view !== "Return inspection" &&
-        view !== "Packing & dispatch" && view !== "School receiving" &&
-        view !== "Packing bench" && view !== "Booklists" && view !== "Supplier ledger" && view !== "Trade" &&
-        view !== "Orders" &&
-        view !== "Checkout" &&
-        view !== "Close shift" && <Tools key={view} view={view} u={u} />}
-      <small>
+      {(Object.hasOwn(lists,view) || Object.hasOwn(forms,view)) && <Tools key={view} view={view} u={u} navigate={tab}/>}
+      <small className="no-print">
         Web checkout accepts cash and manual card tenders. UPI, OCR and
         assistant services are disabled.
       </small>
+      </div>
+      </div>
     </>
   );
 }
@@ -1040,33 +1032,83 @@ function Counter({ u }: { u: User }) {
   );
 }
 function Queue({ u }: { u: User }) {
-  const [items, set] = useState<any[]>(),
+  const [board, set] = useState<{
+      items: any[]; ready: number; matched: number; grades: string[]; nextCursor: string | null;
+    }>(),
+    [grade, chooseGrade] = useState(""),
+    [q, search] = useState(""),
+    [scope, filter] = useState("ready"),
+    [page, go] = useState(1),
     [error, fail] = useState(""),
     [result, done] = useState("");
+  const items = board?.items;
   const { run, busy, alert, lock } = useTask();
   const seq = useRef(0);
   const load = async () => {
     const n = ++seq.current;
     try {
-      const q = await call("queue", { id: loc(u) });
+      const data = await call("queue", {
+        id: loc(u), query: { scope, grade, q, page: String(page) },
+      });
       if (n === seq.current) {
-        set(q.items);
+        if (page > 1 && !data.items.length) go(1);
+        else set(data);
         fail("");
       }
     } catch (e) {
-      fail(explain(e));
+      if (n === seq.current) fail(explain(e));
     }
   };
   useEffect(() => {
-    load();
+    set(undefined);
+    const pending = setTimeout(load, q ? 250 : 0);
     const t = setInterval(() => {
-      if (!lock.current) load();
-    }, 2000);
-    return () => clearInterval(t);
-  }, []);
+      if (!lock.current && !document.hidden) load();
+    }, 4000);
+    return () => {
+      seq.current++;
+      clearTimeout(pending);
+      clearInterval(t);
+    };
+  }, [scope, grade, q, page]);
   return (
     <fieldset disabled={busy}>
-      <h2>Pickup queue</h2>
+      <div className="row">
+        <h2>Pickup queue</h2>
+        <button className="light" onClick={() => run(load)}>Refresh queue</button>
+      </div>
+      <div className="actions">
+        <label>
+          Orders to show
+          <select value={scope} onChange={e => { filter(e.target.value); go(1); }}>
+            <option value="ready">Ready for my desk</option>
+            <option value="all">All open orders</option>
+          </select>
+        </label>
+        <label>
+          Class
+          <select value={grade} onChange={e => { chooseGrade(e.target.value); go(1); }}>
+            <option value="">All classes</option>
+            {[...new Set([grade, ...(board?.grades ?? [])])].filter(Boolean)
+              .sort((a,b) => a.localeCompare(b, "en-IN", {numeric:true}))
+              .map(g => <option value={g} key={g}>{g}</option>)}
+          </select>
+        </label>
+        <label>
+          Reference, language, section or year
+          <input type="search" maxLength={100} placeholder="Try the last 8 characters"
+            value={q} onChange={e => { search(e.target.value); go(1); }} />
+        </label>
+      </div>
+      {board && (
+        <div className="row">
+          <p role="status">{board.ready} ready for you · {board.matched} open · Page {page}</p>
+          <div className="actions">
+            {page > 1 && <button className="light" onClick={() => go(page - 1)}>Previous page</button>}
+            {board.nextCursor && <button className="light" onClick={() => go(page + 1)}>Next page</button>}
+          </div>
+        </div>
+      )}
       {alert}
       {error && (
         <p role="alert" className="error">
@@ -1079,9 +1121,11 @@ function Queue({ u }: { u: User }) {
         </p>
       )}
       {!items
-        ? "Loading…"
+        ? (error ? null : "Loading…")
         : !items.length
-          ? "No outstanding orders"
+          ? board?.matched && scope === "ready"
+            ? <button className="light" onClick={() => filter("all")}>View waiting orders</button>
+            : q || grade ? "No matching orders" : "No outstanding orders"
           : items.map((o) => {
               function act(op: Operation, body: any = {}) {
                 run(async () => {
@@ -1106,7 +1150,7 @@ function Queue({ u }: { u: User }) {
                 });
               }
               return (
-                <div key={o.id + o.version} className="box stack">
+                <div key={o.id + o.version + o.action} className="box stack">
                   <div className="row">
                     <strong>{o.id}</strong>
                     <span className="status">{o.state}</span>
@@ -1116,19 +1160,39 @@ function Queue({ u }: { u: User }) {
                     {o.expiresAt ? "· Deadline " + stamp(o.expiresAt) : ""}
                   </small>
                   <h3>
-                    {[o.classLabel, o.language2, o.language3]
+                    {["Class " + o.classLabel, o.language2, o.language3]
                       .filter(Boolean)
                       .join(" · ")}
                   </h3>
+                  {o.recipeVersion && (
+                    <small>{[o.academicYear, o.section && "Section " + o.section,
+                      o.kind, "v" + o.recipeVersion].filter(Boolean).join(" · ")}</small>
+                  )}
+                  {o.listReplaced && (
+                    <p className="note">
+                      {["SUBMITTED", "IN_REVIEW", "REVISION_REQUIRED"].includes(o.state)
+                        ? "List replaced. The family must choose the updated booklist and submit a new quote."
+                        : "Newer list available. Confirm the reserved editions shown on this order."}
+                    </p>
+                  )}
                   {!!o.exclude?.length && (
-                    <p className="note">Omit {o.exclude.join(", ")}</p>
+                    <p className="note">
+                      Omit {o.exclude.map((sku: string) => {
+                        const line = o.omittedItems?.find((i: any) => i.skuId === sku);
+                        return line ? line.quantity + " × " + line.title + " (" + sku + ")" : sku;
+                      }).join(", ")}
+                    </p>
                   )}
                   <Lines items={o.items?.filter((i: any) => !i.released)} />
+                  {o.action === "WAIT" && o.state === "IN_REVIEW" && !o.listReplaced &&
+                    <p>Waiting for the assigned reviewer.</p>}
+                  {o.action === "WAIT" && o.packed && u.role === "PACKER" &&
+                    <p>Ask the family to generate a fresh pickup code on their order.</p>}
                   {u.role === "REVIEWER" &&
-                    (o.state === "SUBMITTED" ? (
+                    (o.action === "CLAIM" ? (
                       <button onClick={() => act("claim")}>Claim</button>
                     ) : (
-                      o.state === "IN_REVIEW" && (
+                      o.action === "REVIEW" && (
                         <div className="actions">
                           <details>
                             <summary>Propose changes</summary>
@@ -1181,7 +1245,7 @@ function Queue({ u }: { u: User }) {
                     ))}
                   {u.role === "CASHIER" &&
                     o.state === "APPROVED" &&
-                    (o.cashDue ? (
+                    (o.action === "CASH" ? (
                       <form
                         onSubmit={(e) => {
                           e.preventDefault();
@@ -1208,11 +1272,11 @@ function Queue({ u }: { u: User }) {
                         <button>Confirm cash</button>
                       </form>
                     ) : (
-                      <p>Waiting for customer to select cash.</p>
+                      <p>{o.cashDue ? "Hold expired. Do not take payment." : "Waiting for customer to select cash."}</p>
                     ))}
                   {u.role === "PACKER" &&
-                    ["FUNDED", "PART_RELEASED"].includes(o.state) &&
-                    (!o.packed ? (
+                    ["PACK", "RELEASE"].includes(o.action) &&
+                    (o.action === "PACK" ? (
                       <form
                         onSubmit={(e) => {
                           e.preventDefault();
@@ -1236,8 +1300,12 @@ function Queue({ u }: { u: User }) {
                         onSubmit={(e) => {
                           e.preventDefault();
                           const f = new FormData(e.currentTarget);
+                          if (!f.getAll("sku").length) {
+                            done("Select at least one title to release.");
+                            return;
+                          }
                           act("handover", {
-                            proof: f.get("proof"),
+                            proof: String(f.get("proof")).trim(),
                             skuIds: f.getAll("sku"),
                           });
                         }}
@@ -1252,12 +1320,12 @@ function Queue({ u }: { u: User }) {
                                 name="sku"
                                 value={i.skuId}
                               />
-                              {i.title}
+                              {i.quantity} × {i.title}{i.edition && " · " + i.edition}
                             </label>
                           ))}
                         <label>
                           Pickup code
-                          <input name="proof" autoComplete="off" required />
+                          <input name="proof" autoComplete="off" minLength={6} maxLength={64} required />
                         </label>
                         <button>Verify and release</button>
                       </form>
@@ -1310,7 +1378,7 @@ function RecordFields({ row }: { row: any }) {
     </div>
   );
 }
-function Tools({ view,u }: { view: string;u:User }) {
+function Tools({ view,u,navigate }: { view: string;u:User;navigate:(name:string)=>void }) {
   const role=u.role, source=role==="WAREHOUSE"&&loc(u)==="warehouse";
   const [data, set] = useState<any>(),
     { run, busy, alert } = useTask();
@@ -1377,7 +1445,8 @@ function Tools({ view,u }: { view: string;u:User }) {
       {alert}
       {view==="Finance"&&role==="ADMIN"&&<SchoolRegister/>}
       {view==="Economics"&&role==="ADMIN"&&<Attribution user={u.userId} refresh={load} results={items}/>}
-      {data && !!Object.keys(summary).length && (
+            {data && view === "Finance" && <FinanceOverview report={data} navigate={navigate}/>}
+      {data && view !== "Finance" && !!Object.keys(summary).length && (
         <div className="box">
           <RecordFields row={summary} />
         </div>
@@ -1385,7 +1454,7 @@ function Tools({ view,u }: { view: string;u:User }) {
       {view === "Restock" && (
         <><p className="note">Draft quantities do not reserve stock. Review existing supply before conversion.</p>{(role==="ADMIN"||source)&&<Requisitions user={u.userId} source={source} reload={load}/>}{["ADMIN","MANAGER"].includes(role)&&<Forecast/>}</>
       )}
-      {view==='Economics'?null:items?.length === 0
+      {["Finance","Economics"].includes(view) ? null : items?.length === 0
         ? "No records"
         : items?.map((r: any, i: number) => (
             <div key={r.id??i} className="box stack">

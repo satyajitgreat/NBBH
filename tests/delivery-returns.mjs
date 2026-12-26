@@ -5,6 +5,7 @@ import { randomUUID as uuid } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import Excel from "exceljs";
 import { chromium } from "playwright-core";
 import { target } from "../database/target.mjs";
 import { call } from "../packages/api-client/index.ts";
@@ -68,6 +69,7 @@ const ack = (t) => ({
 test("Returns preserve custody, permit one matched replacement and reconcile without acknowledging the rejected original", async () => {
   await deny(cash("deliveryDesk"), "FORBIDDEN");
   for (const kind of ["DAMAGED_SEAL", "MISSING_BOOKS", "WRONG_CLASS"]) {
+    const start = (await admin("report")).physical;
     const recipeId = ids[0],
       expected = ids[Number(kind === "WRONG_CLASS")];
     const [bag] = (
@@ -108,6 +110,10 @@ test("Returns preserve custody, permit one matched replacement and reconcile wit
       );
     const key = uuid();
     const first = await school("rejectDelivery", issue, t, key);
+    const rejected = (await admin("report")).physical;
+    assert.equal(rejected.awaitingReturn,start.awaitingReturn+1);
+    assert.equal(rejected.handoverComplete,false);
+    assert.equal(rejected.consistentCounts,true);
     assert.deepEqual(
       await school("rejectDelivery", issue, t, key).then(({ id, bagId }) => ({
         id,
@@ -137,11 +143,24 @@ test("Returns preserve custody, permit one matched replacement and reconcile wit
       "COUNT_EVERY_LINE",
     );
     await station("returnDelivery", handback, t);
+    const returned = (await admin("report")).physical;
+    assert.equal(returned.awaitingReturn,start.awaitingReturn);
+    assert.equal(returned.awaitingReplacement,start.awaitingReplacement+1);
+    assert.equal(returned.returnsClear,false);
     await deny(station("returnDelivery", handback, t), "ALREADY_RETURNED");
     await deny(
       station("packReplacement", { ...action, recipeId: uuid() }, t),
       "INVALID_REPLACEMENT_CLASS",
     );
+    if (kind==="WRONG_CLASS") {
+      const newer = uuid();
+      await db.query("insert into recipes select $1,event,detail || jsonb_build_object('recipeId',$1::text) from recipes where id=$2",[newer,expected]);
+      await db.query("insert into recipe_replacements values ($1,$2)",[expected,newer]);
+      await deny(station("bulkPack",{plans:[{recipeId:expected,quantity:1}],checked:true,reason:"Another batch"}),"INVALID_RECIPE");
+      await deny(station("packReplacement",{...action,recipeId:newer},t),"INVALID_REPLACEMENT_CLASS");
+      const plan=(await station("schoolFulfilment")).plans.find(p=>p.id===expected);
+      assert.ok(plan && !plan.active && plan.buildable>0);
+    }
     const race = await Promise.allSettled([
       station("packReplacement", action, t),
       station("packReplacement", action, t),
@@ -167,6 +186,10 @@ test("Returns preserve custody, permit one matched replacement and reconcile wit
       "WRONG_REPLACEMENT_ROUTE",
     );
     const next = await dispatch(bagId);
+    const moving = (await admin("report")).physical;
+    assert.equal(moving.inTransit,start.inTransit+1);
+    assert.equal(moving.awaitingReplacement,start.awaitingReplacement);
+    assert.equal(moving.originals,start.originals+1);
     assert.ok(
       !JSON.stringify(await school("deliveryDesk")).includes(next.seal),
     );
@@ -181,6 +204,12 @@ test("Returns preserve custody, permit one matched replacement and reconcile wit
       "WRONG_SECURITY_SEAL",
     );
     await school("receiveBag", receipt, next);
+    const received = (await admin("report")).physical;
+    assert.equal(received.attempts,start.attempts+2);
+    assert.equal(received.replacementsReceived,start.replacementsReceived+1);
+    assert.equal(received.acknowledged,start.acknowledged+1);
+    assert.equal(received.verified,start.verified+1);
+    assert.equal(received.consistentCounts,true);
     await deny(school("receiveBag", receipt, next), "ALREADY_RECEIVED");
     await deny(
       school("rejectDelivery", { ...issue, bagId }, next),
@@ -207,7 +236,28 @@ test("Returns preserve custody, permit one matched replacement and reconcile wit
   assert.equal(total.open.size, 0);
   assert.equal(total.total.received, 3);
   assert.equal(total.total.sent, 3);
+  assert.deepEqual(total.total.school,{
+    attempts:6, originals:3, rejections:3, returns:3, received:3, matched:3,
+    replacementsReceived:3, inTransit:0,
+  });
+  assert.equal(total.lanes.find(x=>x.plan.id===ids[0]).school.rejections,3);
+  assert.equal(total.lanes.find(x=>x.plan.id===ids[1]).school.replacementsReceived,1);
+  const book=new Excel.Workbook();
+  await book.xlsx.load(Buffer.from(await (await admin("excel")).arrayBuffer()));
+  const selectRows=sheet=>book.getWorksheet(sheet).getSheetValues().filter(x=>ids.includes(x?.[9]));
+  const byClass=selectRows("Delivery by class").sort((a,b)=>Number(a[4])-Number(b[4]));
+  assert.deepEqual(byClass.map(row=>[row[4],...row.slice(12,18)]),[
+    ["5",5,3,0,2,2,2],
+    ["6",1,0,0,1,1,1]
+  ]);
+  const history=selectRows("Transfer history");
+  assert.equal(history.length,6);
+  assert.equal(history.filter(x=>x[16]==="ACKNOWLEDGED" && x[18] && x[21]).length,3);
+  assert(history.filter(x=>x[16]==="REJECTED").every(x=>!x[18] && x[25]));
+  assert.equal(history.find(x=>x[22]==="WRONG_CLASS")[23],"6");
   const done = report();
+  assert.deepEqual(done.physical,(await admin("report")).physical);
+  assert.equal(done.physical.returnsClear,false);
   for (const key of [
     "return_drift",
     "seal_drift",
@@ -272,6 +322,9 @@ test("A mixed return assigns both pools, enforces scope, splits by condition and
   assert.equal((await list(school)).length, 0);
   await deny(cash("returnInventory"), "FORBIDDEN");
   const tasks = await list(station);
+  const balances = (await admin("stockHistory", {}, {id:first.skuId})).balances;
+  for (const [prefix, condition] of [["shortage","Missing under investigation"],["quarantine","Return quarantine"]])
+    assert.equal(balances.find(b=>b.loc===prefix+":"+t.id)?.condition,condition);
   assert.equal(tasks.length, bag.items.length + 1);
   const missing = tasks.find((x) => x.pool === "shortage"),
     held = tasks.find(

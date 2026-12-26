@@ -53,8 +53,8 @@ async function desk({ all }: DB, a: any) {
   const ids = cases.flatMap((c) => [c.recipeId, c.expected]);
   const choices = await all(
     `select r.id,r.event "schoolId",e.name school,r.detail,
- e.active and exists(select from published_recipes p where p.id=r.id) active
- from recipes r join events e on e.id=r.event
+ e.logistics and exists(select from published_recipes p where p.id=r.id) active
+ from recipes r join school_logistics e on e.id=r.event
  where r.id=any($2::text[]) or (exists(select from published_recipes p where p.id=r.id) and exists(
  select from sealed_transfers t join bags b on b.id=t.bag join recipes g on g.id=b.recipe
  where t.destination=$1 and g.event=r.event and t.origin=g.event
@@ -133,7 +133,7 @@ export async function deliveries(
     check(body.bagId === t.bag, "WRONG_SEAL");
     if (body.kind === "WRONG_CLASS") {
       const plan = await one(
-        "select detail from published_recipes where id=$1 and event=$2 and exists(select from events where id=$2 and active)",
+        "select detail from published_recipes where id=$1 and event=$2 and exists(select from school_logistics where id=$2 and logistics)",
         body.expected,
         t.event,
       );
@@ -233,7 +233,7 @@ export async function deliveries(
     422,
   );
   check(
-    await one("select from events where id=$1 and active for share", a.loc),
+    await one("select from school_logistics where id=$1 and logistics for share", a.loc),
     "INVALID_RECIPE",
     422,
   );
@@ -247,6 +247,7 @@ export async function deliveries(
       reason: "Replacement for " + t.reference,
     },
     "",
+    id,
   );
   const bagId = result.items[0].id;
   await all(

@@ -48,9 +48,24 @@ function describe(e: Event, index: Index) {
         return (
           e.cartons + " carton" + (e.cartons === 1 ? "" : "s") + " registered"
         );
+      case "ETA":
+        return "Carrier arrival revised · " + stamp(e.eta);
       case "CARTON":
         return (
           e.lines.reduce((n, x) => n + x.quantity, 0) + " books checked in"
+        );
+      case "DOCK_CHECK":
+        return e.quantity + " sent for independent review";
+      case "DOCK_REVIEW":
+        if (!e.approved)
+          return "Review declined · " + e.quantity + " still set aside";
+        return (
+          e.quantity +
+          (e.action === "RECOUNT"
+            ? " received after recount"
+            : e.action === "CARRIER_RETURN"
+              ? " handed back to carrier"
+              : " returned to publisher before receipt")
         );
       case "PLACE":
       case "PICK":
@@ -79,9 +94,15 @@ function describe(e: Event, index: Index) {
       case "INSPECT":
         return e.passed ? "Dispatch check passed" : "Dispatch check failed";
       case "DISPATCH":
-        return "Set dispatched";
+        return e.replacement
+          ? "Replacement dispatched"
+          : e.site === plan?.schoolId
+            ? "Set dispatched"
+            : "Onward transfer sent";
       case "REJECT":
-        return "School rejected · " + e.issue.toLowerCase().replaceAll("_", " ");
+        return (
+          "School rejected · " + e.issue.toLowerCase().replaceAll("_", " ")
+        );
       case "RETURN":
         return "Warehouse return confirmed";
       case "DENIED":
@@ -109,7 +130,25 @@ function describe(e: Event, index: Index) {
           ),
         )
       : null,
-    e.kind === "RECEIVE" ? join(e.receipt, e.seal) : null,
+    e.kind === "RECEIVE"
+      ? join(
+          e.replacement
+            ? "Replacement"
+            : e.site !== plan?.schoolId
+              ? "Onward transfer"
+              : null,
+          e.receipt,
+          e.seal,
+        )
+      : null,
+    e.kind === "DOCK_CHECK" || e.kind === "DOCK_REVIEW"
+      ? join(
+          "Report " + e.lineNo,
+          e.action.toLowerCase().replaceAll("_", " "),
+          e.edition,
+          e.kind === "DOCK_REVIEW" ? e.receipt : null,
+        )
+      : null,
     e.kind === "DISPATCH"
       ? join(
           e.verified ? "Seal checked" : "No verified dispatch seal",
@@ -128,7 +167,10 @@ type RecordLine = ReturnType<typeof describeRecords>[number];
 export function Focus({ row }: { row: RecordLine }) {
   const { e, context, title, details } = row;
   const attention =
-    e.kind === "DENIED" || e.kind === "REJECT" ||
+    e.kind === "DENIED" ||
+    e.kind === "REJECT" ||
+    e.kind === "DOCK_CHECK" ||
+    (e.kind === "DOCK_REVIEW" && !e.approved) ||
     ("passed" in e && !e.passed) ||
     (e.kind === "CARTON" && e.exceptions.length > 0) ||
     (e.kind === "RECEIVE" && !e.seal);
@@ -177,16 +219,26 @@ function Line({ lane, active }: { lane: Lane; active: boolean }) {
         </div>
       ))}
       <div className="wf-numbers">
-        <span>{lane.packed} packed</span>
-        <span>{lane.sent} sent</span>
-        <span>{lane.received} received</span>
-        <span>{lane.matched} seals matched</span>
+        <span>{lane.packed} pack actions</span>
+        {!!lane.retired && <span>{lane.retired} unpacked or repacked</span>}
+        <span>{lane.school.attempts} school dispatches</span>
+        {!!lane.school.rejections && (
+          <span>{lane.school.rejections} rejected</span>
+        )}
+        <span>{lane.school.received} received</span>
+        {!!lane.school.replacementsReceived && (
+          <span>{lane.school.replacementsReceived} replacements included</span>
+        )}
+        <span>{lane.school.matched} seals matched</span>
+        {lane.received > lane.school.received && (
+          <span>{lane.received - lane.school.received} onward receipts</span>
+        )}
       </div>
-      {!!lane.sent && (
+      {!!(lane.school.received + lane.school.inTransit) && (
         <progress
           aria-label={"Receipts for " + p.school + " " + classNameFor(p)}
-          value={lane.received}
-          max={lane.sent}
+          value={lane.school.received}
+          max={lane.school.received + lane.school.inTransit}
         />
       )}
     </div>
@@ -214,8 +266,8 @@ export function SchoolRegister({
               {list[0].plan.school} · {id}
             </h2>
             <b>
-              {list.reduce((n, l) => n + l.received, 0)} /{" "}
-              {list.reduce((n, l) => n + l.sent, 0)} received
+              {list.reduce((n, l) => n + l.school.received, 0)} received ·{" "}
+              {list.reduce((n, l) => n + l.school.inTransit, 0)} in transit
             </b>
           </div>
           {list.map((l) => (
@@ -245,6 +297,7 @@ export function exportReceipts(rows: RecordLine[], asOf: string) {
       "Matched seal",
       "Receiver",
       "Received IST",
+      "Transfer type",
     ],
   ];
   for (const { e, plan: p } of rows) {
@@ -266,6 +319,11 @@ export function exportReceipts(rows: RecordLine[], asOf: string) {
       e.seal,
       e.actor,
       stamp(e.at),
+      e.replacement
+        ? "Replacement"
+        : e.site === p.schoolId
+          ? "School"
+          : "Onward",
     ]);
   }
   const url = URL.createObjectURL(

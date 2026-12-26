@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { checkShopHosts } from "./shop-hosts.mjs";
 
 export function target(e = process.env, read = readFileSync) {
   const env = e.APP_ENV;
@@ -17,10 +18,28 @@ export function target(e = process.env, read = readFileSync) {
       e.NBBH_DRILL || e.NODE_TLS_REJECT_UNAUTHORIZED === "0" ||
       !domain.test(e.GUEST_HOST ?? "") || !domain.test(e.STAFF_HOST ?? "") ||
       e.GUEST_HOST === e.STAFF_HOST ||
-      !domain.test(e.DB_HOST ?? "") ||
-      !e.DB_HOST.endsWith(".ap-south-1.rds.amazonaws.com") ||
       !["app", "report", "migrate"].includes(e.DB_ROLE))
     throw Error("Invalid hosted target");
+  if (e.DB_PROVIDER === "gce-socket") {
+    if (env !== "production" || e.DB_HOST || e.PGHOST || e.PGOPTIONS ||
+        e.CONTAINER !== "yes" || !/^[0-9a-f]{40}$/.test(e.NBBH_RELEASE ?? ""))
+      throw Error("Invalid GCE runtime");
+    checkShopHosts(env,{staffHost:e.STAFF_HOST,guestHost:e.GUEST_HOST});
+    const approved = read("/run/secrets/production_approval", "utf8").trim();
+    const password = read("/run/secrets/db_password","utf8").trim();
+    if (approved !== "nbbh.shop "+e.NBBH_RELEASE || !/^[0-9a-f]{64}$/.test(password))
+      throw Error("Unapproved release or invalid credential");
+    return { hosted:true, config:{ host:"/var/run/postgresql", port:5432,
+      database, user:database+"_"+e.DB_ROLE, password, ssl:false } };
+  }
+  if (e.DB_PROVIDER || !domain.test(e.DB_HOST ?? "") ||
+      !e.DB_HOST.endsWith(".ap-south-1.rds.amazonaws.com"))
+    throw Error("Invalid hosted target");
+  // The disconnected container fixture has its own reserved test names.
+  const fixture = env === "staging" &&
+    e.DB_HOST === "fixture.ap-south-1.rds.amazonaws.com" &&
+    e.STAFF_HOST === "staff.example.invalid" && e.GUEST_HOST === "guest.example.invalid";
+  if (!fixture) checkShopHosts(env, {staffHost:e.STAFF_HOST,guestHost:e.GUEST_HOST});
   const password = read("/run/secrets/db_password", "utf8").trim();
   const ca = read("/run/secrets/db_ca", "utf8").trim();
   if (password.length < 20 || !ca.includes("-----BEGIN CERTIFICATE-----"))

@@ -8,9 +8,19 @@ import {addCostSheets} from "./costSheets.js";
 import {schoolData,schoolTabs} from "./schoolRegister.js";
 import type Excel from "exceljs";
 import type { DB } from "./core.js";
+import {openPayments} from "./bank.js";
+import {deliveryRegister,addDeliveryRegister} from "./deliveryRegister.js";
 export async function registerData(db: DB) {
   const {tickets,bags,collections,returns}=await schoolData(db);
   return {
+    deliveries:await deliveryRegister(db),
+    dockIssues:await db.all("select * from dock_issue_lines order by checked_at,carton,line_no"),
+    waybills:await db.all(`select l.id,p.destination,p.reference,l.carrier,l.lr,l.mode,l.cartons,l.eta,l.effective_eta,l.updated_by,l.update_reason,
+      (select count(*)::int from dock_cartons c join dock_checks x on c.id=x.carton where c.load_id=l.id) checked
+      from current_loads l join procurement p on p.id=l.purchase_id order by l.effective_eta,l.id`),
+    supplierBalances:await db.all("select publisher,reference,invoice,billed,credited,paid,balance from purchase_balances order by publisher,reference"),
+    bankEvidence:await db.all(`select d.*,to_char(d.value_date,'YYYY-MM-DD') day_ist,s.reason import_note from supplier_bank_status d join supplier_statements s on d.statement_id=s.id order by d.imported,d.reference,d.id`),
+    bankUnmatched:await db.all(openPayments),
     attribution:await attributionData(db),eventResults:await db.all("select * from event_cost_results order by loc"),
     shortageDrafts: await db.all(
       `select s.*,p.target,p.pack,p.minimum_order,p.needed_by,p.plan_version current_plan,
@@ -132,6 +142,33 @@ export function addRegisters(wb: Excel.Workbook, data: any) {
     w.columns.forEach((x) => (x.width = 18));
     return w;
   };
+  addDeliveryRegister(tab,data.deliveries);
+  const carriers=tab("Carrier arrivals",["Site","Carrier","LR","Purchase","Handover","Cartons","Checked","Unchecked","Original ETA IST","Latest ETA IST","Last update by","Reason","Load ID"]);
+  const ist=(t:Date)=>new Date(t.getTime()+19800000).toISOString().slice(0,16).replace("T"," ");
+  for(const x of data.waybills) carriers.addRow([x.destination,x.carrier,x.lr,x.reference,x.mode,x.cartons,x.checked,x.cartons-x.checked,ist(x.eta),ist(x.effective_eta),x.updated_by,x.update_reason,x.id]);
+  const dockCases=tab("Carton exceptions",["Site","Carrier","LR","Carton","Line","PO","Publisher","Reported UTC","Reported by","Issue","Set aside","Returned","Received on recount","Open","Awaiting review","Carton ID"]);
+  const dockHistory=tab("Carton decisions",["Carton ID","Line","Action","Copies","SKU","Evidence","Submitted by","Reason","Submitted UTC","Decision","Reviewer","Reason for decision","Reviewed UTC","Receipt"]);
+  for(const x of data.dockIssues) {
+    dockCases.addRow([x.loc,x.carrier,x.lr,x.ordinal,x.line_no,x.purchase_ref,x.publisher,x.checked_at.toISOString(),x.reported_by,x.description,x.quantity,x.resolved-x.recounted,x.recounted,x.remaining,x.pending,x.carton]);
+    for(const h of x.history)dockHistory.addRow([x.carton,x.line_no,h.action,h.quantity,h.skuId,h.reference,h.actor,h.reason,
+      new Date(h.created).toISOString(),h.approved===null?"Pending":h.approved?"Accepted":"Declined",h.reviewer,h.decision,h.decided?new Date(h.decided).toISOString():null,h.receipt]);
+  }
+  const balances=tab("Supplier balances",["Publisher","PO reference","Invoice","Billed INR","Credits INR","Paid or allocated INR","Balance INR"]);
+  for(const x of data.supplierBalances)balances.addRow([x.publisher,x.reference,x.invoice,Number(x.billed)/100,Number(x.credited)/100,Number(x.paid)/100,Number(x.balance)/100]);
+  const supplierBank=tab("Supplier bank",["Statement","Reference","Date IST","Publisher","Invoice","Debit INR","ERP INR","Status","Imported by","Import note","Proposed by","Approved by","Reviewed by","Review UTC","Review note","Payment invoices","Invoice source"]);
+  for(const x of data.bankEvidence)supplierBank.addRow([x.statement_ref,x.reference,x.day_ist,x.publisher,x.invoice,Number(x.amount)/100,
+    x.posted_amount===null?null:Number(x.posted_amount)/100,x.state,x.importer,x.import_note,x.proposer,x.approver,x.reviewer,x.reviewed?.toISOString(),x.reason,x.ledger_invoice,x.document_source]);
+  const open=tab("Unmatched payments",["Reference","Publisher","Invoice","ERP INR"]);
+  for(const x of data.bankUnmatched)open.addRow([x.reference,x.publisher,x.invoice,x.amountPaise/100]);
+  for(const sheet of [balances,supplierBank,open,dockCases,dockHistory,carriers]){
+    sheet.views=[{state:"frozen",ySplit:1}];
+    sheet.autoFilter={from:{row:1,column:1},to:{row:1,column:sheet.columnCount}};
+    sheet.columns.forEach((col,i)=>{
+      const title=String(sheet.getCell(1,i+1).value);
+      col.width=title.includes("note")?50:24;
+      if(title.endsWith("INR"))col.numFmt='#,##0.00;[Red]-#,##0.00;0.00';
+    });
+  }
   addCostSheets(tab,data.attribution,data.eventResults);
   const drafts=tab("Restock drafts",["Draft","Revision","Generated IST","Last change UTC","Location","SKU","Title",
     "Usable","Promised","Timely","Uncertain","Target","Need","Transfer","Minimum","Pack","Purchase","Excess","Projected free","Status","Needed UTC"]);

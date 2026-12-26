@@ -36,10 +36,15 @@ const paymentSplits=z.array(z.strictObject({invoiceId:z.uuid(),amountPaise:amoun
 const tradeLine={skuId,quantity,unitPaise:amount.positive(),costPaise:amount.positive()};
 const tradeHeader={stockFrom:z.enum(["warehouse","shop"]).optional(),debtor:id,channel:z.enum(["ROUTED","WHOLESALE","SCHOOL"]),reference,dueDate:z.iso.date(),proof:id,authority:id};
 const supplierFields={reference,amountPaise:amount.positive(),reason};
+const issueLine=z.int().min(1).max(100);
+const issueFields={lineNo:issueLine,quantity,reason,reference,checked:z.literal(true)};
 const staff = "ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER",
   admin = "ADMIN",
   cash = "CASHIER",
   guest = "GUEST";
+const returnedBags = z.array(z.strictObject({
+  bagId: id, seal: id.optional(), intact: z.literal(true)
+})).max(10).optional();
 const offlineEntry=z.strictObject({
     shiftId,sequence:quantity,quantities:z.array(z.int().min(0).max(100)).max(100).optional(),saleIntentId:z.uuid(),soldAt:z.iso.datetime(),quantity,totalPaise:amount,tenderPaise:amount,
     handoverConfirmed:z.literal(true)
@@ -84,9 +89,23 @@ export const routes: Record<
   ],
   stockDesk: ["A04", "inventory/desk", "WAREHOUSE MANAGER ADMIN"],
   dockDesk:["A04","dock/{id}/desk","WAREHOUSE ADMIN MANAGER"],
+  proposeDockIssue:["A04","dock/{id}/exceptions","WAREHOUSE",z.union([
+    z.strictObject({...issueFields,action:z.enum(["CARRIER_RETURN","PUBLISHER_RETURN"])}),
+    z.strictObject({...issueFields,action:z.literal("RECOUNT"),skuId}),
+  ]),true],
+  reviewDockIssue:["A04","dock/{id}/exceptions/review","ADMIN MANAGER",z.strictObject({
+    lineNo:issueLine,proposalId:z.uuid(),approve:z.boolean(),reason,checked:z.literal(true)
+  }),true],
+  draftShortagePurchase:["A04","dock/{id}/shortage-purchase",admin,z.strictObject({
+    reference,publisher:id,expectedAt:z.iso.datetime({offset:true}),
+    lines:z.array(z.strictObject({skuId,quantity})).min(1).max(100)
+  })],
   addBin:["A04","dock/{id}/bins",admin,z.strictObject({
     label:z.string().regex(/^[A-Za-z0-9-]{1,16}$/),recipeId:id,sets:z.int().min(1).max(10000),due:z.iso.date()
   })],
+  updateCarrierEta:["A04","dock/{id}/eta","ADMIN WAREHOUSE",z.strictObject({
+    eta:z.iso.datetime({offset:true}),reason
+  }),true],
   addLoad:["A04","dock/{id}/loads","ADMIN WAREHOUSE",z.strictObject({
     carrier:z.string().trim().min(1).max(90),lr:z.string().trim().min(1).max(80),mode:z.enum(["DELIVERY","PICKUP"]),
     eta:z.iso.datetime({offset:true}),cartons:z.int().min(1).max(500)
@@ -165,16 +184,23 @@ export const routes: Record<
   changeRate:["A04","procurement/{id}/rate",admin,z.strictObject({reference,reason,skuId,unitPaise:amount.positive()}),true],
   sealCounts:["A06","seal-counts","WAREHOUSE MANAGER ADMIN"],
   beginSeals:["A06","seal-counts","WAREHOUSE MANAGER",z.strictObject({reference})],
-  countSeals:["A06","seal-counts/{id}/reading","WAREHOUSE MANAGER ADMIN",z.strictObject({scanned:z.array(id).max(10000),reason,checked:z.literal(true)}),true],
+  countSeals:["A06","seal-counts/{id}/reading","WAREHOUSE MANAGER ADMIN",z.strictObject({scanned:z.array(id).max(10000),serials:z.array(id.nullable()).max(10000).optional(),reason,checked:z.literal(true)}),true],
   abandonSeals:["A06","seal-counts/{id}/abandon",admin,z.strictObject({reason}),true],
   supplierChanges:["A04","admin/supplier-changes",admin],
   negotiateCredit:["A04","inventory/inspections/{id}/negotiation",admin,z.strictObject({reference,quantity,creditPaise:amount.positive(),reason}),true],
   reverseInvoice:["A04","procurement/{id}/reversals",admin,z.strictObject({splitId:z.uuid().nullable(),reason}),true],
   reviewChange:["A04","admin/supplier-changes/{id}/review",admin,z.strictObject({approve:z.boolean(),reason}),true],
   supplierDesk:["A11","admin/supplier-ledger",admin],
+  supplierBank:["A11","admin/supplier-bank",admin],
+  importSupplierStatement:["A11","admin/supplier-bank/statements",admin,z.strictObject({
+    reference,csv:z.string().min(1).max(240000),reason,checked:z.literal(true)})],
+  reviewBankDebit:["A11","admin/supplier-bank/{id}/decision",admin,z.discriminatedUnion("decision",[
+    z.strictObject({decision:z.literal("MATCH"),entryId:z.uuid(),reason,checked:z.literal(true),dateChecked:z.boolean()}),
+    z.strictObject({decision:z.literal("VOID"),entryId:z.null(),reason,checked:z.literal(true)})
+  ]),true],
   supplierEntry:["A11","admin/supplier-ledger",admin,z.discriminatedUnion("kind",[
     z.strictObject({...supplierFields,kind:z.literal("ADVANCE"),publisher:id}),
-    z.strictObject({...supplierFields,kind:z.literal("PAYMENT"),purchaseReference:id}),
+    z.strictObject({...supplierFields,kind:z.literal("PAYMENT"),purchaseReference:id,expectedInvoice:z.string().min(1).max(500).optional()}),
     z.strictObject({...supplierFields,kind:z.literal("ALLOCATE"),purchaseReference:id,advanceReference:id})
   ])],
   supplierDecision:["A11","admin/supplier-ledger/{id}/decision",admin,z.strictObject({approve:z.boolean(),verified:z.boolean(),reason}),true],
@@ -208,6 +234,13 @@ export const routes: Record<
         lines:z.array(z.strictObject({skuId,edition:id.optional(),quantity})).min(1).max(100)})
     ]),
   ],
+  closePurchaseDraft: [
+    "A04",
+    "procurement/{id}/close-draft",
+    "ADMIN",
+    z.strictObject({reason}),
+    true,
+  ],
   signPurchase: [
     "A04",
     "procurement/{id}/approve",
@@ -236,6 +269,14 @@ export const routes: Record<
     true,
   ],
   serviceEvents: ["A13", "admin/events", "ADMIN"],
+  schoolSetup: ["A13", "admin/school-setup", admin],
+  proposeSchool: ["A13", "admin/school-setup", admin, z.strictObject({
+    code:z.string().regex(/^[A-Z][A-Z0-9-]{1,29}$/),name:z.string().trim().min(2).max(140),
+    commissionBps:z.int().min(0).max(10000),expensePaise:amount,reason,checked:z.literal(true)
+  })],
+  decideSchool: ["A13", "admin/school-setup/{id}/decision", admin, z.strictObject({
+    approve:z.boolean(),reason,checked:z.literal(true)
+  })],
   eventSwitch: [
     "A13",
     "admin/events/{id}/status",
@@ -359,6 +400,7 @@ export const routes: Record<
   deviceCheck:["A08","offline/check","PUBLIC",z.strictObject({grantId:z.uuid(),deviceSecret:z.string().regex(/^[a-f0-9]{64}$/)})],
   stepUp:["A01","sessions/verify",admin,z.strictObject({otp:z.string().regex(/^[0-9]{6}$/)})],
   requestRecovery:["A08","admin/offline/{id}/recovery",admin,z.strictObject({
+    returnedBags,
     sequence:quantity,entries:z.array(offlineEntry).max(100),counts:z.array(z.int().min(0).max(100)).min(1).max(100),
     cashPaise:amount,pieces,deviceSecured:z.boolean(),verified:z.literal(true),reason
   })],
@@ -366,6 +408,7 @@ export const routes: Record<
   offlineReview:["A08","admin/offline",admin],
   syncOffline:["A08","offline/grants/{id}/sales",cash,offlineEntry],
   returnOffline:["A08","offline/grants/{id}/return",cash,z.strictObject({
+    returnedBags,
     shiftId,sequence:quantity,counts:z.array(z.int().min(0).max(100)).max(100).optional(),remaining:z.int().min(0).max(100),countConfirmed:z.literal(true)
   })],
   login: [
@@ -426,6 +469,13 @@ export const routes: Record<
   }),true],
   restock: ["A05", "shortages", staff],
   schoolFulfilment:["A06","school-fulfilment","WAREHOUSE MANAGER ADMIN"],
+  schoolRoutes:["A06","admin/school-routes",admin],
+  proposeSchoolRoute:["A06","admin/school-routes",admin,z.strictObject({
+    school:id,previous:z.uuid().nullable(),destinations:ids,reason,checked:z.literal(true)
+  })],
+  decideSchoolRoute:["A06","admin/school-routes/{id}/decision",admin,z.strictObject({
+    approve:z.boolean(),reason,checked:z.literal(true)
+  })],
   schoolWorkflow:["A06","school-workflow","WAREHOUSE MANAGER ADMIN"],
   bagTransfers:["A06","sealed-transfers","WAREHOUSE"],
   sendBag:["A06","sealed-transfers","WAREHOUSE",z.strictObject({bagId:id,seal:id,reference,destination:id,expectedAt:z.iso.datetime({offset:true}),checked:z.literal(true)})],
@@ -579,6 +629,13 @@ export const routes: Record<
   events: ["A16", "public/events", "PUBLIC"],
   catalogue: ["A16", "public/events/{id}/catalogue", "PUBLIC"],
   guestSession: ["A16", "guest/sessions", "PUBLIC", z.strictObject({})],
+  guestLogout: ["A16", "guest/logout", guest, z.strictObject({})],
+  familyOrders: ["A16", "guest/orders", guest],
+  restoreToFamily: [
+    "A16", "guest/restore", guest,
+    z.strictObject({ id: z.uuid(), secret: z.string().min(12).max(128) }),
+  ],
+  replaceRestoreSecret: ["A16", "guest/orders/{id}/restore-secret", guest, z.strictObject({}), true],
   draft: ["A16", "guest/orders", guest, z.strictObject({ eventId: id })],
   estimate: [
     "A16",
@@ -669,7 +726,9 @@ export const routes: Record<
   imports: ["A03", "imports", staff],
   reviseImport: ["A03","imports/{id}/revisions",staff,z.strictObject({csv:z.string().max(1200000),reason}),true],
   importHistory: ["A03","imports/{id}/history",staff],
-  publish: ["A03", "imports/{id}/post", admin, z.strictObject({}), true],
+  checkImport: ["A03", "imports/{id}/check", admin],
+  publisherDirectory: ["A03", "admin/publishers", admin],
+  publish: ["A03", "imports/{id}/post", admin, z.strictObject({reviewKey:z.string().regex(/^[a-f0-9]{64}$/).optional()}), true],
   refund: [
     "A11",
     "returns",

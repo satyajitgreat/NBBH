@@ -22,12 +22,60 @@ export async function schoolWorkflow(
  from dock_loads d join procurement p on p.id=d.purchase_id where $1 or p.destination=$2`);
   for (const l of loads)
     events.push({ ...l, kind: "LOAD", id: "load/" + l.id });
+  const estimates =
+    await scoped(`select u.load_id id,u.version,u.eta,u.actor,u.created as "at",
+    d.carrier,d.lr,p.destination site,p.reference po from carrier_updates u
+    join dock_loads d on d.id=u.load_id join procurement p on p.id=d.purchase_id
+    where $1 or p.destination=$2`);
+  for (const entry of estimates)
+    events.push({
+      ...entry,
+      kind: "ETA",
+      id: "eta/" + entry.id + "/" + entry.version,
+    });
   const cartons =
     await scoped(`select c.id,x.checked_at as "at",x.actor,p.destination site,p.reference po,d.carrier,d.lr,c.ordinal,
  x.reference,x.lines,x.exceptions from dock_checks x join dock_cartons c on c.id=x.carton
  join dock_loads d on d.id=c.load_id join procurement p on p.id=d.purchase_id where $1 or p.destination=$2`);
   for (const c of cartons)
     events.push({ ...c, kind: "CARTON", id: "carton/" + c.id });
+  // A proposal is evidence only. Post the effect at the independent decision,
+  // so replay before approval still shows every piece on the review shelf.
+  const cases =
+    await scoped(`select a.id,a.created,a.actor,a.action,a.quantity,a.line_no "lineNo",a.reference,
+    a.sku edition,h.destination site,h.reference po,l.carrier,l.lr,c.ordinal,
+    r.decided,r.reviewer,r.approved,r.receipt
+    from dock_issue_proposals a join dock_cartons c on c.id=a.carton join dock_loads l on l.id=c.load_id
+    join procurement h on h.id=l.purchase_id left join dock_issue_reviews r on r.proposal=a.id
+    where $1 or h.destination=$2`);
+  for (const {
+    id,
+    created,
+    actor,
+    decided,
+    reviewer,
+    approved,
+    receipt,
+    ...entry
+  } of cases) {
+    events.push({
+      ...entry,
+      kind: "DOCK_CHECK",
+      id: "evidence/" + id,
+      at: created,
+      actor,
+    });
+    if (decided)
+      events.push({
+        ...entry,
+        kind: "DOCK_REVIEW",
+        id: "review/" + id,
+        at: decided,
+        actor: reviewer,
+        approved,
+        receipt,
+      });
+  }
   // The SEND log references the actual loose consignment. Each partial
   // acknowledgement has its own timestamp and reference. STAGE is covered by
   // the carton check and must not add a second copy to the arrival count.
@@ -78,9 +126,11 @@ export async function schoolWorkflow(
   // value, failed attempt input, or a seal belonging to another trip.
   const legs =
     await scoped(`select t.id transfer,t.bag "bagId",g.recipe "recipeId",t.reference,t.origin site,t.destination,
- t.created as "at",t.sender actor,t.expected_at "expectedAt",coalesce(o.matched,false) verified,
+ t.created as "at",t.sender actor,t.expected_at "expectedAt",coalesce(o.matched and o.actor=t.sender,false) verified,
+ exists(select from replacement_dispatches link where link.shipment=t.id) replacement,
  r.receipt,r.received,r.receiver,
- case when r.received is not null and i.matched and o.matched and i.seal=o.seal then i.seal end seal
+ case when r.received is not null and i.matched and o.matched and i.seal=o.seal
+   and t.sender=o.actor and r.receiver=i.actor then i.seal end seal
  from sealed_transfers t join bags g on g.id=t.bag left join sealed_receipts r on r.transfer_id=t.id
  left join transfer_seal_checks o on o.shipment=t.id and o.stage='SEND'
  left join transfer_seal_checks i on i.shipment=t.id and i.stage='RECEIVE'
@@ -116,13 +166,21 @@ export async function schoolWorkflow(
         seal,
       });
   }
-  const returns = await scoped(`select t.id transfer,t.bag "bagId",g.recipe "recipeId",t.reference,t.origin site,t.destination,
+  const returns =
+    await scoped(`select t.id transfer,t.bag "bagId",g.recipe "recipeId",t.reference,t.origin site,t.destination,
  d.created as "at",d.actor,d.kind issue,w.actor clerk,w.created returned
  from sealed_transfers t join delivery_rejections d on t.id=d.transfer_id join bags g on g.id=t.bag
  left join delivery_returns w on w.transfer_id=t.id where $1 or $2 in (t.origin,t.destination)`);
-  for(const {clerk,returned,...leg} of returns){
-    events.push({...leg,kind:"REJECT",id:"reject/"+leg.transfer});
-    if(returned)events.push({...leg,actor:clerk,at:returned,kind:"RETURN",id:"return/"+leg.transfer});
+  for (const { clerk, returned, ...leg } of returns) {
+    events.push({ ...leg, kind: "REJECT", id: "reject/" + leg.transfer });
+    if (returned)
+      events.push({
+        ...leg,
+        actor: clerk,
+        at: returned,
+        kind: "RETURN",
+        id: "return/" + leg.transfer,
+      });
   }
   const refused =
     await scoped(`select a.id,a.at,a.actor,t.id transfer,t.bag "bagId",g.recipe "recipeId",t.reference,t.origin site,t.destination,

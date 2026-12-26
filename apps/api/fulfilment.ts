@@ -1,12 +1,14 @@
 import type { DB } from "./core.js";
+import { dispatchPolicy } from "./schoolRoutes.js";
 import type { Fulfilment } from "../../packages/contracts/fulfilment.js";
 
 // A recipe is a specific published school, class and language version. Never
 // group by display name or infer the receiving location from a bin label.
 export async function schoolFulfilment(
-  { all }: DB,
+  db: DB,
   actor: { role: string; loc: string },
 ): Promise<Fulfilment> {
+  const { all } = db;
   const admin = actor.role === "ADMIN",
     site = actor.loc;
   const history = `left join packing_history h on h.bag=g.id and h.action='PACK'
@@ -50,13 +52,16 @@ export async function schoolFulfilment(
   ];
   const rows = await all(
     `select r.id,r.event,coalesce(e.name,r.event) school,r.detail,
- ($1 or r.event=$2) station,p.id is not null and e.active active,
+ ($1 or r.event=$2) station,p.id is not null and e.logistics active,
  coalesce((select json_agg(json_build_object('site',b.loc,'label',b.label,'target',b.sets,'due',b.due::text) order by b.due,b.label)
  from sort_bins b where b.recipe=r.id and ($1 or r.event=$2)),'[]'::json) bins,
  case when $1 or r.event=$2 then coalesce((select min(coalesce(s.units-s.held,0)/(x->>'quantity')::int)
  from jsonb_array_elements(r.detail->'items') x left join stock s on s.loc=r.event and s.sku=x->>'skuId'),0) else 0 end buildable
- from recipes r join events e on e.id=r.event left join published_recipes p on p.id=r.id
- where r.id=any($3::text[]) or (($1 or r.event=$2) and p.id is not null and e.active)
+ from recipes r join school_logistics e on e.id=r.event left join published_recipes p on p.id=r.id
+ where r.id=any($3::text[]) or (($1 or r.event=$2) and e.logistics and (p.id is not null or exists(
+   select from delivery_rejections d join delivery_returns v using(transfer_id)
+   join sealed_transfers t on t.id=d.transfer_id where d.expected_recipe=r.id and t.origin=r.event
+   and not exists(select from delivery_replacements x where x.transfer_id=d.transfer_id))))
  order by e.name,r.detail->>'classLabel',r.id`,
     admin,
     site,
@@ -92,20 +97,15 @@ export async function schoolFulfilment(
       ),
     }),
   );
-  const destinations =
+  const routing =
     actor.role === "WAREHOUSE" && plans.some((p) => p.station)
-      ? (
-          await all(
-            "select distinct loc from users where role='WAREHOUSE' and active and loc<>$1 order by loc",
-            site,
-          )
-        ).map((r) => r.loc)
-      : [];
+      ? await dispatchPolicy(db,site)
+      : { destinations: [] };
   return {
     plans,
     waiting,
     shipments,
-    destinations,
+    ...routing,
     openExceptions: (await all(`select count(*)::int n from delivery_rejections d
  join sealed_transfers t on t.id=d.transfer_id left join replacement_dispatches x on x.transfer_id=t.id
  where ($1 or $2 in (t.origin,t.destination)) and x.shipment is null`,admin,site))[0].n,

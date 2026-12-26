@@ -9,6 +9,14 @@ Open the staff web app. Select **Packing & dispatch** at the packing station or 
 - Publish the school booklist and post the loose stock to its packing location first. A sorting bin is a physical placement record. Its target does not generate stock or a packing order. If the sort location differs from the school event, complete and acknowledge the loose stock transfer in Stock control before packing.
 - The school comes from the booklist. The destination is a separately selected ERP location. Confirm the delivery point against the order before requesting the dispatch check. A school name alone does not determine the route.
 
+## Set up receiving points before dispatch
+
+1. In **Packing & dispatch → School receiving points**, an administrator chooses the school packing station. Compare each staffed ERP location with the school's written instructions. Select the permitted receiving points, enter the reason and submit for review. To pause all new school dispatches, propose an empty list.
+2. A different administrator opens the pending proposal, checks the school, locations and reason, then approves or declines with a note. The proposer can withdraw it. Until approval, the existing list remains in force. Refresh the screen after any staffing change.
+3. The school must keep each receiving point with an outstanding delivery or replacement until acknowledgement. A removed destination also invalidates an earlier dispatch check for that route. Keep the bag at the station, cancel the outdated check under **Stock control** and request a fresh one.
+4. Hosted school dispatch is blocked until an approved list exists. Local training can use other staffed locations until the first approval. A pause stays in force on both. These controls apply to bags leaving their booklist's school packing station. Later inventory transfers from other locations retain separate custody records.
+5. The API checks the list when requesting a physical opening and again when sending the bag. Reconciliation reports any inconsistent recorded approvals as `school_route_drift`. Earlier shipments keep their original history without a retroactive approval.
+
 ## Mobile handover
 
 On a phone, open the staff web portal over HTTPS and sign in with the account for your location. Choose **Mobile handover**. Each person signs in separately. The phone needs a connection to the ERP. A local address such as `127.0.0.1` on a laptop only serves that laptop.

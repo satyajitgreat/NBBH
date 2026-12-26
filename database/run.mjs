@@ -1,11 +1,12 @@
 import pg from "pg";
 import fs from "node:fs";
-import { randomBytes, scryptSync, createHash } from "node:crypto";
+import { randomBytes, scryptSync } from "node:crypto";
+import { upgradePlan } from "./migrations.mjs";
 const env = process.env.APP_ENV,
   dir = ".local/" + env;
 import { target } from "./target.mjs";
 const { hosted, config } = target();
-if (hosted && (process.env.DB_ROLE !== "migrate" || process.argv.includes("--seed") || env === "production"))
+if (hosted && (process.env.DB_ROLE !== "migrate" || process.argv.includes("--seed") || (env === "production" && process.env.DB_PROVIDER !== "gce-socket")))
   throw Error("Unapproved migration");
 const db = new pg.Client(config);
 await db.connect();
@@ -20,27 +21,15 @@ try {
   await q(
     "create table if not exists migrations(name text primary key,hash text)",
   );
-  // The school workflow branch used 039-042 independently. Only move exact
-  // matches to their new slots, under the same transaction and advisory lock.
-  for (let n=39;n<=42;n++){
-    const oldName="0"+n+".sql",newName="0"+(n+23)+".sql";
-    const digest=createHash("sha256").update(fs.readFileSync("database/"+newName)).digest("hex");
-    await q("update migrations set name=$1 where name=$2 and hash=$3",[newName,oldName,digest]);
+  const applied = await q("select name,hash from migrations order by name");
+  const plan = upgradePlan(applied);
+  for (const {from,to,hash} of plan.moves) {
+    const moved = await q("update migrations set name=$1 where name=$2 and hash=$3 returning name",[to,from,hash]);
+    if (moved.length !== 1) throw Error("Migration receipt changed");
   }
-  for (const file of fs
-    .readdirSync("database")
-    .filter((x) => x.endsWith(".sql"))
-    .sort()) {
-    const sql = fs.readFileSync("database/" + file, "utf8"),
-      hash = createHash("sha256").update(sql).digest("hex");
-    const [prior] = await q("select hash from migrations where name=$1", [
-      file,
-    ]);
-    if (prior && prior.hash !== hash) throw Error("Migration changed");
-    if (!prior) {
-      await q(sql);
-      await q("insert into migrations values($1,$2)", [file, hash]);
-    }
+  for (const {name,sql,hash} of plan.pending) {
+    await q(sql);
+    await q("insert into migrations values($1,$2)", [name, hash]);
   }
   if (
     process.argv.includes("--seed") &&

@@ -32,7 +32,7 @@ PGPASSWORD=$(cat "$dir/pass")
 start_cluster target "$PGPORT"
 createdb --no-password nbbh_recovery
 pg_restore --no-password --single-transaction --exit-on-error -d nbbh_recovery "$dir/verified.dump"
-DATABASE_URL="postgresql://nbbh:$PGPASSWORD@127.0.0.1:$PGPORT/nbbh_recovery" node scripts/reconcile.mjs >"$dir/results"
+APP_ENV=recovery DATABASE_URL="postgresql://nbbh:$PGPASSWORD@127.0.0.1:$PGPORT/nbbh_recovery" node scripts/reconcile.mjs >"$dir/results"
 diff -u .local/test/control "$dir/results"
 cat "$dir/results"
 echo 'PASS logical dump and transactional restore to a separately initialized PostgreSQL cluster'

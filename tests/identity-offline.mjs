@@ -138,7 +138,11 @@ test("simultaneous same-key sync only posts once and unused units return",async(
 });
 test("last copy sync, immutable evidence and zero-count closure survive lost replies",async()=>{
   const g=await post(token,"allocateOffline",{shiftId,skuId:"BK6",quantity:1});
-  const body={...sale(),quantity:1,totalPaise:10000,tenderPaise:10000};
+  const body={...sale(),soldAt:g.issuedAt,quantity:1,totalPaise:10000,tenderPaise:10000};
+  assert.equal((await q(`select issued=$2::timestamptz and expires=issued+interval '2 hours' exact
+    from offline_grants where id=$1`,g.id,g.issuedAt)).exact,true);
+  await assert.rejects(post(token,"syncOffline",{...body,soldAt:new Date(Date.parse(g.issuedAt)-1).toISOString()},g.id),
+    {code:"CLOCK_OR_LEASE_INVALID"});
   const result=await post(token,"syncOffline",body,g.id,body.saleIntentId);
   assert.equal(result.offlineNumber,g.id+"-1");
   assert.equal((await call("offlineStatus",{base,token})).grant.remaining,0);
@@ -172,11 +176,11 @@ test("mixed allocation, bag break, frozen prices, exact counts and retry",async(
   assert.equal(g.lines.length,11);
   assert.equal((await q("select held from stock where loc='A#OF-01' and sku='BK2'")).held,1);
   await q("update products set price=50100 where sku='BK2'");
-  const first=prepareCash({grant:g,pending:[]},[1,1,1,0,0,1,1,1,0,0,0],220000,Date.now(),randomUUID());
+  const first=prepareCash({grant:g,pending:[]},[1,1,1,0,0,1,1,1,0,0,0],220000,Date.parse(g.issuedAt),randomUUID());
   assert.equal(first.latest.totalPaise,205000);
   assert.equal(first.grant.lines[3].opened,true);
   assert.throws(()=>prepareCash(first,first.latest.quantities,220000,Date.now(),randomUUID()));
-  const second=prepareCash(first,[0,0,0,1,0,0,0,0,0,0,0],30000,Date.now(),randomUUID());
+  const second=prepareCash(first,[0,0,0,1,0,0,0,0,0,0,0],30000,Date.parse(g.issuedAt)+1,randomUUID());
   const [a,b]=second.pending;
   const status=()=>call("offlineStatus",{base,token});
   const expired=await call("updates",{base,token,query:{cursor:"legacy-123"}});
@@ -208,19 +212,71 @@ test("mixed allocation, bag break, frozen prices, exact counts and retry",async(
   const reconciled=refreshAllocation({...second,pending:[]},(await call("offlineStatus",{base,token})).grant);
   assert.equal(reconciled.grant.state,"OPEN");
   assert.throws(()=>startReturn(reconciled,5,"ret"));
-  assert.equal(startReturn(reconciled,counts,"ret").closing,"ret");
-  const close={shiftId,sequence:3,remaining:5,counts,countConfirmed:true};
+  const seal=(await q("select seal from sample_status where selected='OF-03' and state='PASSED'")).seal;
+  const returnedBags=[{bagId:"OF-03",seal,intact:true}];
+  assert.throws(()=>startReturn(reconciled,counts,"ret"),/intact bag/);
+  const ret=startReturn(reconciled,counts,"ret",returnedBags);
+  assert.deepEqual(startReturn(ret,counts,"different"),ret);
+  const close={shiftId,sequence:3,remaining:5,counts,countConfirmed:true,returnedBags};
   await assert.rejects(post(token,"returnOffline",{...close,counts:[...counts].reverse()},g.id),{status:409});
-  await post(token,"returnOffline",close,g.id);
+  for(const observed of [undefined,"OF-03","WRONG-SEAL"]){
+    await assert.rejects(post(token,"returnOffline",{...close,returnedBags:[{bagId:"OF-03",intact:true,seal:observed}]},g.id),{code:"WRONG_SECURITY_SEAL"});
+  }
+  for(const observations of [[],[...returnedBags,...returnedBags],[{...returnedBags[0],bagId:"OF-01"}]]){
+    await assert.rejects(post(token,"returnOffline",{...close,returnedBags:observations},g.id),{code:"CHECK_EVERY_INTACT_BAG"});
+  }
+  await assert.rejects(post(token,"returnOffline",{...close,returnedBags:[{...returnedBags[0],intact:false}]},g.id),{status:422});
+  assert.equal((await q("select held from stock where loc='A#OF-03' and sku='BK2'")).held,1);
+  assert.equal((await q("select count(*) n from offline_return_checks where grant_id=$1",g.id)).n,"0");
+  const key=randomUUID();
+  await post(token,"returnOffline",close,g.id,key);
+  assert.equal((await post(token,"returnOffline",close,g.id,key)).status,"CLOSED");
+  assert.equal((await q("select count(*) n from offline_return_checks where grant_id=$1 and sample is not null",g.id)).n,"1");
+  await assert.rejects(q("delete from offline_return_checks where grant_id=$1",g.id),/Posted evidence/);
   await q("update products set price=50000 where sku='BK2'");
   assert.equal((await q("select consumed from bags where id='OF-01'")).consumed,receipt.invoiceId);
   assert.equal((await q("select consumed from bags where id='OF-03'")).consumed,null);
   assert.equal((await q("select sum(held) h from stock where loc like 'A%'")).h,"0");
   await assert.rejects(post(token,"allocateOffline",{shiftId,loose:[],bagIds:["OF-01"]}),{status:409});
 });
+test("a new seal supersedes the old one even after a cancelled dispatch check",async()=>{
+  const wh=await login("bags");
+  const old=(await q("select seal from sample_status where selected='OF-03' and state='PASSED'")).seal;
+  const destination=(await q("select loc from users where role='WAREHOUSE' and active and loc<>'A' limit 1")).loc;
+  const checked=await verifyDispatch(
+    (op,body,row)=>post(admin,op,body,row?.id,undefined,row?.version),
+    (op,body)=>post(wh,op,body),"OF-03",destination);
+  await post(wh,"cancelOpening",{reason:"Recount complete, no dispatch"},checked.id,undefined,checked.version);
+  const g=await post(token,"allocateOffline",{shiftId,loose:[],bagIds:["OF-03"]});
+  const close=seal=>post(token,"returnOffline",{shiftId,sequence:1,remaining:3,counts:[1,1,1],countConfirmed:true,
+    returnedBags:[{bagId:"OF-03",seal,intact:true}]},g.id);
+  await assert.rejects(close(old),{code:"WRONG_SECURITY_SEAL"});
+  assert.equal((await close(checked.seal.toLowerCase())).status,"CLOSED");
+  assert.equal((await q("select sample from offline_return_checks where grant_id=$1",g.id)).sample,checked.id);
+});
+test("batch sample witness is never credited to an unsampled neighbour",async()=>{
+  const packed=await post(await login("bags"),"bulkPack",{reason:"Two-bag counter batch",checked:true,
+    plans:[{recipeId:"A-5-Hindi",quantity:2}]});
+  const ids=packed.items.map(b=>b.id);
+  await verifyPacked((op,body,row)=>post(admin,op,body,row?.id,undefined,row?.version),...ids);
+  const selected=await q("select selected,seal from sample_status where selected=any($1) and state='PASSED'",ids);
+  const neighbour=ids.find(id=>id!==selected.selected);
+  const g=await post(token,"allocateOffline",{shiftId,loose:[],bagIds:ids});
+  const close=returnedBags=>post(token,"returnOffline",{shiftId,sequence:1,remaining:6,
+    counts:[1,1,1,1,1,1],countConfirmed:true,returnedBags},g.id);
+  const first={bagId:selected.selected,seal:selected.seal,intact:true};
+  const second={bagId:neighbour,intact:true};
+  await assert.rejects(close([first,{...second,seal:selected.seal}]),{code:"WRONG_SECURITY_SEAL"});
+  await assert.rejects(close([first]),{code:"CHECK_EVERY_INTACT_BAG"});
+  assert.equal((await close([first,second])).status,"CLOSED");
+  assert.equal((await q("select sample from offline_return_checks where grant_id=$1 and bag=$2",g.id,neighbour)).sample,null);
+  assert.equal((await q("select count(*) n from offline_return_drift")).n,"0");
+});
 test("revocation invalidates all sessions and quarantines physical stock",async()=>{
-  const g=await post(token,"allocateOffline",{shiftId,loose:[{skuId:"BK6",quantity:1}],bagIds:["OF-03"]});
-  const local=prepareCash({grant:g,pending:[]},[0,1,0,0],50000,Date.now(),randomUUID());
+  await post(await login("bags"),"seal",{recipeId:"A-5-Hindi",bagId:"OF-04"});
+  await verifyPacked((op,body,row)=>post(admin,op,body,row?.id,undefined,row?.version),"OF-04");
+  const g=await post(token,"allocateOffline",{shiftId,loose:[{skuId:"BK6",quantity:1}],bagIds:["OF-03","OF-04"]});
+  const local=prepareCash({grant:g,pending:[]},[0,1,0,0,0,0,0],50000,Date.parse(g.issuedAt),randomUUID());
   recoveredQueue=local.pending;
   await q("update recipes set detail=jsonb_set(detail,'{classLabel}','\"6\"') where id='A-5-Hindi'");
   await post(admin,"manageStaff",{action:"REVOKE",reason:"Lost handset"},invite.id);
@@ -239,7 +295,11 @@ test("independent review preserves quarantine on discrepancies and reconciles th
   const controller=await login("controller");
   const g=(await call("offlineReview",{base,token:admin})).items.find(x=>x.userId===userId);
   const entries=recoveredQueue;
-  const data={entries,sequence:1,counts:[1,0,1,1],cashPaise:315000,pieces:[{valuePaise:50000,quantity:6},{valuePaise:10000,quantity:1},{valuePaise:5000,quantity:1}],deviceSecured:true,verified:true,reason:"Seal log and drawer sheet inspected"};
+  const seal=(await q("select seal from sample_status where selected='OF-04' and state='PASSED'")).seal;
+  const returnedBags=[{bagId:"OF-04",seal,intact:true}];
+  const data={entries,sequence:1,counts:[1,0,1,1,1,1,1],returnedBags,cashPaise:315000,pieces:[{valuePaise:50000,quantity:6},{valuePaise:10000,quantity:1},{valuePaise:5000,quantity:1}],deviceSecured:true,verified:true,reason:"Seal log and drawer sheet inspected"};
+  await assert.rejects(post(admin,"requestRecovery",{...data,returnedBags:[]},g.id),{code:"CHECK_EVERY_INTACT_BAG"});
+  await assert.rejects(post(admin,"requestRecovery",{...data,returnedBags:[{...returnedBags[0],seal:"OF-04"}]},g.id),{code:"WRONG_SECURITY_SEAL"});
   assert.equal((await post(null,"deviceCheck",{grantId:g.id,deviceSecret})).active,false);
   for(const change of [{deviceSecured:false},{entries:[]},{cashPaise:0},{counts:[0,1,1,1]},{sequence:2}]){
     await assert.rejects(post(admin,"requestRecovery",{...data,...change},g.id),{status:409});
@@ -254,10 +314,14 @@ test("independent review preserves quarantine on discrepancies and reconciles th
   const next=await post(admin,"requestRecovery",data,g.id);
   const pending=(await call("offlineReview",{base,token:controller})).items.find(x=>x.id===g.id);
   assert.equal(pending.recovery.proposer,"admin");
+  assert.equal(pending.recovery.evidence.checks[0].bagId,"OF-04");
+  assert(!JSON.stringify(pending.recovery.evidence).includes(seal));
   const finish=()=>post(controller,"decideRecovery",approve,next.id,next.id);
   const both=await Promise.all([finish(),finish()]);
   assert(both.every(x=>x.status==="RECONCILED"));
   assert.equal((await q("select count(*) n from invoices")).n,"5");
+  assert.equal((await q("select count(*) n from offline_return_checks where grant_id=$1 and recovery=$2",g.id,next.id)).n,"1");
+  assert.equal((await q("select count(*) n from offline_return_drift")).n,"0");
   assert.equal((await q("select sum(held) n from stock where loc like 'A%'")).n,"0");
   assert.equal((await q("select counted from shifts where id=$1",shiftId)).counted,"315000");
   assert.equal((await q("select active from users where uid=$1",userId)).active,false);

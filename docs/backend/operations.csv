@@ -4,7 +4,11 @@ A07,proposePrice,post,admin/set-prices,ADMIN,9.34.0,contract
 A07,decidePrice,post,admin/set-prices/{id}/decision,ADMIN,9.34.0,contract
 A04,stockDesk,get,inventory/desk,WAREHOUSE MANAGER ADMIN,9.34.0,contract
 A04,dockDesk,get,dock/{id}/desk,WAREHOUSE ADMIN MANAGER,9.34.0,contract
+A04,proposeDockIssue,post,dock/{id}/exceptions,WAREHOUSE,9.34.0,contract
+A04,reviewDockIssue,post,dock/{id}/exceptions/review,ADMIN MANAGER,9.34.0,contract
+A04,draftShortagePurchase,post,dock/{id}/shortage-purchase,ADMIN,9.34.0,contract
 A04,addBin,post,dock/{id}/bins,ADMIN,9.34.0,contract
+A04,updateCarrierEta,post,dock/{id}/eta,ADMIN WAREHOUSE,9.34.0,contract
 A04,addLoad,post,dock/{id}/loads,ADMIN WAREHOUSE,9.34.0,contract
 A04,checkCarton,post,dock/{id}/check,WAREHOUSE,9.34.0,contract
 A04,routeStock,post,dock/{id}/place,WAREHOUSE,9.34.0,contract
@@ -53,6 +57,9 @@ A04,negotiateCredit,post,inventory/inspections/{id}/negotiation,ADMIN,9.34.0,con
 A04,reverseInvoice,post,procurement/{id}/reversals,ADMIN,9.34.0,contract
 A04,reviewChange,post,admin/supplier-changes/{id}/review,ADMIN,9.34.0,contract
 A11,supplierDesk,get,admin/supplier-ledger,ADMIN,9.34.0,contract
+A11,supplierBank,get,admin/supplier-bank,ADMIN,9.34.0,contract
+A11,importSupplierStatement,post,admin/supplier-bank/statements,ADMIN,9.34.0,contract
+A11,reviewBankDebit,post,admin/supplier-bank/{id}/decision,ADMIN,9.34.0,contract
 A11,supplierEntry,post,admin/supplier-ledger,ADMIN,9.34.0,contract
 A11,supplierDecision,post,admin/supplier-ledger/{id}/decision,ADMIN,9.34.0,contract
 A04,stockHistory,get,admin/inventory/{id}/history,ADMIN,9.34.0,contract
@@ -70,11 +77,15 @@ A04,proposeCorrection,post,procurement/{id}/corrections,ADMIN,9.34.0,contract
 A04,reviewCorrection,post,procurement/{id}/corrections/review,ADMIN,9.34.0,contract
 A04,resolveCount,post,counts/{id}/resolve,ADMIN,9.34.0,contract
 A04,purchase,post,procurement,ADMIN,9.34.0,contract
+A04,closePurchaseDraft,post,procurement/{id}/close-draft,ADMIN,9.34.0,contract
 A04,signPurchase,post,procurement/{id}/approve,ADMIN,9.34.0,contract
 A04,acceptGoods,post,procurement/{id}/receive,WAREHOUSE,9.34.0,contract
 A04,splitInvoice,post,procurement/{id}/invoices,ADMIN,9.34.0,contract
 A04,matchInvoice,post,procurement/{id}/match,ADMIN,9.34.0,contract
 A13,serviceEvents,get,admin/events,ADMIN,9.34.0,contract
+A13,schoolSetup,get,admin/school-setup,ADMIN,9.34.0,contract
+A13,proposeSchool,post,admin/school-setup,ADMIN,9.34.0,contract
+A13,decideSchool,post,admin/school-setup/{id}/decision,ADMIN,9.34.0,contract
 A13,eventSwitch,post,admin/events/{id}/status,ADMIN,9.34.0,contract
 A09,returnPolicies,get,return-policies,ADMIN,9.34.0,contract
 A09,proposeReturnPolicy,post,return-policies,ADMIN,9.34.0,contract
@@ -201,6 +212,9 @@ A05,supplyPlan,get,shortages/{id}/plan,ADMIN MANAGER,9.34.0,contract
 A05,revisePlan,post,shortages/{id}/plan,ADMIN,9.34.0,contract
 A05,restock,get,shortages,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.34.0,contract
 A06,schoolFulfilment,get,school-fulfilment,WAREHOUSE MANAGER ADMIN,9.34.0,contract
+A06,schoolRoutes,get,admin/school-routes,ADMIN,9.34.0,contract
+A06,proposeSchoolRoute,post,admin/school-routes,ADMIN,9.34.0,contract
+A06,decideSchoolRoute,post,admin/school-routes/{id}/decision,ADMIN,9.34.0,contract
 A06,schoolWorkflow,get,school-workflow,WAREHOUSE MANAGER ADMIN,9.34.0,contract
 A06,bagTransfers,get,sealed-transfers,WAREHOUSE,9.34.0,contract
 A06,sendBag,post,sealed-transfers,WAREHOUSE,9.34.0,contract
@@ -252,6 +266,10 @@ A20,economics,get,admin/school-results,ADMIN,9.34.0,contract
 A16,events,get,public/events,PUBLIC,9.34.0,contract
 A16,catalogue,get,public/events/{id}/catalogue,PUBLIC,9.34.0,contract
 A16,guestSession,post,guest/sessions,PUBLIC,9.34.0,contract
+A16,guestLogout,post,guest/logout,GUEST,9.34.0,contract
+A16,familyOrders,get,guest/orders,GUEST,9.34.0,contract
+A16,restoreToFamily,post,guest/restore,GUEST,9.34.0,contract
+A16,replaceRestoreSecret,post,guest/orders/{id}/restore-secret,GUEST,9.34.0,contract
 A16,draft,post,guest/orders,GUEST,9.34.0,contract
 A16,estimate,post,guest/orders/{id}/quotes,GUEST,9.34.0,contract
 A16,submit,post,guest/orders/{id}/submit,GUEST,9.34.0,contract
@@ -274,6 +292,8 @@ A03,stage,post,imports,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.34.0,co
 A03,imports,get,imports,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.34.0,contract
 A03,reviseImport,post,imports/{id}/revisions,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.34.0,contract
 A03,importHistory,get,imports/{id}/history,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.34.0,contract
+A03,checkImport,get,imports/{id}/check,ADMIN,9.34.0,contract
+A03,publisherDirectory,get,admin/publishers,ADMIN,9.34.0,contract
 A03,publish,post,imports/{id}/post,ADMIN,9.34.0,contract
 A11,refund,post,returns,CASHIER,9.34.0,contract
 A13,requests,get,approvals,ADMIN,9.34.0,contract

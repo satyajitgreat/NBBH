@@ -69,6 +69,7 @@ export const fulfilmentResponse = z.object({
   waiting: z.array(waiting),
   shipments: z.array(shipment),
   destinations: z.array(text),
+  routeState: text.optional(),
 });
 export type Fulfilment = z.infer<typeof fulfilmentResponse>;
 export type Plan = z.infer<typeof plan>;

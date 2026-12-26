@@ -4,9 +4,11 @@ const heldForReturn=`exists(select from inspection_status s join procurement p o
  where coalesce(p.parent_id,p.id)=b.id and s.state in ('RETURN_APPROVED','DISPATCHED','RETURN_DUE','REPLACEMENT_REVIEW','REPLACEMENT_REJECTED'))`;
 const entryQuery=`select e.id,e.reference,e.publisher,e.kind,e.amount::float8 "amountPaise",e.proposer,e.reason,
  p.reference "purchaseReference",a.reference "advanceReference",e.created,d.reviewer,d.reason decision,
+ doc.invoice "paymentInvoice",doc.source "documentSource",
  case when d.approved then 'POSTED' when d.approved=false then 'DECLINED' else 'PENDING' end state,
  case when d.entry is null then 1 else 2 end version
  from supplier_entries e left join supplier_decisions d on d.entry=e.id
+ left join supplier_payment_documents doc on doc.entry_id=e.id
  left join procurement p on p.id=e.purchase_id left join supplier_entries a on a.id=e.advance_id`;
 
 export async function suppliers(db:DB,op:string,a:any,b:any,id:string,v:number){
@@ -26,6 +28,8 @@ export async function suppliers(db:DB,op:string,a:any,b:any,id:string,v:number){
     if(e.kind!=="ADVANCE"){
       const order=await one(`select b.*,${heldForReturn} pending from purchase_balances b where id=$1 and publisher=$2`,e.purchase_id,e.publisher);
       check(order,"MATCHED_PURCHASE_REQUIRED");
+      if(e.kind==="PAYMENT"&&!approving&&b.expectedInvoice!==undefined)
+        check(order.invoice===b.expectedInvoice,"INVOICE_LIST_CHANGED",412);
       check(!order.pending,"PUBLISHER_RETURN_PENDING");
       check(Number(order.balance)>=Number(e.amount),"EXCEEDS_PAYABLE");
       if(approving){
@@ -40,7 +44,7 @@ export async function suppliers(db:DB,op:string,a:any,b:any,id:string,v:number){
   }
   if(op==="supplierEntry"){
     id=uuid();
-    const order=b.kind==="ADVANCE"?null:await one("select id,publisher,destination from procurement where reference=$1 and parent_id is null",b.purchaseReference.toUpperCase());
+    const order=b.kind==="ADVANCE"?null:await one("select id,publisher,destination from procurement where reference=$1 and parent_id is null for update",b.purchaseReference.toUpperCase());
     check(b.kind==="ADVANCE"||order,"MATCHED_PURCHASE_REQUIRED");
     const advance=b.kind==="ALLOCATE"?await one("select id from supplier_entries where reference=$1 and kind='ADVANCE'",b.advanceReference.toUpperCase()):null;
     const publisher=order?.publisher??b.publisher;

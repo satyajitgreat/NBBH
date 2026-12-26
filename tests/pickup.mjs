@@ -1,5 +1,6 @@
 import { countedDrawer } from "../scripts/count-fixture.mjs";
 import {verifyPacked,verifyDispatch} from "./openings.mjs";
+import {receiptText} from "./pdf-text.mjs";
 import Excel from "exceljs";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -321,10 +322,7 @@ test("partial issue races, retains balance, rotates code and exports each visit 
     live.outstandingLines,
   );
   const pdf = await school("pdf", {}, { id: sale.receiptId });
-  const text = spawnSync("pdftotext", ["-", "-"], {
-    input: Buffer.from(await pdf.arrayBuffer()),
-    encoding: "utf8",
-  }).stdout;
+  const text = await receiptText(pdf);
   assert.match(text, /3 x BK7/);
   assert.ok(!text.includes(first.proof) && !text.includes(sale.proof));
   const admin = await login("admin");
@@ -690,7 +688,7 @@ test("cashier cancels a pending paid pickup, refunds the uncollected balance and
   assert.equal(live.fulfilmentStatus, "CANCELLED");
   assert.equal(live.refundPaise,20000);
   const pdf=await school("pdf",{},{id:sale.receiptId});
-  assert.match(spawnSync("pdftotext",["-","-"],{input:Buffer.from(await pdf.arrayBuffer())}).stdout.toString(),/Cash refund INR 200.00/);
+  assert.match(await receiptText(pdf),/Cash refund INR 200.00/);
   assert.equal(live.pendingPaise, 0);
   assert.deepEqual(live.outstandingLines, []);
   assert.equal(

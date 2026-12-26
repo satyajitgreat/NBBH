@@ -3,8 +3,9 @@ import {booksWorkbook} from "./books.js";
 import {reverseCommission} from "./accounting.js";
 import { returnValue } from "../../packages/discount.js";
 import { registerData, addRegisters } from "./register.js";
+import {bankTotals} from "./bank.js";
 import { type DB, digest, uuid, check } from "./core.js";
-import { parse } from "csv-parse/sync";
+import { assess, parseTitles, publishTitles } from "./catalogue.js";
 import Excel from "exceljs";
 import PDFDocument from "pdfkit";
 import type { Response } from "express";
@@ -25,7 +26,12 @@ coalesce(sum(case when credit='Sales'  then amount when debit='Sales' then -amou
 coalesce(sum(case when debit='Cash' then amount when credit='Cash' then -amount end),0)::float8 "cashPaise",
 coalesce(sum(case when debit='COGS' then amount when credit='COGS' then -amount end),0)::float8 "costPaise",
 coalesce((select sum(card) from receipts),0)::float8 "cardPaise",
-coalesce((select json_agg(y) from (select id,loc,counted::float8, (expected-counted)::float8 shortage from drawer_control s where counted is not null)y),'[]') counts from journal`);
+coalesce((select json_agg(y) from (select id,loc,uid cashier,closed,counted::float8, (expected-counted)::float8 shortage from drawer_control s where counted is not null order by closed desc,id)y),'[]') counts from journal`);
+summary.bank=await bankTotals(db);
+    summary.physical=await one("select * from physical_control");
+    summary.supplier=await one(`select coalesce(sum(greatest(balance,0)),0)::float8 "payablePaise",
+      coalesce(sum(greatest(-balance,0)),0)::float8 "creditPaise",
+      (select coalesce(sum(balance),0)::float8 from available_advances) "advancePaise" from purchase_balances`);
     if (op === "excel") summary.register = await registerData(db);
     return summary;
   }
@@ -41,6 +47,19 @@ coalesce((select json_agg(y) from (select id,loc,counted::float8, (expected-coun
       ),
     };
   let batch;
+  if (op === "publisherDirectory")
+    return {items:await all(`select p.id,n.name,n.batch,n.reviewer,n.created,
+      count(k.sku)::int titles,count(k.sku) filter(where k.cost is null or k.barcode is null)::int incomplete
+      from publishers p left join publisher_profiles n on n.publisher=p.id
+      left join products k on k.publisher=p.id group by p.id,n.publisher
+      order by n.name nulls last,p.id`)};
+  if (op === "checkImport") {
+    const row=await one(`select r.version,r.items from imports i join import_revisions r on r.batch=i.id
+      where i.id=$1 and i.posted is null order by r.version desc limit 1`,id);
+    check(row,"STALE_VERSION",412);
+    const {completed,...review}=await assess(db,row.items,row.version);
+    return {...review,rows:row.items};
+  }
   if (["reviseImport","importHistory","publish"].includes(op)) {
     batch = await one("select uid,posted from imports where id=$1 for update",id);
     check(batch && (batch.uid === a.uid || a.role === "ADMIN"),"FORBIDDEN",403);
@@ -52,36 +71,7 @@ coalesce((select json_agg(y) from (select id,loc,counted::float8, (expected-coun
     batch.items = latest.items;
   }
   if (op === "stage" || op === "reviseImport") {
-    let rows: any[];
-    try {
-      rows = parse(b.csv, {
-        columns: (names: string[]) => {
-          if (JSON.stringify(names) !== JSON.stringify(["skuId","title","pricePaise","publisher"])) throw Error();
-          return names;
-        },
-        bom: true,
-        trim: true,
-        skip_empty_lines: true,
-        max_record_size: 1024,
-      });
-    } catch {
-      throw Object.assign(Error(), { status: 422, code: "CSV_INVALID" });
-    }
-    check(
-      rows.length > 0 &&
-        rows.length <= 5000 &&
-        rows.every(
-          (x) =>
-            /^[\w-]{1,60}$/.test(x.skuId || "") &&
-            x.title?.length <= 200 &&
-            x.title.length > 0 &&
-            /^[1-9]\d{0,8}$/.test(x.pricePaise) &&
-            /^[\w-]+$/.test(x.publisher || ""),
-        ) &&
-        new Set(rows.map((x) => x.skuId)).size === rows.length,
-      "CHECK_ROWS",
-      422,
-    );
+    const rows = parseTitles(b.csv,a.role==="ADMIN",batch?.items);
     const key = op === "stage" ? uuid() : id;
     const values = [key,a.uid,digest(b.csv),b.csv,JSON.stringify(rows)];
     if (op === "stage")
@@ -96,12 +86,7 @@ coalesce((select json_agg(y) from (select id,loc,counted::float8, (expected-coun
       and (i.uid=$1 or $2) order by i.id,r.version desc`, a.uid,a.role==="ADMIN")};
   if (op === "publish") {
     check(!(await one("select 1 from import_revisions where batch=$1 and author=$2",id,a.uid)), "REVIEW_REQUIRED");
-    check(!(await one(`select 1 from jsonb_array_elements($1::jsonb) x
-      where not exists(select from publishers where id=x->>'publisher') limit 1`,JSON.stringify(batch.items))),"UNKNOWN_PUBLISHER",422);
-    await all(
-      `insert into products(sku,title,price,publisher,category) select "skuId",title,"pricePaise"::bigint,publisher,'books' from jsonb_to_recordset($1) as t("skuId" text,title text,"pricePaise" text,publisher text)`,
-      JSON.stringify(batch.items),
-    );
+    await publishTitles(db,batch.items,id,v,a.uid,b.reviewKey);
     await all("update imports set posted=$2 where id=$1", id, a.uid);
     return { id, posted: batch.items.length };
   }
@@ -319,7 +304,7 @@ export async function sendFile(op: string, result: any, res: Response) {
   }
   if(op==="purchasePdf"||op==="purchaseExcel"){
     const valued=result.totalCostPaise!==undefined;
-    const title=result.state==="CANCELLED"?"CANCELLED - DO NOT RECEIVE":!result.approver?"DRAFT • NOT PLACED":valued?"Purchase order • Internal copy":"Warehouse receiving list";
+    const title=result.closure?"CLOSED DRAFT • NOT PLACED":result.state==="CANCELLED"?"CANCELLED - DO NOT RECEIVE":!result.approver?"DRAFT • NOT PLACED":valued?"Purchase order • Internal copy":"Warehouse receiving list";
     const heading=[title,result.reference,result.publisher,result.destination,result.state];
     const columns=["SKU","Ordered","Received","Open",...(valued?["Unit INR","Line INR","Invoice units","Invoice unit INR"]:[])];
     const rows=result.lines.map((x:any)=>[x.skuId,x.quantity,x.received,x.remaining,
@@ -328,6 +313,7 @@ export async function sendFile(op: string, result: any, res: Response) {
     const invoices=(result.splits??[]).flatMap((s:any)=>s.lines.map((x:any)=>[s.reference,s.invoiceDate,x.skuId,x.quantity,x.unitPaise/100,s.matched?"Matched":"Waiting"]));
     const reviews=result.corrections.map((x:any)=>[x.document,x.proposer,x.reason,x.reviewer,x.approved==null?"Pending":x.approved?"Approved":"Declined",x.decision]);
     const info=["Arrival "+new Date(result.expectedAt).toISOString(),"Revision "+result.version,
+      ...(result.closure?[result.closure.actor,result.closure.closedAt,result.closure.reason]:[]),
       ...(valued?["Total INR "+(result.totalCostPaise/100).toFixed(2),"Invoice "+(result.invoice??(invoices.length?"split":"pending"))]:[])];
     res.set("Cache-Control","private, no-store");
     if(op==="purchaseExcel"){
@@ -446,6 +432,9 @@ export async function sendFile(op: string, result: any, res: Response) {
       "reservedPickupPaise",
     ])
       controls.addRow([k, result[k]]);
+    for (const [key,value] of Object.entries(result.supplier)) controls.addRow(["supplier."+key,value]);
+    for (const [key,value] of Object.entries(result.bank)) controls.addRow(["bank."+key,value]);
+    for (const [key,value] of Object.entries(result.physical)) controls.addRow(["physical."+key,value]);
     addRegisters(wb, result.register);
     res.attachment("controls.xlsx");
     res.send(await wb.xlsx.writeBuffer());

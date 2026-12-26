@@ -1,0 +1,11 @@
+# Preserve Unix interpreter lines in Windows checkouts and source archives.
+/ops text eol=lf
+*.sh text eol=lf
+/Caddyfile text eol=lf
+/Dockerfile text eol=lf
+/scripts/client.txt text eol=lf
+/packages/api-client/index.ts text eol=lf
+/packages/contracts/openapi.yaml text eol=lf
+/docs/backend/operations.csv text eol=lf
+/docs/frontend/screens.csv text eol=lf
+# Database SQL is normalized by the migration runner. Keep original blobs intact.

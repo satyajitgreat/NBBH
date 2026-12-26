@@ -128,7 +128,8 @@ try {
   console.log(
     "PASS browser J01 cash checkout, committed response dropped, reload, receipt, stock and administrator",
   );
-  const g = await browser.newPage({ viewport: { width: 320, height: 740 } });
+  const family = await browser.newContext({ viewport: { width: 320, height: 740 } });
+  const g = await family.newPage();
   g.setDefaultTimeout(8000);
   await g.goto(guest + "/?event=A");
   await g.getByLabel("Class").selectOption({ index: 1 });
@@ -148,6 +149,34 @@ try {
   await g.getByText(/Status unknown/).waitFor({state:"hidden"});
   assert.ok(await submit.isEnabled());
   console.log("PASS guest event, language choice, estimate, reload and interrupted feed recovery");
+  // No secrets are logged. Reloading the quote leaves only the order reference in tab storage.
+  await g.getByText("Need a new restore secret?", {exact:true}).click();
+  await click(g,"Replace restore secret");
+  await g.getByText("Save your private restore secret",{exact:true}).waitFor();
+  await click(g,"Switch or add order");
+  await g.getByText("Current",{exact:true}).waitFor();
+  assert.ok(await g.getByRole("button",{name:"Start another order"}).isDisabled());
+  assert.equal(await g.locator(".private b").count(),1);
+  assert.ok(await g.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const sibling = await family.newPage();
+  sibling.setDefaultTimeout(8000);
+  await sibling.goto(guest + "/?event=B");
+  await sibling.getByRole("combobox", {name:"Class",exact:true}).selectOption("5");
+  await sibling.getByRole("combobox", {name:"Second language",exact:true}).selectOption("Hindi");
+  await click(sibling, "Review quote");
+  await sibling.getByRole("button",{name:"Accept this quote and submit"}).waitFor();
+  await sibling.reload();
+  await click(sibling,"Switch or add order");
+  await sibling.getByRole("button",{name:/^Open order /}).click();
+  await sibling.getByRole("heading",{name:"School A",exact:true}).waitFor();
+  assert.equal(await sibling.locator(".private b").count(),0);
+  await click(sibling,"Clear family session");
+  await click(sibling,"Clear this device");
+  for(const tab of [sibling,g]) {
+    await tab.getByText("Find your booklist",{exact:true}).waitFor();
+    assert.equal(await tab.locator(".private b").count(),0);
+  }
+  console.log("PASS family quote switch, private restore reminder and shared-device sign-out");
 } finally {
   await browser.close();
 }

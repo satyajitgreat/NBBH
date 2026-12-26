@@ -13,12 +13,23 @@ export function Suppliers({user}:{user:string}){
     if(entry){
       body.approve=body.approve==="yes";
       body.verified=body.verified==="on";
-    }else body.amountPaise=Number(body.amountPaise);
+    }else {
+      body.amountPaise=Number(body.amountPaise);
+      if(kind==="PAYMENT")body.expectedInvoice=selected?.invoice;
+    }
     const fingerprint=JSON.stringify([entry?.id,body]);
     if(form.dataset.intent!==fingerprint){form.dataset.intent=fingerprint;form.dataset.key=crypto.randomUUID()}
     run(async()=>{
+      if(entry&&body.approve&&!body.verified)throw Error("Check the source evidence and current balances before approval.");
       if(entry&&body.approve&&!confirm("Record "+money(entry.amountPaise)+" for "+entry.publisher+" against "+entry.reference+"?"))return;
-      await call(entry?"supplierDecision":"supplierEntry",{body,id:entry?.id,version:entry?.version,key:form.dataset.key});
+      await call(entry?"supplierDecision":"supplierEntry",{body,id:entry?.id,version:entry?.version,key:form.dataset.key}).catch(async error=>{
+        if(error.code==="INVOICE_LIST_CHANGED"){
+          select("");
+          await reload();
+          throw Error("The invoice list changed. Check the bank evidence and select the purchase again.");
+        }
+        throw error;
+      });
       delete form.dataset.intent;
       form.reset();if(!entry){select("");choose("ADVANCE")}
       await reload();
@@ -63,6 +74,10 @@ export function Suppliers({user}:{user:string}){
       {data.entries.map((x:any)=><section className="box stack" key={x.id+":"+x.version}>
         <b>{x.reference} · {x.state}</b>
         <p>{x.kind} · {x.publisher} · {money(x.amountPaise)} {x.advanceReference} {x.purchaseReference}</p>
+        {x.paymentInvoice&&<p>Payment invoices · {x.paymentInvoice}
+          {x.documentSource==="MIGRATION"&&<small> · Captured during upgrade. Verify against original documents.</small>}
+          {x.documentSource==="REVIEW"&&<small> · Verified from an earlier bank review</small>}
+        </p>}
         <small>{stamp(x.created)} · {x.proposer} · {x.reason}</small>
         {x.reviewer&&<p>{x.reviewer} · {x.decision}</p>}
         {x.state==="PENDING"&&x.proposer!==user&&<form className="stack" onSubmit={e=>submit(e,x)}>
@@ -70,6 +85,7 @@ export function Suppliers({user}:{user:string}){
             <option value="yes">Approve</option><option value="no">Decline</option></select></label>
           <label className="actions"><input type="checkbox" name="verified"/>I checked the source evidence and current balances</label>
           <label>Review note<input name="reason" minLength={3} required maxLength={300}/></label>
+          {x.kind!=="ALLOCATE"&&<p>Check the posted debit separately under Bank reconciliation.</p>}
           <button>Record decision</button>
         </form>}
       </section>)}

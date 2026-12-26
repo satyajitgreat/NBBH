@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {recordCosts} from "./costing.js";
 import {commission} from "./accounting.js";
 import {
@@ -10,6 +11,15 @@ import {
   sort,
   releaseHolds,
 } from "./core.js";
+
+const queueFilters = z.strictObject({
+  scope: z.enum(["all", "ready"]).default("all"),
+  q: z.string().trim().max(100).default(""),
+  grade: z.string().trim().max(40).default(""),
+  page: z.string().regex(/^[1-9][0-9]{0,5}$/).default("1").transform(Number),
+});
+const pageSize = 20;
+
 export async function orders(
   db: DB,
   op: string,
@@ -17,8 +27,12 @@ export async function orders(
   b: any,
   id: string,
   v: number,
+  query: unknown = {},
 ) {
   const { one, all, move, post } = db;
+  const readOrder = `select o.*, exists(
+    select from recipe_replacements r where r.previous=o.detail->>'recipeId'
+  ) as replaced from orders o`;
   const view = (o: any) => ({
     ...o.detail,
     id: o.id,
@@ -27,37 +41,113 @@ export async function orders(
     version: o.version,
     expiresAt: o.deadline,
     createdAt: o.created,
+    ...(o.replaced && { listReplaced: true }),
   });
+  if (op === "familyOrders") {
+    check(a.role === "GUEST", "FORBIDDEN", 403);
+    // Include all pending collections and the latest twenty finished orders.
+    // Keep item details, proofs and restore secrets off the switcher.
+    const items = await all(
+      `with mine as (
+         select o.id, o.event "eventId", e.name school, o.state,
+                o.detail->>'classLabel' "classLabel", o.detail->>'language2' "language2",
+                o.detail->>'language3' "language3", o.created "createdAt",
+                o.state in ('CLOSED','CANCELLED','EXPIRED') finished
+           from orders o join events e on e.id=o.event where o.owner=$1
+       ), recent as (
+         select * from mine where finished order by "createdAt" desc, id limit 20
+       )
+       select * from mine where not finished union all select * from recent
+       order by finished, "createdAt" desc, id`,
+      a.uid,
+    );
+    return { items };
+  }
+  if (op === "restoreToFamily") {
+    check(a.role === "GUEST", "FORBIDDEN", 403);
+    check(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(b.id), "INVALID_RECOVERY", 403);
+    const rotated = secret();
+    const restored = await one(
+      "update orders set owner=$1,secret=$2,proof=null,version=version+1 where id=$3 and secret=$4 returning *",
+      a.uid,
+      digest(rotated),
+      b.id,
+      digest(b.secret),
+    );
+    check(restored, "INVALID_RECOVERY", 403);
+    return { ...view(restored), secret: rotated };
+  }
   if (op === "events")
     return {
-      items: await all("select id,name from events where active order by id"),
+      items: await all("select id,name from family_events where active order by id"),
       nextCursor: null,
     };
   if (op === "catalogue")
     return {
       items: (
         await all(
-          "select detail from published_recipes r join events on event=events.id where active and event=$1 order by r.id",
+          "select detail from published_recipes r join family_events on event=family_events.id where active and event=$1 order by r.id",
           id,
         )
       ).map((x) => x.detail),
     };
   if (op === "queue") {
     check(id === a.loc, "FORBIDDEN", 403);
+    const { scope, q, grade, page } = queueFilters.parse(query);
+    // Use the same snapshot for the counts and the page. Only load line
+    // details for the page, never return staff identities or collection codes.
+    const rows = await all(
+      `with open_orders as (
+         select o.id, o.created, o.state, o.deadline, o.claimant,
+                o.detail->>'classLabel' grade, o.detail->>'cashDue' cash_due,
+                o.detail->>'packed' packed, o.proof is not null as has_code,
+                o.detail->>'language2' second_language, o.detail->>'language3' third_language,
+                o.detail->>'section' section, o.detail->>'academicYear' school_year,
+                r.previous is not null as replaced
+           from orders o left join recipe_replacements r on r.previous=o.detail->>'recipeId'
+          where o.event=$1 and o.state in ('SUBMITTED','IN_REVIEW','REVISION_REQUIRED',
+                                            'APPROVED','FUNDED','PART_RELEASED')
+       ), matches as (
+         select id, created, replaced,
+           case
+             when $2='REVIEWER' and not replaced and state='SUBMITTED' then 'CLAIM'
+             when $2='REVIEWER' and not replaced and state='IN_REVIEW'
+               and claimant=$3 and deadline>now() then 'REVIEW'
+             when $2='CASHIER' and state='APPROVED' and cash_due='true'
+               and deadline>now() then 'CASH'
+             when $2='PACKER' and state='FUNDED' and packed='false' then 'PACK'
+             when $2='PACKER' and state in ('FUNDED','PART_RELEASED')
+               and packed='true' and has_code then 'RELEASE'
+             else 'WAIT' end as action
+           from open_orders where ($4='' or grade=$4)
+             and ($5='' or strpos(lower(concat_ws(' ',id,second_language,third_language,section,school_year)),
+                                  lower($5))>0)
+       ), totals as (
+         select count(*)::int as matched, (count(*) filter(where action<>'WAIT'))::int as ready,
+                array(select distinct grade from open_orders where grade is not null order by grade) as grades
+           from matches
+       ), current_page as (
+         select * from matches where $6='all' or action<>'WAIT'
+          order by created, id limit $7 offset $8
+       )
+       select t.*, p.replaced, p.action, o.id, o.event, o.detail, o.version, o.state, o.deadline, o.created
+         from totals t left join current_page p on true left join orders o on o.id=p.id
+         order by p.created,p.id`,
+      id, a.role, a.uid, grade, q, scope, pageSize, (page - 1) * pageSize,
+    );
+    const { matched, ready, grades } = rows[0];
+    const more = page * pageSize < (scope === "ready" ? ready : matched);
     return {
-      items: (
-        await all(
-          "select * from orders where event=$1 and state not in ('DRAFT','CLOSED','CANCELLED','EXPIRED') order by created",
-          id,
-        )
-      ).map(view),
-      nextCursor: null,
+      items: rows.filter((o) => o.id).map((o) => ({ ...view(o), action: o.action })),
+      page, grades, matched, ready,
+      nextCursor: more ? String(page + 1) : null,
     };
   }
   if (op === "draft") {
+    await all("select pg_advisory_xact_lock(hashtextextended($1,2))", a.uid);
     check(
       await one(
-        "select 1 from events where id=$1 and active for share",
+        "select 1 from family_events where id=$1 and active for share",
         b.eventId,
       ),
       "EVENT_CLOSED",
@@ -87,7 +177,10 @@ export async function orders(
       secret: key,
     };
   }
-  const o = await one("select * from orders where id=$1 for update", id);
+  const o = await one(
+    op === "track" ? readOrder + " where o.id=$1" : "select * from orders where id=$1 for update",
+    id,
+  );
   check(
     o && (a.role === "GUEST" ? a.uid === o.owner : a.loc === o.event),
     "FORBIDDEN",
@@ -95,6 +188,16 @@ export async function orders(
   );
   if (op === "track") return view(o);
   check(o.version === v, "STALE_VERSION", 412);
+  if (op === "replaceRestoreSecret") {
+    check(a.role === "GUEST" && o.owner === a.uid, "FORBIDDEN", 403);
+    const next = secret();
+    await all(
+      "update orders set secret=$2,proof=null,version=version+1 where id=$1",
+      id,
+      digest(next),
+    );
+    return { id, version: v + 1, secret: next };
+  }
   const d = o.detail,
     l = o.event,
     source = o.id + ":" + v;
@@ -115,17 +218,30 @@ export async function orders(
     ["estimate", "submit", "approve", "claim", "revise", "amend"].includes(op)
   )
     check(
-      await one("select 1 from events where id=$1 and active for share", l),
+      await one("select 1 from family_events where id=$1 and active for share", l),
       "EVENT_CLOSED",
     );
   if (["approve", "reject", "revise"].includes(op))
     check(o.claimant === a.uid && o.deadline > Date.now(), "CLAIM_LOST");
   if (["cash", "tender", "amend"].includes(op))
     check(o.deadline > Date.now(), "HOLD_EXPIRED");
+  // Publication takes the matching event lock exclusively. Check in a fresh
+  // statement after acquiring the shared lock, even for an unchanged price.
+  const replaced = async () => !!(await one(
+    "select 1 from recipe_replacements where previous=$1",
+    d.recipeId,
+  ));
+  if (["submit", "claim", "approve", "revise", "amend"].includes(op))
+    check(
+      await one("select 1 from published_recipes where id=$1 and event=$2", d.recipeId, l),
+      "RECIPE_REPLACED",
+      412,
+    );
   let proof;
   switch (op) {
     case "estimate": {
-      state("DRAFT");
+      state("DRAFT", "SUBMITTED", "IN_REVIEW", "REVISION_REQUIRED");
+      if (o.state !== "DRAFT") check(await replaced(), "INVALID_STATE");
       const r = (
         await one(
           "select detail from published_recipes where event=$1 and id=$2",
@@ -133,8 +249,10 @@ export async function orders(
           b.recipeId,
         )
       )?.detail;
+      if (!r)
+        check(!(await one("select 1 from recipes where event=$1 and id=$2", l, b.recipeId)), "RECIPE_REPLACED", 412);
       check(
-        r &&
+        r && new Set(b.exclude).size === b.exclude.length &&
           b.exclude.every((s: string) =>
             r.items.some((i: any) => i.skuId === s),
           ),
@@ -143,13 +261,21 @@ export async function orders(
       );
       const items = r.items.filter((i: any) => !b.exclude.includes(i.skuId));
       check(items.length, "NO_ITEMS", 422);
-      Object.assign(d, {
+      // Rebuild from scratch. A former review claim, omitted title, language
+      // or revision reason must never carry into a different class list.
+      o.state = "DRAFT";
+      o.claimant = null;
+      o.deadline = null;
+      o.detail = {
+        cashDue: false,
+        packed: false,
         ...r,
         items,
         exclude: b.exclude,
+        omittedItems: r.items.filter((i: any) => b.exclude.includes(i.skuId)),
         totalPaise: total(items),
         quoteId: uuid(),
-      });
+      };
       break;
     }
     case "revise":
@@ -190,6 +316,10 @@ export async function orders(
         quoteId: d.quoteId,
       };
       d.changeReason = op === "revise" ? b.reason : "Requested by customer";
+      d.omittedItems = [
+        ...(d.omittedItems ?? []),
+        ...prior.filter((i: any) => b.remove.includes(i.skuId)),
+      ];
       d.exclude = [...d.exclude, ...b.remove];
       d.items = next;
       d.totalPaise = total(next);
@@ -202,7 +332,6 @@ export async function orders(
     }
     case "submit":
       state("DRAFT", "REVISION_REQUIRED");
-      if(o.state==="DRAFT")check(await one("select 1 from published_recipes where id=$1 and event=$2",d.recipeId,l),"RECIPE_REPLACED",412);
       check(d.quoteId === b.quoteId, "REPRICE_REQUIRED");
       await all(
         "insert into quote_consents(order_id,quote,owner,version,digest,detail) values($1,$2,$3,$4,$5,$6)",
@@ -352,7 +481,7 @@ export async function orders(
   const updated = await one(
     "update orders set detail=$2,version=version+1,state=$3,deadline=$4,claimant=$5,proof=$6,cashier=$7,shift=$8 where id=$1 returning *",
     id,
-    d,
+    o.detail,
     o.state,
     o.deadline,
     o.claimant,

@@ -68,6 +68,13 @@ for (const [sku, title, price, cost] of [
     );
   }
 }
+test("A quote checks sibling demand together and rejects repeated group and bag identifiers",async()=>{
+  const part=(groupId,bagId)=>({groupId,bagId,items:[{skuId:"CN1",quantity:26,disposition:"HAND_OVER"}]});
+  const quote=(...groups)=>cashier("quote",{saleIntentId:uuid(),cartRevision:1,shiftId,fulfilmentMode:"IMMEDIATE",groups});
+  await assert.rejects(quote(part("A"),part("B")),{code:"STOCK_CONFLICT"});
+  await assert.rejects(quote(part("A"),part("A")),{code:"DUPLICATE_GROUP"});
+  await assert.rejects(quote(part("A","DUP"),part("B","DUP")),{code:"DUPLICATE_BAG"});
+});
 async function quoteOne(items, mode = "IMMEDIATE") {
   const saleIntentId = uuid();
   const quote = await cashier("quote", {

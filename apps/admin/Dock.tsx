@@ -8,6 +8,8 @@ import {
 } from "../../packages/sorting";
 import { stamp, useTask } from "../../packages/ui/shared";
 import { Scanner } from "./Scanner";
+import { Shortages } from "./Shortages";
+import { CartonIssues, type CartonIssue } from "./CartonIssues";
 const QRCode = require("./qr/index.js");
 type Carton = {
   id: string;
@@ -17,6 +19,10 @@ type Carton = {
   ordinal: number;
   cartons: number;
   eta: string;
+  originalEta: string;
+  etaVersion: number;
+  etaReason: string | null;
+  etaActor: string | null;
   mode: string;
   purchaseId: string;
   reference: string;
@@ -38,6 +44,7 @@ type Order = {
   }[];
 };
 type Desk = {
+  issues: CartonIssue[];
   location: string;
   today: string;
   bins: (Bin & { version: number })[];
@@ -47,7 +54,7 @@ type Desk = {
   orders: Order[];
   cartons: Carton[];
 };
-type Submit = (
+export type Submit = (
   op: Operation,
   id: string,
   version: number | undefined,
@@ -294,7 +301,7 @@ function Pieces({ n }: { n: number }) {
 export function Dock({
   user,
 }: {
-  user: { role: string; locations: string[] };
+  user: { userId: string; role: string; locations: string[] };
 }) {
   const admin = user.role === "ADMIN",
     worker = user.role === "WAREHOUSE";
@@ -332,9 +339,47 @@ export function Dock({
         key: pending.current.key,
       }).catch(async (error) => {
         if (error.status === 412) await refresh(d!.location);
+        if (error.code === "LOAD_COMPLETE") {
+          await refresh(d!.location);
+          throw Error(
+            "All cartons on this waybill are checked. The arrival date is locked.",
+          );
+        }
+        if (op === "updateCarrierEta" && error.code === "UNCHANGED")
+          throw Error("The waybill already uses this arrival date and time.");
+        if (error.code === "SHORTAGE_CHANGED")
+          throw Error(
+            "Stock, inbound quantities or pending drafts changed. Review the updated shortages before requesting more copies.",
+          );
+        if (error.code === "ARRIVAL_AFTER_PACK_DATE")
+          throw Error(
+            "These copies would arrive after a packing deadline. Check delivery dates or reduce the quantity.",
+          );
+        if (error.code === "ARRIVAL_IN_PAST")
+          throw Error(
+            "Choose an arrival in the future using Indian Standard Time.",
+          );
         if (error.code === "WRONG_BIN")
           throw Error(
             "Wrong bin. Check the label and scan again. No copies moved.",
+          );
+        if (
+          [
+            "EXCESS_RECEIPT",
+            "CHECK_PO_BALANCE",
+            "REVIEW_ORDER",
+            "USE_CARTON_RECEIPT",
+          ].includes(error.code) &&
+          ["reviewDockIssue", "proposeDockIssue"].includes(op)
+        ) {
+          await refresh(d!.location);
+          throw Error(
+            "Check the PO balance and any unchecked cartons before accepting a recount. No receipt was posted.",
+          );
+        }
+        if (error.code === "EVIDENCE_ALREADY_USED")
+          throw Error(
+            "This report already uses that evidence. Check the reference.",
           );
         if (error.status === 412)
           throw Error(
@@ -342,7 +387,25 @@ export function Dock({
           );
         throw error;
       });
-      notice(res.reference ? "Receipt " + res.reference : "Saved · " + res.id);
+      notice(
+        op === "updateCarrierEta"
+          ? "Arrival updated. Check Shortages for the revised school forecast."
+          : op === "proposeDockIssue"
+            ? "Sent for independent review. Stock has not changed."
+            : op === "reviewDockIssue"
+              ? res.receipt
+                ? "Accepted and posted · " + res.receipt
+                : body.approve
+                  ? "Handback recorded. Stock has not changed."
+                  : "Declined. Waiting for another check."
+              : op === "draftShortagePurchase"
+                ? "Draft " +
+                  res.reference +
+                  " saved. A different administrator must approve it in Stock control."
+                : res.reference
+                  ? "Receipt " + res.reference
+                  : "Saved · " + res.id,
+      );
       await refresh(d!.location);
       pending.current.sig = "";
       done?.();
@@ -358,7 +421,7 @@ export function Dock({
         </p>
       </div>
     );
-  const { routes, needs, surplus } = allocate(
+  const { routes, needs, surplus, coverage } = allocate(
     d.bins,
     d.stacks,
     d.supply,
@@ -380,7 +443,9 @@ export function Dock({
       : "Loose shelf stock";
   };
   const open = d.cartons.filter((c) => !c.checked).length;
-  const issues = d.cartons.filter((c) => c.exceptions.length > 0);
+  const issues = new Set(
+    d.issues.filter((x) => x.remaining > 0).map((x) => x.carton),
+  );
   const outstanding = d.orders.filter((o) => o.lines.some((l) => l.remaining));
   return (
     <fieldset className="stack dock" disabled={busy}>
@@ -429,12 +494,14 @@ export function Dock({
           <b>{d.stacks.reduce((n, x) => n + x.units, 0)}</b>Pieces at dock
         </div>
         <div>
-          <b>{issues.length}</b>Flagged cartons
+          <b>{issues.size}</b>
+          {issues.size === 1 ? "Carton" : "Cartons"} to review
         </div>
       </div>
       <div className="actions">
         {[
           "Deliveries",
+          "Carton exceptions",
           "Sort stacks",
           "School bins",
           "Shortages",
@@ -587,6 +654,49 @@ export function Dock({
                 {left > 0 && Date.parse(h.eta) < Date.now() && (
                   <p className="note">Follow up on {left} unchecked cartons.</p>
                 )}
+                {h.etaVersion > 1 && (
+                  <small>
+                    First estimate · {stamp(h.originalEta)} · Updated by{" "}
+                    {h.etaActor} · {h.etaReason}
+                  </small>
+                )}
+                {left > 0 && (admin || worker) && (
+                  <details key={h.etaVersion}>
+                    <summary>Update carrier arrival</summary>
+                    <form
+                      className="stack"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const f = new FormData(e.currentTarget);
+                        submit("updateCarrierEta", h.loadId, h.etaVersion, {
+                          eta: ist(field(f, "eta")),
+                          reason: field(f, "reason"),
+                        });
+                      }}
+                    >
+                      <p>
+                        Confirm this estimate with the carrier. Until the
+                        cartons are checked, the forecast uses the later of the
+                        PO date and the latest pending carrier arrival for this
+                        order.
+                      </p>
+                      <label>
+                        Revised arrival · IST
+                        <input name="eta" type="datetime-local" required />
+                      </label>
+                      <label>
+                        Source of update and reason
+                        <input
+                          name="reason"
+                          required
+                          minLength={3}
+                          maxLength={300}
+                        />
+                      </label>
+                      <button>Save revised arrival</button>
+                    </form>
+                  </details>
+                )}
                 <div className="actions">
                   {cart.map((c) => (
                     <button
@@ -622,11 +732,26 @@ export function Dock({
                               )
                               .join(", ")}
                           </p>
-                          {c.exceptions.map((x, i) => (
-                            <p key={i} className="note">
-                              Review {x.quantity} · {x.description}
-                            </p>
-                          ))}
+                          {c.exceptions.map((x, i) => {
+                            const left =
+                              d.issues.find(
+                                (r) => r.carton === c.id && r.lineNo === i + 1,
+                              )?.remaining ?? x.quantity;
+                            return (
+                              <p key={i} className={left ? "note" : ""}>
+                                {x.quantity} set aside · {x.description} ·{" "}
+                                {left ? left + " open" : "Resolved"}
+                              </p>
+                            );
+                          })}
+                          {issues.has(c.id) && (
+                            <button
+                              className="soft"
+                              onClick={() => go("Carton exceptions")}
+                            >
+                              Review carton exceptions
+                            </button>
+                          )}
                           <small>{c.receipt}</small>
                         </div>
                       ))}
@@ -948,37 +1073,28 @@ export function Dock({
           ))}
         </>
       )}
+      {page === "Carton exceptions" && (
+        <CartonIssues
+          key={d.location}
+          items={d.issues}
+          user={user}
+          submit={submit}
+        />
+      )}
       {page === "Shortages" && (
-        <>
-          <p>
-            Quantities are for open bin demand. Other inbound includes excess,
-            late or overdue supply. Verify with the publisher before creating a
-            new order in Stock control.
-          </p>
-          {!needs.length && <p>No active bins to plan.</p>}
-          {needs
-            .sort((a, b) => b.gap - a.gap)
-            .map((n) => (
-              <div className="box stack" key={n.skuId}>
-                <div className="row">
-                  <b>
-                    {n.publisher} · {n.skuId}
-                  </b>
-                  <span className={n.gap ? "note" : "status"}>
-                    {n.gap} uncovered
-                  </span>
-                </div>
-                <p>
-                  {n.required} required · {n.dock} at dock · {n.loose} loose ·{" "}
-                  {n.timely} due on time
-                </p>
-                <small>
-                  {n.review} other inbound · Uses open PO and transfer dates.
-                  Confirm any revised carrier ETA.
-                </small>
-              </div>
-            ))}
-        </>
+        <Shortages
+          key={d.location}
+          coverage={coverage}
+          needs={needs}
+          location={d.location}
+          today={d.today}
+          submit={
+            admin
+              ? (body) =>
+                  submit("draftShortagePurchase", d.location, undefined, body)
+              : undefined
+          }
+        />
       )}
       {page === "Labels" && (
         <>

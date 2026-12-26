@@ -1,6 +1,7 @@
 import { createHmac, createCipheriv, createDecipheriv, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { type DB, check, digest, hosted, uuid } from "./core.js";
+import { lockSchoolCodes } from "./schoolSetup.js";
 
 const keyHex = hosted ? readFileSync("/run/secrets/mfa_key","utf8").trim() : process.env.NBBH_TEST_MFA_KEY;
 if (hosted && !/^[a-f0-9]{64}$/.test(keyHex || "")) throw Error("MFA encryption key missing");
@@ -91,6 +92,11 @@ export async function staff(db:DB,op:string,a:any,b:any,id:string) {
     s.binding is not null as paired from staff_invites i left join staff_identity s on s.invitation=i.id
     order by i.created desc limit 200`)};
   if(op==="inviteStaff") {
+    await lockSchoolCodes(db);
+    check(!(await db.one(`select from school_proposals p where p.code=upper($1)
+      and not exists(select from school_decisions d where d.request=p.id)`,b.locationId)), "SCHOOL_REVIEW_PENDING");
+    check(!(await db.one("select from registered_schools where code=upper($1) and code<>$1",b.locationId)),
+      "USE_EXACT_SCHOOL_CODE",422);
     check(!(await db.one("select 1 from users where uid=$1",b.userId)),"ACCOUNT_EXISTS");
     const email=b.email.toLowerCase();
     check(!(await db.one("select 1 from staff_identity where lower(email)=$1 union all select 1 from staff_invites where lower(email)=$1 and status in ('QUEUED','SENDING','SENT')",email)),"EMAIL_EXISTS");
@@ -109,6 +115,7 @@ export async function staff(db:DB,op:string,a:any,b:any,id:string) {
     return {id,status:"DISABLED"};
   }
   const status=b.action==="RESEND"?"QUEUED":"REVOKED";
+  check(!(status==="QUEUED" && i.status==="REVOKED"),"INVITATION_REVOKED");
   await db.all("update staff_invites set status=$2,token_hash=null,expires=null,delivery_id=null,attempt=null,attempted_at=null where id=$1",id,status);
   return {id,status};
 }

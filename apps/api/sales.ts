@@ -5,15 +5,7 @@ import {availableBag,queuePacking} from "./samples.js";
 import { reserve } from "./pickup.js";
 import { priceCounter, priceSet } from "../../packages/discount.js";
 import { type DB, check, uuid, total, sort } from "./core.js";
-function aliasKey(label:string){
-  const name=label.normalize("NFKC").trim().replace(/\s+/gu," ").toLowerCase();
-  return /^[\d x-]+$/.test(name)&&/\d/.test(name)?name.replace(/[ -]/g,""):name;
-}
-function validISBN(code:string){
-  if(/^(978|979)\d{10}$/.test(code))
-    return [...code].reduce((sum,c,i)=>sum+Number(c)*(i%2?3:1),0)%10===0;
-  return /^\d{9}[\dx]$/.test(code)&&[...code].reduce((sum,c,i)=>sum+(c==="x"?10:Number(c))*(10-i),0)%11===0;
-}
+import { aliasKey, validISBN, lockCatalogue } from "./catalogue.js";
 export async function sales(
   db: DB,
   op: string,
@@ -62,11 +54,12 @@ export async function sales(
       check(v===1 && await one("update catalogue_aliases set retired_by=$3 where id=$1 and loc=$2 and retired_by is null returning id",id,l,a.uid),"STALE_VERSION",412);
       return {id,retired:true};
     case "addAlias": {
+      await lockCatalogue(db);
       const lookup=aliasKey(b.label);
       check(lookup.length>=2&&!/[\u0000-\u001f]/u.test(b.label),"INVALID_NAME",422);
       check(b.kind!=="ISBN"||validISBN(lookup),"INVALID_ISBN",422);
       check(await one("select 1 from products where sku=$1",b.skuId),"UNKNOWN_PRODUCT",422);
-      check(!(await one("select 1 from products where upper(sku)=upper($1) or barcode=$1 or upper(sku)=upper($2) or barcode=$2",lookup,b.label)),"RESERVED_CODE");
+      check(!(await one("select 1 from products where upper(sku)=upper($1) or upper(barcode)=upper($1) or upper(sku)=upper($2) or upper(barcode)=upper($2)",lookup,b.label)),"RESERVED_CODE");
       return one("insert into catalogue_aliases(loc,sku,label,lookup,kind,author) values($1,$2,$3,$4,$5,$6) returning id,1 version",l,b.skuId,b.label,lookup,b.kind,a.uid);
     }
     case "counterDiscounts":
@@ -291,6 +284,9 @@ export async function sales(
         coalesce(rebuilt,0) rebuilt,coalesce(reserved,0) "rebuiltHeld",
         case when loc like 'transit:%' or loc like 'sealed:%' then 'Transfer'
              when loc like 'publisher:%' then 'Publisher return'
+      when loc like 'replacement:%' then 'Replacement inspection'
+      when loc like 'shortage:%' then 'Missing under investigation'
+      when loc like 'quarantine:%' then 'Return quarantine'
              when loc like 'inspection:%' or loc like '%#inspection' then 'Inspection'
              when strpos(loc,'#')>0 then 'Bag' else 'Loose' end condition
       from actual full join ledger using(loc) order by loc`,id);
@@ -354,6 +350,11 @@ export async function sales(
     }
     case "holdCart":
     case "quote": {
+      const groupIds=b.groups.map((g:any)=>g.groupId);
+      const bagIds=b.groups.map((g:any)=>g.bagId).filter(Boolean);
+      check(new Set(groupIds).size===groupIds.length,"DUPLICATE_GROUP",422);
+      check(new Set(bagIds).size===bagIds.length,"DUPLICATE_BAG",422);
+      const looseDemand=new Map<string,number>();
       check(a.shift === b.shiftId, "SHIFT_REQUIRED", 403);
       await all(
         "select pg_advisory_xact_lock(hashtextextended($1,1))",
@@ -445,8 +446,11 @@ export async function sales(
           check(p.costed, "COST_MISSING", 422);
           delete p.costed;
           Object.assign(i, p);
-          if (i.disposition === "HAND_OVER")
-            check(p.available >= i.quantity, "STOCK_CONFLICT");
+          if (i.disposition === "HAND_OVER") {
+            const need=i.quantity+(g.bagId ? 0 : looseDemand.get(i.skuId) ?? 0);
+            check(p.available >= need, "STOCK_CONFLICT");
+            if (!g.bagId) looseDemand.set(i.skuId,need);
+          }
         }
         if (g.bagId) {
           const rule = await one(

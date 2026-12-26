@@ -23,11 +23,14 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 USER node
 FROM runtime AS backend
+ARG NBBH_RELEASE
+ENV NBBH_RELEASE=$NBBH_RELEASE
 COPY --from=toolchain /app/dist ./dist
 COPY scripts/compose-env.mjs ./scripts/compose-env.mjs
 ENTRYPOINT ["node","--import","./scripts/compose-env.mjs"]
 FROM backend AS migrate
 COPY scripts/desktop-check.mjs ./scripts/desktop-check.mjs
+COPY scripts/count-fixture.mjs ./scripts/count-fixture.mjs
 COPY scripts/qa-sale.mjs ./scripts/qa-sale.mjs
 COPY packages/api-client/index.ts ./packages/api-client/index.ts
 COPY database/ database/
@@ -37,9 +40,15 @@ USER node
 CMD ["database/run.mjs"]
 FROM backend AS report
 COPY database/target.mjs ./database/target.mjs
+COPY database/shop-hosts.mjs ./database/shop-hosts.mjs
 COPY scripts/maintenance.mjs ./scripts/maintenance.mjs
 COPY scripts/reconcile.mjs ./scripts/reconcile.mjs
 CMD ["scripts/reconcile.mjs"]
+FROM backend AS invites
+COPY database/target.mjs database/shop-hosts.mjs ./database/
+COPY scripts/staff-invites.mjs scripts/invitation-delivery.mjs scripts/ses-transport.mjs ./scripts/
+CMD ["scripts/staff-invites.mjs"]
+
 FROM backend AS worker
 CMD ["dist/apps/worker/main.js"]
 FROM backend AS api

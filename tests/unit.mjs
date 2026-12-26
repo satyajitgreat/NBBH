@@ -2,6 +2,30 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { routes } from "../packages/contracts/index.ts";
 import { project } from "../packages/workflow.ts";
+import QR from "../apps/admin/qr/index.js";
+import Blocks from "../apps/admin/qr/QRRSBlock.js";
+import decode from "jsqr";
+test("label QR block totals and independent decoder agree for short, long and multilingual data", () => {
+  for (let version = 1; version <= 40; version++) {
+    const totals = [0,1,2,3].map(level => Blocks.getRSBlocks(version,level)
+      .reduce((n,b)=>n+b.totalCount,0));
+    assert.equal(new Set(totals).size, 1, "QR version " + version);
+  }
+  for (const [version,level,data] of [[-1,0,"RV-05-B"],[-1,0,"X".repeat(100)],
+    [-1,0,"বাংলা · हिन्दी"],[15,2,"NBBH".repeat(48)]]) {
+    const qr = new QR(version,level);
+    qr.addData(data);
+    qr.make();
+    const n = qr.getModuleCount(), scale = 5, size = (n + 8) * scale;
+    const pixels = new Uint8ClampedArray(size * size * 4).fill(255);
+    for (let y=0; y<n*scale; y++) for (let x=0; x<n*scale; x++) {
+      if (!qr.isDark(Math.floor(y/scale),Math.floor(x/scale))) continue;
+      const i = 4*((y+4*scale)*size+x+4*scale);
+      pixels.fill(0,i,i+3);
+    }
+    assert.equal(decode(pixels,size,size)?.data, data);
+  }
+});
 
 test("Workflow counts 105 complete sets until the last ten maths books arrive", () => {
   const lists = [
@@ -28,6 +52,34 @@ test("Workflow counts 105 complete sets until the last ten maths books arrive", 
   assert.equal(replay(full).total.assigned, 230);
   assert.equal(replay(full).total.sorted, 115);
   assert.equal(replay(first).total.sorted, 105);
+});
+
+test("Replay separates blocked scans, school rejections, replacements and onward receipts",()=>{
+  const plans=[{id:"A5",schoolId:"A"},{id:"A6",schoolId:"A"}];
+  const leg=(kind,transfer,recipeId,extra={})=>({kind,transfer,recipeId,site:"A",...extra});
+  const failed=[
+    leg("PACK","","A5"),leg("UNPACK","","A5"),leg("PACK","","A5"),
+    leg("DISPATCH","original","A5"),leg("DENIED","original","A5"),
+    leg("REJECT","original","A5"),
+  ];
+  const snapshot=rows=>project(plans,[],rows).total;
+  const before=snapshot(failed.slice(0,-1));
+  assert.deepEqual([before.packed,before.retired,before.denied,before.school.inTransit,before.school.rejections],[2,1,1,1,0]);
+  const after=snapshot(failed);
+  assert.deepEqual([after.school.rejections,after.school.inTransit,after.school.returns],[1,0,0]);
+  const returned=[...failed,leg("RETURN","original","A5")];
+  assert.equal(snapshot(returned).school.returns,1);
+  const replacement=[...returned,leg("PACK","","A6"),leg("DISPATCH","new","A6",{replacement:true})];
+  const pending=snapshot(replacement).school;
+  assert.deepEqual([pending.originals,pending.attempts,pending.inTransit,pending.replacementsReceived],[1,2,1,0]);
+  const delivered=[...replacement,leg("RECEIVE","new","A6",{replacement:true,seal:"demo"}),
+    leg("DISPATCH","onward","A6",{site:"campus"}),leg("RECEIVE","onward","A6",{site:"campus",seal:"demo2"})];
+  const final=project(plans,[],delivered);
+  assert.equal(final.total.received,2);
+  assert.deepEqual(final.total.school,{attempts:2,originals:1,rejections:1,returns:1,received:1,matched:1,replacementsReceived:1,inTransit:0});
+  assert.equal(final.lanes[0].school.received,0);
+  assert.equal(final.lanes[1].school.replacementsReceived,1);
+  assert.equal(snapshot(failed).school.received,0);
 });
 
 test("checkout rejects missing acknowledgement and unsupported tender", () => {
@@ -321,6 +373,30 @@ test("counter discount rounds half up, stays deterministic and respects minimum"
       [0, 1],
     ],
   );
+});
+test("a capped line redistributes only excess paise, including on a repeated quote", () => {
+  const lines = [
+    {skuId:"A",quantity:100,pricePaise:2},
+    {skuId:"B",quantity:1,pricePaise:10000},
+  ];
+  const rule = {id:"fixed",kind:"AMOUNT",value:6000,minimumPaise:0};
+  for (let i=0; i<2; i++) {
+    const quote = priceCounter(lines, rule);
+    assert.equal(quote.discountPaise, 6000);
+    assert.equal(quote.netPaise, 4200);
+    assert.deepEqual(lines.map(x=>x.discountPaise), [100,5900]);
+  }
+  for (let price=1; price<=9; price++) {
+    for (let value=0; value<=1400; value+=7) {
+      const items = [{skuId:"X",quantity:101,pricePaise:price},
+        {skuId:"B",quantity:17,pricePaise:3},{skuId:"A",quantity:2,pricePaise:160}];
+      const total = items.reduce((s,i)=>s+i.quantity*i.pricePaise,0);
+      const quote = priceCounter(items,{...rule,value});
+      assert.equal(quote.discountPaise, Math.min(value,total-120));
+      assert.ok(items.every(i=>i.netPaise>=i.quantity));
+      assert.equal(items.reduce((s,i)=>s+returnValue([i],0,i.quantity),0),total-quote.discountPaise);
+    }
+  }
 });
 test("residual paise stay deterministic and partial returns sum to line net", () => {
   const lines = ["B", "A"].map((skuId) => ({

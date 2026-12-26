@@ -50,7 +50,7 @@ export function schoolTabs(
         school,
         day,
         sunday: new Date(day + "T00:00:00Z").getUTCDay() === 0,
-        classes: Array(12).fill(0),
+        classes: Array(classes.length).fill(0),
         full: 0,
         partial: 0,
         loose: 0,
@@ -77,7 +77,18 @@ export function schoolTabs(
     "Nur 2",
     ...Array.from({ length: 10 }, (_, i) => String(i + 1)),
   ];
-  const heads = ["School", "Date", ...classes, "Cash INR", "UPI INR"];
+  const labels = new Map<string,string>(data.bags.map((x: any) => [x.id, x.label]));
+  const extra = new Set<string>();
+  for (const t of data.tickets) {
+    const names = t.detail ? [t.detail.classLabel] : t.items.filter((g:any)=>g.bagId).map((g:any)=>labels.get(g.bagId));
+    for (const label of names) {
+      if (!label) throw Error("Missing class label");
+      if (!classes.includes(label)) extra.add(label);
+    }
+  }
+  const more = [...extra].sort((a,b)=>a.localeCompare(b,"en",{numeric:true}));
+  const heads = ["School", "Date", ...classes, "Cash INR", "UPI INR", ...more.map(x=>"Class "+x)];
+  classes.push(...more);
   const register = tab("Mon-Sat", heads),
     sunday = tab("Sunday exceptions", heads);
   const weeks = new Map<
@@ -88,21 +99,21 @@ export function schoolTabs(
     const t = Date.parse(date + "T00:00:00Z"),
       i = (new Date(t).getUTCDay() + 6) % 7,
       start = t - i * 86400000,
-      key = school + start;
+      key = JSON.stringify([school,start]);
     if (!weeks.has(key))
       weeks.set(key, {
         school,
         start,
-        days: Array.from({ length: 7 }, () => Array(14).fill(0)),
+        days: Array.from({ length: 7 }, () => Array(classes.length+2).fill(0)),
       });
     return weeks.get(key)!.days[i];
   };
-  const labels = new Map(data.bags.map((x: any) => [x.id, x.label]));
+
   for (const x of data.tickets) {
     const add = (label: string, broken: boolean) => {
       const i = classes.indexOf(label);
       if (i < 0) throw Error("Unmapped class");
-      day(x.loc, x.day)[i]++;
+      day(x.loc, x.day)[i < 12 ? i : i + 2]++;
       const row = metric(x.loc, x.day);
       row.classes[i]++;
       if (broken) row.partial++;
@@ -139,7 +150,7 @@ export function schoolTabs(
     ]);
   }
   for (const { school, start, days } of weeks.values()) {
-    const totals = Array(14).fill(0);
+    const totals = Array(classes.length+2).fill(0);
     for (const [i, values] of days.entries()) {
       values[12] /= 100;
       const date = new Date(start + i * 86400000).toISOString().slice(0, 10);

@@ -13,6 +13,7 @@ cd "$work"
 source scripts/db.sh
 source scripts/start.sh
 node scripts/qa-sale.mjs
+node scripts/wait-test-outbox.mjs
 node scripts/reconcile.mjs >before
 finish
 trap - EXIT

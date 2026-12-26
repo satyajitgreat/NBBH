@@ -11,7 +11,7 @@ export const deskOps = new Set([
   "countSubmit",
   "countReview","resolveCount",
   "purchase","purchasePdf","purchaseExcel","proposeCorrection","reviewCorrection",
-  "signPurchase",
+  "signPurchase","closePurchaseDraft",
   "acceptGoods",
   "splitInvoice","matchInvoice",
   "eventSwitch",
@@ -88,6 +88,11 @@ export async function stockDesk(
       nextCursor: null,
     };
   if (op === "eventSwitch") {
+    if (b.active) {
+      check(await one("select from events where id=$1 and version=$2 for update", id, v), "STALE_VERSION", 412);
+      const school = await one("select lists,missing from school_readiness where id=$1", id);
+      check(!school || (school.lists > 0 && !school.missing.length), "SCHOOL_NOT_READY");
+    }
     const row = await one(
       "update events set active=$2,version=version+1 where id=$1 and version=$3 returning id,name,active,version",
       id,
@@ -132,7 +137,7 @@ export async function stockDesk(
     };
   }
   const ref = b.reference?.toUpperCase();
-  if(["purchase","signPurchase","splitInvoice","matchInvoice","acceptGoods","purchasePdf","purchaseExcel","proposeCorrection","reviewCorrection"].includes(op))
+  if(["purchase","signPurchase","closePurchaseDraft","splitInvoice","matchInvoice","acceptGoods","purchasePdf","purchaseExcel","proposeCorrection","reviewCorrection"].includes(op))
     return purchasing(db,op,a,b,id,v);
   if (op === "dispatch") {
     check(Date.parse(b.expectedAt) > Date.now(), "ARRIVAL_IN_PAST", 422);

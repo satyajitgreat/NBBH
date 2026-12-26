@@ -7,6 +7,37 @@ import { check, uuid, type DB } from "./core.js";
 import {basket,type AllocationLine} from "../../packages/offline.js";
 import {prepareCash,type Ledger} from "../../packages/offline.js";
 
+type Observation = { bagId:string; seal?:string; intact:true };
+type BagCheck = { bagId:string; sample:string|null; attempt:number|null };
+type ApprovedRecovery = { id:string; proposer:string; checks:BagCheck[] };
+
+// Only the server reads the expected seal. The phone and recovery record
+// retain no copy of the expected value. A successful check links to its source.
+async function checkReturnBags(db:DB, lines:AllocationLine[] = [],
+  observations:Observation[] = [], approved?:ApprovedRecovery) {
+  const bags = [...new Set(lines.filter(x=>x.bagId && !x.opened).map(x=>x.bagId!))];
+  const seen = approved?.checks ?? observations;
+  check(seen.length===bags.length && bags.every(bag=>seen.some(x=>x.bagId===bag)), "CHECK_EVERY_INTACT_BAG");
+  const checks:BagCheck[] = [];
+  for (const bagId of bags) {
+    const witness = await db.one(`select k.sample,k.attempt,k.seal from bag_samples s
+      join sample_checks k on k.sample=s.id where s.selected=$1 and k.passed
+      order by k.recorded desc,k.sample desc limit 1`,bagId);
+    const sample = witness?.sample ?? null, attempt = witness?.attempt ?? null;
+    if (approved) {
+      const prior = approved.checks.find(x=>x.bagId===bagId);
+      check(prior?.sample===sample && prior?.attempt===attempt,"RETURN_EVIDENCE_CHANGED");
+    } else {
+      const found = observations.find(x=>x.bagId===bagId);
+      check(found?.intact===true,"CHECK_EVERY_INTACT_BAG");
+      const seal = found?.seal?.toUpperCase();
+      check(seal!==bagId.toUpperCase() && seal===witness?.seal,"WRONG_SECURITY_SEAL");
+    }
+    checks.push({bagId,sample,attempt});
+  }
+  return checks;
+}
+
 async function recovery(db:DB,op:string,a:any,b:any,id:string) {
   const {one,all}=db;
   const deciding=op==="decideRecovery";
@@ -54,7 +85,9 @@ async function recovery(db:DB,op:string,a:any,b:any,id:string) {
   validateCount(e.pieces,e.cashPaise);
   if(!deciding){
     const request=uuid();
-    await all("insert into recovery_requests(id,grant_id,proposer,evidence) values($1,$2,$3,$4)",request,g.id,a.uid,JSON.stringify(e));
+    const {returnedBags,...record}=e;
+    const checks=await checkReturnBags(db,book.grant.lines,returnedBags);
+    await all("insert into recovery_requests(id,grant_id,proposer,evidence) values($1,$2,$3,$4)",request,g.id,a.uid,JSON.stringify({...record,checks}));
     return {id:request,status:"REVIEW"};
   }
   // This temporary state is visible only inside the approving transaction.
@@ -64,7 +97,8 @@ async function recovery(db:DB,op:string,a:any,b:any,id:string) {
   for(const entry of e.entries)
     await offline(db,"syncOffline",actor,entry,g.id,entry.saleIntentId);
   await offline(db,"returnOffline",actor,{shiftId:g.shift,sequence:book.grant.nextSequence,
-    counts,remaining:book.grant.remaining,countConfirmed:true},g.id,id);
+    counts,remaining:book.grant.remaining,countConfirmed:true},g.id,id,
+    {id,proposer:pending.proposer,checks:e.checks??[]});
   await recordCount(db,g.shift,pending.proposer,1,e.pieces,e.reason,cash);
   await all("update shifts set counted=$2,closed=clock_timestamp() where id=$1",g.shift,cash);
   return {id,status:"RECONCILED"};
@@ -80,7 +114,7 @@ function view(g:any) {
     remaining:g.remaining, nextSequence:g.next_seq, issuedAt:g.issued.toISOString(),
     expiresAt:g.expires.toISOString(), state:g.state};
 }
-export async function offline(db:DB,op:string,a:any,b:any,id:string,key:string) {
+export async function offline(db:DB,op:string,a:any,b:any,id:string,key:string,approved?:ApprovedRecovery) {
   const {one,all,move,post}=db;
   if(op==="requestRecovery"||op==="decideRecovery")return recovery(db,op,a,b,id);
   if(op==="offlineReview") {
@@ -114,8 +148,11 @@ export async function offline(db:DB,op:string,a:any,b:any,id:string,key:string) 
     check(quantity>0 && quantity<=100 && lines.reduce((n,x)=>n+x.quantity*x.pricePaise,0)<=1e12,"INVALID_ALLOCATION",422);
     for(const x of lines) await move(x.bagId?a.loc+"#"+x.bagId:a.loc,x.skuId,0,x.quantity,"lease:"+grantId);
     const first=lines[0];
-    const g=await one(`insert into offline_grants(id,uid,device,shift,loc,sku,title,price,quantity,remaining,expires,lines)
-      values($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,clock_timestamp()+interval '2 hours',$10) returning *`,
+    // Issue exactly the timestamp that can be represented on the handset.
+    // Otherwise its first millisecond can precede the database's microseconds.
+    const g=await one(`with lease as (select date_trunc('milliseconds',clock_timestamp()) issued)
+      insert into offline_grants(id,uid,device,shift,loc,sku,title,price,quantity,remaining,issued,expires,lines)
+      select $1,$2,$3,$4,$5,$6,$7,$8,$9,$9,issued,issued+interval '2 hours',$10 from lease returning *`,
       grantId,a.uid,a.device,a.shift,a.loc,first.skuId,first.title,first.pricePaise,quantity,b.loose?JSON.stringify(lines):null);
     await all("insert into offline_costs select $1,sku,cost from products where sku=any($2)",grantId,lines.map(x=>x.skuId));
     return view(g);
@@ -126,6 +163,11 @@ export async function offline(db:DB,op:string,a:any,b:any,id:string,key:string) 
   check(g.next_seq===b.sequence,"SEQUENCE_MISMATCH");
   if(op==="returnOffline") {
     check(g.remaining===b.remaining,"COUNT_MISMATCH");
+    const checks = await checkReturnBags(db,g.lines??[],b.returnedBags,approved);
+    for(const row of checks){
+      await all(`insert into offline_return_checks(grant_id,bag,sample,attempt,checked_by,recovery)
+        values($1,$2,$3,$4,$5,$6)`,g.id,row.bagId,row.sample,row.attempt,approved?.proposer??a.uid,approved?.id??null);
+    }
     if(g.lines){
       const lines:AllocationLine[]=g.lines;
       check(b.counts?.length===lines.length && lines.every((x,i)=>x.remaining===b.counts[i]),"COUNT_MISMATCH");
@@ -137,6 +179,9 @@ export async function offline(db:DB,op:string,a:any,b:any,id:string,key:string) 
     return {id,status:"CLOSED"};
   }
   const at=Date.parse(b.soldAt);
+  // Preserve exact boundaries for allocations issued by earlier builds.
+  check(await one("select 1 from offline_grants where id=$1 and issued<=$2::timestamptz and expires>$2::timestamptz",
+    id,b.soldAt),"CLOCK_OR_LEASE_INVALID");
   const previous=await one("select sold_at from offline_sales where grant_id=$1 order by seq desc limit 1",id);
   check(at>=g.issued.getTime() && at<g.expires.getTime() && at<=Date.now()+30000 &&
     (!previous || at>=previous.sold_at.getTime()),"CLOCK_OR_LEASE_INVALID");

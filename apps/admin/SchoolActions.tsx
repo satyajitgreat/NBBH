@@ -284,6 +284,7 @@ export function Dispatch({
   waiting,
   plans,
   destinations,
+  routeState,
   user,
   now,
   submit,
@@ -292,6 +293,7 @@ export function Dispatch({
   waiting: Waiting[];
   plans: Plan[];
   destinations: string[];
+  routeState?: string;
   user: string;
   now: number;
   submit: Submit;
@@ -300,6 +302,7 @@ export function Dispatch({
   const [code, set] = useState("");
   const bag = waiting.find((x) => x.id === code.trim());
   const plan = bag && plans.find((p) => p.id === bag.recipeId);
+  const available = destinations.filter(x => !bag?.replacementDestination || x === bag.replacementDestination);
   return (
     <section className="sf-panel stack">
       <div className="row">
@@ -343,8 +346,13 @@ export function Dispatch({
             {bagStatus(bag)} · {bag.site}{" "}
             {bag.destination && " → " + bag.destination}
           </strong>
+          {routeState === "TRAINING" && (
+            <p className="note">Training only · No receiving points have been approved for this school yet.</p>
+          )}
           {bag.reserved ? (
             <p>Complete or release the reservation before proceeding.</p>
+          ) : !available.length || (bag.destination && !available.includes(bag.destination)) ? (
+            <p className="note">Dispatch paused. Ask an administrator to check the school’s receiving points and staffing. Cancel any outdated dispatch check in Stock control.</p>
           ) : bag.check === "PENDING" || bag.check === "INVESTIGATE" ? (
             <p>
               Independent {bag.stage === "PACK" ? "batch" : "dispatch"} check
@@ -412,9 +420,9 @@ export function Dispatch({
             >
               <label>
                 Receiving location
-                <select name="destination" required defaultValue={bag.replacementDestination??""}>
+                <select key={JSON.stringify(available)} name="destination" required defaultValue={bag.replacementDestination??""}>
                   <option value="">Choose school receiving point</option>
-                  {destinations.filter(x=>!bag.replacementDestination||x===bag.replacementDestination).map((x) => (
+                  {available.map((x) => (
                     <option key={x}>{x}</option>
                   ))}
                 </select>

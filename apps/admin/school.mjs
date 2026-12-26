@@ -80,9 +80,12 @@ try {
   await click(g, "Generate pickup code");
   const second = await code();
   assert.notEqual(first, second);
-  await packer.waitForResponse(
-    (r) => r.url().endsWith("/events/A/orders") && r.ok(),
-  );
+  await Promise.all([
+    packer.waitForResponse(
+      (r) => new URL(r.url()).pathname.endsWith("/events/A/orders") && r.ok(),
+    ),
+    click(packer,"Refresh queue"),
+  ]);
   await release(second);
   await g.getByText("CLOSED", { exact: true }).waitFor();
   console.log(

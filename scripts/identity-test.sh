@@ -5,6 +5,7 @@ export NBBH_TEST_MFA_KEY=$(openssl rand -hex 32)
 export PATH="$PWD/node_modules/.bin:$PATH"
 tsc
 source scripts/db.sh
+if [[ ${1:-identity} == identity ]]; then node tests/merged-migrations.mjs; fi
 node database/run.mjs --seed
 node database/run.mjs
 node dist/apps/api/main.js & api=$!

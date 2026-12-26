@@ -2,7 +2,7 @@ var QRMode = require('./QRMode');
 
 function QR8bitByte(data) {
 	this.mode = QRMode.MODE_8BIT_BYTE;
-	this.data = data;
+	this.data = new TextEncoder().encode(data);
 }
 
 QR8bitByte.prototype = {
@@ -13,8 +13,7 @@ QR8bitByte.prototype = {
 	
 	write : function(buffer) {
 		for (var i = 0; i < this.data.length; i++) {
-			// not JIS ...
-			buffer.put(this.data.charCodeAt(i), 8);
+			buffer.put(this.data[i], 8);
 		}
 	}
 };

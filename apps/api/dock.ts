@@ -1,107 +1,30 @@
 import { type DB, check, uuid } from "./core.js";
 import { purchasing } from "./purchasing.js";
 import { stockDesk } from "./stock.js";
-import {
-  allocate,
-  type Bin,
-  type Stack,
-  type Supply,
-} from "../../packages/sorting.js";
-
+import { dockIssues, handleDockIssue } from "./dockIssues.js";
+import { allocate } from "../../packages/sorting.js";
+import { variant, state, validateSchoolDraft } from "./sortPlan.js";
 export const dockOps = new Set([
   "dockDesk",
+  "proposeDockIssue",
+  "reviewDockIssue",
+  "draftShortagePurchase",
   "addBin",
   "addLoad",
+  "updateCarrierEta",
   "checkCarton",
   "routeStock",
   "shelfStock",
   "releaseBin",
   "sendBin",
 ]);
-const variant = (d: any) =>
-  [
-    d.academicYear,
-    "Class " + d.classLabel,
-    d.section,
-    d.language2,
-    d.language3,
-    d.kind,
-    "v" + (d.recipeVersion || 1),
-  ]
-    .filter(Boolean)
-    .join(" · ");
-const day = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
-
-async function state({ all }: DB, loc: string) {
-  const rows = await all(
-    `select b.id,b.label,b.sets,b.due::text,r.id recipe,r.detail,r.event,e.name,
-      p.id is not null and e.active active from sort_bins b join recipes r on r.id=b.recipe
-      join events e on e.id=r.event left join published_recipes p on p.id=r.id
-      where b.loc=$1 order by b.due,b.label`,
-    loc,
-  );
-  const ledger = await all(
-    `select bin,sku,count(*)::int entries,
-      sum(case when action in ('PLACE','PICK') then quantity else -quantity end)::int placed,
-      sum(case when action='SEND' then quantity else 0 end)::int sent
-      from sort_log where loc=$1 and bin is not null group by bin,sku`,
-    loc,
-  );
-  const records = new Map(ledger.map((x) => [x.bin + ":" + x.sku, x]));
-  const bins: (Bin & { version: number; event: string })[] = rows.map((r) => {
-    let version = 1;
-    const items = r.detail.items.map((item: any) => {
-      const x = records.get(r.id + ":" + item.skuId);
-      version += x?.entries ?? 0;
-      return {
-        skuId: item.skuId,
-        title: item.title,
-        edition: item.edition ?? "",
-        quantity: item.quantity,
-        placed: x?.placed ?? 0,
-        sent: x?.sent ?? 0,
-      };
-    });
-    return {
-      id: r.id,
-      label: r.label,
-      sets: r.sets,
-      due: r.due,
-      school: r.name,
-      recipeId: r.recipe,
-      event: r.event,
-      active: r.active,
-      variant: variant(r.detail),
-      version,
-      items,
-    };
-  });
-  const stacks: (Stack & { version: number })[] = await all(
-    `select carton,sku "skuId",count(*)::int as version,
-    sum(case when action='STAGE' then quantity else -quantity end)::int units
-    from sort_log where loc=$1 and carton is not null group by carton,sku
-    having sum(case when action='STAGE' then quantity else -quantity end)>0 order by min(created),carton,sku`,
-    loc,
-  );
-  const skus = [...new Set(bins.flatMap((b) => b.items.map((x) => x.skuId)))];
-  const supply: Supply[] = await all(
-    `select p.sku "skuId",coalesce(p.publisher,'') publisher,coalesce(s.units-s.held,0) free,
-    coalesce((select json_agg(json_build_object('quantity',i.remaining,'eta',
-      (i.expected_at at time zone 'Asia/Kolkata')::date::text)) from incoming_lines i
-      where i.sku=p.sku and i.destination=$1),'[]'::json) incoming
-    from products p left join stock s on p.sku=s.sku and s.loc=$1 where p.sku=any($2) order by p.sku`,
-    loc,
-    skus,
-  );
-  return { location: loc, today: day(), bins, stacks, supply };
-}
 async function desk(db: DB, loc: string, admin: boolean) {
   const { all } = db;
   const data = await state(db, loc);
   const recipes = admin
     ? (
-        await all(`select r.id,r.detail,e.name from published_recipes r join events e on e.id=r.event
-    where e.active order by e.name,r.id`)
+        await all(`select r.id,r.detail,e.name from published_recipes r join school_logistics e on e.id=r.event
+    where e.logistics order by e.name,r.id`)
       ).map((r) => ({ id: r.id, school: r.name, variant: variant(r.detail) }))
     : [];
   const orders = await all(
@@ -115,14 +38,21 @@ async function desk(db: DB, loc: string, admin: boolean) {
     loc,
   );
   const cartons = await all(
-    `select c.id,c.ordinal,d.id "loadId",d.carrier,d.lr,d.mode,d.eta,d.cartons,
+    `select c.id,c.ordinal,d.id "loadId",d.carrier,d.lr,d.mode,d.effective_eta eta,d.cartons,
+      d.eta "originalEta",d.eta_version "etaVersion",d.update_reason "etaReason",d.updated_by "etaActor",
       h.id "purchaseId",h.reference,x.checked_at checked,x.reference receipt,
       coalesce(x.lines,'[]') lines,coalesce(x.exceptions,'[]') exceptions
-    from dock_cartons c join dock_loads d on d.id=c.load_id join procurement h on h.id=d.purchase_id
-    left join dock_checks x on x.carton=c.id where h.destination=$1 order by d.eta,d.id,c.ordinal`,
+    from dock_cartons c join current_loads d on d.id=c.load_id join procurement h on h.id=d.purchase_id
+    left join dock_checks x on x.carton=c.id where h.destination=$1 order by d.effective_eta,d.id,c.ordinal`,
     loc,
   );
-  return { ...data, recipes, orders, cartons };
+  return {
+    ...data,
+    recipes,
+    orders,
+    cartons,
+    issues: await dockIssues(db, loc),
+  };
 }
 export async function dock(
   db: DB,
@@ -135,7 +65,9 @@ export async function dock(
   const { one, all, move } = db,
     admin = a.role === "ADMIN",
     loc = a.loc;
-  if (op === "dockDesk" || op === "addBin") {
+  if (op === "proposeDockIssue" || op === "reviewDockIssue")
+    return handleDockIssue(db, op, a, b, id, v);
+  if (op === "dockDesk" || op === "addBin" || op === "draftShortagePurchase") {
     check(
       (admin || loc === id) &&
         (await one(
@@ -148,8 +80,21 @@ export async function dock(
     if (op === "dockDesk") return desk(db, id, admin);
     check(admin, "FORBIDDEN", 403);
     await all("select pg_advisory_xact_lock(hashtextextended($1,1))", id);
+    if (op === "draftShortagePurchase") {
+      await validateSchoolDraft(db, id, b);
+      return purchasing(
+        db,
+        "purchase",
+        a,
+        { ...b, destination: id },
+        "",
+        0,
+        undefined,
+        true,
+      );
+    }
     const r = await one(
-      "select e.id from recipes r join events e on r.event=e.id where r.id=$1 and e.active for share of e",
+      "select e.id from recipes r join school_logistics e on r.event=e.id where r.id=$1 and e.logistics for share of e",
       b.recipeId,
     );
     check(
@@ -167,6 +112,54 @@ export async function dock(
       b.sets,
       b.due,
       a.uid,
+    );
+  }
+  if (op === "updateCarrierEta" || op === "addLoad") {
+    const target = await one(
+      op === "addLoad"
+        ? "select destination from procurement where id=$1 and parent_id is null"
+        : "select destination from procurement p join dock_loads l on p.id=l.purchase_id where l.id=$1",
+      id,
+    );
+    check(
+      target &&
+        (admin || (a.role === "WAREHOUSE" && target.destination === loc)),
+      "FORBIDDEN",
+      403,
+    );
+    await all(
+      "select pg_advisory_xact_lock(hashtextextended($1,1))",
+      target.destination,
+    );
+  }
+  if (op === "updateCarrierEta") {
+    const current = await one(
+      "select eta_version,effective_eta from current_loads where id=$1",
+      id,
+    );
+    check(current.eta_version === v, "STALE_VERSION", 412);
+    check(
+      await one(
+        `select 1 from dock_cartons c left join dock_checks x on x.carton=c.id
+      where c.load_id=$1 and x.carton is null`,
+        id,
+      ),
+      "LOAD_COMPLETE",
+    );
+    check(Date.parse(b.eta) > Date.now(), "ARRIVAL_IN_PAST", 422);
+    check(
+      Date.parse(b.eta) !== current.effective_eta.getTime(),
+      "UNCHANGED",
+      422,
+    );
+    return one(
+      `insert into carrier_updates(load_id,version,eta,actor,reason) values($1,$2,$3,$4,$5)
+      returning load_id id,version`,
+      id,
+      v + 1,
+      b.eta,
+      a.uid,
+      b.reason,
     );
   }
   if (op === "addLoad") {

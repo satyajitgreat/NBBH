@@ -180,6 +180,20 @@ test("upgrade requests fresh consent only for unreserved requests and preserves 
     await migrate(63);
     await migrate(64);
     await migrate(65);
+    for(let n=66;n<=79;n++) await migrate(n);
+    assert.equal((await db.query('select * from dock_issue_lines')).rowCount,0);
+    assert.equal((await db.query("select * from catalogue_entries")).rowCount,0);
+    assert.equal((await db.query("select * from publisher_profiles")).rowCount,0);
+    assert.equal((await db.query("select * from school_readiness")).rowCount,0);
+    assert.equal((await db.query("select id from events where active except select id from family_events")).rowCount,0);
+    assert.equal((await db.query("select * from blind_count_drift")).rowCount,0);
+    assert.equal((await db.query('select "handoverComplete" as done from physical_control')).rows[0].done,false);
+    assert.equal((await db.query("select * from school_route_drift")).rowCount,0);
+    assert.equal((await db.query("select * from offline_return_drift")).rowCount,0);
+    assert.ok((await db.query("select to_regclass('orders_family_recent') idx")).rows[0].idx);
+    assert.equal((await db.query("select count(*)::int total from procurement where school_draft")).rows[0].total,0);
+    assert.deepEqual((await db.query("select matched,open_debits,invalid from supplier_bank_control")).rows,
+      [{matched:0,open_debits:0,invalid:0}]);
     assert.equal((await db.query("select snapshot->>'need' n from shortage_history where snapshot->>'loc'='upgrade'")).rows[0].n,"12");
     assert.equal((await db.query("select seal_required from sealed_transfers")).rows[0].seal_required,false);
     assert.equal((await db.query("select * from transfer_seal_checks")).rowCount,0);

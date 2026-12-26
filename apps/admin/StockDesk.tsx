@@ -138,6 +138,7 @@ export function StockDesk({ user }: { user: User }) {
               if(!body.lines.length)throw Error("Enter at least one quantity.");
             }
             if(op==="reviewChange"&&!confirm(label+" · "+row.snapshot.reference+" · "+money(row.snapshot.creditPaise??row.snapshot.valuePaise)+"?"))return;
+            if(op==="closePurchaseDraft"&&!confirm(label+" "+row.reference+"? This will release the pending quantity and keep the reason in the purchase history."))return;
             if(op==="resolveCount"&&!confirm(extra.action==="ADJUST"?
               "Post a stock and accounting adjustment of "+(row.recount-row.expected)+" units for "+row.skuId+"?":
               "Request a new blind count without changing stock?"))return;
@@ -161,6 +162,16 @@ export function StockDesk({ user }: { user: User }) {
               version: row?.version,
               body,
               key: f.dataset.command,
+            }).catch(async error=>{
+              if(op==="signPurchase"||op==="closePurchaseDraft"){
+                if(["SHORTAGE_CHANGED","ARRIVAL_AFTER_PACK_DATE","DRAFT_CLOSED","REVIEW_ORDER","STALE_VERSION"].includes(error.code)){
+                  await load();
+                  if(["SHORTAGE_CHANGED","ARRIVAL_AFTER_PACK_DATE"].includes(error.code))
+                    throw Error("Demand or arrivals changed. Check Shortages and close the outdated draft before requesting a revised quantity.");
+                  throw Error("The order changed or its arrival date has passed. Review the refreshed order before continuing.");
+                }
+              }
+              throw error;
             });
             notice(
               label +
@@ -468,9 +479,12 @@ export function StockDesk({ user }: { user: User }) {
                 {p.reference} · {p.lines.length===1?p.skuId:p.lines.length+" lines"} · {p.state}
               </b>
               <p>
-                {p.publisher} → {p.destination} · {p.received} of {p.quantity}{" "}
-                received · {p.remaining} outstanding
+                {p.publisher} → {p.destination} · {p.approver
+                  ? p.received+" of "+p.quantity+" received · "+p.remaining+" outstanding"
+                  : p.quantity+" proposed · No order placed"}
               </p>
+              {admin&&p.schoolDraft&&<small>School shortage · Quantities are checked again at approval</small>}
+              {admin&&p.closure&&<p>Closed by {p.closure.actor} · {stamp(p.closure.closedAt)} · {p.closure.reason}</p>}
               <small>Expected {stamp(p.expectedAt)}</small>
               <div className="actions">
                 <a className="button" href={"/api/v1/procurement/"+p.id+"/document.pdf"} target="_blank" rel="noopener noreferrer">Preview PDF</a>
@@ -521,10 +535,17 @@ export function StockDesk({ user }: { user: User }) {
                   <p>Enter the correction document reference and every corrected line. A second administrator must verify them.</p>
                   {action("proposeCorrection","Submit for verification",p,["reference","reason"])}
                 </details>)}
-              {admin &&
-                !p.approver &&
-                p.creator !== user.userId &&
-                action("signPurchase", "Approve purchase terms", p)}
+              {admin && p.state==="DRAFT" && <>
+                <small>Proposed by {p.creator}</small>
+                {Date.parse(p.expectedAt)<=Date.parse(desk.asOf)
+                  ? <p className="note">Arrival date passed. Close the draft and review current demand.</p>
+                  : p.creator !== user.userId && action("signPurchase", "Approve purchase terms", p)}
+                <details>
+                  <summary>Close unapproved draft</summary>
+                  <p>This releases the pending copies. The record and its reason stay in purchase history.</p>
+                  {action("closePurchaseDraft",p.creator===user.userId?"Withdraw draft":"Decline draft",p,["reason"])}
+                </details>
+              </>}
               {admin&&p.approver&&p.remaining>0&&!p.invoice&&!p.splits.length&&<Amendment order={p} reload={load}/>}
               {admin&&p.state!=="CANCELLED"&&p.approver&&!p.invoice&&p.lines.some((x:any)=>x.invoiced<x.quantity)&&<>
                 {!p.splits.length&&<label>Billing method
@@ -661,7 +682,8 @@ export function StockDesk({ user }: { user: User }) {
               <h3>School intake</h3>
               <p>
                 Pausing blocks new requests and approvals. Existing approved and
-                paid orders remain accessible.
+                paid orders remain accessible. For newly registered schools, check
+                the booklist and staff assignments in School setup before opening.
               </p>
               {desk.events.map((event: any) => (
                 <details className="box" key={event.id + ":" + event.version}>

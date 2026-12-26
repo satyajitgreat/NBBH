@@ -4,7 +4,7 @@ import { randomUUID as uuid } from "node:crypto";
 import fs from "node:fs";
 import pg from "pg";
 import { call } from "../packages/api-client/index.ts";
-import { allocate } from "../packages/sorting.ts";
+import { allocate, draftLimit, eligibleCopies } from "../packages/sorting.ts";
 import { project, timeline } from "../packages/workflow.ts";
 import { target } from "../database/target.mjs";
 if (process.env.APP_ENV !== "test") throw Error("Synthetic test only");
@@ -63,6 +63,52 @@ test("Shared book is split once, ordered by deadline, with loose and late supply
     ],
   );
   assert.deepEqual([result.needs[0].gap, result.needs[0].review], [8, 15]);
+  assert.deepEqual(
+    result.coverage.map((r) => [r.label, r.available, r.forecast]),
+    [
+      ["A", 10, 10],
+      ["B", 4, 6],
+    ],
+  );
+  assert.equal(draftLimit(result.needs[0]), 0);
+});
+test("A pupil missing two titles counts once, drafts never count as stock", () => {
+  const bin = {
+    id: "5",
+    school: "River",
+    label: "RV-05-B",
+    sets: 25,
+    active: true,
+    variant: "Class 5",
+    due: "2030-01-05",
+    items: [
+      { skuId: "M", quantity: 1, placed: 12, sent: 3 },
+      { skuId: "R", quantity: 2, placed: 25, sent: 5 },
+    ],
+  };
+  const supply = [
+    { skuId: "M", free: 0, pending: 7, incoming: [] },
+    { skuId: "R", free: 3, incoming: [{ quantity: 2, eta: "2030-01-04" }] },
+  ];
+  const result = allocate(
+    [bin, { ...bin, id: "closed", active: false }],
+    [],
+    supply,
+    "2030-01-01",
+  );
+  assert.equal(result.coverage.length, 1);
+  const [r] = result.coverage;
+  assert.deepEqual(
+    [r.assigned, r.available, r.forecast, r.sets - r.forecast],
+    [15, 15, 15, 10],
+  );
+  assert.deepEqual(
+    r.lines.map((x) => x.gap),
+    [10, 15],
+  );
+  assert.equal(draftLimit(result.needs[0]), 3);
+  assert.equal(eligibleCopies(result.coverage, "M", "2030-01-05"), 10);
+  assert.equal(eligibleCopies(result.coverage, "M", "2030-01-06"), 0);
 });
 test("Approved PO → split carton → protected bins → school acknowledgement", async () => {
   const [admin, review, wh, other, cash, receiver] = await Promise.all(
@@ -120,6 +166,51 @@ test("Approved PO → split carton → protected bins → school acknowledgement
   const arrival = await read(),
     cartons = arrival.cartons.filter((c) => c.loadId === load.id);
   assert.equal(cartons.length, 2);
+  const change = "updateCarrierEta";
+  const delay = {
+    eta: new Date(Date.now() + 86400000 * 8).toISOString(),
+    reason: "Eastern Carrier depot confirmed a delay",
+  };
+  await assert.rejects(other(change, load.id, delay, 1), { status: 403 });
+  await assert.rejects(
+    wh(change, load.id, { ...delay, eta: new Date(0).toISOString() }, 1),
+    { code: "ARRIVAL_IN_PAST" },
+  );
+  const changes = await Promise.allSettled(
+    [admin, wh].map((actor) => actor(change, load.id, delay, 1)),
+  );
+  assert.equal(changes.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(changes.find((r) => r.status === "rejected").reason.status, 412);
+  const delayed = await read();
+  const late = delayed.cartons.find((x) => x.loadId === load.id);
+  assert.deepEqual(
+    [late.originalEta, late.eta, late.etaVersion],
+    [eta, delay.eta, 2],
+  );
+  const expected = allocate(
+    delayed.bins,
+    delayed.stacks,
+    delayed.supply,
+    delayed.today,
+  ).needs.find((x) => x.skuId === testSku);
+  assert.deepEqual(
+    [expected.gap, expected.review, expected.timely, draftLimit(expected)],
+    [70, 80, 0, 0],
+  );
+  const schedule = await query(
+    "select expected_at,remaining from scheduled_supply where sku=$1",
+    testSku,
+  );
+  assert.deepEqual(
+    [schedule.expected_at.toISOString(), schedule.remaining],
+    [delay.eta, 80],
+  );
+  await wh(
+    change,
+    load.id,
+    { eta, reason: "Rebooked on the original service" },
+    2,
+  );
   assert(!JSON.stringify(arrival).includes("CostPaise"));
   assert.deepEqual((await stock()) ?? { units: 0, held: 0 }, start);
   await assert.rejects(
@@ -268,9 +359,21 @@ test("Approved PO → split carton → protected bins → school acknowledgement
   );
   assert.deepEqual(
     movement.map((e) => e.kind),
-    ["LOAD", "CARTON", "SHELF", "PLACE", "PLACE", "RELEASE", "SEND", "ACK"],
+    [
+      "LOAD",
+      "ETA",
+      "ETA",
+      "CARTON",
+      "SHELF",
+      "PLACE",
+      "PLACE",
+      "RELEASE",
+      "SEND",
+      "ACK",
+    ],
   );
   assert.equal(movement[1].lr, input.lr);
+  assert.equal(movement[1].eta, delay.eta);
   assert.equal(run.total.books, 63);
   assert.equal(run.total.review, 2);
   assert.equal(run.total.assigned, 59);
@@ -304,6 +407,151 @@ test("Approved PO → split carton → protected bins → school acknowledgement
         "select count(*)::int n from stock full join (select loc,sku,sum(units) u,sum(held) h from moves group by loc,sku) m using(loc,sku) where units is distinct from u or held is distinct from h",
       )
     ).n,
+    0,
+  );
+});
+
+test("School shortages produce one draft per request, never an automatic order or receipt", async () => {
+  const [admin, review, wh] = await Promise.all(
+    ["admin", "controller", "buyer"].map(login),
+  );
+  const skuId = "GAP-" + ref,
+    recipeId = "GAP-5-" + ref;
+  await db.query(
+    "insert into products(sku,title,category,price,cost,publisher) select $1,title,category,price,cost,publisher from products where sku='BK2'",
+    [skuId],
+  );
+  await db.query(
+    "insert into recipes(id,event,detail) select $1,event,jsonb_set(replace(detail::text,'BK2',$3)::jsonb,'{recipeId}',to_jsonb($1::text)) from recipes where id=$2",
+    [recipeId, "A-5-Hindi", skuId],
+  );
+  await admin("addBin", loc, { label: "RV-" + ref, recipeId, sets: 10, due });
+  const op = "draftShortagePurchase",
+    body = {
+      reference: "REQ-" + ref,
+      publisher: "P3",
+      expectedAt: eta,
+      lines: [{ skuId, quantity: 10 }],
+    };
+  const need = async () => {
+    const s = await wh("dockDesk", loc);
+    return allocate(s.bins, s.stacks, s.supply, s.today).needs.find(
+      (n) => n.skuId === skuId,
+    );
+  };
+  assert.equal(draftLimit(await need()), 10);
+  await assert.rejects(wh(op, loc, body), { status: 403 });
+  await assert.rejects(admin(op, loc, { ...body, publisher: "P1" }), {
+    code: "SHORTAGE_CHANGED",
+  });
+  await assert.rejects(
+    admin(op, loc, { ...body, lines: [{ skuId, quantity: 11 }] }),
+    { code: "SHORTAGE_CHANGED" },
+  );
+  await assert.rejects(
+    admin(op, loc, {
+      ...body,
+      expectedAt: new Date(Date.now() + 86400000 * 8).toISOString(),
+    }),
+    { code: "ARRIVAL_AFTER_PACK_DATE" },
+  );
+  const attempts = [0, 1].map((i) => ({
+    ...body,
+    reference: body.reference + "-" + i,
+  }));
+  const keys = [uuid(), uuid()];
+  const submit = (i) => admin(op, loc, attempts[i], undefined, keys[i]);
+  const race = await Promise.allSettled([submit(0), submit(1)]);
+  assert.equal(race.filter((x) => x.status === "fulfilled").length, 1);
+  assert.equal(
+    race.find((x) => x.status === "rejected").reason.code,
+    "SHORTAGE_CHANGED",
+  );
+  const i = race.findIndex((x) => x.status === "fulfilled"),
+    draft = race[i].value;
+  assert.equal(draft.state, "DRAFT");
+  assert.equal((await submit(i)).id, draft.id);
+  const waiting = await need();
+  assert.deepEqual(
+    [waiting.gap, waiting.pending, waiting.timely, draftLimit(waiting)],
+    [10, 10, 0, 0],
+  );
+  await assert.rejects(admin("signPurchase", draft.id, {}, draft.version), {
+    code: "INDEPENDENT_REVIEW",
+  });
+  assert.equal(draft.schoolDraft, true);
+  // A different proposed purchase now covers part of the same shortage.
+  const manual = await admin("purchase", undefined, {
+    reference: "MAN-" + ref,
+    publisher: body.publisher,
+    expectedAt: eta,
+    destination: loc,
+    skuId,
+    quantity: 4,
+  });
+  assert.equal(manual.schoolDraft, false);
+  await assert.rejects(review("signPurchase", draft.id, {}, draft.version), {
+    code: "SHORTAGE_CHANGED",
+  });
+  const close = "closePurchaseDraft",
+    why = { reason: "Duplicate proposal for this title" };
+  await assert.rejects(wh(close, manual.id, why, manual.version), {
+    status: 403,
+  });
+  const withdrawn = await admin(close, manual.id, why, manual.version);
+  assert.equal(withdrawn.state, "WITHDRAWN");
+  assert.equal(withdrawn.closure.actor, "admin");
+  await assert.rejects(
+    review("signPurchase", manual.id, {}, withdrawn.version),
+    { code: "DRAFT_CLOSED" },
+  );
+  assert.equal((await need()).pending, 10);
+  const declined = await review(close, draft.id, why, draft.version);
+  assert.equal(declined.state, "DECLINED");
+  assert.equal(declined.closure.reason, why.reason);
+  assert.equal(draftLimit(await need()), 10);
+  assert.equal(
+    (await review("stockDesk")).purchases.find((x) => x.id === draft.id).state,
+    "DECLINED",
+  );
+  const again = await admin(op, loc, { ...body, reference: "FRESH-" + ref });
+  const signed = await review("signPurchase", again.id, {}, again.version);
+  await assert.rejects(admin(close, signed.id, why, signed.version), {
+    code: "REVIEW_ORDER",
+  });
+  const approved = await need();
+  assert.deepEqual(
+    [approved.gap, approved.pending, approved.timely, draftLimit(approved)],
+    [0, 0, 10, 0],
+  );
+  await assert.rejects(admin(op, loc, body), { code: "SHORTAGE_CHANGED" });
+  const concurrent = await admin("purchase", undefined, {
+    reference: "RACE-" + ref,
+    publisher: body.publisher,
+    expectedAt: eta,
+    destination: loc,
+    skuId,
+    quantity: 1,
+  });
+  const finish = await Promise.allSettled([
+    admin(close, concurrent.id, why, concurrent.version),
+    review("signPurchase", concurrent.id, {}, concurrent.version),
+  ]);
+  assert.equal(finish.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(
+    finish.find((r) => r.status === "rejected").reason.code,
+    "STALE_VERSION",
+  );
+  assert.equal(
+    (
+      await query(
+        "select count(*)::int n from procurement p join purchase_draft_closures c on c.purchase_id=p.id where p.approver is not null",
+      )
+    ).n,
+    0,
+  );
+  assert.equal(
+    (await query("select count(*)::int n from moves where sku=$1", skuId)).n,
     0,
   );
 });

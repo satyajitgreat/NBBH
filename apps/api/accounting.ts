@@ -300,7 +300,7 @@ export async function commission(
   if (!(await db.one("select id from events where id=$1 for update", school)))
     return false;
   const q = await db.one(
-    `select q.* from accounting_requests q join fee_versions f on f.id=q.id
+    `select q.*,exists(select from school_proposals p where p.id=q.id) books_only from accounting_requests q join fee_versions f on f.id=q.id
 where (q.school=$1 or $1=any(q.additional)) and (now() at time zone 'Asia/Kolkata')::date between q.starts and f.effective_end for update of q`,
     school,
   );
@@ -312,6 +312,11 @@ where (q.school=$1 or $1=any(q.additional)) and (now() at time zone 'Asia/Kolkat
       i.skuId,
       (values.get(i.skuId) ?? 0) + (i.netPaise ?? i.pricePaise * i.quantity),
     );
+  }
+  if(q.books_only && values.size){
+    const books=await db.all("select sku from products where sku=any($1) and category='books'",[...values.keys()]);
+    const eligible=new Set(books.map(p=>p.sku));
+    for(const sku of values.keys()) if(!eligible.has(sku)) values.delete(sku);
   }
   let fee = 0;
   for (const [sku, value] of values)

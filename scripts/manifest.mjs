@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { migrationPlan } from "../database/migrations.mjs";
 const releaseId = process.argv[2],
   dir = "release/" + releaseId + "/";
 const hash = (file) =>
@@ -13,6 +14,9 @@ const manifest = {
   revision: execFileSync("git", ["rev-parse", "HEAD"]).toString().trim(),
   timestamp: new Date().toISOString(),
   contractDigest: hash("packages/contracts/openapi.yaml"),
+  migrationDigest: createHash("sha256")
+    .update(JSON.stringify(migrationPlan([]).map(({name,hash}) => [name,hash])))
+    .digest("hex"),
   environment: "local",
   features: [
     "cash",

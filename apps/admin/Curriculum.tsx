@@ -41,7 +41,11 @@ export function Curriculum({user}:{user:string}){
       const fingerprint=JSON.stringify(body);
       if(f.dataset.intent!==fingerprint){f.dataset.intent=fingerprint;f.dataset.key=crypto.randomUUID()}
       run(async()=>{
-        await call("proposeRecipe",{body,key:f.dataset.key});
+        try {await call("proposeRecipe",{body,key:f.dataset.key})}
+        catch(e:any){
+          if(e.code==="CATALOGUE_COST_MISSING")throw Error("A title has no purchase cost. Complete its entry in Imports before publishing this list.");
+          throw e;
+        }
         edit(undefined);notify("Booklist submitted for independent review.");await reload();
       });
     }}>

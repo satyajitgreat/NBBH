@@ -109,6 +109,7 @@ export default function App() {
     [draft,setDraft]=useState<{skuId?:string;quantity?:number;bagId?:string}[]>([]),
     [sold,setSold]=useState<Record<number,string>>({}),
     [counts,setCounts]=useState<Record<number,string>>({}),
+    [seals,setSeals]=useState<Record<number,string>>({}),
     [offlineCash, setOfflineCash] = useState(""),
     [error, fail] = useState(""),
     [busy, spin] = useState(false);
@@ -469,7 +470,7 @@ export default function App() {
                           )
                         }
                       />
-                      <Button text="Edit" press={() => show(null)} />
+                      <Button text="Edit" press={() => {cash("");show(null)}} />
                     </>
                   ) : (
                     <>
@@ -607,9 +608,9 @@ export default function App() {
                         <Text>Enter copies to hand over. Leave unused lines blank. A partial sale opens the bag and keeps leftover copies on this device.</Text>
                         {book.grant.lines.map((x,i)=>x.remaining>0 && <Field key={i}
                           name={label(x)+" · "+x.remaining+" left · "+money(x.pricePaise)}
-                          value={sold[i]??""} set={v=>setSold({...sold,[i]:v})}/>)}
+                          value={sold[i]??""} set={v=>{setOfflineCash("");setSold({...sold,[i]:v})}}/>)}
                         <Text accessibilityLiveRegion="polite">{preview}</Text>
-                      </> : <Field name="Offline quantity" value={qty} set={units} />}
+                      </> : <Field name="Offline quantity" value={qty} set={v=>{setOfflineCash("");units(v)}} />}
                       <Field
                         name="Offline cash received (₹)"
                         value={offlineCash}
@@ -617,7 +618,9 @@ export default function App() {
                       />
                       <Button
                         text="Record offline sale"
-                        press={() =>
+                        press={() => Alert.alert("Confirm offline cash and handover",
+                          (preview || "Due "+money(Number(qty)*book.grant.pricePaise))+" · Cash ₹"+offlineCash,
+                          [{text:"Cancel",style:"cancel"},{text:"Cash received and books handed over",onPress:() =>
                           run(async () => {
                             if (!book) return;
                             if(Date.now()>=Date.parse(book.grant.expiresAt))
@@ -638,11 +641,11 @@ export default function App() {
                             await saveBook(who, next);
                             ledger(next);
                             units("1");
-                            setSold({});setCounts({});setOfflineCash("");
+                            setSold({});setCounts({});setSeals({});setOfflineCash("");
                             note(
                               "Offline receipt saved. Sync before closing the shift.",
                             );
-                          })
+                          })}])
                         }
                       />
                       </>}
@@ -650,7 +653,12 @@ export default function App() {
                         {!book.closing && (book.grant.lines?book.grant.lines.map((x,i,lines)=>{
                           if(x.bagId&&!x.opened){
                             if(lines.findIndex(y=>y.bagId===x.bagId)!==i) return null;
-                            return <Field key={i} name={"Enter intact seal ID for "+x.bagId} value={counts[i]??""} set={v=>setCounts({...counts,[i]:v})}/>;
+                            return <View key={i} style={{gap:8}}>
+                              <Text>Return only intact bags. Keep a damaged bag aside and ask a supervisor to inspect it.</Text>
+                              <Field name={"Confirm intact bag ID · "+x.bagId} value={counts[i]??""} set={v=>setCounts({...counts,[i]:v})}/>
+                              <Field name="Separate security seal · leave blank only if none was issued" secret
+                                value={seals[i]??""} set={v=>setSeals({...seals,[i]:v})}/>
+                            </View>;
                           }
                           return <Field key={i} name={"Count including zero · "+label(x)} value={counts[i]??""} set={v=>setCounts({...counts,[i]:v})}/>;
                         }):<Field name="Count unused copies, including zero" value={count} set={countStock}/>)}
@@ -660,21 +668,42 @@ export default function App() {
                             run(async () => {
                               if (!book) return;
                               const counted=book.grant.lines?.map((x,i,lines)=>book.closing?x.remaining:x.bagId&&!x.opened?(counts[lines.findIndex(y=>y.bagId===x.bagId)]?.trim()===x.bagId?x.remaining:NaN):/^\d+$/.test(counts[i]??"")?Number(counts[i]):NaN)??(book.closing ? book.grant.remaining : /^\d+$/.test(count) ? Number(count) : NaN);
-                              const returning=startReturn(book,counted,Crypto.randomUUID());
+                              const observations=book.grant.lines?.flatMap((x,i,lines)=>{
+                                if(!x.bagId||x.opened||lines.findIndex(y=>y.bagId===x.bagId)!==i)return [];
+                                const seal=seals[i]?.trim();
+                                return [{bagId:counts[i]?.trim()??"",intact:true as const,...(seal?{seal}:{})}];
+                              });
+                              const returning=startReturn(book,counted,Crypto.randomUUID(),observations);
                               await saveBook(who,returning);
                               ledger(returning);
-                              await api("returnOffline", {
+                              try {
+                                await api("returnOffline", {
                                 key:returning.closing,
                                 id: book.grant.id,
                                 body: {
                                   shiftId: book.grant.shiftId,
                                   sequence: book.grant.nextSequence,
                                   remaining: book.grant.remaining,counts:Array.isArray(counted)?counted:undefined,
+                                  returnedBags:returning.returnedBags,
                                   countConfirmed: true,
                                 },
-                              });
+                                });
+                              } catch(e:any) {
+                                // A lost reply must retry the exact original request. Only a
+                                // definite refusal permits a fresh observation on the handset.
+                                if(["WRONG_SECURITY_SEAL","CHECK_EVERY_INTACT_BAG","COUNT_MISMATCH"].includes(e.code)
+                                  || (e.status===422 && e.code==="INVALID_INPUT")) {
+                                  const open={...returning,closing:undefined,returnedBags:undefined};
+                                  await saveBook(who,open);
+                                  ledger(open);
+                                  setCounts({});setSeals({});countStock("");
+                                  throw Error("Return refused. Stock remains reserved. Check counts, bag IDs and the separate security seals, or ask a supervisor to inspect.");
+                                }
+                                throw e;
+                              }
                               const next: Ledger = {
                                 ...book,
+                                returnedBags:undefined,
                                 grant: {
                                   ...book.grant,
                                   state: "CLOSED",
@@ -684,7 +713,7 @@ export default function App() {
                               };
                               await saveBook(who, next);
                               ledger(next);
-                              countStock("");
+                              countStock("");setCounts({});setSeals({});
                               note("Allocation closed. Unused copies returned.");
                             })
                           }
@@ -751,7 +780,7 @@ export default function App() {
                       show(null);
                       hold(null);
                       load([]);
-                      ledger(null);setHistory([]);setDraft([]);setCounts({});setSold({});
+                      ledger(null);setHistory([]);setDraft([]);setCounts({});setSeals({});setSold({});
                       setOfflineCash("");
                       countStock("");
                       note("");

@@ -1,4 +1,5 @@
 import {type DB,check,sort,uuid} from "./core.js";
+import {authoriseRoute} from "./schoolRoutes.js";
 const list=`select t.id,bag "bagId",reference,origin,destination,sender,expected_at "expectedAt",created,
  exists(select from replacement_dispatches where shipment=t.id) replacement,
  receipt,receiver,received from sealed_transfers t left join sealed_receipts r on r.transfer_id=t.id`;
@@ -45,8 +46,9 @@ export async function sealed(db:DB,op:string,a:any,b:any,id:string){
   check(witness?.seal?seal===witness.seal:!send&&witness?.seal_required===false,"WRONG_SECURITY_SEAL");
   check(seal!==bag.id.toUpperCase(),"WRONG_SECURITY_SEAL");
   const reference=b.reference.toUpperCase();
-  if(send)await all(`insert into sealed_transfers(id,bag,reference,origin,destination,sender,expected_at)
-    values($1,$2,$3,$4,$5,$6,$7)`,id,bag.id,reference,loc,b.destination,a.uid,b.expectedAt);
+  if(send)await all(`insert into sealed_transfers(id,bag,reference,origin,destination,sender,expected_at,approved_route)
+    values($1,$2,$3,$4,$5,$6,$7,$8)`,id,bag.id,reference,loc,b.destination,a.uid,b.expectedAt,
+    await authoriseRoute(db,bag.recipe,loc,b.destination));
   else await all("insert into sealed_receipts(transfer_id,receipt,receiver) values($1,$2,$3)",id,reference,a.uid);
   if(pending)await all("insert into replacement_dispatches(transfer_id,shipment) values($1,$2)",pending.id,id);
   if(replacement)await all("insert into replacement_counts(shipment) values($1)",id);
