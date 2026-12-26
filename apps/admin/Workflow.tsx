@@ -6,6 +6,7 @@ import React, {
   useState,
 } from "react";
 import { call } from "../../packages/api-client";
+import type { Recording } from "../../packages/training";
 import type {
   Workflow as Snapshot,
   WorkflowEvent,
@@ -25,13 +26,14 @@ import {
   SchoolRegister,
   describeRecords,
   exportReceipts,
+  downloadTrainingReceipts,
   indexRecords,
 } from "./WorkflowRecords";
 
 // Live refreshes and replay never overlap. In replay even the log and CSV
 // are limited to the visible prefix of the frozen server snapshot.
 type Player = { pos: number; playing: boolean };
-type Props = {
+export type WorkflowProps = {
   user: { role: string; locations: string[] };
   navigate: (view: string) => void;
 };
@@ -60,13 +62,19 @@ function duration(e: WorkflowEvent) {
       return 280;
   }
 }
-export function Workflow({ user, navigate }: Props) {
-  const [data, show] = useState<Snapshot>();
+export function Workflow({ user, navigate, recording, initial }: WorkflowProps & {
+  recording?: Recording;
+  initial?: number;
+}) {
+  const [live, show] = useState<Snapshot>();
+  const data = recording?.workflow ?? live;
   const [error, fail] = useState(""),
     [loading, busy] = useState(false);
   const [school, choose] = useState(""),
     [recipe, select] = useState("");
-  const [player, play] = useState<Player | null>(null),
+  const [player, play] = useState<Player | null>(
+    initial === undefined ? null : { pos: initial, playing: false }
+  ),
     [speed, rate] = useState(1);
   const seq = useRef(0);
   const refresh = useCallback(async () => {
@@ -87,7 +95,7 @@ export function Workflow({ user, navigate }: Props) {
       if (n === seq.current) busy(false);
     }
   }, []);
-  const frozen = player !== null;
+  const frozen = !!recording || player !== null;
   useEffect(() => {
     if (frozen) return;
     const poll = () => {
@@ -133,6 +141,11 @@ export function Workflow({ user, navigate }: Props) {
   const end = events.length - 1,
     pos = player?.pos ?? end;
   const row = rows[pos];
+  const steps = recording && !filtered ? recording.report.steps : undefined;
+  const milestone = steps?.find((s) => s.count === pos + 1);
+  const caption = steps && pos === end
+    ? "All " + recording?.receipts.length + " sets acknowledged"
+    : milestone?.tag;
   const {
     lanes,
     total: t,
@@ -142,7 +155,7 @@ export function Workflow({ user, navigate }: Props) {
     [data, plans, events, pos],
   );
   const visible = rows.slice(0, pos + 1);
-  const now = Date.parse((player ? row?.e.at : data?.asOf) ?? "");
+  const now = Date.parse((frozen ? row?.e.at : data?.asOf) ?? "");
   const late = [...open.values()].filter(
     (e) => Date.parse(e.expectedAt) < now,
   ).length;
@@ -156,10 +169,10 @@ export function Workflow({ user, navigate }: Props) {
     if (!player?.playing || !row) return;
     const tick = setTimeout(
       () => play({ pos: pos + 1, playing: pos + 1 < end }),
-      duration(row.e) / speed,
+      (milestone ? 2200 : duration(row.e)) / speed,
     );
     return () => clearTimeout(tick);
-  }, [player, row, pos, end, speed]);
+  }, [player, row, pos, end, speed, milestone]);
   const focus = useRef<HTMLDivElement>(null);
   const stageStarts = stages.map((_, j) =>
     events.findIndex((e) => stageOf(e) === j),
@@ -179,7 +192,7 @@ export function Workflow({ user, navigate }: Props) {
   ];
   return (
     <section className="wf stack">
-      <div className="row">
+      {!recording && <div className="row">
         <div>
           <span className="tag">
             {frozen
@@ -201,6 +214,9 @@ export function Workflow({ user, navigate }: Props) {
             <button onClick={() => play(null)}>Back to live</button>
           ) : (
             <>
+              <button className="soft" onClick={() => navigate("Eastern Carrier replay")}>
+                Eastern Carrier demo
+              </button>
               <button className="light" disabled={loading} onClick={refresh}>
                 Refresh workflow
               </button>
@@ -210,7 +226,7 @@ export function Workflow({ user, navigate }: Props) {
             </>
           )}
         </div>
-      </div>
+      </div>}
       {error && (
         <p role="alert" className="error">
           Could not refresh workflow records. {error}
@@ -219,13 +235,14 @@ export function Workflow({ user, navigate }: Props) {
       {!data && !error && <p role="status">Loading workflow records…</p>}
       {data && (
         <>
-          {!frozen && (
+          {(!frozen || recording) && (
             <div className="wf-filters">
               <label>
                 School
                 <select
                   value={school}
                   onChange={(e) => {
+                    play(null);
                     choose(e.target.value);
                     select("");
                   }}
@@ -240,7 +257,7 @@ export function Workflow({ user, navigate }: Props) {
               </label>
               <label>
                 Class and booklist
-                <select value={recipe} onChange={(e) => select(e.target.value)}>
+                <select value={recipe} onChange={(e) => { play(null); select(e.target.value); }}>
                   <option value="">All classes</option>
                   {classes.map((p) => (
                     <option value={p.id} key={p.id}>
@@ -267,6 +284,17 @@ export function Workflow({ user, navigate }: Props) {
               to see unsorted cartons.
             </small>
           )}
+          {steps && (
+            <div className="actions wf-moments">
+              <select aria-label="Jump to milestone" value={milestone?.count ?? ""}
+                onChange={e => jump(Number(e.target.value) - 1)}>
+                <option value="" disabled>Jump to a milestone</option>
+                {steps.map(s => <option value={s.count} key={s.count}>{s.count} · {s.tag}</option>)}
+              </select>
+              <button className="light" onClick={() => jump(steps[2].count - 1)}>10-book shortage</button>
+              <button className="light" onClick={() => jump(steps[4].count - 1)}>RV-05-B complete</button>
+            </div>
+          )}
           <div className="wf-stages" ref={focus}>
             {stages.map((label, i) => (
               <button
@@ -281,19 +309,19 @@ export function Workflow({ user, navigate }: Props) {
             ))}
           </div>
           {row ? (
-            <Focus row={row} />
+            <Focus row={row} caption={caption} />
           ) : (
             <p className="box">No workflow events for this selection yet.</p>
           )}
-          {player && row && (
+          {(player || recording) && row && (
             <div className="wf-player">
               <div className="actions">
                 <button
-                  onClick={() => jump(pos === end ? 0 : pos, !player.playing)}
+                  onClick={() => jump(pos === end ? 0 : pos, !player?.playing)}
                 >
                   {pos === end
-                    ? "Restart"
-                    : player.playing
+                    ? recording ? filtered ? "Replay selection" : "Replay all" : "Restart"
+                    : player?.playing
                       ? "Pause replay"
                       : "Play replay"}
                 </button>
@@ -311,6 +339,7 @@ export function Workflow({ user, navigate }: Props) {
                 >
                   Next
                 </button>
+                {recording && <button className="light" onClick={() => jump(end)}>Final totals</button>}
                 <select
                   aria-label="Replay speed"
                   value={speed}
@@ -412,14 +441,18 @@ export function Workflow({ user, navigate }: Props) {
             <button
               className="light"
               disabled={!t.received}
-              onClick={() => exportReceipts(visible, data.asOf)}
+              onClick={() => {
+                if (!recording) return exportReceipts(visible, data.asOf);
+                const ids = new Set(visible.map(r => r.e.id));
+                downloadTrainingReceipts(recording.receipts.filter(r => ids.has(r.receipt.id)));
+              }}
             >
               Receipts CSV
             </button>
           </div>
           <SchoolRegister lanes={lanes} current={row?.plan} />
           <small>
-            Totals cover {admin ? "all sites" : "this location’s records"}. Bin
+            Totals cover {recording ? "the selected training records" : admin ? "all sites" : "this location’s records"}. Bin
             coverage uses current targets, including books sent to packing. Pack
             actions include replacements. A blocked scan creates no receipt.
             Onward transfers are shown separately. Packing uses shared stock, so

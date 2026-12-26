@@ -20,6 +20,16 @@ The buttons under the live register open the existing staff desks. All stock and
 - Expand **Activity log** and search by carrier, LR, PO, bin, SKU, bag, seal or receipt. **View event** opens a paused replay. Search narrows the log, while the school and class filters set the scope of the totals.
 - The register, activity log and **Receipts CSV** include records only through the selected event. The CSV contains one row per acknowledgement with receiver and timestamp. Treat it as staff data. Select **Back to live** to fetch current records. Replay does not post commands, scan labels, or repeat any stock or receipt operation.
 
+## Replay the Eastern Carrier training run
+
+In **Warehouse**, choose **Eastern Carrier replay**, or open **Eastern Carrier demo** from **Live workflow**. Administrators, managers and warehouse staff can view the same synthetic V9.34 exercise. It is available on an empty operational database. The exercise uses a read-only recording and never seeds stock, transfers, school receipts or bank entries.
+
+1. **Interactive replay** opens at the final event. Choose **Replay all** for the complete 497-event run. Use **Jump to milestone** to visit the 17 recorded checkpoints. **10-book shortage** shows 105 complete sets. **RV-05-B complete** shows the final ten Mathematics 5 copies arriving for Riverside. Use the school and booklist filters to replay one class. The replay CSV only includes acknowledgements through the current event in the selected scope.
+2. **Acknowledgements** opens the complete 115-receipt archive. Filter by school and class or search for a title, bag, dispatch, receiver, receipt or seal. Select a receipt number to return to that handover in the replay. **Download receipts CSV** exports the matching rows, including the two verified titles, bin and both times in IST.
+3. **Final reconciliation** always covers the entire recorded run. Check Lakeview's 40 and 25 sets and Riverside's 30 and 20, all 230 books, the two torn extra copies handed back before intake, and the simulated ₹43,700 bank match. **Download report JSON** includes the full saved controls, school totals, stock, bank evidence, checkpoints and source revision.
+
+**Back to live** reloads the user's current location scope. The two full archive views are independent of the replay cursor. Their training totals never represent the current business balance. The API serves the synthetic snapshot through authenticated `GET /api/v1/training/eastern-carrier`. It is separate from the operational workflow API. Ship the API and staff portal together. No migration or separate demo server is needed.
+
 ## Scope and interpretation
 
 Administrators can follow all locations. Warehouse operators and managers see site records and transfers involving their location. A receiving point can see its own deliveries without seeing unrelated dock or packing activity. A school selection starts at the recorded class allocations. Unsorted cartons have no class assignment.

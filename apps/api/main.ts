@@ -36,6 +36,8 @@ import {schoolFulfilment} from "./fulfilment.js";
 import {routeOps,schoolRoutes} from "./schoolRoutes.js";
 import {setupOps,schoolSetup} from "./schoolSetup.js";
 import {schoolWorkflow} from "./workflow.js";
+import trainingWorkflow from "./training/eastern-carrier.json" with { type: "json" };
+import trainingReport from "./training/reconciliation.json" with { type: "json" };
 import { trade } from "./trade.js";
 import "reflect-metadata";
 import { Module } from "@nestjs/common";
@@ -341,6 +343,8 @@ async function handler(req: Request, res: Response) {
         else if(deliveryOps.has(op))result=await deliveries(db,op,a,b,id);
         else if(returnOps.has(op))result=await returnInventory(db,op,a,b,id,v);
         else if(op==="schoolWorkflow")result=await schoolWorkflow(db,a);
+        // Fixed synthetic capture. Never read or seed operational stock for a replay.
+        else if(op==="trainingReplay")result={workflow:trainingWorkflow,report:trainingReport};
         else if(packingOps.has(op))result=await packing(db,op,a,b,id);
         else if(curriculumOps.has(op))result=await curriculum(db,op,a,b,id,v);
         else if(sampleOps.has(op))result=await samples(db,op,a,b,id,v);

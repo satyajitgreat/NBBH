@@ -216,6 +216,7 @@ A06,schoolRoutes,get,admin/school-routes,ADMIN,9.34.0,Receiving points,implement
 A06,proposeSchoolRoute,post,admin/school-routes,ADMIN,9.34.0,Receiving points,implemented,two administrators,refresh school routes,school-routes.mjs
 A06,decideSchoolRoute,post,admin/school-routes/{id}/decision,ADMIN,9.34.0,Receiving points,implemented,two administrators,refresh school routes,school-routes.mjs
 A06,schoolWorkflow,get,school-workflow,WAREHOUSE MANAGER ADMIN,9.34.0,Live workflow and replay,local pilot,role and location,return to live records,school-fulfilment.mjs
+A06,trainingReplay,get,training/eastern-carrier,WAREHOUSE MANAGER ADMIN,9.34.0,Eastern Carrier replay,implemented,synthetic records only,return to live records,training-replay.mjs
 A06,bagTransfers,get,sealed-transfers,WAREHOUSE,9.34.0,Packing,implemented,warehouse location,refresh stock,curriculum.mjs
 A06,sendBag,post,sealed-transfers,WAREHOUSE,9.34.0,Packing,implemented,warehouse location,refresh stock,curriculum.mjs
 A06,receiveBag,post,sealed-transfers/{id}/receive,WAREHOUSE,9.34.0,Packing,implemented,warehouse location,refresh stock,curriculum.mjs

@@ -29,6 +29,7 @@ import { MobileChecks } from "../MobileHandover";
 import { DeliveryExceptions } from "../DeliveryExceptions";
 import { ReturnInspection } from "../ReturnInspection";
 import { Workflow } from "../Workflow";
+import { EasternCarrier } from "../EasternCarrier";
 import React, { useEffect, useState, useRef } from "react";
 import { call, Operation } from "../../../packages/api-client";
 import {
@@ -248,7 +249,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
     ...(warehouse || u.role === "PACKER" ? ["Hand over"] : []),
     ...(queue ? ["Orders"] : []),
     ...(warehouse ? ["Receive", "Seal","Packing bench"] : []),
-    ...(admin || warehouse || u.role === "MANAGER" ? ["Stock control","Live workflow","Carton sorting","Packing & dispatch","School receiving"] : []),
+    ...(admin || warehouse || u.role === "MANAGER" ? ["Stock control","Live workflow","Eastern Carrier replay","Carton sorting","Packing & dispatch","School receiving"] : []),
     "Restock",
     ...(!admin ? ["Import old records"] : []),
     ...(admin||cashier?["Cash custody"]:[]),
@@ -318,6 +319,9 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       )}
       {view === "Carton sorting" && <Dock user={u}/>}
       {view === "Live workflow" && <Workflow user={u} navigate={tab}/>}
+      {view === "Eastern Carrier replay" && (admin || warehouse || u.role === "MANAGER") && (
+        <EasternCarrier user={u} navigate={tab} />
+      )}
       {(view === "Packing & dispatch" || view === "School receiving") && (
         <Fulfilment key={view} user={u} receiving={view === "School receiving"} onProblem={reportDelivery} />
       )}
