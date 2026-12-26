@@ -16,4 +16,5 @@ source scripts/db.sh
 source scripts/start.sh
 node tests/work-ui.mjs
 node tests/receivables-ui.mjs
+node scripts/wait-test-outbox.mjs
 node scripts/reconcile.mjs

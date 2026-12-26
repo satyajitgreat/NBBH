@@ -92,7 +92,7 @@ up|verify)
  wait "${pids[1]}" || true
  node tests/load.mjs
  node dist/apps/worker/main.js & pids[1]=$!
- sleep 2
+ node scripts/wait-test-outbox.mjs
  node scripts/reconcile.mjs | tee .local/test/control
  (git rev-parse HEAD 2>/dev/null || echo archive) >.local/test/verified
  ;;
