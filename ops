@@ -34,11 +34,16 @@ restore-drill) [[ $# = 5 && $2 = --env && $3 = recovery && $4 = --release && $5 
 up|verify)
  [[ $# = 3 && $2 = --env && ( ( $1 = up && $3 = local ) || ( $1 = verify && $3 = test ) ) ]]||exit 2
  export APP_ENV=$3
- if [ "$1" = verify ];then NBBH_TEST_MFA_KEY=$(openssl rand -hex 32);else test -s .local/mfa_key||(umask 077;openssl rand -hex 32 >.local/mfa_key);NBBH_TEST_MFA_KEY=$(cat .local/mfa_key);fi
- export NBBH_TEST_MFA_KEY
- mkdir -p .local
+ mkdir -p -m 700 .local
  exec 9>".local/workspace.lock"
  flock -n 9 || exit 1
+ if [ "$1" = verify ];then
+   NBBH_TEST_MFA_KEY=$(openssl rand -hex 32)
+ else
+   test -s .local/mfa_key || (umask 077; openssl rand -hex 32 >.local/mfa_key)
+   NBBH_TEST_MFA_KEY=$(cat .local/mfa_key)
+ fi
+ export NBBH_TEST_MFA_KEY
  node scripts/generate.mjs --check
  tsc
  for site in admin customer; do next build apps/$site --webpack; done
