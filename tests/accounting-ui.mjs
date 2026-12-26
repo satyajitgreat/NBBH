@@ -114,14 +114,14 @@ try {
   await c.getByText("SHOP · BANK · APPROVED", { exact: true }).waitFor();
   console.log("PASS browser independent account and rail mapping");
   await c.getByText("Match journal entries and fees").click();
-  await c.getByLabel(/PART-300/).check();
+  await c.getByRole("checkbox", { name: /PART-300/ }).check();
   assert.equal(
     await c
       .getByRole("button", { name: "Verify grouped settlement" })
       .isEnabled(),
     false,
   );
-  await c.getByLabel(/PART-700/).check();
+  await c.getByRole("checkbox", { name: /PART-700/ }).check();
   await c.getByLabel("Bank fee INR").fill("0.25");
   await c
     .getByLabel("Settlement evidence", { exact: true })
@@ -258,7 +258,7 @@ try {
   await refresh(c);
   const part = c.locator("article").filter({ hasText: "PARTIAL-UI" });
   await part.getByText("Match journal entries and fees").click();
-  await part.getByLabel(/PART-700/).check();
+  await part.getByRole("checkbox", { name: /PART-700/ }).check();
   await part.getByLabel(/Apply from journal/).fill("2");
   await part.getByLabel("Settlement evidence").fill("First part of deposit");
   await click(part, "Verify split settlement");
