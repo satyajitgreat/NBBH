@@ -109,9 +109,9 @@ const proposal=z.object({id,eventId:id,previous:id.nullable(),proposer:id,reason
 const supplierEntry=z.object({id,reference:id,publisher:id,kind:id,amountPaise:qty,proposer:id,reason:id,
   paymentInvoice:id.nullable().optional(),documentSource:id.nullable().optional(),
   purchaseReference:id.nullable(),advanceReference:id.nullable(),created:date,reviewer:id.nullable(),decision:id.nullable(),state:id,version});
-const sealResult=z.object({count:qty,missing:z.array(id),unexpected:z.array(id)});
+const sealResult=z.object({count:qty,missing:z.array(id),unexpected:z.array(id),serialIssues:z.array(id).nullable()});
 const sealCount=z.object({id,loc:id,reference:id,counter:id,reviewer:id.nullable(),state:id,version,reason:id.nullable(),
-  created:date,expected:qty.optional(),first:sealResult.optional(),second:sealResult.optional()});
+  created:date,expected:qty.optional(),serialsOnFile:qty.nullable().optional(),first:sealResult.optional(),second:sealResult.optional()});
 const adjustment=z.object({id,version,state:id,proposer:id,created:date,reviewer:id.nullable(),decision:id.nullable(),
  snapshot:z.object({kind:id,source:id,reference:id,publisher:id,valuePaise:qty,creditPaise:qty.optional(),reason:id,
  invoiceDate:id.optional(),matched:z.boolean().optional(),purchase:id.optional(),quantity:qty.optional(),

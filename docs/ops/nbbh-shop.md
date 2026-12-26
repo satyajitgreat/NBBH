@@ -1,6 +1,6 @@
 # NBBH pilot for nbbh.shop
 
-Run this build against synthetic records. Follow the [local setup](../../README.md#run-locally) to install dependencies, run the migrations through 051 and start PostgreSQL, the API, worker and both web apps. Keep the local database, demo credentials and recovery secrets private.
+Run this build against synthetic records. Follow the [local setup](../../README.md#run-locally) to install dependencies, run the migrations through 052 and start PostgreSQL, the API, worker and both web apps. Keep the local database, demo credentials and recovery secrets private.
 
 ## Family collection
 
@@ -31,6 +31,8 @@ Follow [Carton sorting](carton-sorting.md) for LR registration, counting and bin
 In **Packing & dispatch → School receiving points**, propose the staffed locations for one school. Have another administrator check the instructions and approve the list. In the 115-set training exercise, choose only LV-CAMPUS for Lakeview School and RV-CAMPUS for Riverside Academy. The migration leaves every school unconfigured. Enter and verify mappings before dispatch. See [school fulfilment](school-fulfilment.md) for route changes, pauses and open replacements.
 
 ## Android counter returns
+
+At the warehouse use [independent physical counts](booklists-and-packing.md#blind-physical-seal-counts) under **Stock control**. Each observer scans bag labels and separate security serials. The final result identifies bags to inspect without disclosing the recorded serials. Reconciliation checks `blind_count_drift` and requires a fresh matched count after a discrepancy or seal change during counting.
 
 Update the phone and server together. A phone with an older build must finish synchronising any outstanding receipts before upgrading. Preserve its app data. Old builds cannot confirm a new return of an unopened bag.
 

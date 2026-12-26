@@ -155,7 +155,7 @@ export const routes: Record<
   changeRate:["A04","procurement/{id}/rate",admin,z.strictObject({reference,reason,skuId,unitPaise:amount.positive()}),true],
   sealCounts:["A06","seal-counts","WAREHOUSE MANAGER ADMIN"],
   beginSeals:["A06","seal-counts","WAREHOUSE MANAGER",z.strictObject({reference})],
-  countSeals:["A06","seal-counts/{id}/reading","WAREHOUSE MANAGER ADMIN",z.strictObject({scanned:z.array(id).max(10000),reason,checked:z.literal(true)}),true],
+  countSeals:["A06","seal-counts/{id}/reading","WAREHOUSE MANAGER ADMIN",z.strictObject({scanned:z.array(id).max(10000),serials:z.array(id.nullable()).max(10000).optional(),reason,checked:z.literal(true)}),true],
   abandonSeals:["A06","seal-counts/{id}/abandon",admin,z.strictObject({reason}),true],
   supplierChanges:["A04","admin/supplier-changes",admin],
   negotiateCredit:["A04","inventory/inspections/{id}/negotiation",admin,z.strictObject({reference,quantity,creditPaise:amount.positive(),reason}),true],

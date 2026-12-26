@@ -429,13 +429,13 @@ try {
   await click(wh,"Start blind seal count");
   const observe=async(p,button)=>{
     if(p===wh){
-      await p.getByLabel("Observed seal IDs").fill(seal+"\n"+seal);
+      await p.getByLabel("Observed bag IDs and seal serials").fill(seal+"\n"+seal);
       await p.getByLabel("Count notes").fill("Duplicate check");
       await p.getByLabel("I counted the physical seals independently.").check();
       await click(p,button);
       await p.getByText(/Duplicate seal\. Check/).waitFor();
     }
-    await p.getByLabel("Observed seal IDs").fill(seal);
+    await p.getByLabel("Observed bag IDs and seal serials").fill(seal+" | SEAL-UI-SHIP99");
     await p.getByLabel("Count notes").fill("Physical label verified");
     await p.getByLabel("I counted the physical seals independently.").check();
     p.once("dialog",d=>d.accept());
@@ -445,7 +445,7 @@ try {
   await wh.getByText(/CHECK-UI98.*RECOUNT/).waitFor();
   const verifier=await sign("manager");
   await verifier.getByText("Physical seal counts",{exact:true}).click();
-  assert.equal(await verifier.getByLabel("Observed seal IDs").inputValue(),"");
+  assert.equal(await verifier.getByLabel("Observed bag IDs and seal serials").inputValue(),"");
   await observe(verifier,"Submit independent recount");
   await verifier.getByText(/CHECK-UI98.*MATCHED/).waitFor();
   console.log("PASS browser two blind seal observations and matching custody");

@@ -1,4 +1,4 @@
-import {verifyPacked,verifyDispatch} from "./openings.mjs";
+import {verifyPacked,verifyDispatch,fixtureSerials} from "./openings.mjs";
 import {test,after} from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
@@ -46,7 +46,8 @@ test("100 seals: 60 sold whole, 10 opened, one sent back, 28 scanned. Isolate on
   assert.equal(before.seals,29);assert.equal(before.loose,4);
   async function count(reference,observed){
     const session=await bags("beginSeals",{reference});
-    const input={scanned:observed.map(x=>x.id),reason,checked};
+    const scanned=observed.map(x=>x.id);
+    const input={scanned,serials:await fixtureSerials(db,scanned),reason,checked};
     const first=await bags("countSeals",input,session);
     return admin("countSeals",input,first);
   }

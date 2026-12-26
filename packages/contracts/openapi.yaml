@@ -10901,6 +10901,18 @@
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
+                          "serialsOnFile": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "first": {
                             "type": "object",
                             "properties": {
@@ -10920,12 +10932,26 @@
                                 "items": {
                                   "type": "string"
                                 }
+                              },
+                              "serialIssues": {
+                                "anyOf": [
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               }
                             },
                             "required": [
                               "count",
                               "missing",
-                              "unexpected"
+                              "unexpected",
+                              "serialIssues"
                             ],
                             "additionalProperties": false
                           },
@@ -10948,12 +10974,26 @@
                                 "items": {
                                   "type": "string"
                                 }
+                              },
+                              "serialIssues": {
+                                "anyOf": [
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               }
                             },
                             "required": [
                               "count",
                               "missing",
-                              "unexpected"
+                              "unexpected",
+                              "serialIssues"
                             ],
                             "additionalProperties": false
                           }
@@ -11232,6 +11272,18 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "serialsOnFile": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "first": {
                       "type": "object",
                       "properties": {
@@ -11251,12 +11303,26 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "serialIssues": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
                         "count",
                         "missing",
-                        "unexpected"
+                        "unexpected",
+                        "serialIssues"
                       ],
                       "additionalProperties": false
                     },
@@ -11279,12 +11345,26 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "serialIssues": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
                         "count",
                         "missing",
-                        "unexpected"
+                        "unexpected",
+                        "serialIssues"
                       ],
                       "additionalProperties": false
                     },
@@ -11515,6 +11595,21 @@
                       "pattern": "^[\\w.-]{1,100}$"
                     }
                   },
+                  "serials": {
+                    "maxItems": 10000,
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[\\w.-]{1,100}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
                   "reason": {
                     "type": "string",
                     "minLength": 3,
@@ -11534,7 +11629,12 @@
               },
               "example": {
                 "scanned": [
-                  "BAG01"
+                  "BAG01",
+                  "BAG02"
+                ],
+                "serials": [
+                  "SERIAL01",
+                  null
                 ],
                 "reason": "Physical recount confirmed",
                 "checked": true
@@ -11593,6 +11693,18 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "serialsOnFile": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "first": {
                       "type": "object",
                       "properties": {
@@ -11612,12 +11724,26 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "serialIssues": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
                         "count",
                         "missing",
-                        "unexpected"
+                        "unexpected",
+                        "serialIssues"
                       ],
                       "additionalProperties": false
                     },
@@ -11640,12 +11766,26 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "serialIssues": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
                         "count",
                         "missing",
-                        "unexpected"
+                        "unexpected",
+                        "serialIssues"
                       ],
                       "additionalProperties": false
                     },
@@ -11936,6 +12076,18 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "serialsOnFile": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "first": {
                       "type": "object",
                       "properties": {
@@ -11955,12 +12107,26 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "serialIssues": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
                         "count",
                         "missing",
-                        "unexpected"
+                        "unexpected",
+                        "serialIssues"
                       ],
                       "additionalProperties": false
                     },
@@ -11983,12 +12149,26 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "serialIssues": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
                         "count",
                         "missing",
-                        "unexpected"
+                        "unexpected",
+                        "serialIssues"
                       ],
                       "additionalProperties": false
                     },

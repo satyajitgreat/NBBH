@@ -1,4 +1,4 @@
-import {verifyPacked,verifyDispatch} from "./openings.mjs";
+import {verifyPacked,verifyDispatch,fixtureSerials} from "./openings.mjs";
 import {test,after} from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
@@ -95,8 +95,9 @@ test("Blind seal counts require independent readings, keep discrepancies and det
   const pending=await start("SEALS98B");
   await admin("abandonSeals",{reason},pending);
   const close=await start("SEALS98C");
-  const count=await warehouse("countSeals",scan(original),close);
-  assert.equal((await manager("countSeals",scan(original),count)).state,"MATCHED");
+  const correct={...scan(original),serials:await fixtureSerials(db,original)};
+  const count=await warehouse("countSeals",correct,close);
+  assert.equal((await manager("countSeals",correct,count)).state,"MATCHED");
   await assert.rejects(db.query("delete from seal_readings where count_id=$1",[close.id]));
   const before=await bags("beginSeals",{reference:"SEALS98D"});
   const bag=(await bags("bulkPack",{checked:true,reason,plans:[{quantity:1,recipeId:"A-5-Hindi"}]})).items[0];
@@ -105,8 +106,50 @@ test("Blind seal counts require independent readings, keep discrepancies and det
   await bags("breakBag",{recipeId:null,checked:true,reason},bag);
   const current=await bags("beginSeals",{reference:"SEALS98E"});
   const ids=(await db.query("select id from bags where loc='A' and consumed is null")).rows.map(r=>r.id);
-  const recount=await bags("countSeals",scan(ids),current);
-  assert.equal((await admin("countSeals",scan(ids),recount)).state,"MATCHED");
+  const measured={...scan(ids),serials:await fixtureSerials(db,ids)};
+  const recount=await bags("countSeals",measured,current);
+  assert.equal((await admin("countSeals",measured,recount)).state,"MATCHED");
+});
+
+test("A bag QR alone cannot verify a recorded seal, and a fresh opening invalidates both blind readings",async()=>{
+  const packed=(await bags("bulkPack",{checked:true,reason,plans:[{quantity:2,recipeId:"A-5-Hindi"}]})).items;
+  await verifyPacked(admin,...packed.map(x=>x.id));
+  const scanned=(await db.query("select id from bags where loc='A' and consumed is null order by id")).rows.map(r=>r.id);
+  const serials=await fixtureSerials(db,scanned);
+  const selected=packed.find(b=>serials[scanned.indexOf(b.id)]!==null).id;
+  const index=scanned.indexOf(selected);
+  const read={...scan(scanned),serials};
+  const start=()=>bags("beginSeals",{reference:uuid()});
+  const first=await start();
+  assert.equal(first.serialsOnFile,undefined);
+  await assert.rejects(bags("countSeals",{...read,serials:[null]},first),{code:"PAIR_EACH_SERIAL"});
+  const hidden=await bags("countSeals",{...read,serials:serials.with(index,null)},first);
+  assert.equal(hidden.first,undefined);
+  assert.equal(hidden.state,"RECOUNT");
+  const result=await admin("countSeals",{...read,serials:serials.with(index,selected)},hidden);
+  assert.equal(result.state,"INVESTIGATE");
+  for(const r of [result.first,result.second]){
+    assert.deepEqual(r.serialIssues,[selected]);
+    assert.deepEqual(r.missing,[]);
+    assert.deepEqual(r.unexpected,[]);
+  }
+  assert(!JSON.stringify(result).includes(serials[index]));
+  const clean=await bags("countSeals",read,await start());
+  const check=await verifyDispatch(admin,bags,selected,"shop");
+  assert.equal((await admin("countSeals",read,clean)).state,"STALE");
+  await bags("cancelOpening",{reason},check);
+  const wrong=await bags("countSeals",read,await start());
+  const fresh={...read,serials:serials.with(index,check.seal.toLowerCase())};
+  const reviewed=await admin("countSeals",fresh,wrong);
+  assert.equal(reviewed.state,"INVESTIGATE");
+  assert.deepEqual(reviewed.first.serialIssues,[selected]);
+  assert.deepEqual(reviewed.second.serialIssues,[]);
+  const final=await admin("countSeals",fresh,await bags("countSeals",fresh,await start()));
+  assert.equal(final.state,"MATCHED");
+  assert.equal(final.serialsOnFile,serials.filter(Boolean).length);
+  assert(!JSON.stringify(final).includes(check.seal));
+  assert.equal((await db.query("select * from blind_count_drift")).rowCount,0);
+  for(const bag of packed)await bags("breakBag",{recipeId:null,checked:true,reason},bag);
 });
 
 test("Two rejected parcels and verified supplier disposal close only the residual quantity",async()=>{

@@ -58,7 +58,7 @@ export const examples = {
   proposeReturnLoss:{quantity,reason,checked:true},
   reviewReturnLoss:{loss:"e5fa4798-c3da-4bca-a744-17ff1f64ef44",approved:true,reason,checked:true},
   packReplacement:{recipeId,checked:true},
-  beginSeals:{reference},countSeals:{scanned:["BAG01"],reason,checked:true},abandonSeals:{reason},
+  beginSeals:{reference},countSeals:{scanned:["BAG01","BAG02"],serials:["SERIAL01",null],reason,checked:true},abandonSeals:{reason},
   disposeClaim:{quantity,reference,reason,certified:true},requestOpening:{bagId:"BAG01",destination},
   checkOpening:{bagId:"BAG01",observed:[{skuId,quantity}],intact:true,seal:"SEAL100",reason,opened:true},
   cancelOpening:{reason},

@@ -82,6 +82,8 @@ test("upgrade requests fresh consent only for unreserved requests and preserves 
     await migrate(49);
     await migrate(50);
     await migrate(51);
+    await migrate(52);
+    assert.equal((await db.query("select * from blind_count_drift")).rowCount,0);
     assert.equal((await db.query('select "handoverComplete" as done from physical_control')).rows[0].done,false);
     assert.equal((await db.query("select * from school_route_drift")).rowCount,0);
     assert.equal((await db.query("select * from offline_return_drift")).rowCount,0);

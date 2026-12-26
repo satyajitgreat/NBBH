@@ -415,6 +415,8 @@ async function handler(req: Request, res: Response) {
   }
 }
 import { json } from "express";
+// Up to 10,000 bag IDs paired with separate physical serials.
+app.use("/api/v1/seal-counts/:id/reading", json({ limit: "2200kb" }));
 app.use(json({ limit: "1500kb" }));
 app.use(handler);
 await app.listen(
