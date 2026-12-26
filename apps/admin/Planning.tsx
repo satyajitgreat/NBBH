@@ -1,3 +1,4 @@
+import { SubmitRequest } from "./Requisitions";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
 import { plan } from "../../packages/planning";
@@ -147,6 +148,7 @@ export function Planning({
             Only timely deliveries reduce the draft. Incoming copies are
             unavailable until received.
           </small>
+          {admin && <SubmitRequest key={data.version+"-"+data.history[0]?.revision} plan={data}/>}
           {admin && (
             <form
               className="stack"

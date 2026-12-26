@@ -1,3 +1,6 @@
+import {clearHandovers,recordCount,validateCount} from "./custody.js";
+import {costVariance,recordCosts} from "./costing.js";
+import {commission} from "./accounting.js";
 import {availableBag} from "./samples.js";
 import { check, uuid, type DB } from "./core.js";
 
@@ -30,6 +33,7 @@ async function recovery(db:DB,op:string,a:any,b:any,id:string) {
     select 1 from return_drawers where refund_shift=$1 and approved is null and expires>now()`,g.shift)),"REFUND_UNDER_REVIEW");
   // Simulate against the frozen snapshot without changing the actual quarantine.
   let book:Ledger={grant:{...view(g),state:'OPEN'},pending:[]};
+  await clearHandovers(db,g.shift);
   let cash=Number((await one("select refund_capacity($1,null,null) cash",g.shift)).cash);
   const seen=new Set();
   const last=await one("select max(sold_at) at from offline_sales where grant_id=$1",g.id);
@@ -47,6 +51,7 @@ async function recovery(db:DB,op:string,a:any,b:any,id:string) {
   const counts=book.grant.lines?.map(x=>x.remaining)??[book.grant.remaining];
   check(counts.length===e.counts.length && counts.every((n,i)=>n===e.counts[i]),"COUNT_MISMATCH");
   check(cash===e.cashPaise,"CASH_MISMATCH");
+  validateCount(e.pieces,e.cashPaise);
   if(!deciding){
     const request=uuid();
     await all("insert into recovery_requests(id,grant_id,proposer,evidence) values($1,$2,$3,$4)",request,g.id,a.uid,JSON.stringify(e));
@@ -60,6 +65,7 @@ async function recovery(db:DB,op:string,a:any,b:any,id:string) {
     await offline(db,"syncOffline",actor,entry,g.id,entry.saleIntentId);
   await offline(db,"returnOffline",actor,{shiftId:g.shift,sequence:book.grant.nextSequence,
     counts,remaining:book.grant.remaining,countConfirmed:true},g.id,id);
+  await recordCount(db,g.shift,pending.proposer,1,e.pieces,e.reason,cash);
   await all("update shifts set counted=$2,closed=clock_timestamp() where id=$1",g.shift,cash);
   return {id,status:"RECONCILED"};
 }
@@ -111,6 +117,7 @@ export async function offline(db:DB,op:string,a:any,b:any,id:string,key:string) 
     const g=await one(`insert into offline_grants(id,uid,device,shift,loc,sku,title,price,quantity,remaining,expires,lines)
       values($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,clock_timestamp()+interval '2 hours',$10) returning *`,
       grantId,a.uid,a.device,a.shift,a.loc,first.skuId,first.title,first.pricePaise,quantity,b.loose?JSON.stringify(lines):null);
+    await all("insert into offline_costs select $1,sku,cost from products where sku=any($2)",grantId,lines.map(x=>x.skuId));
     return view(g);
   }
   const g=await one("select * from offline_grants where id=$1 for update",id);
@@ -151,11 +158,16 @@ export async function offline(db:DB,op:string,a:any,b:any,id:string,key:string) 
       await move(g.loc,x.skuId,x.quantity,x.quantity,source);
     }
   }
-  let cost=0;
+  const historical:any[]=[];
+  let cost=0,standard=0;
   for(const [sku,n] of totals(lines.map((x,i)=>({...x,remaining:quantities[i]})))){
     const p=await one("select cost from products where sku=$1 for share",sku);
     check(p?.cost!=null,"COST_MISSING");
-    cost+=Number(p.cost)*n;
+    const snapshot=await one("select unit_cost from offline_costs where grant_id=$1 and sku=$2",g.id,sku);
+    const unit=snapshot?.unit_cost??p.cost;
+    historical.push({sku,units:n,cost:unit});
+    cost+=Number(unit)*n;
+    standard+=Number(p.cost)*n;
     await move(g.loc,sku,-n,-n,invoiceId);
   }
   check(Number.isSafeInteger(cost),"INVALID_COST");
@@ -164,6 +176,9 @@ export async function offline(db:DB,op:string,a:any,b:any,id:string,key:string) 
   await all("insert into receipts(id,intent,loc,uid,shift,amount,tender) values($1,$2,$3,$4,$5,$6,$7)",receiptId,b.saleIntentId,g.loc,a.uid,g.shift,totalPaise,b.tenderPaise);
   await all("insert into receipt_tenders(receipt,seq,kind,amount) values($1,1,'CASH',$2)",receiptId,b.tenderPaise);
   await post(g.loc,invoiceId,"Cash","Sales",totalPaise);
+  await recordCosts(db,invoiceId,invoiceId,historical,"OFFLINE");
+  await costVariance(db,g.loc,invoiceId,cost-standard);
+  await commission(db,g.loc,invoiceId,invoiceId,groups);
   await post(g.loc,invoiceId,"COGS","Inventory",cost);
   await all("insert into offline_sales(grant_id,seq,intent,invoice,sold_at,quantity,quantities) values($1,$2,$3,$4,$5,$6,$7)",id,b.sequence,b.saleIntentId,invoiceId,b.soldAt,b.quantity,g.lines?JSON.stringify(quantities):null);
   await all("update offline_grants set remaining=remaining-$2,next_seq=next_seq+1,lines=$3 where id=$1",id,b.quantity,g.lines?JSON.stringify(next):null);

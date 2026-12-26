@@ -20,6 +20,13 @@ try {
   await q(
     "create table if not exists migrations(name text primary key,hash text)",
   );
+  // The school workflow branch used 039-042 independently. Only move exact
+  // matches to their new slots, under the same transaction and advisory lock.
+  for (let n=39;n<=42;n++){
+    const oldName="0"+n+".sql",newName="0"+(n+23)+".sql";
+    const digest=createHash("sha256").update(fs.readFileSync("database/"+newName)).digest("hex");
+    await q("update migrations set name=$1 where name=$2 and hash=$3",[newName,oldName,digest]);
+  }
   for (const file of fs
     .readdirSync("database")
     .filter((x) => x.endsWith(".sql"))

@@ -1,5 +1,14 @@
 # Booklists and packing
 
+## Request a packing batch
+
+Open **Packing bench → Packing requests** at the school location. Select a published recipe. Enter the desired total of usable sealed bags, a reference, a reason and the packing deadline in Indian Standard Time. The system subtracts ready bags. For a target of 12 with four ready bags it requests eight more. Choose **Add recipe** for another class or language combination. Enter each recipe once. The group may require up to 50 additional bags in total. The slip lists targets by recipe and combines shared copies into one row per title. Each bag identifier remains linked to its recipe. A stale line stops the whole batch. Cancel and resubmit after checking ready counts.
+
+- Check the loose copies required per title. The plan accounts for other approved packing requests using the same titles at the location. It does not reserve inventory against sales. A change in available copies or the number of ready bags can prevent sealing.
+- An administrator opens **Stock control → Packing requests**, checks the components, target, deadline and location, and records an independent decision. The warehouse can refresh the list and download the approved packing slip.
+- Check physical editions and quantities before choosing **Seal approved batch**. The system creates individual QR labels and a sample opening task. A retry with the same request key cannot create a second batch. After a lost reply, refresh and use **Show batch labels** for active bags still at this location.
+- Complete the independent sample check before sale or dispatch. Cancel a stale open request and submit a corrected target if the ready count changed. A completed batch must use the normal unpacking workflow.
+
 ## Prepare an approved variant
 
 1. An administrator opens **Booklists → New booklist**. Select the school event, academic year such as 2026-27, class, optional section and applicable languages. Leave absent language groups blank. A third language requires a distinct second language. Choose combined, books only or stationery only.

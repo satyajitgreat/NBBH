@@ -1,0 +1,374 @@
+import { BankRequest, BankChanges } from "./BankChanges";
+import { BankMapping, Costing } from "./Costing";
+import { Books } from "./Books";
+import { Accounting, Settlement } from "./Accounting";
+import React, { useState } from "react";
+import { call } from "../../packages/api-client";
+import { money, paise, useTask } from "../../packages/ui/shared";
+
+const header = "date,rail,direction,reference,amountINR,reversalOf";
+function parse(text: string) {
+  const [first, ...rows] = text.trim().split(/\r?\n/);
+  if (first !== header || !rows.length || rows.length > 500)
+    throw Error("Use the displayed header and 1 to 500 transaction rows.");
+  return rows.map((line, i) => {
+    const columns = line.split(",").map((x) => x.trim());
+    const [date, rail, direction, reference, amount, reversalOf] = columns;
+    if (
+      columns.length !== 6 ||
+      !["BANK", "UPI"].includes(rail) ||
+      !["IN", "OUT"].includes(direction) ||
+      !reference
+    )
+      throw Error(
+        "Check CSV line " + (i + 2) + ". Use BANK or UPI and IN or OUT.",
+      );
+    return {
+      date,
+      rail,
+      direction,
+      reference,
+      amountPaise: paise(amount),
+      ...(reversalOf ? { reversalOf } : {}),
+    };
+  });
+}
+
+export function Finance({ user }: { user: string }) {
+  return (
+    <>
+      <Policies user={user} />
+      <Bank user={user} />
+      <Accounting user={user} />
+      <Books />
+      <Costing user={user} />
+    </>
+  );
+}
+function Policies({ user }: { user: string }) {
+  const { busy, run, alert } = useTask();
+  const [items, set] = useState<any[]>([]);
+  const load = async () => set((await call("returnPolicies")).items);
+  return (
+    <details
+      className="box"
+      onToggle={(e) => {
+        if (e.currentTarget.open) run(load);
+      }}
+    >
+      <summary>Return windows</summary>
+      <fieldset className="stack" disabled={busy}>
+        <button className="light" onClick={() => run(load)}>
+          Refresh policies
+        </button>
+        {alert}
+        <small>
+          The latest approved effective date on or before the invoice date
+          applies. Zero days permits same-day returns only. The deadline
+          includes the entire final day in India.
+        </small>
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const form = e.currentTarget;
+            const f = Object.fromEntries(new FormData(form));
+            run(async () => {
+              await call("proposeReturnPolicy", {
+                body: {
+                  ...f,
+                  days: Number(f.days),
+                  allowException: f.allowException === "on",
+                },
+              });
+              form.reset();
+              await load();
+            });
+          }}
+        >
+          <label>
+            Policy customer ID
+            <input name="debtor" required />
+          </label>
+          <label>
+            Agreement reference
+            <input name="reference" required />
+          </label>
+          <label>
+            Applies to invoices from
+            <input name="effective" type="date" required />
+          </label>
+          <label>
+            Return days
+            <input name="days" type="number" required min={0} max={3650} />
+          </label>
+          <label>
+            <input type="checkbox" name="allowException" /> Allow independently
+            reviewed late returns
+          </label>
+          <label>
+            Agreement terms
+            <input name="reason" required minLength={3} />
+          </label>
+          <button>Submit return policy</button>
+        </form>
+        {items.map((x) => (
+          <article className="box stack" key={x.id}>
+            <strong>
+              {x.reference} · {x.state}
+            </strong>
+            <span>
+              {x.debtor} · From {x.effective} · {x.days} days ·{" "}
+              {x.allowException ? "Late requests allowed" : "No late returns"}
+            </span>
+            <small>
+              {x.maker} · {x.reason}{" "}
+              {x.reviewer && " · " + x.reviewer + " · " + x.decision}
+            </small>
+            {x.maker !== user && x.state === "PENDING" && (
+              <form
+                className="stack"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const reason = new FormData(e.currentTarget).get("reason"),
+                    approve =
+                      (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
+                        "value",
+                      ) === "yes";
+                  run(async () => {
+                    await call("reviewReturnPolicy", {
+                      id: x.id,
+                      version: x.version,
+                      body: { approve, reason },
+                    });
+                    await load();
+                  });
+                }}
+              >
+                <label>
+                  Policy decision evidence
+                  <input name="reason" required minLength={3} />
+                </label>
+                <button value="yes">Approve return policy</button>
+                <button value="no" className="light">
+                  Decline policy
+                </button>
+              </form>
+            )}
+          </article>
+        ))}
+      </fieldset>
+    </details>
+  );
+}
+function Bank({ user }: { user: string }) {
+  const { busy, run, alert } = useTask();
+  const [desk, set] = useState<any>({
+    items: [],
+    unmatched: [],
+    mappings: [],
+    changes: [],
+  });
+  const [filter, setFilter] = useState("ALL");
+  const load = async () => set(await call("bankDesk"));
+  const open = desk.items.filter((r: any) => r.version === 1);
+  return (
+    <details
+      className="box"
+      onToggle={(e) => {
+        if (e.currentTarget.open) run(load);
+      }}
+    >
+      <summary>Bank and UPI reconciliation</summary>
+      <fieldset className="stack" disabled={busy}>
+        <button className="light" onClick={() => run(load)}>
+          Refresh statement matches
+        </button>
+        {alert}
+        <BankMapping user={user} desk={desk} reload={load} />
+        <BankChanges user={user} desk={desk} reload={load} />
+        <small>
+          Use a bank account alias. Omit account numbers, credentials and
+          customer details. Import a CSV with this exact header. Use dates in
+          YYYY-MM-DD format, BANK or UPI, IN or OUT, and positive INR amounts.
+          Leave the last field blank unless reversing a prior receipt.
+        </small>
+        <code>{header}</code>
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const form = e.currentTarget,
+              f = new FormData(form);
+            run(async () => {
+              const file = f.get("file") as File;
+              if (file.size > 512000)
+                throw Error("Split the statement into files of up to 500 KB.");
+              const rows = parse(await file.text());
+              await call("importBankStatement", {
+                body: {
+                  account: f.get("account"),
+                  reference: f.get("reference"),
+                  rows,
+                },
+              });
+              form.reset();
+              setFilter("ALL");
+              await load();
+            });
+          }}
+        >
+          <label>
+            Account alias
+            <input name="account" required maxLength={32} />
+          </label>
+          <label>
+            Statement reference
+            <input name="reference" required />
+          </label>
+          <label>
+            Statement CSV
+            <input type="file" accept=".csv,text/csv" name="file" required />
+          </label>
+          <button>Import for independent review</button>
+        </form>
+        <strong>
+          {open.length} open statement rows · {desk.unmatched.length} unmatched
+          bank entries
+        </strong>
+        <label>
+          Statement status
+          <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+            {[
+              "ALL",
+              "SUGGESTED",
+              "UNMATCHED",
+              "AMBIGUOUS",
+              "MATCHED",
+              "REVERSED",
+              "DECLINED",
+            ].map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+        </label>
+        {desk.items
+          .filter((r: any) => filter === "ALL" || r.state === filter)
+          .map((x: any) => (
+            <article key={x.id} className="box stack">
+              <strong>
+                {x.reference} · {x.state}
+              </strong>
+              <span>
+                {x.account} · {x.batch} · {x.date} · {x.rail} · {x.direction}{" "}
+                {money(x.amountPaise)}
+              </span>
+              <small>
+                Imported by {x.maker}{" "}
+                {x.reversalOf && " · Reverses " + x.reversalOf}
+              </small>
+              {x.allocations.map((p: any) => (
+                <small key={p.journalId}>
+                  Allocated to journal {p.journalId} · {money(p.amountPaise)}
+                </small>
+              ))}
+              {x.state === "MATCHED" && <BankRequest item={x} reload={load} />}
+              {x.feeRefundPaise > 0 && (
+                <small>Bank fee refunded · {money(x.feeRefundPaise)}</small>
+              )}
+              {x.reviewer && (
+                <small>
+                  {x.reviewer} · {x.decision}{" "}
+                  {x.feePaise > 0 && " · Fee " + money(x.feePaise)}
+                  {x.members.length > 0 &&
+                    " · Journals " + x.members.join(", ")}
+                  {x.journalId && " · Journal " + x.journalId}
+                </small>
+              )}
+              {x.state === "UNMATCHED" && !x.reversalOf && x.maker !== user && (
+                <Settlement
+                  row={x}
+                  entries={desk.unmatched.filter(
+                    (j: any) =>
+                      !desk.items.some((r: any) =>
+                        r.candidates.includes(j.journalId),
+                      ),
+                  )}
+                  reload={load}
+                />
+              )}
+              {x.candidates.map((id: string) => {
+                const j = desk.unmatched.find((r: any) => r.journalId === id);
+                return (
+                  j && (
+                    <span key={id}>
+                      Journal {id} · {j.date} · {j.reference} · {j.direction}{" "}
+                      {money(j.amountPaise)} · {j.source}
+                    </span>
+                  )
+                );
+              })}
+              {x.version === 1 && x.maker !== user && (
+                <form
+                  className="stack"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const reason = new FormData(e.currentTarget).get("reason"),
+                      approve =
+                        (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
+                          "value",
+                        ) === "yes";
+                    run(async () => {
+                      await call("reviewBankRow", {
+                        id: x.id,
+                        version: x.version,
+                        body: {
+                          approve,
+                          reason,
+                          ...(approve
+                            ? {
+                                journalId: x.candidates[0],
+                                feeRefundPaise: x.feeRefundPaise,
+                              }
+                            : {}),
+                        },
+                      });
+                      await load();
+                    });
+                  }}
+                >
+                  <label>
+                    Statement review evidence
+                    <input name="reason" required minLength={3} />
+                  </label>
+                  {x.state === "SUGGESTED" && (
+                    <button value="yes">
+                      {x.feeRefundPaise
+                        ? "Verify reversal and fee refund"
+                        : "Verify journal match"}
+                    </button>
+                  )}
+                  <button value="no" className="light">
+                    Decline statement row
+                  </button>
+                </form>
+              )}
+            </article>
+          ))}
+        <details>
+          <summary>Unmatched bank book</summary>
+          {desk.unmatched.map((r: any) => (
+            <article className="box stack" key={r.journalId}>
+              {r.account ? r.account + " · " + r.rail : "Unmapped"} · Journal{" "}
+              {r.journalId} · {r.date} · {r.reference} · {r.direction} Remaining{" "}
+              {money(r.amountPaise)} of {money(r.grossPaise)}
+              {r.account && r.amountPaise === r.grossPaise && (
+                <BankRequest route item={r} reload={load} />
+              )}
+            </article>
+          ))}
+        </details>
+      </fieldset>
+    </details>
+  );
+}

@@ -1,3 +1,4 @@
+import {WorkOrders} from "./WorkOrders";
 import {Scanner} from "./Scanner";
 import React,{useEffect,useState,useRef} from "react";
 import {call} from "../../packages/api-client";
@@ -79,6 +80,7 @@ export function Packing({location,user}:{location:string;user:any}){
   }
   return <fieldset className="stack" disabled={busy}>
     <h2>Packing bench</h2>{alert}
+    {desk&&<WorkOrders pack user={user.userId} recipes={desk.recipes} labels={show} reload={load}/>}
     <style>{`
       .bag-label{border:1px dashed #678;padding:10px;display:grid;justify-items:center;overflow-wrap:anywhere;break-inside:avoid;color:black;background:white;font-size:12px}
       .label-sheet{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:8px}

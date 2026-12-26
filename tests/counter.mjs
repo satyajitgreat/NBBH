@@ -1,3 +1,4 @@
+import { countedDrawer } from "../scripts/count-fixture.mjs";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
@@ -319,7 +320,7 @@ test("Independent counter discount approval reprices loose lines and rejects sta
   // Three sales on this shift: cash drawer holds 8000 + 8000 + 0 = 16000.
   const expected = await drawerCash(shiftId);
   assert.equal(expected, 16000);
-  await cashier("closeShift", { countPaise: expected }, { id: shiftId, version: 1 });
+  await cashier("closeShift", countedDrawer(expected), { id: shiftId, version: 1 });
   const closed = (await admin("report")).counts.find((x) => x.id === shiftId);
   assert.equal(closed.shortage, 0);
   const control = await reconciled();
@@ -473,7 +474,7 @@ test("Fixed counter discount, separate pickup split and discounted refund", asyn
   );
   const expected = await drawerCash(shiftId);
   assert.equal(expected, 68000);
-  await cashier("closeShift", { countPaise: expected }, { id: shiftId, version: 1 });
+  await cashier("closeShift", countedDrawer(expected), { id: shiftId, version: 1 });
   const closed = (await admin("report")).counts.find((x) => x.id === shiftId);
   assert.equal(closed.shortage, 0);
   // Disable the rule and confirm the loose cart returns to gross pricing.
@@ -493,7 +494,7 @@ test("Fixed counter discount, separate pickup split and discounted refund", asyn
   const plain = await quoteOne([{ skuId: "CN1", quantity: 2 }]);
   assert.equal(plain.quote.totalPaise, 20000);
   assert.equal(plain.quote.counterDiscount, undefined);
-  await cashier("closeShift", { countPaise: 0 }, { id: shiftId, version: 1 });
+  await cashier("closeShift", countedDrawer(0), { id: shiftId, version: 1 });
   const control = await reconciled();
   assert.equal(control.ok, true);
   assert.equal(control.tender_drift, "0");

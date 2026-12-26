@@ -1,3 +1,14 @@
+import {RouteAgreements,SettlementForm} from "../RouteAgreements";
+import {RouteChecks} from "../RouteChecks";
+import {CollectionHistory} from "../CollectionHistory";
+import {Attribution} from "../Attribution";
+import {SchoolRegister} from "../SchoolRegister";
+import {Custody,Count} from "../Custody";
+import {countTotal,type Piece} from "../../../packages/cash";
+import { Finance } from "../Finance";
+import { Settlements } from "../Settlements";
+import { WorkOrders } from "../WorkOrders";
+import { Requisitions } from "../Requisitions";
 import { Planning, Forecast } from "../Planning";
 import { Scanner } from "../Scanner";
 import { Packing } from "../Packing";
@@ -158,7 +169,7 @@ export default function Staff() {
 }
 function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
   const [float, setFloat] = useState(""),
-    [end, setEnd] = useState(""),
+    [pieces,setPieces]=useState<Piece[]>([]),
     [closed, close] = useState(false);
   const { run, alert, busy } = useTask();
   const cashier = u.role === "CASHIER",
@@ -182,7 +193,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
   const reportDelivery = (bag:string) => {setProblem(bag); tab("Delivery exceptions")};
   if (cashier && !u.activeShiftId && !getPending(u))
     return (
-      <form
+      <><form
         className="box narrow"
         onSubmit={(e) => {
           e.preventDefault();
@@ -208,7 +219,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
         <Amount label="Opening cash" value={float} set={setFloat} />
         {alert}
         <button disabled={busy}>Open shift</button>
-      </form>
+      </form><Custody u={u}/></>
     );
   const tabs = [
     ...(admin || warehouse || u.role === "MANAGER" ? ["Mobile handover","Delivery exceptions","Return inspection"] : []),
@@ -234,6 +245,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
     ...(admin || warehouse || u.role === "MANAGER" ? ["Stock control","Live workflow","Carton sorting","Packing & dispatch","School receiving"] : []),
     "Restock",
     "Import old records",
+    ...(admin||cashier?["Cash custody"]:[]),
     ...(cashier ? ["Close shift"] : []),
   ];
   return (
@@ -260,6 +272,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
           <Counter u={u} />
         </div>
       )}
+      {view==="Cash custody"&&<Custody u={u}/>}
       {view === "Close shift" && cashier && (
         <form
           className="box"
@@ -271,9 +284,9 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
               await call("closeShift", {
                 id: u.activeShiftId,
                 version: 1,
-                body: { countPaise: paise(end) },
+                body: { countPaise: countTotal(pieces),pieces },
               });
-              setEnd("");
+              setPieces([]);
               setFloat("");
               close(true);
               tab("Checkout");
@@ -282,7 +295,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
           }}
         >
           <h2>Blind count</h2>
-          <Amount label="Counted drawer cash" value={end} set={setEnd} />
+          <Count pieces={pieces} set={setPieces}/>
           <button disabled={busy}>Submit count and close</button>
         </form>
       )}
@@ -324,7 +337,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
         view !== "Packing bench" && view !== "Booklists" && view !== "Supplier ledger" && view !== "Trade" &&
         view !== "Orders" &&
         view !== "Checkout" &&
-        view !== "Close shift" && <Tools key={view} view={view} role={u.role} />}
+        view !== "Close shift" && <Tools key={view} view={view} u={u} />}
       <small>
         Web checkout accepts cash and manual card tenders. UPI, OCR and
         assistant services are disabled.
@@ -1297,7 +1310,8 @@ function RecordFields({ row }: { row: any }) {
     </div>
   );
 }
-function Tools({ view, role }: { view: string; role: string }) {
+function Tools({ view,u }: { view: string;u:User }) {
+  const role=u.role, source=role==="WAREHOUSE"&&loc(u)==="warehouse";
   const [data, set] = useState<any>(),
     { run, busy, alert } = useTask();
   async function load() {
@@ -1361,15 +1375,17 @@ function Tools({ view, role }: { view: string; role: string }) {
         )}
       </div>
       {alert}
+      {view==="Finance"&&role==="ADMIN"&&<SchoolRegister/>}
+      {view==="Economics"&&role==="ADMIN"&&<Attribution user={u.userId} refresh={load} results={items}/>}
       {data && !!Object.keys(summary).length && (
         <div className="box">
           <RecordFields row={summary} />
         </div>
       )}
       {view === "Restock" && (
-        <><p className="note">Drafts only · No orders placed</p>{["ADMIN","MANAGER"].includes(role)&&<Forecast/>}</>
+        <><p className="note">Draft quantities do not reserve stock. Review existing supply before conversion.</p>{(role==="ADMIN"||source)&&<Requisitions user={u.userId} source={source} reload={load}/>}{["ADMIN","MANAGER"].includes(role)&&<Forecast/>}</>
       )}
-      {items?.length === 0
+      {view==='Economics'?null:items?.length === 0
         ? "No records"
         : items?.map((r: any, i: number) => (
             <div key={r.id??i} className="box stack">
@@ -1399,6 +1415,10 @@ function Tools({ view, role }: { view: string; role: string }) {
 }
 
 function Trade({ user }: { user: string }) {
+  const [quotation,quoteMode]=useState(false),[sequence,refreshQuotes]=useState(0);
+  const [party,choose]=useState("");
+  const [rows, setRows]=useState([0]);
+  const nextRow=useRef(1);
   const [data, set] = useState<any>(),
     { run, alert, busy } = useTask();
   const load = async () => set(await call("tradeList"));
@@ -1427,6 +1447,16 @@ function Trade({ user }: { user: string }) {
         <button onClick={() => run(load)}>Refresh</button>
       </div>
       {alert}
+      {data&&<><label>Credit account<select value={party} onChange={e=>choose(e.target.value)}><option value="">All accounts</option>
+        {Array.from(new Set<string>(data.items.map((x:any)=>x.debtor))).sort().map(id=><option key={id}>{id}</option>)}
+      </select></label>
+      {party&&<p>Posted debt {money(data.items.filter((x:any)=>x.debtor===party&&x.confirmed_by).reduce((sum:number,x:any)=>sum+Number(x.outstanding),0))} · Overdue {money(data.items.filter((x:any)=>x.debtor===party&&x.overdue_days>0).reduce((sum:number,x:any)=>sum+Number(x.outstanding),0))}</p>}</>}
+      <Finance user={user} />
+      <RouteChecks user={user} refresh={load}/>
+      <RouteAgreements user={user} refresh={load}/>
+      <CollectionHistory user={user} party={party} refresh={load}/>
+      {data&&<Settlements user={user} invoices={data.items} reload={load}/>}
+      <WorkOrders user={user} reload={load} revision={sequence}/>
       <details className="box">
         <summary>Record delivered order</summary>
         <form
@@ -1435,19 +1465,35 @@ function Trade({ user }: { user: string }) {
             const f = e.currentTarget;
             run(async () => {
               const body: any = Object.fromEntries(new FormData(f));
-              for (const k of ["unitPaise", "costPaise"])
-                body[k] = paise(body[k]);
-              body.quantity = Number(body.quantity);
-              await call("tradeDraft", { body });
+              if(!body.stockFrom)delete body.stockFrom;
+              body.lines=rows.map(i=>{
+                const line={skuId:body["sku"+i].trim(),quantity:Number(body["qty"+i]),unitPaise:paise(body["price"+i]),costPaise:paise(body["cost"+i])};
+                for(const prefix of ["sku","qty","price","cost"])delete body[prefix+i];
+                return line;
+              });
+              if(quotation){
+                body.expires=new Date(body.expires+"+05:30").toISOString();
+                await call("quoteCredit",{body});
+                refreshQuotes(n=>n+1);quoteMode(false);
+              }else await call("tradeDraft", { body });
+              setRows([0]);choose("");
               f.reset();
               await load();
             });
           }}
         >
           <p>
-            Single title · Independent approval required. Direct publisher
+            Up to 100 distinct titles · Independent approval required. Direct publisher
             supply never enters shop stock.
           </p>
+          <label>
+            <input type="checkbox" checked={quotation} onChange={e=>quoteMode(e.target.checked)}/> Prepare quotation before delivery
+          </label>
+          {quotation&&<>
+            <label>Quote valid until (IST)<input type="datetime-local" required name="expires"/></label>
+            <label>Commercial terms<input name="reason" minLength={3} required/></label>
+            <small>Quotation approval does not reserve copies or grant credit.</small>
+          </>}
           <label>
             Channel
             <select name="channel">
@@ -1456,14 +1502,13 @@ function Trade({ user }: { user: string }) {
               <option>WHOLESALE</option>
             </select>
           </label>
+          <label>Routed fulfilment
+            <select name="stockFrom"><option value="">Default · publisher direct for routed sales</option><option value="warehouse">Issue warehouse stock</option><option value="shop">Issue shop stock</option></select>
+          </label>
           {Object.entries({
             debtor: "Debtor ID",
-            reference: "Invoice reference",
-            skuId: "SKU",
-            quantity: "Units",
-            unitPaise: "Sale per unit (₹)",
-            costPaise: "Cost per unit (₹)",
-            proof: "Delivery evidence ID",
+            reference: quotation?"Quotation reference":"Invoice reference",
+            ...(quotation?{}:{proof: "Delivery evidence ID"}),
             authority: "Collection authority ID or NONE",
             dueDate: "Due date",
           }).map(([k, title]) => (
@@ -1476,10 +1521,19 @@ function Trade({ user }: { user: string }) {
               />
             </label>
           ))}
-          <button>Submit for review</button>
+          {rows.map((i,n)=><fieldset key={i} className="box stack">
+            <legend>Title {n+1}</legend>
+            <label>SKU<input required name={"sku"+i}/></label>
+            <label>Units<input type="number" min="1" max="100000" required name={"qty"+i}/></label>
+            <label>Sale per unit (₹)<input required inputMode="decimal" name={"price"+i}/></label>
+            <label>Cost per unit (₹)<input required inputMode="decimal" name={"cost"+i}/></label>
+            {rows.length>1&&<button type="button" className="light" onClick={()=>setRows(rows.filter(x=>x!==i))}>Remove title {n+1}</button>}
+          </fieldset>)}
+          <button type="button" className="soft" disabled={rows.length>=100} onClick={()=>setRows([...rows,nextRow.current++])}>Add credit title</button>
+          <button>{quotation?"Submit credit quotation":"Submit for review"}</button>
         </form>
       </details>
-      {data?.pending.map((c: any) => (
+      {data?.pending.filter((c:any)=>!party||data.items.some((x:any)=>x.id===c.trade_id&&x.debtor===party)).map((c: any) => (
         <div className="box" key={c.id}>
           <h3>
             {c.kind} · {money(Number(c.amount))}
@@ -1493,18 +1547,19 @@ function Trade({ user }: { user: string }) {
         </div>
       ))}
       {data?.items.length === 0 && <p>No trade documents.</p>}
-      {data?.items.map((x: any) => (
+      {data?.items.filter((x:any)=>!party||x.debtor===party).map((x: any) => (
         <div className="box stack" key={x.id}>
           <h3>
             {x.debtor} · {x.reference}
           </h3>
           <p>
-            {x.channel} · {x.quantity} × {x.sku} · Delivery {x.proof} ·
+            {x.channel} {x.channel==="ROUTED"&&" · "+(x.stock_from??"Publisher direct")} · {x.quantity} units · Delivery {x.proof} ·
             Authority {x.authority}
           </p>
           <p>
+            {x.lines.map((l:any)=><span className="line" style={{display:"block"}} key={l.skuId}>{l.skuId} · {l.quantity} × {money(l.unitPaise)} · Cost per unit {money(l.costPaise)} · Line {money(l.quantity*l.unitPaise)}</span>)}
             Invoice {money(Number(x.invoice))} · Cost {money(Number(x.cost))} ·
-            Due {String(x.due_date).slice(0, 10)}
+            Due {String(x.due_date).slice(0, 10)} {x.overdue_days>0&&<strong> · {x.overdue_days} days overdue</strong>}
           </p>
           {!x.confirmed_by ? (
             x.created_by === user ? (
@@ -1521,54 +1576,14 @@ function Trade({ user }: { user: string }) {
               <p>
                 Outstanding {money(Number(x.outstanding))} · Custody{" "}
                 {money(Number(x.custody))} · Remitted{" "}
-                {money(Number(x.remitted))}
+                {money(Number(x.remitted))} · Publisher set-off {money(Number(x.offset_amount))}
               </p>
-              <details>
+              {x.channel==="ROUTED"&&!x.dispute&&<details><summary>Open settlement dispute</summary><form className="row" onSubmit={e=>{e.preventDefault();const body=Object.fromEntries(new FormData(e.currentTarget));run(async()=>{await call("disputeRoute",{body,id:x.id,version:x.version});await load();});}}><label>Case reference<input required name="reference"/></label><label>Dispute reason<input required minLength={3} name="reason"/></label><label>Dispute proof<input required name="proof"/></label><button>Hold settlements</button></form></details>}
+              {x.channel==="ROUTED"&&<p>{x.terms?x.terms.reference+" · "+x.terms.representative+" · "+(!x.terms.valid?"Expired":x.terms.methods.join(", ")||"Suspended"):"Agent collection requires approved terms."}</p>}
+              {x.dispute?<p>Settlement held · {x.dispute}. Review under Collection history and reversals.</p>:x.channel==="ROUTED"&&x.authority!=="NONE"&&(!x.terms?.valid||!x.terms.methods.some((m:string)=>m!=="SETOFF"||!x.stock_from))?null:<details>
                 <summary>Report settlement</summary>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const form = e.currentTarget;
-                    run(async () => {
-                      const body: any = Object.fromEntries(new FormData(form));
-                      body.amountPaise = paise(body.amountPaise);
-                      await call("collection", {
-                        id: x.id,
-                        version: x.version,
-                        body,
-                      });
-                      form.reset();
-                      await load();
-                    });
-                  }}
-                >
-                  <label>
-                    Action
-                    <select name="kind">
-                      <option value="BANK">Bank receipt</option>
-                      {x.channel === "ROUTED" && x.authority !== "NONE" && (
-                        <>
-                          <option value="COLLECT">Agent collection</option>
-                          <option value="REMIT">Agent remittance</option>
-                        </>
-                      )}
-                    </select>
-                  </label>
-                  <label>
-                    Amount (₹)
-                    <input required name="amountPaise" />
-                  </label>
-                  <label>
-                    Reference
-                    <input required name="reference" />
-                  </label>
-                  <label>
-                    Evidence ID
-                    <input required name="proof" />
-                  </label>
-                  <button>Request verification</button>
-                </form>
-              </details>
+                <SettlementForm key={x.terms?.reference??"direct"} x={x} load={load} run={run}/>
+              </details>}
             </>
           )}
         </div>

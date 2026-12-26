@@ -49,7 +49,8 @@ try{
  const a=await signIn("admin",users.admin);
  await a.getByLabel(/Private recovery records/).fill("[]");
  await a.getByLabel(/BK6 remaining/).fill("2");
- await a.getByLabel(/Total cash counted/).fill("22");
+ await a.getByLabel(/₹20\.00 pieces/).fill("1");
+ await a.getByLabel(/₹2\.00 pieces/).fill("1");
  await a.getByLabel(/Evidence reference/).fill("Cash and copies matched");
  await a.getByLabel(/Phone physically/).check();
  await a.getByLabel(/All receipts/).check();

@@ -109,6 +109,231 @@ try {
    or not s.seal_required or not exists(select from sample_members m join sample_status k on k.id=m.sample
      where m.bag=n.id and k.stage='PACK' and k.state='PASSED' and k.recorded<=c.dispatched)))
  or (c.received is not null and not exists(select from replacement_counts where shipment=c.shipment))) return_drift,
+(select count(*) from route_checks c join route_findings f on f.proposal=c.id where f.reviewer=c.maker)
+ +(select count(*) from route_terms t left join route_checks c on c.id=t.identity_id left join route_findings f on f.proposal=c.id where t.fingerprint is not null and cardinality(t.methods)>0 and (f.approved is not true or (t.debtor,t.authority,t.representative) is distinct from (c.debtor,c.authority,c.representative) or t.expires>c.expires or t.fingerprint=c.fingerprint))
+ +(select count(*) from route_payables where remaining<0 or applied<0)
+ +(select count(*) from route_offsets o where available<0 or reversed>amount or (o.amount>o.reversed and exists(select from collections c where c.id=o.collection and c.verifier is not null) and not exists(select from route_payables p where p.trade_id=o.trade_id and p.publisher=o.publisher)))
+ +(select count(*) from collections c where (case when c.kind='SETOFF' then c.amount else 0 end)<>coalesce((select sum(amount) from publisher_offsets where collection=c.id),0))
+ +(select count(*) from collection_reversals r join collections c on c.id=r.collection where
+ (case when c.kind='SETOFF' then r.amount else 0 end)<>coalesce((select sum(amount) from publisher_undos where request=r.id),0)
+ or exists(select from publisher_undos u where u.request=r.id and not exists(select from publisher_offsets p where p.collection=c.id and p.publisher=u.publisher)))
+ +(select count(*) from route_terms t join route_decisions d on d.proposal=t.id where t.maker=d.reviewer)
+ +(select count(*) from collections c join trade i on i.id=c.trade_id join route_terms t on t.id=c.terms_id left join route_decisions d on d.proposal=t.id
+ where d.approved is not true or (i.debtor,i.authority) is distinct from (t.debtor,t.authority)
+ or (c.kind='COLLECT' and not (t.methods && array['REMIT','SETOFF']))
+ or (c.kind<>'COLLECT' and not c.kind=any(t.methods))
+ or exists(select from publisher_offsets o where o.collection=c.id and not o.publisher=any(t.publishers))) publisher_offset_drift,
+(select count(*) from collection_reviews r join collection_reversals x on x.id=r.request join collections c on c.id=x.collection
+ left join journal j on j.id=r.journal_id left join journal o on o.source=c.id::text
+ where x.maker=r.reviewer or (r.approved and (o.id is null or (j.source,j.loc,j.debit,j.credit,j.amount) is distinct from (x.id::text,o.loc,o.credit,o.debit,x.amount)))) collection_reversal_drift,
+(select count(*) from exposure where outstanding<0 or custody<0 or remitted<0 or offset_amount<0 or offset_amount>cost or
+ (offset_amount>0 and (channel<>'ROUTED' or exists(select from trade where trade.id=exposure.id and stock_from is not null))) or offset_amount<>coalesce((select sum(case j.debit when 'Payable' then j.amount else -j.amount end) from collection_events ev join journal j on j.source=ev.id::text where ev.trade_id=exposure.id and ev.kind='SETOFF' and ((j.debit='Payable' and j.credit='Custody') or (j.debit='Custody' and j.credit='Payable'))),0)) collection_balance_drift,
+(select count(*) from procurement p
+ join lateral (select a.proposal,c.snapshot from purchase_amendments a join supplier_changes c on c.id=a.proposal
+ where a.purchase_id=coalesce(p.parent_id,p.id) order by a.revision desc limit 1) last_change on true
+ left join supplier_change_reviews check_event on check_event.request_id=last_change.proposal
+ left join lateral (select line from jsonb_array_elements(last_change.snapshot->'lines') line where line->>'skuId'=p.sku) change on true
+ where check_event.approved is distinct from true or
+ (p.cancelled_at is not null) is distinct from (last_change.snapshot->>'cancel')::boolean
+ or p.quantity is distinct from (case when (last_change.snapshot->>'cancel')::boolean then (change.line->>'previousQuantity')::int else (change.line->>'quantity')::int end)
+ or p.expected_at is distinct from coalesce((last_change.snapshot->>'expectedAt')::timestamptz,(last_change.snapshot->>'previousExpectedAt')::timestamptz)) amendment_drift,
+(select count(*) from debtors d where d.credit_limit + coalesce((select sum(amount) from credit_relief where debtor=d.id),0) <
+ coalesce((select sum(outstanding) from exposure e where e.debtor=d.id and confirmed_by is not null),0)
+ +coalesce((select sum(amount) from credit_reserved c where c.debtor=d.id),0)) credit_limit_drift,
+(select count(*) from current_requests w
+ where (w.state='PACKED' and exists(select from jsonb_array_elements(coalesce(w.detail->'plans',jsonb_build_array(w.detail))) p
+ where (select count(*) from request_bags x join bags b on b.id=x.bag where x.request_id=w.id and b.recipe=p->>'recipeId')<>(p->>'quantity')::int))
+ or (w.state in ('RESERVED','PARTIAL') and not exists(select from credit_holds h where h.request_id=w.id))
+ or exists(select from work_decisions e left join credit_deliveries d using(request_id,version)
+ where e.request_id=w.id and (((e.state in ('PARTIAL','DELIVERED'))<>(d.invoice_id is not null) and not (e.state='PARTIAL' and exists(select from credit_allocations ca where ca.request_id=e.request_id and ca.version=e.version and ca.source like 'credit-topup:%')))
+ or (e.state='DELIVERED' and d.invoice_id is distinct from e.invoice_id)))
+ or exists(select from credit_remaining l where l.request_id=w.id and (remaining<0 or (w.state='DELIVERED' and remaining<>0)))
+ or exists(select from credit_deliveries d join trade t on t.id=d.invoice_id join trade_lines l on l.trade_id=t.id
+ left join lateral (select x from jsonb_array_elements(w.detail->'lines') x where x->>'skuId'=l.sku) agreed on true
+ where d.request_id=w.id and (t.debtor,t.channel,t.authority,t.due_date,l.unit_paise,l.cost_paise)
+ is distinct from (w.detail->>'debtor',w.detail->>'channel',w.detail->>'authority',(w.detail->>'dueDate')::date,
+ (agreed.x->>'unitPaise')::bigint,(agreed.x->>'costPaise')::bigint))
+ or exists(select from credit_allocations a left join moves m on m.source=a.source and m.sku=a.sku and m.loc=coalesce(w.detail->>'stockFrom','shop')
+ where a.request_id=w.id and (m.units is distinct from 0 or m.held is distinct from a.quantity or (w.detail->>'channel'='ROUTED' and w.detail->>'stockFrom' is null)))
+ or exists(select from credit_holds h join credit_picks l using(request_id)
+ left join moves u on u.loc=coalesce(w.detail->>'stockFrom','shop') and u.sku=l.sku and u.source='credit-release:'||w.id
+ where h.request_id=w.id and (l.available<0 or l.unallocated<0 or coalesce(u.units,0)<>0 or
+ coalesce(u.held,0)<>case when w.state='RELEASED' then -l.available else 0 end))
+ or exists(select from credit_holds h join credit_exceptions e on (e.request_id,e.version)=(h.request_id,h.exception_version)
+ join work_decisions p on p.request_id=e.request_id and p.version=e.version
+ left join work_decisions a on a.request_id=p.request_id and a.version=p.version+1
+ where h.request_id=w.id and (a.state is distinct from 'CREDIT_APPROVED' or p.actor=a.actor or e.amount<h.excess or h.placed>=e.expires))
+ or exists(select from work_decisions d where d.request_id=w.id and d.state='APPROVED' and d.actor=w.maker)) request_drift,
+(select count(*) from requisition_status r
+ left join requisition_events approval on approval.requisition=r.id and approval.version=2 and approval.state='APPROVED'
+ left join procurement p on p.id=r.purchase_id left join consignments c on c.id=r.shipment_id
+ left join lateral (select sc.snapshot from purchase_amendments pa join supplier_changes sc on sc.id=pa.proposal
+ where pa.purchase_id=p.id order by pa.revision desc limit 1) latest on true
+ where (r.state in ('APPROVED','CONVERTED') and (approval.actor is null or approval.actor=r.maker))
+ or (r.state='CONVERTED' and
+  ((r.kind='PURCHASE' and (p.sku,p.quantity,p.destination,p.publisher,p.creator,p.approver,p.expected_at,p.reference)
+   is distinct from (r.sku,coalesce(nullif((latest.snapshot#>>'{lines,0,quantity}')::int,0),(latest.snapshot#>>'{lines,0,previousQuantity}')::int,r.quantity),r.destination,r.publisher,r.maker,approval.actor,
+      coalesce((latest.snapshot->>'expectedAt')::timestamptz,(latest.snapshot->>'previousExpectedAt')::timestamptz,r.expected_at),'REQ-'||r.number))
+  or (r.kind='TRANSFER' and (c.sku,c.quantity,c.destination,c.origin,c.sender,c.expected_at,c.reference)
+   is distinct from (r.sku,r.quantity,r.destination,'warehouse'::text,r.actor,r.expected_at,'REQ-'||r.number))))) requisition_drift,
+(select count(*) from trade t where exists(select from delivery_cartons c where c.invoice_id=t.id)
+ and (t.channel<>'WHOLESALE' or exists(select from
+ (select l.sku,l.quantity from trade_lines l where l.trade_id=t.id) billed full join
+ (select x->>'skuId' sku,sum((x->>'quantity')::int) quantity from delivery_cartons c
+ cross join lateral jsonb_array_elements(c.lines) x where c.invoice_id=t.id group by 1) packed using(sku)
+ where billed.quantity is distinct from packed.quantity))) carton_drift,
+(select count(*) from trade t left join trade_totals x on x.trade_id=t.id
+ where (t.quantity,t.invoice,t.cost) is distinct from (x.units,x.billed,x.costs)
+ or exists(select from trade_lines l left join moves m on m.source=t.id::text and m.sku=l.sku and m.loc=coalesce(t.stock_from,'shop')
+ where l.trade_id=t.id and (coalesce(m.units,0)<>case when t.confirmed_by is not null and (t.channel<>'ROUTED' or t.stock_from is not null) then -l.quantity else 0 end
+ or coalesce(m.held,0)<>case when exists(select from credit_deliveries d join credit_holds h using(request_id) where d.invoice_id=t.id)
+ then coalesce(m.units,0) else 0 end))) trade_line_drift,
+(select count(*) from expense_corrections c join accounting_reviews r using(request_id) join journal j on j.id=c.original
+ left join journal x on x.source='CORRECT:'||c.request_id where r.approved and
+ (x.id is null or (x.loc,x.debit,x.credit,x.amount) is distinct from
+ (j.loc,case when c.replacement>j.amount then 'Expense' else 'Accrued' end,
+ case when c.replacement>j.amount then 'Accrued' else 'Expense' end,abs(c.replacement-j.amount)))) correction_drift,
+(select count(*) from closed_periods p cross join lateral close_totals(p.ends) t
+ where (p.entries,p.total,p.watermark) is distinct from (t.entries,t.total,t.watermark)) period_drift,
+(select count(*) from accounting_requests q join accounting_reviews r on q.id=r.request_id
+ left join lateral(select sum(eligible) net,sum(delta) posted from commission_activity where agreement=q.id) x on true
+ where q.maker=r.reviewer or x.net is not null and (not r.approved or q.school is null or x.net<0
+ or commission_due(x.net,q.bps,q.fixed,q.cap)<>x.posted)) agreement_drift,
+(select count(*) from
+ (select 'FEE:'||a.agreement||':'||a.source ref,i.loc school,sum(delta) fee from commission_activity a join invoices i on i.id=a.invoice group by 1,2) x
+ full join (select source,loc,sum(case when debit='Commission' and credit='Accrued' then amount
+ when debit='Accrued' and credit='Commission' then -amount end) fee from journal where source like 'FEE:%' group by source,loc) j
+ on x.ref=j.source and x.school=j.loc where coalesce(x.fee,0)<>coalesce(j.fee,0) or x.ref is null) commission_drift,
+(select count(*) from commission_transfers p left join journal j on j.id=p.journal_id
+ where p.maker=p.reviewer or (p.state in ('AUTHORIZED','PAID','CANCELLED') and p.payee is distinct from (select payee from accounting_register where id=p.agreement)) or p.payee is null or p.actor<>p.maker
+ or not exists(select from fee_versions v where v.id=p.agreement)
+ or (p.state='PAID' and (j.source,j.debit,j.credit,j.amount,j.loc) is distinct from ('COMMISSION:'||p.id,'Accrued','Bank',p.amount,p.school)))
+ + (select count(*) from journal j where j.source like 'COMMISSION:%' and not exists(select from commission_results where journal_id=j.id)) commission_payment_drift,
+(select count(*) from fee_versions a join fee_versions b on a.id<b.id and array_prepend(a.school,a.additional) && array_prepend(b.school,b.additional)
+ where a.starts<=a.effective_end and b.starts<=b.effective_end and a.starts<=b.effective_end and b.starts<=a.effective_end)
+ + (select count(*) from fee_versions a left join fee_versions b on a.predecessor=b.id where a.predecessor is not null and
+ (b.id is null or a.school<>b.school or a.ends<>b.ends or a.starts<>b.effective_end+1)) revision_drift,
+(select count(*) from commission_amendments a left join journal j on j.id=a.entry left join journal t on t.id=a.replacement
+ where a.maker=a.reviewer or a.approved and (
+ (j.loc,j.source,j.debit,j.credit,j.amount) is distinct from (a.school,'FEECHANGE:'||a.id,case when a.kind='RECEIPT' then 'Accrued' else 'Bank' end,case when a.kind='RECEIPT' then 'Bank' else 'Accrued' end,case when a.kind='RECOVERY' then a.amount else a.previous end)
+ or (a.kind<>'RECOVERY' and a.amount>0)<>(t.id is not null)
+ or t.id is not null and (t.loc,t.source,t.debit,t.credit,t.amount) is distinct from (a.school,'FEEREPOST:'||a.id,case when a.kind='RECEIPT' then 'Bank' else 'Accrued' end,case when a.kind='RECEIPT' then 'Accrued' else 'Bank' end,a.amount)
+ or a.proof is not null and not exists(select from commission_proofs where payment=a.payment and proof=a.proof)
+ or a.kind<>'RECOVERY' and exists(select from live_bank_claims where journal_id in (a.original,a.entry))))
+ + (select count(*) from commission_positions p where p.state='PAID' and (p.net<0 or p.net<>p.amount+
+ (select coalesce(sum(case when a.kind='RECEIPT' then -1 else 1 end*(coalesce(t.amount,0)-j.amount)),0) from commission_amendments a join journal j on j.id=a.entry left join journal t on t.id=a.replacement where a.payment=p.id and a.approved)))
+ + (select count(*) from journal j where (j.source like 'FEECHANGE:%' or j.source like 'FEEREPOST:%') and not exists(select from commission_decisions where j.id in (entry,replacement))) commission_change_drift,
+(select count(*) from trade_links t join trade_link_reviews r on r.request=t.id where t.maker=r.reviewer or r.approved and
+ t.revision<>(select count(*) from trade_links l join trade_link_reviews b on b.request=l.id where b.approved and l.debtor=t.debtor and l.invoice is not distinct from t.invoice and l.revision<=t.revision))
+ + (select count(*) from school_invoices i join school_accounts a on a.id=i.debtor join school_directory d on d.event=i.event where i.code is distinct from a.code or i.code is distinct from d.code)
+ + (select count(*) from (select journal_id from school_trade_entries group by journal_id having count(*)<>1) x)
+ + (select count(*) from school_invoices i where i.event is not null and (select sum(amount) from school_trade_entries s where s.trade_id=i.id and s.source=i.id::text and s.kind='SALES') is distinct from i.invoice) trade_school_drift,
+(select count(*) from school_links s join school_link_reviews r on r.request=s.id where r.reviewer=s.maker or r.approved and
+ (exists(select from school_links b join school_link_reviews d on b.id=d.request where d.approved and b.id<>s.id and
+ ((s.event=b.event and s.revision=b.revision) or (s.code=b.code and s.name<>b.name)))
+ or s.revision<>(select count(*) from school_links k join school_link_reviews a on a.request=k.id where a.approved and k.event=s.event and k.revision<=s.revision))) school_link_drift,
+(select coalesce(sum(-"balancePaise"),0) from accounting_register where "balancePaise"<0) commission_overpaid,
+(select count(*) from bank_remaining where available<0 or available>amount) overclaimed,
+(select count(*) from bank_changes c join bank_change_reviews r on r.request=c.id
+ left join bank_fees f on f.row_id=c.row_id left join bank_reversals rv on rv.row_id=c.row_id
+ left join journal prior on prior.id=coalesce(f.journal_id,rv.adjustment)
+ left join journal j on j.id=r.adjustment
+ where c.maker=r.reviewer or r.approved and ((prior.id is null)<>(j.id is null) or prior.id is not null and
+ (j.amount,j.debit,j.credit,j.source) is distinct from (prior.amount,prior.credit,prior.debit,'BANKUNDO:'||c.id))) bank_undo_drift,
+(select count(*) from bank_reversals r join bank_reviews v on v.row_id=r.original
+ join bank_rows b on b.id=r.row_id join bank_rows o on o.id=r.original
+ join bank_reviews own on own.row_id=b.id join bank_book j on j.id=own.journal_id
+ left join bank_book prior on prior.id=r.prior_journal left join journal adj on adj.id=r.adjustment
+ where not exists(select from bank_claims where row_id=o.id and journal_id=r.prior_journal)
+ or b.reversal_of<>o.reference or j.reversal_of is distinct from prior.reference or j.amount>prior.amount
+ or b.amount+r.refund<>j.amount or r.refund>v.fee or o.booked>b.booked or b.rail<>o.rail
+ or (r.refund>0 and (adj.debit,adj.credit,adj.amount,adj.source) is distinct from ('Bank','BankFees',r.refund,'BANKREFUND:'||b.id))
+ or (exists(select from live_bank_claims where row_id=b.id) and (not exists(select from live_bank_claims where row_id=o.id)
+ or prior.amount is distinct from (select sum(amount) from live_bank_claims where journal_id=r.prior_journal)
+ or v.fee<(select sum(x.refund) from bank_reversals x join live_bank_claims y on y.row_id=x.row_id where x.original=r.original)))) bank_reversal_drift,
+(select count(*) from live_bank_claims c join bank_rows b on b.id=c.row_id join bank_batches h on h.id=b.batch_id
+ left join current_routes m using(journal_id) where (m.account,m.rail) is distinct from (h.account,b.rail)) route_drift,
+(select count(*) from bank_reviews r left join bank_fees f on f.row_id=r.row_id left join journal j on j.id=f.journal_id
+ where (r.fee>0)<>(f.row_id is not null) or (r.fee>0 and (j.amount,j.source,j.debit,j.credit) is distinct from
+ (r.fee,'BANKFEE:'||r.row_id,'BankFees','Bank'))) fee_drift,
+(select count(*) from supplier_variances v full join supplier_change_totals a using(history,purchase)
+ where coalesce(v.delta,0)<>coalesce(a.amount,0)) supplier_adjustment_drift,
+(select count(*) from sale_cost_reviews r join sale_cost_requests q on q.id=r.request left join journal j on j.id=r.posting
+ where r.reviewer=q.maker or (r.approved and q.line is null)<>(r.posting is not null)
+ or (r.posting is not null and (j.source<>'REPAIR:'||q.id or j.loc<>q.evidence->'g'->>'loc' or
+ (case when j.debit='COGS' and j.credit='Inventory' then j.amount when j.credit='COGS' and j.debit='Inventory' then -j.amount end) is distinct from (q.evidence->>'delta')::bigint))) repair_drift,
+(select count(*) from (select source,sum(units::numeric*unit_cost) total from cost_history group by source) h
+ where h.total<>coalesce((select sum(case when debit='COGS' then amount else -amount end) from journal j left join sale_cost_reviews sr on sr.posting=j.id left join sale_cost_requests sq on sq.id=sr.request where coalesce(sq.source,j.source)=h.source and (debit='COGS' or credit='COGS')),0)) historical_cost_drift,
+(select count(*) from cost_history r left join cost_history o on o.id=r.original where r.units<0 and
+ (r.invoice,r.sku,r.unit_cost) is distinct from (o.invoice,o.sku,o.unit_cost)) cost_return_drift,
+(select count(*) from bank_reviews r join bank_rows b on r.row_id=b.id
+ left join lateral(select count(*) n,sum(coalesce(c.portion,j.amount)) total,bool_and(j.direction=b.direction and j.reversal_of is null) valid
+ from bank_claims c join bank_book j on j.id=c.journal_id where c.row_id=b.id) x on true
+ where x.n<>cardinality(r.members)+num_nonnulls(r.journal_id) or
+ ((cardinality(r.members)>0 or r.fee>0 or r.portions is not null) and (b.reversal_of is not null or not x.valid or b.amount<>x.total+case when b.direction='IN' then -r.fee else r.fee end))) settlement_drift,
+(select count(*) from bank_reviews r join bank_rows b on b.id=r.row_id join bank_batches h on h.id=b.batch_id
+ left join bank_book j on j.id=r.journal_id where r.reviewer=h.maker or
+ (r.journal_id is not null and r.fee=0 and r.portions is null and
+ ((b.reference,b.direction) is distinct from (j.reference,j.direction)
+ or (b.reversal_of is null and (b.amount<>j.amount or j.reversal_of is not null))
+ or (b.reversal_of is not null and not exists(select from bank_reversals where row_id=b.id))))) bank_match_drift,
+(select count(*) from customer_action_status a join return_terms rt on rt.action_id=a.id
+ left join return_policies p on p.id=rt.policy_id left join policy_reviews pr on pr.policy_id=p.id
+ left join exchange_postings e on e.action_id=a.id left join trade t on t.id=e.trade_id
+ left join customer_balances d on d.id=e.application left join customer_splits s on s.document_id=d.id and s.trade_id=e.trade_id
+ where (p.id is not null and (pr.approved is distinct from true or p.maker=pr.reviewer or
+ ((a.created at time zone 'Asia/Kolkata')::date>rt.deadline and (not p.allow_exception or rt.exception is null))))
+ or ((a.state='POSTED' and rt.replacement is not null)<>(e.action_id is not null))
+ or (e.action_id is not null and (t.confirmed_by is null or t.reference is distinct from rt.replacement->>'reference'
+ or t.invoice is distinct from (rt.replacement->>'invoice')::bigint or t.debtor is distinct from rt.replacement->>'debtor'
+ or e.applied<>coalesce(s.amount,0) or (e.applied>0 and (d.source_id is distinct from a.credit_note or d.state is distinct from 'POSTED'))))) exchange_drift,
+(select count(*) from customer_action_status a left join customer_documents d on d.id=a.document_id
+ where a.reviewer=a.maker
+ or (a.state in ('PENDING','DECLINED','AUTHORIZED','CANCELLED') and exists(select from journal j where j.source=a.id::text))
+ or (a.state='PAID' and not exists(select from journal j where j.source=a.id::text and j.amount=a.amount and j.credit='Bank'
+ and j.debit=case when d.kind='NOTE' then 'CustomerCredits' else 'CustomerFunds' end and j.loc='trade/'||d.debtor))
+ or (a.kind='REVERSE' and a.state='POSTED' and (case when d.kind='RECEIPT' then
+ not exists(select from journal where source=a.id::text and debit='CustomerFunds' and credit='Bank' and amount=a.amount and loc='trade/'||d.debtor)
+ or (select coalesce(sum(amount),0) from reversal_splits where action_id=a.id)<>(select coalesce(sum(amount),0) from journal where source=a.id::text and debit='Receivable' and credit='CustomerFunds')
+ or exists(select from reversal_totals where document_id=d.id and (principal>d.amount or unused<0))
+ or exists(select from reversal_splits u join customer_reversals v on u.action_id=v.id left join customer_splits s on s.document_id=v.document_id and s.trade_id=u.trade_id where v.document_id=d.id group by u.trade_id,s.amount having sum(u.amount)>coalesce(s.amount,0))
+ else a.amount<>d.amount or exists(select from posted_splits where document_id=d.id) or exists(select from journal old
+ left join journal undo on undo.source=a.id::text and undo.debit=old.credit and undo.credit=old.debit
+ where old.source=d.id::text and (undo.amount is distinct from old.amount or undo.loc is distinct from old.loc)) end))
+ or (a.kind='RETURN' and a.state='POSTED' and (
+ not exists(select from customer_balances n where n.id=a.credit_note and n.state='POSTED' and n.invoice_id=a.invoice_id and n.amount=a.amount)
+ or exists(select from jsonb_array_elements(a.lines) x
+ left join moves good on good.source=a.id::text and good.sku=x->>'skuId' and good.loc=coalesce((select stock_from from trade where id=a.invoice_id),'shop')
+ left join moves bad on bad.source=a.id::text and bad.sku=x->>'skuId' and bad.loc=coalesce((select stock_from from trade where id=a.invoice_id),'shop')||'#inspection'
+ where coalesce(good.units,0)<>(x->>'quantity')::int-(x->>'damaged')::int or coalesce(bad.units,0)<>(x->>'damaged')::int
+ or not exists(select from customer_note_lines n where n.document_id=a.credit_note and n.sku=x->>'skuId' and n.amount=(x->>'amountPaise')::bigint))
+ or not exists(select from journal j where j.source=a.id::text and j.debit='Inventory' and j.credit='COGS'
+ and j.amount=(select sum(l.cost_paise*(x->>'quantity')::int) from jsonb_array_elements(a.lines) x join trade_lines l on l.trade_id=a.invoice_id and l.sku=x->>'skuId'))))) customer_action_drift,
+(select count(*) from return_capacity where units<0 or "netPaise"<0) customer_return_drift,
+(select count(*) from customer_balances d
+ left join customer_balances src on src.id=d.source_id
+ cross join lateral (select coalesce(sum(amount),0) applied from customer_splits where document_id=d.id) x
+ cross join lateral (select case when coalesce(src.kind,d.kind)='NOTE' then 'CustomerCredits' else 'CustomerFunds' end liability) k
+ where d.remaining<0 or d.maker=d.reviewer or x.applied>d.amount
+ or (d.kind='APPLY' and (x.applied<>d.amount or src.kind='APPLY' or (d.state='POSTED' and src.state<>'POSTED') or src.debtor<>d.debtor))
+ or (d.kind='NOTE' and (d.amount<>(select coalesce(sum(amount),0) from customer_note_lines where document_id=d.id)
+ or not exists(select from trade where id=d.invoice_id and debtor=d.debtor and confirmed_by is not null)))
+ or exists(select from customer_splits a join trade t on t.id=a.trade_id where a.document_id=d.id and
+ (t.debtor<>d.debtor or t.confirmed_by is null or (d.kind='NOTE' and t.id<>d.invoice_id)))
+ or (select count(*) from journal j where j.source=d.id::text)<>case when d.state in ('POSTED','REVERSED') then
+ (d.kind<>'APPLY')::int+(x.applied>0)::int else 0 end
+ or (d.state in ('POSTED','REVERSED') and d.kind<>'APPLY' and not exists(select from journal where source=d.id::text and loc='trade/'||d.debtor
+ and debit=case when d.kind='NOTE' then 'SalesAllowances' else 'Bank' end and credit=k.liability and amount=d.amount))
+ or (d.state in ('POSTED','REVERSED') and x.applied>0 and not exists(select from journal where source=d.id::text and loc='trade/'||d.debtor
+ and debit=k.liability and credit='Receivable' and amount=x.applied))) customer_document_drift,
+(select count(*) from exposure where outstanding<0) negative_receivables,
+(select count(*) from (select d.invoice_id,n.sku from customer_note_lines n join customer_balances d on d.id=n.document_id
+ left join trade_lines t on t.trade_id=d.invoice_id and t.sku=n.sku where d.state='POSTED'
+ group by d.invoice_id,n.sku having sum(n.amount)>coalesce(max(t.unit_paise*t.quantity),0)) errors) customer_note_drift,
+(select coalesce(sum(remaining) filter(where kind='RECEIPT'),0) from customer_balances)+(select coalesce(sum(a.amount),0) from customer_action_status a join customer_documents d on d.id=a.document_id where a.state='AUTHORIZED' and d.kind='RECEIPT') unapplied_bank,
+(select coalesce(sum(remaining) filter(where kind='NOTE'),0) from customer_balances)+(select coalesce(sum(a.amount),0) from customer_action_status a join customer_documents d on d.id=a.document_id where a.state='AUTHORIZED' and d.kind='NOTE') unapplied_credit,
+(select coalesce(sum(case when credit='CustomerFunds' then amount when debit='CustomerFunds' then -amount end),0) from journal) customer_funds_ledger,
+(select coalesce(sum(case when credit='CustomerCredits' then amount when debit='CustomerCredits' then -amount end),0) from journal) customer_credit_ledger,
 (select coalesce(sum(outstanding),0) from exposure where confirmed_by is not null) trade_debt,
 (select coalesce(sum(custody),0) from exposure where confirmed_by is not null) agent_custody,
 (select coalesce(sum(case when debit='Receivable' then amount when credit='Receivable' then -amount end),0) from journal) debt_ledger,
@@ -134,7 +359,7 @@ try {
 (select count(*) from sealed_transfers t where expected_at<now() and not exists(select from sealed_receipts where transfer_id=t.id)
  and not exists(select from delivery_returns where transfer_id=t.id)) overdue_bags,
 (select count(*) from consignments c left join stock s on s.loc='transit:'||c.id::text and s.sku=c.sku where s.units is distinct from c.quantity-c.received or c.received<>coalesce((select sum(quantity) from receiving_notes where transfer_id=c.id),0)) transit_drift,
-(select count(*) from procurement p where received<>coalesce((select sum(quantity) from receiving_notes where po_id=p.id),0) or (matched_at is not null and not exists(select from current_splits where purchase_id=coalesce(p.parent_id,p.id))) is distinct from exists(select 1 from journal where source=p.id::text||case when p.invoice_generation=0 then '' else ':'||p.invoice_generation end and credit='Payable' and debit='GoodsClearing' and amount=p.quantity*p.unit_cost)) purchase_drift,
+(select count(*) from procurement p where received<>coalesce((select sum(quantity) from receiving_notes where po_id=p.id),0) or (quantity>0 and matched_at is not null and not exists(select from current_splits where purchase_id=coalesce(p.parent_id,p.id))) is distinct from exists(select 1 from journal where source=p.id::text||case when p.invoice_generation=0 then '' else ':'||p.invoice_generation end and credit='Payable' and debit='GoodsClearing' and amount=p.quantity*p.unit_cost)) purchase_drift,
 (select count(*) from split_invoices s left join split_matches m on m.invoice_id=s.id
  where (m.invoice_id is not null) is distinct from exists(select from journal j where source='SPLIT:'||s.id and j.amount=s.amount and debit='GoodsClearing' and credit='Payable')
  or s.amount<>(select sum((x->>'quantity')::bigint*(x->>'unitPaise')::bigint) from jsonb_array_elements(s.lines) x)
@@ -266,7 +491,7 @@ try {
 (select count(*) from receipts r left join invoices i using(intent) where
  (r.amount-r.card>0 and not exists(select 1 from journal where debit='Cash' and amount=r.amount-r.card and source in (r.intent,i.id::text)))
  or (r.card>0 and not exists(select 1 from journal where debit='Bank' and amount=r.card and credit in ('Sales','Advances') and source in (r.intent,i.id::text)))) missing_journals,
-(select coalesce(sum(amount),0) from journal where debit='Cash') journal_cash,
+(select coalesce(sum(amount),0) from journal j where debit='Cash' and not exists(select from deposit_decisions d where d.adjustment=j.id)) journal_cash,
 (select coalesce(sum(case when credit='Advances' then amount when debit='Advances' then -amount end),0) from journal) advances,
 (select coalesce(sum((i->>'quantity')::int*(i->>'pricePaise')::bigint),0) from orders o cross join lateral jsonb_array_elements(o.detail->'items') i where state in ('FUNDED','PART_RELEASED') and i->>'released' is null)
  + (select coalesce(sum(outstanding),0) from pickup_balances) owed,
@@ -288,7 +513,9 @@ or (exists(select from pos_releases where invoice=b.invoice) and (
  or exists(select from pos_releases x where x.invoice=b.invoice and (
  x.remaining<>i.total-(select sum(amount) from pos_releases where invoice=b.invoice and version<=x.version)
  or not exists(select from journal where source=x.source and debit='Advances' and credit='Sales' and amount=x.amount)
- or (x.cost>0 and not exists(select from journal where source=x.source and debit='COGS' and credit='Inventory' and amount=x.cost))
+ or (x.cost>0 and x.cost<>coalesce((select sum(case when j.debit='COGS' then j.amount else -j.amount end)
+ from journal j left join sale_cost_reviews r on r.posting=j.id left join sale_cost_requests q on q.id=r.request
+ where coalesce(q.source,j.source)=x.source and ((j.debit='COGS' and j.credit='Inventory') or (j.credit='COGS' and j.debit='Inventory'))),0))
  or not exists(select from pos_release_lines where invoice=b.invoice and version=x.version)
  or exists(select from (select r.loc,r.sku,sum(l.units) n from pos_release_lines l join pos_reservations r using(invoice,line_no)
  where l.invoice=b.invoice and l.version=x.version group by r.loc,r.sku) z
@@ -343,7 +570,54 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
     or r.amount is distinct from i.total or r.shift is distinct from g.shift
     or (g.lines is null and (m.units is distinct from -s.quantity or m.held is distinct from -s.quantity))))) offline_drift,
 (select count(*) from outbox where done is null) pending,
-(select count(*) from shifts s where counted is not null and counted<>opening+coalesce((select sum(amount-card) from receipts where shift=s.id),0)-coalesce((select sum(f.amount) from return_drawers f where f.refund_shift=s.id and f.approved is not null),0)-coalesce((select sum(c.amount) from pos_cancellations c where c.shift=s.id),0)) cash_differences`);
+(select count(*) from deposit_register d where d.maker=d.reviewer or
+ d.amount is distinct from (select sum(amount) from cash_handover where id=any(d.members) and accepted and recipient is null and loc=d.loc)
+ or (d.approved is not false and not exists(select from deposit_changes where deposit=d.id and approved) and exists(select from deposit_members m left join deposit_reviews r using(deposit)
+ where m.deposit<>d.id and r.approved is not false and not exists(select from deposit_changes where deposit=m.deposit and approved) and m.move_id=any(d.members)))
+ or (d.approved and not exists(select from journal where id=d."journalId"::bigint and debit='Bank' and credit='Cash' and amount=d.amount and loc=d.loc and source='DEPOSIT-'||d.reference))) deposit_drift,
+(select count(*) from cash_handover h join shifts s on s.id=h.sender left join shifts t on t.id=h.recipient
+ where (h.accepted and (h.signer=h.maker or (h.recipient is not null and h.signer<>t.uid)))
+ or (h.accepted is null and (s.closed is not null or t.closed is not null)) or s.loc<>t.loc) cash_handover_drift,
+(select count(*) from drawer_counts c join shifts s on s.id=c.shift where (c.actor<>s.uid and not exists(select from recovery_requests r join recovery_decisions d on d.request=r.id
+ join offline_grants g on g.id=r.grant_id where g.shift=s.id and d.approved and r.proposer=c.actor and r.evidence->'pieces'=c.pieces and c.attempt=1)) or s.closed is null
+ or (attempt=1 and total<>s.counted) or total<>(select coalesce(sum((x->>'valuePaise')::bigint*(x->>'quantity')::bigint),0) from jsonb_array_elements(c.pieces)x)) drawer_count_drift,
+(select count(*) from cost_vouchers b join voucher_reviews r on b.id=r.voucher
+ left join journal j on j.id=r.journal_id where b.maker=r.reviewer or r.approved and
+ (j.source<>'COSTBILL:'||b.id or j.debit<>'Expense' or j.credit<>'Accrued' or j.amount<>b.amount
+ or not exists(select from expense_proofs where proof=upper(b.proof))))
+ + (select count(*) from journal j where source like 'COSTBILL:%' and not exists(select from voucher_reviews where journal_id=j.id)) bill_drift,
+(select count(*) from credited_goods g left join procurement p on p.id=g.purchase
+ where p.id is null or p.sku<>g.sku or p.publisher<>g.publisher
+ or g.amount is distinct from (select sum(case when debit='Payable' then amount when credit='Payable' then -amount else 0 end) from journal where source=g.source)
+ or g.inventory is distinct from (select sum(amount) from journal where source=g.source and credit='Inventory')) credit_attribution_drift,
+(select count(*) from cost_plans p join cost_reviews r on p.id=r.plan
+ left join lateral(select coalesce(sum(amount),0) assigned from cost_parts where plan=p.id) a on true
+ where p.maker=r.reviewer or a.assigned>p.source_amount or p.basis<>'MANUAL' and a.assigned<>p.source_amount)
+ + (select count(*) from expense_pool e where remaining<0 or assigned+remaining<>amount)
+ + (select count(*) from current_parts c join expense_pool e on c.journal_id=e.id join cost_plans p on c.plan=p.id where p.source_amount<>e.amount)
+ + (select count(*) from (select estimate from current_parts where estimate is not null group by estimate having count(*)>1) d)
+ + (select count(*) from (select journal_id,revision from cost_plans join cost_reviews on plan=id where approved group by journal_id,revision having count(*)>1) d) cost_plan_drift,
+(select coalesce(sum(remaining),0) from expense_pool) unallocated_expenses,
+(select count(*) from deposit_changes c join safe_deposits d on d.id=c.deposit
+ left join journal j on j.id=c.adjustment::bigint where c.reviewer=c.maker
+ or (c.approved and (j.debit,j.credit,j.loc,j.amount,j.source) is distinct from ('Cash','Bank',d.loc,d.amount,'DEPOSIT-UNDO-'||c.id))
+ or (c.approved is not false and (exists(select from live_bank_claims where journal_id=c.journal_id)
+ or exists(select from deposit_changes x where x.deposit=c.deposit and x.id<>c.id and x.approved is not false)))) deposit_correction_drift,
+(select count(*) from payout_register p join shifts s on s.id=p.shift left join journal j on j.id=p."journalId"::bigint
+ where p.uid=p.reviewer or (p.paid and (p.actor<>p.uid or (j.loc,j.source,j.debit,j.credit,j.amount)
+ is distinct from (p.loc,'PAYOUT-'||p.id,'Expense','Cash',p.amount)))
+ or (p.state in ('PENDING','AUTHORIZED') and s.closed is not null)
+ or (p.state<>'PAID' and exists(select from journal where source='PAYOUT-'||p.id))) payout_drift,
+(select count(*) from shift_control s where status='SIGNED' and
+ (cardinality(unmatched)>0 or not exists(select from shift_reviews r where r.shift=s.id and r.action='SIGN'
+ and r.revision=s.version-s.attempt-1 and r.expected=s.expected and r.counted=s.latest and r.actor<>s.uid
+ and r.actor is distinct from s.investigator and (not s.discrepancy or exists(select from shift_reviews f
+ where f.shift=s.id and f.revision=r.revision-1 and f.action='FINDING' and f.attempt=s.attempt))))) signoff_drift,
+(select count(*) from shift_control where counted<>expected) first_count_differences,
+(select count(*) from shift_control where discrepancy and status<>'SIGNED') open_investigations,
+(select count(*) from shift_control where status<>'SIGNED') unsigned_shifts,
+(select count(*) from shift_control where status='SIGNED' and latest<>expected) signed_variances,
+(select count(*) from shift_control where latest<>expected) cash_differences`);
   const ok =
     [
       "pickup_drift","cancellation_drift","allocation_drift","offline_drift",
@@ -362,6 +636,17 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
       "cash_differences",
       "pending",
     ].every((k) => r[k] === "0") &&
+    Number(r.publisher_offset_drift)===0 && Number(r.collection_reversal_drift)===0 && Number(r.collection_balance_drift)===0 && Number(r.amendment_drift)===0 &&
+    Number(r.carton_drift)===0 &&
+    Number(r.credit_limit_drift)===0 &&
+    Number(r.request_drift)===0 &&
+    Number(r.requisition_drift)===0 &&
+    Number(r.trade_line_drift)===0 &&
+    Number(r.correction_drift)===0 && Number(r.period_drift)===0 && Number(r.commission_change_drift)===0 && Number(r.trade_school_drift)===0 && Number(r.school_link_drift)===0 && Number(r.commission_payment_drift)===0 && Number(r.revision_drift)===0 && Number(r.commission_drift)===0 && Number(r.agreement_drift)===0 && Number(r.settlement_drift)===0 &&
+    Number(r.bill_drift)===0 && Number(r.credit_attribution_drift)===0 && Number(r.cost_plan_drift)===0 && Number(r.deposit_correction_drift)===0 && Number(r.payout_drift)===0 && Number(r.signoff_drift)===0 && Number(r.deposit_drift)===0 && Number(r.cash_handover_drift)===0 && Number(r.drawer_count_drift)===0 && Number(r.overclaimed)===0 && Number(r.bank_undo_drift)===0 && Number(r.bank_reversal_drift)===0 && Number(r.route_drift)===0 && Number(r.fee_drift)===0 && Number(r.supplier_adjustment_drift)===0 && Number(r.repair_drift)===0 && Number(r.historical_cost_drift)===0 && Number(r.cost_return_drift)===0 && Number(r.bank_match_drift)===0 && Number(r.exchange_drift)===0 &&
+    Number(r.customer_action_drift)===0 && Number(r.customer_return_drift)===0 &&
+    r.customer_document_drift==="0" && r.negative_receivables==="0" && r.customer_note_drift==="0" &&
+    r.unapplied_bank===r.customer_funds_ledger && r.unapplied_credit===r.customer_credit_ledger &&
     r.trade_debt === r.debt_ledger &&
     r.agent_custody === r.custody_ledger &&
     r.purchase_payable === r.purchase_ledger &&

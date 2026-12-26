@@ -1,5 +1,14 @@
 # Employee guide for the isolated rehearsal
 
+## Paying a business expense
+
+During an open shift, open **Cash custody → Request cash payout**. Enter a unique voucher, payee, amount and business purpose. The drawer reserves that amount. Keep the cash in the drawer until an administrator authorizes the request. Refresh custody and check the voucher, payee and amount before paying.
+
+Obtain a signed receipt and use **Record cash paid** once. If the connection fails, check the voucher status before doing anything else. Never pay twice. If the expense is abandoned after approval, document the reason and cancel only when no cash changed hands. Request a decline for an unused pending voucher. Settle all vouchers before closing. Use the original customer refund workflow for returns.
+
+## Handing over cash
+
+Open **Cash custody** on the staff site. Select another open till at your location or the safe. Enter the handover reference, amount and reason. Keep the numbered record with the cash. The receiver refreshes the page, counts the cash and signs with evidence. An administrator signs for the safe. Decline any mismatch before creating a replacement. Withdraw a pending offer only if you still hold the cash. Resolve every pending handover before closing your shift.
 ## Publisher returns from school deliveries
 
 1. In **Return inspection**, record the book condition and quantity. Keep damaged copies separate. Ask the reviewer to check the matched purchase before writing off a book.
@@ -78,7 +87,7 @@ Date ______ Location ______ Shift ______ Operator ______ Reviewer ______
 
 - [ ] Preserve unsent commands, unresolved pickups, disputes and counted exclusions.
 - [ ] Count sealed bags by ID, loose units by SKU and inspection stock separately.
-- [ ] Count actual drawer cash without viewing expected totals. Record denominations on a separate sheet and enter the total in Close shift.
+- [ ] Count actual drawer cash without viewing expected totals. In **Close shift**, enter the quantity of each note or coin by value. Leave unused values blank. Confirm an empty drawer only after checking it. Submit the count once. To recount, select the closed shift under **Cash custody**, count again and give a reason. The original count stays on file.
 - [ ] Independent reviewer compares the first count to receipts, float and returns. Record every variance and transfer of custody. Do not adjust stock or deduct wages automatically.
 - [ ] Close all downloads, sign out and report unresolved differences before reopening.
 
@@ -94,6 +103,8 @@ Variance and follow-up ______ Receiver ______ Signatures ______
 ## Prepare booklists and packing labels
 
 Use **Booklists** for manual editing, spreadsheet intake and independent edition review. Use **Packing bench** for shared-stock checks, bulk sealing, printing, lookup, sealed dispatch and receipt, and repacking. Follow the [booklist procedure](ops/booklists-and-packing.md) before replacing an active version, printing labels or conducting a blind seal count. Use **Physical seal counts** in Stock control for two independent observations. Count loose items separately. A camera scan fills the code field. Check the entry before submitting. Manual entry remains available.
+
+For a reviewed batch use **Packing requests**. Add the recipes for the same school, with one target per recipe including the ready bags. Check the combined title quantities on the approved slip. Seal only after counting the physical copies. Keep labels with the correct recipe and complete the required sample checks for each group.
 
 After packing, a manager or administrator records an **Independent sample opening** in Stock control. Count every line, confirm the intact seal and enter a new seal ID. The batch stays blocked until the check passes. Before sending a sealed bag, the warehouse requests a dispatch opening for the destination. The reviewer records it the same way. At dispatch and arrival, enter the ID printed on the new physical seal separately from the bag ID. Stop if either ID differs. Follow [booklists and packing](ops/booklists-and-packing.md).
 
