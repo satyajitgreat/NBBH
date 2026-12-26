@@ -7,6 +7,9 @@ import {
   classChoices,
   removedTitles,
   selectionTotals,
+  initialExclusions,
+  readSelection,
+  savedSelection,
 } from "../apps/customer/selection.ts";
 const a = {
   recipeId: "H-1",
@@ -18,7 +21,38 @@ const a = {
   ],
 };
 const b = { ...a, recipeId: "B-1", language2: "Bengali" };
-const row = { ...a, eventId: "LV", quoteId: "Q", exclude: [] };
+const row = { ...a, eventId: "LV", quoteId: "Q", exclude: [], totalPaise: 63000 };
+test("Extras require opt-in. Restore a basket only for its exact published contents", () => {
+  const list = {
+    ...a, recipeVersion: 3,
+    items: [a.items[0], { ...a.items[1], optional: true, edition: "2027" }],
+  };
+  const saved = savedSelection(list, ["R"]);
+  assert.deepEqual(initialExclusions(list), ["M"]);
+  assert.deepEqual(readSelection(saved, list), ["R"]);
+  for (const raw of [null, "{", "null", savedSelection(list, ["?"]), savedSelection(list, ["R", "R"])])
+    assert.deepEqual(readSelection(raw, list), ["M"]);
+  for (const other of [
+    { ...list, recipeId: "another-school" },
+    { ...list, recipeVersion: 4 },
+    { ...list, items: [list.items[0], { ...list.items[1], edition: "2028" }] },
+    { ...list, items: [list.items[0], { ...list.items[1], pricePaise: 50000 }] },
+  ]) assert.deepEqual(readSelection(saved, other), ["M"]);
+});
+test("Quote checks include the final amount, editions, names, version and exclusion identity", () => {
+  const list = { ...a, recipeVersion: 3 };
+  const quote = { ...row, ...list, totalPaise: 63000 };
+  assert(currentQuote(quote, "LV", list, []));
+  for (const change of [
+    { totalPaise: 63001 },
+    { totalPaise: undefined },
+    { recipeVersion: 4 },
+    ...[{ title: "Different" }, { edition: "New" }, { optional: true }].map((diff) =>
+      ({ items: [{ ...list.items[0], ...diff }, list.items[1]] })),
+  ]) assert(!currentQuote({ ...quote, ...change }, "LV", list, []));
+  for (const exclude of [["R", "R"], ["unknown"]])
+    assert(!currentQuote({ ...row, exclude }, "LV", a, exclude));
+});
 test("Selection counts copies, optional copies and deductions in paise", () => {
   const items = [a.items[0], { ...a.items[1], optional: true }];
   assert.deepEqual(selectionTotals(items, []), {
@@ -83,7 +117,7 @@ test("A previously reviewed quote cannot be submitted after selection, price or 
   assert(!currentQuote(row, "LV", a, ["M"]));
   assert(
     currentQuote(
-      { ...row, items: a.items.slice(0, 1), exclude: ["M"] },
+      { ...row, items: a.items.slice(0, 1), exclude: ["M"], totalPaise: 19000 },
       "LV",
       a,
       ["M"],

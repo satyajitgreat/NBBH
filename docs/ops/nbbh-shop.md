@@ -21,8 +21,8 @@ Run this build against synthetic records. Follow the [local setup](../../README.
 
 ## Family collection
 
-1. Open the customer app. Select a school, class, academic year, section and language combination where choices appear. The app uses the published booklist for that school. Conflicting lists require clarification at the school desk.
-2. Check the edition, copy count and total. Optional items start included. Expand **Review items / Request changes** to remove a title or undo a removal. Check the deduction for all copies of that title. Review the quote and save the order reference and private restore secret separately. A quote does not reserve stock.
+1. Search the family shop by school, title or language, or filter by school and class. Open **View set** and check the school, year, section and languages. Only current published booklists at open schools are shown. Confirm ambiguous lists with the school.
+2. Check the edition and quantity. Optional items start off. Use **Add** for extras or **Remove** for a title you already own. The estimate covers all selected copies. **Review quote** opens the ERP quote. Save your order reference and private restore secret separately. A quote does not reserve stock.
 3. Submit the reviewed quote. A school reviewer may request changes. Read the difference and consent again before approval. After approval, the order shows the hold deadline. Choose cash at pickup and pay the cashier at the school.
 4. Collect packed items with a pickup code. For a partial collection, generate a new code for the remaining lines. Print the collection summary if needed. The summary omits private codes.
 5. To reopen an order on another device, choose **Find my order** and supply the reference and secret. Recovery replaces the secret and cancels the old pickup code. Save the new secret. If you still have the order open in an authenticated session, **Need a new restore secret?** can issue a replacement. Clearing the device signs out the current family session for all its orders. Without either a saved secret or an active session, there is no self-service reset.
@@ -30,6 +30,8 @@ Run this build against synthetic records. Follow the [local setup](../../README.
 7. **Find my order** shows open and recently finished orders on this device. Recovery adds one selected order to the current family session. Siblings’ orders stay on their original devices. Use **Clear family session** before sharing a phone. This removes access in every tab for the current session.
 
 ### Staff pickup queue
+
+Administrators can publish pickup details and share QR links in **Schools → Family bookshop**. See [the family bookshop guide](family-bookshop.md) for access, language support, checkout simulation and reconciliation.
 
 Choose **Sales → Orders** at the school. **Ready for my desk** shows the work your role can perform. Search using the last eight characters of an order reference, a language, section or year. Filter by class and check the full reference before acting. The counts apply to the current filters. The queue displays up to 20 orders per page. Switch to **All open orders** to see why a family is waiting.
 

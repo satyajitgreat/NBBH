@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { findBooklists, publishCollection, shopSchools } from "./bookshop.js";
+import {publicCatalogue} from "../../packages/contracts/bookshop.js";
 import {recordCosts} from "./costing.js";
 import {commission} from "./accounting.js";
 import {
@@ -77,9 +79,13 @@ export async function orders(
     check(restored, "INVALID_RECOVERY", 403);
     return { ...view(restored), secret: rotated };
   }
+  if (op === "shopDesk") return shopSchools(db);
+  if (op === "publishNotice") return publishCollection(db,id,v,b.collection,a.uid);
+  if (op === "findBooklists" || op==="shopLists") return findBooklists(db, query);
   if (op === "events")
     return {
-      items: await all("select id,name from family_events where active order by id"),
+      items: await all(`select e.id,e.name,n.instructions collection from family_events e
+        left join current_collection_notices n on n.school=e.id where e.active order by e.id`),
       nextCursor: null,
     };
   if (op === "catalogue")
@@ -242,13 +248,14 @@ export async function orders(
     case "estimate": {
       state("DRAFT", "SUBMITTED", "IN_REVIEW", "REVISION_REQUIRED");
       if (o.state !== "DRAFT") check(await replaced(), "INVALID_STATE");
-      const r = (
+      const raw = (
         await one(
           "select detail from published_recipes where event=$1 and id=$2",
           l,
           b.recipeId,
         )
       )?.detail;
+      const r = raw && publicCatalogue.shape.items.element.parse(raw);
       if (!r)
         check(!(await one("select 1 from recipes where event=$1 and id=$2", l, b.recipeId)), "RECIPE_REPLACED", 412);
       check(

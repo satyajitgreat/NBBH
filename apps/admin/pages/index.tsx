@@ -14,6 +14,7 @@ import { Scanner } from "../Scanner";
 import { Packing } from "../Packing";
 import { Curriculum } from "../Curriculum";
 import { SchoolSetup } from "../SchoolSetup";
+import { FamilyShop } from "../FamilyShop";
 import { Suppliers } from "../Suppliers";
 import { BankReconciliation } from "../BankReconciliation";
 import { Finance } from "../Finance";
@@ -237,6 +238,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
           "Supplier ledger",
           "Bank reconciliation",
           "School setup",
+          "Family bookshop",
           "Booklists",
           "Economics",
           "Approvals",
@@ -300,6 +302,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       {view === "Orders" && queue && <Queue u={u} />}
       {view==="Packing bench"&&warehouse&&<Packing location={loc(u)} user={u}/>}
       {view === "School setup" && admin && <SchoolSetup user={u.userId} navigate={tab}/>}
+      {view === "Family bookshop" && admin && <FamilyShop navigate={tab}/>}
       {view === "Booklists" && admin && <Curriculum user={u.userId}/>}
       {view === "Supplier ledger" && admin && <Suppliers user={u.userId}/>}
       {view === "Bank reconciliation" && admin && <BankReconciliation user={u.userId}/>}

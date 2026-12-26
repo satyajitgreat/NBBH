@@ -4,6 +4,7 @@ import pg from "pg";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { call } from "../packages/api-client/index.ts";
+import { familyQuoteDriftSQL } from "../scripts/family-control.mjs";
 import { target } from "../database/target.mjs";
 
 if (process.env.APP_ENV !== "test") throw Error("Synthetic family data only");
@@ -12,6 +13,75 @@ await db.connect();
 after(() => db.end());
 const base = "http://127.0.0.1:" + (process.env.PORT || 4100);
 const publicCall = (op, body) => call(op, { base, body });
+test("Reconciliation detects quote and receipt discrepancies without touching stored orders", async () => {
+  // Shadow the two transactional tables with synthetic rows for this statement.
+  const detail = (await db.query("select detail from recipes where id='A-5-Hindi'")).rows[0].detail;
+  const [line, ...omitted] = detail.items;
+  const totalPaise = line.quantity * line.pricePaise;
+  const order = { ...detail, quoteId:"quote", items:[line], totalPaise, receiptId:"receipt",
+    exclude:omitted.map((i)=>i.skuId) };
+  async function drift(patch={}, amount=totalPaise, school="A") {
+    const sql = `with orders as (
+      select 'order'::text id,$1::jsonb detail,$2::text event,'FUNDED'::text state
+    ), receipts as (
+      select 'order'::text intent,'receipt'::text id,$3::bigint amount,'A'::text loc
+    ) ` + familyQuoteDriftSQL;
+    const result = await db.query(sql, [{ ...order, ...patch }, school, amount]);
+    return Number(result.rows[0].count);
+  }
+  assert.equal(await drift(), 0);
+  assert.equal(await drift({},totalPaise-1), 1);
+  assert.equal(await drift({receiptId:"wrong"}), 1);
+  assert.equal(await drift({totalPaise:totalPaise-1}), 1);
+  assert.equal(await drift({},totalPaise,"B"), 1);
+  assert.equal(await drift({exclude:[line.skuId]}), 1);
+  assert.equal(await drift({items:[{...line,edition:"wrong"}]}), 1);
+  assert.equal(await drift({items:[line,line],totalPaise:2*totalPaise},2*totalPaise), 1);
+  assert.equal(await drift({exclude:[]}), 1);
+  const changed = {items:[{...line,pricePaise:1}],totalPaise:line.quantity};
+  assert.equal(await drift(changed,line.quantity), 1);
+  assert.equal(await drift({...changed,previous:{quoteId:"prior"}},line.quantity), 0);
+});
+test("Bookshop pages contain only currently open published lists and reconcile to the school catalogue", async () => {
+  const search = (query = {}) => call("findBooklists", { base, query });
+  const expected = (await db.query(
+    "select r.id from published_recipes r join family_events e on r.event=e.id where e.active",
+  )).rows.map((r) => r.id);
+  const first = await search();
+  assert.equal(first.total, expected.length);
+  assert.equal(first.items.length, 8);
+  assert.ok(first.hasMore);
+  const ids = first.items.map((r) => r.recipeId);
+  for (let i=2; i<=Math.ceil(expected.length/8); i++) {
+    const next = await search({ page: String(i) });
+    assert.equal(next.page, i);
+    assert.equal(next.hasMore, i*8 < expected.length);
+    ids.push(...next.items.map((r) => r.recipeId));
+  }
+  assert.deepEqual(ids.sort(), expected.sort());
+  const { items } = await call("catalogue", { base, id:"A" });
+  const results = await search({ school: "A", grade:"5", q:"  hiNDI    maTHs " });
+  assert.ok(results.items.length);
+  for (const row of results.items) {
+    assert.equal(row.eventId, "A");
+    assert.equal(row.classLabel, "5");
+    assert.equal(row.language2, "Hindi");
+    const list = items.find((r) => row.recipeId === r.recipeId);
+    assert.ok(list.items.some((i) => i.title === "Maths"));
+    for (const opt of [false, true]) {
+      const lines = list.items.filter((i) => !!i.optional === opt);
+      assert.equal(row[opt ? "optionalPaise" : "requiredPaise"],
+        lines.reduce((n,i) => n + i.quantity*i.pricePaise, 0));
+    }
+    assert.equal(row.copies,list.items.reduce((n,i) => n+i.quantity,0));
+    assert.equal(row.optionalCopies,list.items.reduce((n,i) => n+(i.optional ? i.quantity : 0),0));
+    assert.ok(!("items" in row));
+    assert.doesNotMatch(JSON.stringify([row,list]), /"(cost|costPaise|margin|publisher|proposer|reviewer)":/);
+  }
+  assert.equal((await search({ school:"unlisted-school" })).total,0);
+  for (const query of [{page:"0"},{page:"9999999"},{q:"x".repeat(81)},{role:"ADMIN"}])
+    await assert.rejects(search(query), {status:422});
+});
 test("Family switcher isolates siblings and recovery moves only the chosen order", async () => {
   const [family, old, stranger] = await Promise.all([
     guest(),

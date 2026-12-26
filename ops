@@ -48,7 +48,7 @@ up|verify)
  tsc
  for site in admin customer; do next build apps/$site --webpack; done
  if [ "$1" = verify ];then
- node --test scripts/release.test.mjs tests/unit.mjs tests/archive-delta.mjs tests/family-order.mjs tests/migration-files.mjs
+ node --test scripts/release.test.mjs tests/unit.mjs tests/archive-delta.mjs tests/family-order.mjs tests/bookshop-simulation.mjs tests/migration-files.mjs
  if [ -d .local/test ];then
  test ! -e .local/test/data/postmaster.pid || { echo 'Check running test server before moving previous data';exit 1; }
  mv .local/test "$(mktemp -d .local/prior-XXXXXX)/test"
@@ -82,6 +82,7 @@ up|verify)
  node --test tests/dock.mjs
  node --test tests/dock-issues.mjs
  node --test tests/family-access.mjs
+ node --test tests/bookshop.mjs
 
  NBBH_FULFILMENT_BROWSER=yes node --test tests/school-fulfilment.mjs
  NBBH_FULFILMENT_BROWSER=yes node --test tests/delivery-returns.mjs

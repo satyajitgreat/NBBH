@@ -1,4 +1,5 @@
 import type { AppProps } from "next/app";
+import { Languages } from "../Language";
 import Head from "next/head";
 import "../../../packages/ui/bookhouse.css";
 import "../family.css";
@@ -11,7 +12,7 @@ export default function App({ Component, pageProps }: AppProps) {
         <meta name="description" content="Find your school's class booklist, review your set and track collection with Navin Bharati Book House." />
         <title>School booklists | Navin Bharati Book House</title>
       </Head>
-      <Component {...pageProps} />
+      <Languages><Component {...pageProps} /></Languages>
     </>
   );
 }

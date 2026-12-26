@@ -3,8 +3,8 @@ export interface Item {
   title: string;
   quantity: number;
   pricePaise: number;
-  category: string;
-  edition?: string;
+  category?: string | null;
+  edition?: string | null;
   optional?: boolean;
   released?: boolean;
 }
@@ -37,7 +37,11 @@ export function removedTitles(ids: string[], list?: Booklist) {
 
 export function selectionTotals(items: Item[], excluded: string[]) {
   const omit = new Set(excluded);
-  let copies = 0, optionalCopies = 0, skipped = 0, total = 0, skippedPaise = 0;
+  let copies = 0,
+    optionalCopies = 0,
+    skipped = 0,
+    total = 0,
+    skippedPaise = 0;
   for (const item of items) {
     const price = item.pricePaise * item.quantity;
     if (omit.has(item.skuId)) {
@@ -93,6 +97,8 @@ export function currentQuote(
     quoteId?: string;
     exclude?: string[];
     eventId: string;
+    totalPaise?: number;
+    recipeVersion?: number;
     items?: Item[];
   },
   school: string,
@@ -109,6 +115,11 @@ export function currentQuote(
   const exclude = order.exclude || [];
   const lines = selection.items.filter((i) => !removed.includes(i.skuId));
   return (
+    new Set(removed).size === removed.length &&
+    new Set(exclude).size === exclude.length &&
+    selection.recipeVersion === order.recipeVersion &&
+    selectionTotals(selection.items, removed).total === order.totalPaise &&
+    removed.every((id) => selection.items.some((i) => i.skuId === id)) &&
     exclude.length === removed.length &&
     exclude.every((s) => removed.includes(s)) &&
     lines.length > 0 &&
@@ -118,6 +129,9 @@ export function currentQuote(
         (q) =>
           q.skuId === item.skuId &&
           q.quantity === item.quantity &&
+          q.title === item.title &&
+          (q.edition || "") === (item.edition || "") &&
+          !!q.optional === !!item.optional &&
           q.pricePaise === item.pricePaise,
       ),
     )
@@ -130,3 +144,49 @@ export const stage = (state?: string) => {
   if (state === "APPROVED") return 2;
   return 3;
 };
+
+export function initialExclusions(list?: Booklist) {
+  return list?.items.filter((i) => i.optional).map((i) => i.skuId) ?? [];
+}
+function fingerprint(list: Booklist) {
+  return JSON.stringify(
+    list.items.map(
+      ({ skuId, quantity, pricePaise, edition, optional, title }) => [
+        skuId,
+        quantity,
+        pricePaise,
+        edition,
+        optional,
+        title,
+      ],
+    ),
+  );
+}
+export function readSelection(raw: string | null, list: Booklist) {
+  if (!raw) return initialExclusions(list);
+  try {
+    const saved = JSON.parse(raw);
+    if (
+      saved.version === list.recipeVersion &&
+      saved.id === list.recipeId &&
+      Array.isArray(saved.exclude) &&
+      new Set(saved.exclude).size === saved.exclude.length &&
+      saved.exclude.every((id: unknown) =>
+        list.items.some((i) => i.skuId === id),
+      ) &&
+      saved.fingerprint === fingerprint(list)
+    )
+      return saved.exclude as string[];
+  } catch {
+    /* Ignore damaged browser storage. */
+  }
+  return initialExclusions(list);
+}
+export function savedSelection(list: Booklist, exclude: string[]) {
+  return JSON.stringify({
+    id: list.recipeId,
+    version: list.recipeVersion,
+    exclude,
+    fingerprint: fingerprint(list),
+  });
+}

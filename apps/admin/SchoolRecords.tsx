@@ -58,7 +58,7 @@ export const bagStatus = (b: Waiting) =>
         : b.check === "PASSED"
           ? "Dispatch checked"
           : "At station";
-export function BagQR({ id }: { id: string }) {
+export function BagQR({ id,label }: { id: string;label?:string }) {
   const { size, path } = useMemo(() => {
     const qr = new QRCode(-1, 0);
     qr.addData(id);
@@ -72,7 +72,7 @@ export function BagQR({ id }: { id: string }) {
   }, [id]);
   return (
     <svg
-      aria-label={"Bag " + id}
+      aria-label={label || "Bag " + id}
       role="img"
       width="128"
       height="128"

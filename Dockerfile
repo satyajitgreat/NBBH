@@ -42,7 +42,7 @@ FROM backend AS report
 COPY database/target.mjs ./database/target.mjs
 COPY database/shop-hosts.mjs ./database/shop-hosts.mjs
 COPY scripts/maintenance.mjs ./scripts/maintenance.mjs
-COPY scripts/reconcile.mjs ./scripts/reconcile.mjs
+COPY scripts/reconcile.mjs scripts/family-control.mjs ./scripts/
 CMD ["scripts/reconcile.mjs"]
 FROM backend AS invites
 COPY database/target.mjs database/shop-hosts.mjs ./database/
