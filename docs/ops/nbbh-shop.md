@@ -1,6 +1,6 @@
 # NBBH pilot for nbbh.shop
 
-Run this build against synthetic records. Follow the [local setup](../../README.md#run-locally) to install dependencies, run the migrations through 044 and start PostgreSQL, the API, worker and both web apps. Keep the local database, demo credentials and recovery secrets private.
+Run this build against synthetic records. Follow the [local setup](../../README.md#run-locally) to install dependencies, run the migrations through 045 and start PostgreSQL, the API, worker and both web apps. Keep the local database, demo credentials and recovery secrets private.
 
 ## Family collection
 
@@ -19,6 +19,8 @@ Follow [Carton sorting](carton-sorting.md) for LR registration, counting and bin
 **Shortages → By school and class** shows what can be covered for each bin. A single copy goes to one target, prioritising the earliest pack date and then the bin code. Assigned copies include items sent onwards. Coverage adds the available carton and shelf copies. The forecast then adds approved purchase and transfer quantities due by the packing date, using India calendar days. It uses the earliest shortage across the required titles to determine how many complete sets are possible. If 10 of 30 pupils lack maths and 5 also lack a reader, the bin has 10 sets at risk. Check actual seals and receipts under **Packing & dispatch** and **School receiving**.
 
 **By publisher** always covers the entire receiving site. Compare late deliveries and pending orders before creating a draft. The server recomputes each shortage, subtracts other inbound copies and unexpired drafts, and enforces the proposed arrival date. Reduce a quantity or set it to zero to skip a title. A different administrator approves the draft in **Stock control**. No order is emailed or sent automatically. Confirm carrier dates and physically isolate damaged copies.
+
+**Stock control → Purchase orders** checks school demand again at approval. If new arrivals, booklist changes or other requests reduce the need, review the quantities in Shortages. The creator can withdraw an obsolete draft and another administrator can decline it. Use **Close unapproved draft**, record the reason and verify the updated quantities. Each closed reference stays in the history and cannot be approved. Create any replacement with a new reference. This applies only before approval.
 
 ## Supplier settlement
 

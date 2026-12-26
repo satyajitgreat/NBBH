@@ -142,6 +142,7 @@ export const examples = {
     expectedAt,
   },
   acceptGoods: { reference, quantity },
+  closePurchaseDraft: { reason:"Additional copies arrived before approval" },
   splitInvoice:{reference,invoiceDate:"2030-05-05",lines:[{skuId,quantity,unitPaise:7000}]},
   matchInvoice: {
     reference,

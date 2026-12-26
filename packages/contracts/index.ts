@@ -199,6 +199,13 @@ export const routes: Record<
         lines:z.array(z.strictObject({skuId,quantity})).min(1).max(100)})
     ]),
   ],
+  closePurchaseDraft: [
+    "A04",
+    "procurement/{id}/close-draft",
+    "ADMIN",
+    z.strictObject({reason}),
+    true,
+  ],
   signPurchase: [
     "A04",
     "procurement/{id}/approve",

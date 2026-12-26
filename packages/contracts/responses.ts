@@ -129,6 +129,8 @@ const inspection=z.object({id,reference:id,loc:id,skuId:id,quantity:qty,origin:i
   rejected:qty.nullable().optional(),rejectionReference:id.nullable().optional(),returnReceipt:id.nullable().optional(),
   verifiedBy:id.nullable().optional(),valuePaise:qty.optional()});
 const purchase = z.object({
+  schoolDraft:z.boolean().optional(),
+  closure:z.object({actor:id,reason:id,closedAt:date}).nullable().optional(),
   splits:z.array(z.object({id,reference:id,invoiceDate:id,amountPaise:qty,matched:z.boolean(),
     lines:z.array(z.object({skuId:id,quantity:qty,unitPaise:qty,through:qty}))})).optional(),
   lines:z.array(z.object({skuId:id,quantity:qty,received:qty,remaining:qty,unitCostPaise:qty.optional(),
@@ -416,6 +418,7 @@ export const responses: Record<string, z.ZodType> = {
   receivePublisherReplacement:inspection,reviewPublisherReplacement:inspection,resendPublisherReplacement:inspection,
   proposeCorrection:purchase, reviewCorrection:purchase,
   signPurchase: purchase,
+  closePurchaseDraft: purchase,
   draftShortagePurchase: purchase,
   acceptGoods: purchase,
   splitInvoice:purchase,

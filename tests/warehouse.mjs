@@ -127,7 +127,13 @@ test("100 dispatched, 98 received, 2 still in transit, stale and duplicate recei
     buyer("acknowledge", { quantity: 1, reference: "OTHER" }, t),
     { status: 403 },
   );
-  assert.equal((await bags("stockDesk")).transfers.length, 0);
+  // School receipts from other scenarios can exist. The warehouse → shop
+  // shipment must be hidden and every visible transfer must involve this site.
+  const { locations } = await bags("me");
+  const { transfers } = await bags("stockDesk");
+  assert.ok(!transfers.some((x) => x.id === t.id));
+  assert.ok(transfers.every((x) =>
+    locations.includes(x.destination) || locations.includes(x.origin)));
   const first = await warehouse(
     "acknowledge",
     { quantity: 98, reference: "SLIP1" },

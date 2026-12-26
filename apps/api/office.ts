@@ -201,7 +201,7 @@ select *,sales-cost-commission-expense contribution,case when sales>0 then round
 export async function sendFile(op: string, result: any, res: Response) {
   if(op==="purchasePdf"||op==="purchaseExcel"){
     const valued=result.totalCostPaise!==undefined;
-    const title=!result.approver?"DRAFT • NOT PLACED":valued?"Purchase order • Internal copy":"Warehouse receiving list";
+    const title=result.closure?"CLOSED DRAFT • NOT PLACED":!result.approver?"DRAFT • NOT PLACED":valued?"Purchase order • Internal copy":"Warehouse receiving list";
     const heading=[title,result.reference,result.publisher,result.destination,result.state];
     const columns=["SKU","Ordered","Received","Open",...(valued?["Unit INR","Line INR","Invoice units","Invoice unit INR"]:[])];
     const rows=result.lines.map((x:any)=>[x.skuId,x.quantity,x.received,x.remaining,
@@ -210,6 +210,7 @@ export async function sendFile(op: string, result: any, res: Response) {
     const invoices=(result.splits??[]).flatMap((s:any)=>s.lines.map((x:any)=>[s.reference,s.invoiceDate,x.skuId,x.quantity,x.unitPaise/100,s.matched?"Matched":"Waiting"]));
     const reviews=result.corrections.map((x:any)=>[x.document,x.proposer,x.reason,x.reviewer,x.approved==null?"Pending":x.approved?"Approved":"Declined",x.decision]);
     const info=["Arrival "+new Date(result.expectedAt).toISOString(),"Revision "+result.version,
+      ...(result.closure?[result.closure.actor,result.closure.closedAt,result.closure.reason]:[]),
       ...(valued?["Total INR "+(result.totalCostPaise/100).toFixed(2),"Invoice "+(result.invoice??(invoices.length?"split":"pending"))]:[])];
     res.set("Cache-Control","private, no-store");
     if(op==="purchaseExcel"){

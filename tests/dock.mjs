@@ -422,13 +422,77 @@ test("School shortages produce one draft per request, never an automatic order o
   await assert.rejects(admin("signPurchase", draft.id, {}, draft.version), {
     code: "INDEPENDENT_REVIEW",
   });
-  await review("signPurchase", draft.id, {}, draft.version);
+  assert.equal(draft.schoolDraft, true);
+  // A different proposed purchase now covers part of the same shortage.
+  const manual = await admin("purchase", undefined, {
+    reference: "MAN-" + ref,
+    publisher: body.publisher,
+    expectedAt: eta,
+    destination: loc,
+    skuId,
+    quantity: 4,
+  });
+  assert.equal(manual.schoolDraft, false);
+  await assert.rejects(review("signPurchase", draft.id, {}, draft.version), {
+    code: "SHORTAGE_CHANGED",
+  });
+  const close = "closePurchaseDraft",
+    why = { reason: "Duplicate proposal for this title" };
+  await assert.rejects(wh(close, manual.id, why, manual.version), {
+    status: 403,
+  });
+  const withdrawn = await admin(close, manual.id, why, manual.version);
+  assert.equal(withdrawn.state, "WITHDRAWN");
+  assert.equal(withdrawn.closure.actor, "admin");
+  await assert.rejects(
+    review("signPurchase", manual.id, {}, withdrawn.version),
+    { code: "DRAFT_CLOSED" },
+  );
+  assert.equal((await need()).pending, 10);
+  const declined = await review(close, draft.id, why, draft.version);
+  assert.equal(declined.state, "DECLINED");
+  assert.equal(declined.closure.reason, why.reason);
+  assert.equal(draftLimit(await need()), 10);
+  assert.equal(
+    (await review("stockDesk")).purchases.find((x) => x.id === draft.id).state,
+    "DECLINED",
+  );
+  const again = await admin(op, loc, { ...body, reference: "FRESH-" + ref });
+  const signed = await review("signPurchase", again.id, {}, again.version);
+  await assert.rejects(admin(close, signed.id, why, signed.version), {
+    code: "REVIEW_ORDER",
+  });
   const approved = await need();
   assert.deepEqual(
     [approved.gap, approved.pending, approved.timely, draftLimit(approved)],
     [0, 0, 10, 0],
   );
   await assert.rejects(admin(op, loc, body), { code: "SHORTAGE_CHANGED" });
+  const concurrent = await admin("purchase", undefined, {
+    reference: "RACE-" + ref,
+    publisher: body.publisher,
+    expectedAt: eta,
+    destination: loc,
+    skuId,
+    quantity: 1,
+  });
+  const finish = await Promise.allSettled([
+    admin(close, concurrent.id, why, concurrent.version),
+    review("signPurchase", concurrent.id, {}, concurrent.version),
+  ]);
+  assert.equal(finish.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(
+    finish.find((r) => r.status === "rejected").reason.code,
+    "STALE_VERSION",
+  );
+  assert.equal(
+    (
+      await query(
+        "select count(*)::int n from procurement p join purchase_draft_closures c on c.purchase_id=p.id where p.approver is not null",
+      )
+    ).n,
+    0,
+  );
   assert.equal(
     (await query("select count(*)::int n from moves where sku=$1", skuId)).n,
     0,

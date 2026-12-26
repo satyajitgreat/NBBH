@@ -11,7 +11,7 @@ export const deskOps = new Set([
   "countSubmit",
   "countReview","resolveCount",
   "purchase","purchasePdf","purchaseExcel","proposeCorrection","reviewCorrection",
-  "signPurchase",
+  "signPurchase","closePurchaseDraft",
   "acceptGoods",
   "splitInvoice","matchInvoice",
   "eventSwitch",
@@ -132,7 +132,7 @@ export async function stockDesk(
     };
   }
   const ref = b.reference?.toUpperCase();
-  if(["purchase","signPurchase","splitInvoice","matchInvoice","acceptGoods","purchasePdf","purchaseExcel","proposeCorrection","reviewCorrection"].includes(op))
+  if(["purchase","signPurchase","closePurchaseDraft","splitInvoice","matchInvoice","acceptGoods","purchasePdf","purchaseExcel","proposeCorrection","reviewCorrection"].includes(op))
     return purchasing(db,op,a,b,id,v);
   if (op === "dispatch") {
     check(Date.parse(b.expectedAt) > Date.now(), "ARRIVAL_IN_PAST", 422);

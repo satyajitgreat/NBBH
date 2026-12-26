@@ -1,4 +1,5 @@
 import {type DB,check,uuid} from "./core.js";
+import {validateSchoolDraft} from "./sortPlan.js";
 
 type Input={skuId:string;quantity:number;unitPaise?:number};
 function unique(lines:Input[]){
@@ -13,26 +14,30 @@ function present(rows:any[],admin:boolean){
   }));
   const quantity=lines.reduce((n,x)=>n+x.quantity,0);
   const received=lines.reduce((n,x)=>n+x.received,0);
-  const state=p.matched_at?"MATCHED":p.splits?.length?"SPLIT":p.invoice?"DISPUTED":!p.approver?"DRAFT":
+  const state=p.closure?(p.creator===p.closure.actor?"WITHDRAWN":"DECLINED"):
+    p.matched_at?"MATCHED":p.splits?.length?"SPLIT":p.invoice?"DISPUTED":!p.approver?"DRAFT":
     received===quantity?"AWAITING_INVOICE":received?"PARTIAL":"APPROVED";
   return {id:p.id,reference:p.reference,publisher:p.publisher,destination:p.destination,
     expectedAt:p.expected_at,version:p.version,creator:p.creator,approver:p.approver,state,
     skuId:p.sku,quantity,received,remaining:quantity-received,lines,
-    ...(admin?{splits:p.splits??[],correction:p.correction??null,invoice:p.invoice,totalCostPaise:rows.reduce((n,r)=>n+r.quantity*Number(r.unit_cost),0),
+    ...(admin?{schoolDraft:p.school_draft,closure:p.closure,splits:p.splits??[],correction:p.correction??null,invoice:p.invoice,totalCostPaise:rows.reduce((n,r)=>n+r.quantity*Number(r.unit_cost),0),
       ...(lines.length===1?{unitCostPaise:lines[0].unitCostPaise,invoiced:p.invoiced,
         invoiceCostPaise:lines[0].invoiceCostPaise}:{})}:{})};
 }
-const projection=`p.*, (select jsonb_agg(jsonb_build_object('id',s.id,'reference',s.reference,'invoiceDate',s.invoice_date,
+const projection=`p.*, (select json_build_object('actor',c.actor,'reason',c.reason,'closedAt',c.closed_at)
+  from purchase_draft_closures c where c.purchase_id=p.id) closure,
+  (select jsonb_agg(jsonb_build_object('id',s.id,'reference',s.reference,'invoiceDate',s.invoice_date,
   'amountPaise',s.amount,'lines',s.lines,'matched',m.invoice_id is not null) order by s.created)
   from current_splits s left join split_matches m on m.invoice_id=s.id where s.purchase_id=p.id) splits, (select json_build_object('id',c.id,'proposer',c.proposer,'document',c.document,'reason',c.reason)
  from pending_invoice_corrections c where c.purchase_id=p.id) correction`;
 export async function purchaseList(db:DB,a:any){
   const admin=a.role==="ADMIN";
   const rows=await db.all(`with heads as (
-    select id,matched_at,created from procurement where parent_id is null and
-    ($1 or (destination=$2 and approver is not null)) order by (matched_at is null) desc,created desc,id limit 200)
+    select id,created,matched_at is null and c.purchase_id is null is_open
+    from procurement left join purchase_draft_closures c on c.purchase_id=id where parent_id is null and
+    ($1 or (destination=$2 and approver is not null)) order by is_open desc,created desc,id limit 200)
     select ${projection} from heads h join procurement p on coalesce(p.parent_id,p.id)=h.id
-    order by (h.matched_at is null) desc,h.created desc,h.id,p.parent_id nulls first,p.sku`,admin,a.loc);
+    order by h.is_open desc,h.created desc,h.id,p.parent_id nulls first,p.sku`,admin,a.loc);
   const groups=new Map<string,any[]>();
   for(const row of rows){
     const key=row.parent_id??row.id;
@@ -42,7 +47,7 @@ export async function purchaseList(db:DB,a:any){
   return [...groups.values()].map(group=>present(group,admin));
 }
 
-export async function purchasing(db:DB,op:string,a:any,b:any,id:string,v:number){
+export async function purchasing(db:DB,op:string,a:any,b:any,id:string,v:number,schoolDraft=false){
   const {one,all,move,post}=db;
   const admin=a.role==="ADMIN",ref=b.reference?.toUpperCase();
   const read=()=>all(`select ${projection} from procurement p where id=$1 or parent_id=$1 order by parent_id nulls first,sku`,id);
@@ -69,11 +74,15 @@ export async function purchasing(db:DB,op:string,a:any,b:any,id:string,v:number)
     check(Number.isSafeInteger(lines.reduce((n,x)=>n+x.quantity*costs.get(x.skuId)!,0)),"BAD_AMOUNT",422);
     id=uuid();
     for(const [i,line] of lines.entries()){
-      await all(`insert into procurement(id,reference,sku,publisher,destination,expected_at,creator,quantity,unit_cost,parent_id,valuation_cost)
-        values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$9)`,i?uuid():id,i?ref+":"+i:ref,line.skuId,b.publisher,
-        b.destination,b.expectedAt,a.uid,line.quantity,costs.get(line.skuId),i?id:null);
+      await all(`insert into procurement(id,reference,sku,publisher,destination,expected_at,creator,quantity,unit_cost,parent_id,valuation_cost,school_draft)
+        values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$9,$11)`,i?uuid():id,i?ref+":"+i:ref,line.skuId,b.publisher,
+        b.destination,b.expectedAt,a.uid,line.quantity,costs.get(line.skuId),i?id:null,schoolDraft);
     }
     return present(await read(),admin);
+  }
+  if(op==="signPurchase"||op==="closePurchaseDraft"){
+    check(admin,"FORBIDDEN",403);
+    await all("select pg_advisory_xact_lock(hashtextextended(destination,1)) from procurement where id=$1 and parent_id is null",id);
   }
   // Lock the header before reading any line. A child ID cannot be used to
   // approve, receive or invoice one line independently of the order.
@@ -81,9 +90,18 @@ export async function purchasing(db:DB,op:string,a:any,b:any,id:string,v:number)
   check(head,"FORBIDDEN",403);
   check(head.version===v,"STALE_VERSION",412);
   const rows=await read();
-  if(op==="signPurchase"){
+  check(!rows[0].closure,"DRAFT_CLOSED");
+  if(op==="closePurchaseDraft"){
+    check(!head.approver,"REVIEW_ORDER");
+    await all("insert into purchase_draft_closures(purchase_id,actor,reason) values($1,$2,$3)",id,a.uid,b.reason);
+  }else if(op==="signPurchase"){
     check(head.creator!==a.uid,"INDEPENDENT_REVIEW",403);
     check(!head.approver&&head.expected_at>Date.now(),"REVIEW_ORDER");
+    check(await one("select 1 from users where active and role='WAREHOUSE' and loc=$1 for share",head.destination),"RECEIVER_REQUIRED",422);
+    if(head.school_draft)await validateSchoolDraft(db,head.destination,{
+      publisher:head.publisher,expectedAt:head.expected_at.toISOString(),
+      lines:rows.map(p=>({skuId:p.sku,quantity:p.quantity}))
+    },head.id);
     await all("update procurement set approver=$2,approved_at=now() where id=$1 or parent_id=$1",id,a.uid);
   }else{
     check(head.approver&&!head.matched_at,"REVIEW_ORDER");

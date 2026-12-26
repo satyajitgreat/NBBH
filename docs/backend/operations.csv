@@ -56,6 +56,7 @@ A04,proposeCorrection,post,procurement/{id}/corrections,ADMIN,9.12.0,contract
 A04,reviewCorrection,post,procurement/{id}/corrections/review,ADMIN,9.12.0,contract
 A04,resolveCount,post,counts/{id}/resolve,ADMIN,9.12.0,contract
 A04,purchase,post,procurement,ADMIN,9.12.0,contract
+A04,closePurchaseDraft,post,procurement/{id}/close-draft,ADMIN,9.12.0,contract
 A04,signPurchase,post,procurement/{id}/approve,ADMIN,9.12.0,contract
 A04,acceptGoods,post,procurement/{id}/receive,WAREHOUSE,9.12.0,contract
 A04,splitInvoice,post,procurement/{id}/invoices,ADMIN,9.12.0,contract
