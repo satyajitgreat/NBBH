@@ -210,11 +210,13 @@ export const responses: Record<string, z.ZodType> = {
       items:z.array(z.object({skuId:id,title:id,edition:id,quantity:qty,placed:qty,sent:qty}))})),
     orders:z.array(z.object({id,reference:id,publisher:id,version,lines:z.array(z.object({skuId:id,title:id,barcode:id.nullable(),remaining:qty}))})),
     cartons:z.array(z.object({id,ordinal:version,loadId:id,carrier:id,lr:id,mode:id,eta:date,cartons:version,
+      originalEta:date,etaVersion:version,etaReason:id.nullable(),etaActor:id.nullable(),
       purchaseId:id,reference:id,checked:date.nullable(),receipt:id.nullable(),lines:z.array(z.object({skuId:id,quantity:qty,staged:qty})),
       exceptions:z.array(z.object({description:id,quantity:qty}))})),
     stacks:z.array(z.object({carton:id,skuId:id,units:qty,version})),
     supply:z.array(z.object({skuId:id,publisher:id,free:qty,pending:qty,incoming:z.array(z.object({quantity:qty,eta:id}))}))
   }),
+  updateCarrierEta:z.object({id,version}),
   addBin:z.object({id}), addLoad:z.object({id}), checkCarton:z.object({id,reference:id}),
   routeStock:z.object({id}), shelfStock:z.object({id}), releaseBin:z.object({id}), sendBin:z.object({id}),
   aliases:z.object({items:z.array(z.object({id,skuId:id,label:id,kind:id,version}))}),

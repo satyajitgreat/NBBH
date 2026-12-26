@@ -8,6 +8,7 @@ A04,proposeDockIssue,post,dock/{id}/exceptions,WAREHOUSE,9.12.0,contract
 A04,reviewDockIssue,post,dock/{id}/exceptions/review,ADMIN MANAGER,9.12.0,contract
 A04,draftShortagePurchase,post,dock/{id}/shortage-purchase,ADMIN,9.12.0,contract
 A04,addBin,post,dock/{id}/bins,ADMIN,9.12.0,contract
+A04,updateCarrierEta,post,dock/{id}/eta,ADMIN WAREHOUSE,9.12.0,contract
 A04,addLoad,post,dock/{id}/loads,ADMIN WAREHOUSE,9.12.0,contract
 A04,checkCarton,post,dock/{id}/check,WAREHOUSE,9.12.0,contract
 A04,routeStock,post,dock/{id}/place,WAREHOUSE,9.12.0,contract

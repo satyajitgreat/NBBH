@@ -18,6 +18,15 @@ const plan = fulfilmentResponse.shape.plans.element.pick({
 });
 const base = z.object({ id: text, at: stamp, actor: text, site: text });
 const waybill = z.object({ po: text, carrier: text, lr: text });
+const check = base.extend({
+  ...waybill.shape,
+  ordinal: quantity,
+  lineNo: quantity,
+  quantity,
+  reference: text,
+  action: z.enum(["RECOUNT", "CARRIER_RETURN", "PUBLISHER_RETURN"]),
+  edition: text.nullable(),
+});
 const leg = base.extend({
   recipeId: text,
   bagId: text,
@@ -27,6 +36,18 @@ const leg = base.extend({
 });
 const step = z.discriminatedUnion("kind", [
   base.extend({ kind: z.literal("LOAD"), ...waybill.shape, cartons: quantity }),
+  base.extend({
+    kind: z.literal("ETA"),
+    ...waybill.shape,
+    eta: stamp,
+    version: quantity,
+  }),
+  check.extend({ kind: z.literal("DOCK_CHECK") }),
+  check.extend({
+    kind: z.literal("DOCK_REVIEW"),
+    approved: z.boolean(),
+    receipt: text.nullable(),
+  }),
   base.extend({
     kind: z.literal("CARTON"),
     ...waybill.shape,
@@ -68,8 +89,8 @@ const step = z.discriminatedUnion("kind", [
     verified: z.boolean(),
   }),
   leg.extend({
-    kind: z.enum(["REJECT","RETURN"]),
-    issue: z.enum(["DAMAGED_SEAL","MISSING_BOOKS","WRONG_CLASS"]),
+    kind: z.enum(["REJECT", "RETURN"]),
+    issue: z.enum(["DAMAGED_SEAL", "MISSING_BOOKS", "WRONG_CLASS"]),
   }),
   leg.extend({
     kind: z.literal("DENIED"),

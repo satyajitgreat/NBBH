@@ -166,6 +166,51 @@ test("Approved PO → split carton → protected bins → school acknowledgement
   const arrival = await read(),
     cartons = arrival.cartons.filter((c) => c.loadId === load.id);
   assert.equal(cartons.length, 2);
+  const change = "updateCarrierEta";
+  const delay = {
+    eta: new Date(Date.now() + 86400000 * 8).toISOString(),
+    reason: "Eastern Carrier depot confirmed a delay",
+  };
+  await assert.rejects(other(change, load.id, delay, 1), { status: 403 });
+  await assert.rejects(
+    wh(change, load.id, { ...delay, eta: new Date(0).toISOString() }, 1),
+    { code: "ARRIVAL_IN_PAST" },
+  );
+  const changes = await Promise.allSettled(
+    [admin, wh].map((actor) => actor(change, load.id, delay, 1)),
+  );
+  assert.equal(changes.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(changes.find((r) => r.status === "rejected").reason.status, 412);
+  const delayed = await read();
+  const late = delayed.cartons.find((x) => x.loadId === load.id);
+  assert.deepEqual(
+    [late.originalEta, late.eta, late.etaVersion],
+    [eta, delay.eta, 2],
+  );
+  const expected = allocate(
+    delayed.bins,
+    delayed.stacks,
+    delayed.supply,
+    delayed.today,
+  ).needs.find((x) => x.skuId === testSku);
+  assert.deepEqual(
+    [expected.gap, expected.review, expected.timely, draftLimit(expected)],
+    [70, 80, 0, 0],
+  );
+  const schedule = await query(
+    "select expected_at,remaining from scheduled_supply where sku=$1",
+    testSku,
+  );
+  assert.deepEqual(
+    [schedule.expected_at.toISOString(), schedule.remaining],
+    [delay.eta, 80],
+  );
+  await wh(
+    change,
+    load.id,
+    { eta, reason: "Rebooked on the original service" },
+    2,
+  );
   assert(!JSON.stringify(arrival).includes("CostPaise"));
   assert.deepEqual((await stock()) ?? { units: 0, held: 0 }, start);
   await assert.rejects(
@@ -314,9 +359,21 @@ test("Approved PO → split carton → protected bins → school acknowledgement
   );
   assert.deepEqual(
     movement.map((e) => e.kind),
-    ["LOAD", "CARTON", "SHELF", "PLACE", "PLACE", "RELEASE", "SEND", "ACK"],
+    [
+      "LOAD",
+      "ETA",
+      "ETA",
+      "CARTON",
+      "SHELF",
+      "PLACE",
+      "PLACE",
+      "RELEASE",
+      "SEND",
+      "ACK",
+    ],
   );
   assert.equal(movement[1].lr, input.lr);
+  assert.equal(movement[1].eta, delay.eta);
   assert.equal(run.total.books, 63);
   assert.equal(run.total.review, 2);
   assert.equal(run.total.assigned, 59);

@@ -19,6 +19,10 @@ type Carton = {
   ordinal: number;
   cartons: number;
   eta: string;
+  originalEta: string;
+  etaVersion: number;
+  etaReason: string | null;
+  etaActor: string | null;
   mode: string;
   purchaseId: string;
   reference: string;
@@ -335,6 +339,14 @@ export function Dock({
         key: pending.current.key,
       }).catch(async (error) => {
         if (error.status === 412) await refresh(d!.location);
+        if (error.code === "LOAD_COMPLETE") {
+          await refresh(d!.location);
+          throw Error(
+            "All cartons on this waybill are checked. The arrival date is locked.",
+          );
+        }
+        if (op === "updateCarrierEta" && error.code === "UNCHANGED")
+          throw Error("The waybill already uses this arrival date and time.");
         if (error.code === "SHORTAGE_CHANGED")
           throw Error(
             "Stock, inbound quantities or pending drafts changed. Review the updated shortages before requesting more copies.",
@@ -376,21 +388,23 @@ export function Dock({
         throw error;
       });
       notice(
-        op === "proposeDockIssue"
-          ? "Sent for independent review. Stock has not changed."
-          : op === "reviewDockIssue"
-            ? res.receipt
-              ? "Accepted and posted · " + res.receipt
-              : body.approve
-                ? "Handback recorded. Stock has not changed."
-                : "Declined. Waiting for another check."
-            : op === "draftShortagePurchase"
-              ? "Draft " +
-                res.reference +
-                " saved. A different administrator must approve it in Stock control."
-              : res.reference
-                ? "Receipt " + res.reference
-                : "Saved · " + res.id,
+        op === "updateCarrierEta"
+          ? "Arrival updated. Check Shortages for the revised school forecast."
+          : op === "proposeDockIssue"
+            ? "Sent for independent review. Stock has not changed."
+            : op === "reviewDockIssue"
+              ? res.receipt
+                ? "Accepted and posted · " + res.receipt
+                : body.approve
+                  ? "Handback recorded. Stock has not changed."
+                  : "Declined. Waiting for another check."
+              : op === "draftShortagePurchase"
+                ? "Draft " +
+                  res.reference +
+                  " saved. A different administrator must approve it in Stock control."
+                : res.reference
+                  ? "Receipt " + res.reference
+                  : "Saved · " + res.id,
       );
       await refresh(d!.location);
       pending.current.sig = "";
@@ -480,7 +494,8 @@ export function Dock({
           <b>{d.stacks.reduce((n, x) => n + x.units, 0)}</b>Pieces at dock
         </div>
         <div>
-          <b>{issues.size}</b>Cartons to review
+          <b>{issues.size}</b>
+          {issues.size === 1 ? "Carton" : "Cartons"} to review
         </div>
       </div>
       <div className="actions">
@@ -638,6 +653,49 @@ export function Dock({
                 </p>
                 {left > 0 && Date.parse(h.eta) < Date.now() && (
                   <p className="note">Follow up on {left} unchecked cartons.</p>
+                )}
+                {h.etaVersion > 1 && (
+                  <small>
+                    First estimate · {stamp(h.originalEta)} · Updated by{" "}
+                    {h.etaActor} · {h.etaReason}
+                  </small>
+                )}
+                {left > 0 && (admin || worker) && (
+                  <details key={h.etaVersion}>
+                    <summary>Update carrier arrival</summary>
+                    <form
+                      className="stack"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const f = new FormData(e.currentTarget);
+                        submit("updateCarrierEta", h.loadId, h.etaVersion, {
+                          eta: ist(field(f, "eta")),
+                          reason: field(f, "reason"),
+                        });
+                      }}
+                    >
+                      <p>
+                        Confirm this estimate with the carrier. Until the
+                        cartons are checked, the forecast uses the later of the
+                        PO date and the latest pending carrier arrival for this
+                        order.
+                      </p>
+                      <label>
+                        Revised arrival · IST
+                        <input name="eta" type="datetime-local" required />
+                      </label>
+                      <label>
+                        Source of update and reason
+                        <input
+                          name="reason"
+                          required
+                          minLength={3}
+                          maxLength={300}
+                        />
+                      </label>
+                      <button>Save revised arrival</button>
+                    </form>
+                  </details>
                 )}
                 <div className="actions">
                   {cart.map((c) => (

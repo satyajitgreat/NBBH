@@ -61,6 +61,13 @@ try {
  or (v.approved is not true and (m.id is not null or j.source is not null))
 ) select
 (select count(distinct carton) from dock_issue_lines where remaining>0) open_carton_exceptions,
+(select count(*) from dock_cartons c left join dock_checks x on c.id=x.carton where x.carton is null) unchecked_cartons,
+(select count(*) from dock_cartons c join current_loads l on c.load_id=l.id left join dock_checks x on c.id=x.carton
+ where x.carton is null and l.effective_eta<now()) overdue_cartons,
+(select coalesce(sum(case when action='STAGE' then quantity else -quantity end),0)
+ from sort_log where carton is not null) awaiting_sort,
+(select count(*) from (select carton,sku from sort_log where carton is not null group by carton,sku
+ having sum(case when action='STAGE' then quantity else -quantity end)<0) excess) dock_sort_drift,
 (select coalesce(sum(remaining),0) from dock_issue_lines) pieces_awaiting_dock_review,
 (select coalesce(sum(pending),0) from dock_issue_lines) pending_dock_decisions,
 (select coalesce(sum(recounted),0) from dock_issue_lines) recounted_into_stock,
@@ -371,9 +378,11 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
     r.supplier_statement_paise===r.supplier_bank_paise;
   const ok = Number(r.bank_match_drift)===0 &&
     (!process.argv.includes("--require-bank-match") || bank_reconciled) &&
-    (!process.argv.includes("--require-dock-clear") || Number(r.open_carton_exceptions)===0) &&
+    (!process.argv.includes("--require-dock-clear") ||
+      [r.open_carton_exceptions,r.unchecked_cartons,r.awaiting_sort].every(x=>Number(x)===0)) &&
     [
       "dock_issue_drift",
+      "dock_sort_drift",
       "pickup_drift","cancellation_drift","allocation_drift","offline_drift",
       "price_drift",
       "refund_drift",

@@ -13,7 +13,10 @@ export const stages = [
 ] as const;
 const stageByKind: Record<Event["kind"], number> = {
   LOAD: 0,
+  ETA: 0,
   CARTON: 0,
+  DOCK_CHECK: 0,
+  DOCK_REVIEW: 0,
   PLACE: 1,
   PICK: 1,
   SHELF: 1,
@@ -73,6 +76,8 @@ export function project(
     booked: 0,
     books: 0,
     review: 0,
+    recounted: 0,
+    handedBack: 0,
     sorted: 0,
     target: 0,
     denied: 0,
@@ -101,6 +106,17 @@ export function project(
         total.books += e.lines.reduce((n, l) => n + l.quantity, 0);
         total.atDock += e.lines.reduce((n, l) => n + l.staged, 0);
         total.review += e.exceptions.reduce((n, x) => n + x.quantity, 0);
+        break;
+      case "DOCK_REVIEW":
+        if (e.approved) {
+          total.review -= e.quantity;
+          if (e.action === "RECOUNT") {
+            total.books += e.quantity;
+            total.recounted += e.quantity;
+          } else {
+            total.handedBack += e.quantity;
+          }
+        }
         break;
       case "SHELF":
         total.atDock -= e.quantity;

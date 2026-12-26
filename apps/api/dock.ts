@@ -11,6 +11,7 @@ export const dockOps = new Set([
   "draftShortagePurchase",
   "addBin",
   "addLoad",
+  "updateCarrierEta",
   "checkCarton",
   "routeStock",
   "shelfStock",
@@ -37,11 +38,12 @@ async function desk(db: DB, loc: string, admin: boolean) {
     loc,
   );
   const cartons = await all(
-    `select c.id,c.ordinal,d.id "loadId",d.carrier,d.lr,d.mode,d.eta,d.cartons,
+    `select c.id,c.ordinal,d.id "loadId",d.carrier,d.lr,d.mode,d.effective_eta eta,d.cartons,
+      d.eta "originalEta",d.eta_version "etaVersion",d.update_reason "etaReason",d.updated_by "etaActor",
       h.id "purchaseId",h.reference,x.checked_at checked,x.reference receipt,
       coalesce(x.lines,'[]') lines,coalesce(x.exceptions,'[]') exceptions
-    from dock_cartons c join dock_loads d on d.id=c.load_id join procurement h on h.id=d.purchase_id
-    left join dock_checks x on x.carton=c.id where h.destination=$1 order by d.eta,d.id,c.ordinal`,
+    from dock_cartons c join current_loads d on d.id=c.load_id join procurement h on h.id=d.purchase_id
+    left join dock_checks x on x.carton=c.id where h.destination=$1 order by d.effective_eta,d.id,c.ordinal`,
     loc,
   );
   return {
@@ -109,6 +111,54 @@ export async function dock(
       b.sets,
       b.due,
       a.uid,
+    );
+  }
+  if (op === "updateCarrierEta" || op === "addLoad") {
+    const target = await one(
+      op === "addLoad"
+        ? "select destination from procurement where id=$1 and parent_id is null"
+        : "select destination from procurement p join dock_loads l on p.id=l.purchase_id where l.id=$1",
+      id,
+    );
+    check(
+      target &&
+        (admin || (a.role === "WAREHOUSE" && target.destination === loc)),
+      "FORBIDDEN",
+      403,
+    );
+    await all(
+      "select pg_advisory_xact_lock(hashtextextended($1,1))",
+      target.destination,
+    );
+  }
+  if (op === "updateCarrierEta") {
+    const current = await one(
+      "select eta_version,effective_eta from current_loads where id=$1",
+      id,
+    );
+    check(current.eta_version === v, "STALE_VERSION", 412);
+    check(
+      await one(
+        `select 1 from dock_cartons c left join dock_checks x on x.carton=c.id
+      where c.load_id=$1 and x.carton is null`,
+        id,
+      ),
+      "LOAD_COMPLETE",
+    );
+    check(Date.parse(b.eta) > Date.now(), "ARRIVAL_IN_PAST", 422);
+    check(
+      Date.parse(b.eta) !== current.effective_eta.getTime(),
+      "UNCHANGED",
+      422,
+    );
+    return one(
+      `insert into carrier_updates(load_id,version,eta,actor,reason) values($1,$2,$3,$4,$5)
+      returning load_id id,version`,
+      id,
+      v + 1,
+      b.eta,
+      a.uid,
+      b.reason,
     );
   }
   if (op === "addLoad") {

@@ -91,6 +91,9 @@ export const routes: Record<
   addBin:["A04","dock/{id}/bins",admin,z.strictObject({
     label:z.string().regex(/^[A-Za-z0-9-]{1,16}$/),recipeId:id,sets:z.int().min(1).max(10000),due:z.iso.date()
   })],
+  updateCarrierEta:["A04","dock/{id}/eta","ADMIN WAREHOUSE",z.strictObject({
+    eta:z.iso.datetime({offset:true}),reason
+  }),true],
   addLoad:["A04","dock/{id}/loads","ADMIN WAREHOUSE",z.strictObject({
     carrier:z.string().trim().min(1).max(90),lr:z.string().trim().min(1).max(80),mode:z.enum(["DELIVERY","PICKUP"]),
     eta:z.iso.datetime({offset:true}),cartons:z.int().min(1).max(500)

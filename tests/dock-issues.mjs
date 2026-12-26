@@ -6,6 +6,7 @@ import pg from "pg";
 import Excel from "exceljs";
 import { target } from "../database/target.mjs";
 import { call } from "../packages/api-client/index.ts";
+import { project, timeline } from "../packages/workflow.ts";
 if (process.env.APP_ENV !== "test") throw Error("Synthetic tests only");
 const db = new pg.Client(target().config);
 await db.connect();
@@ -98,6 +99,11 @@ test("Set-aside carton pieces stay outside inventory until independently account
   const original = await stock();
   assert.deepEqual([original.units, original.held], [2, 2]);
   const info = await get(1);
+  const checked = (await wh("dockDesk", loc)).cartons.find((c) => c.id === id);
+  await assert.rejects(
+    wh("updateCarrierEta", checked.loadId, { eta, reason }, 1),
+    { code: "LOAD_COMPLETE" },
+  );
   assert.deepEqual(
     [
       info.remaining,
@@ -182,6 +188,18 @@ test("Set-aside carton pieces stay outside inventory until independently account
     .getWorksheet("Carton exceptions")
     .getSheetValues()
     .filter((x) => x?.[16] === id);
+  const manifest = book
+    .getWorksheet("Carrier arrivals")
+    .getSheetValues()
+    .find((x) => x?.[3] === info.lr);
+  assert.deepEqual(manifest.slice(6, 9), [1, 1, 0]);
+  assert.equal(
+    manifest[9],
+    new Date(Date.parse(eta) + 19800000)
+      .toISOString()
+      .slice(0, 16)
+      .replace("T", " "),
+  );
   assert.deepEqual(
     rows.map((x) => x.slice(11, 16)),
     [
@@ -195,5 +213,22 @@ test("Set-aside carton pieces stay outside inventory until independently account
       .getSheetValues()
       .filter((x) => x?.[1] === id).length,
     4,
+  );
+  const movement = timeline(await wh("schoolWorkflow")).filter(
+    (e) => e.lr === info.lr,
+  );
+  const totals = (n) => project([], [], movement.slice(0, n)).total;
+  const summary = (n) => {
+    const t = totals(n);
+    return [t.review, t.books, t.recounted, t.handedBack, t.atDock];
+  };
+  assert.equal(movement.filter((e) => e.kind === "DOCK_CHECK").length, 4);
+  assert.equal(movement.filter((e) => e.kind === "DOCK_REVIEW").length, 4);
+  assert.deepEqual(summary(4), [3, 2, 0, 0, 2]);
+  assert.deepEqual(summary(-1), [1, 2, 0, 2, 2]);
+  assert.deepEqual(summary(movement.length), [0, 3, 1, 2, 2]);
+  assert.equal(movement.at(-1).receipt, accepted.receipt);
+  assert.ok(
+    !(await other("schoolWorkflow")).events.some((e) => e.lr === info.lr),
   );
 });

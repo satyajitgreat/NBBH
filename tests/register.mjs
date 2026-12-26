@@ -7,6 +7,7 @@ test("Weekly class register preserves original cash columns and counts locally n
   const data = {
     deliveries: [],
     dockIssues: [],
+    waybills: [],
     supplierBalances: [],
     bankEvidence: [],
     bankUnmatched: [],

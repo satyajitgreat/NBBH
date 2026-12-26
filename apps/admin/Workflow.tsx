@@ -38,7 +38,10 @@ type Props = {
 function duration(e: WorkflowEvent) {
   switch (e.kind) {
     case "LOAD":
+    case "ETA":
     case "CARTON":
+    case "DOCK_CHECK":
+    case "DOCK_REVIEW":
     case "BATCH":
     case "DENIED":
       return 2850;
@@ -345,7 +348,7 @@ export function Workflow({ user, navigate }: Props) {
               <p>
                 {t.cartons} / {t.booked} cartons checked · {t.atDock} awaiting
                 sort · {t.review} {t.review === 1 ? "copy" : "copies"} flagged
-                for review
+                for review · {t.recounted} received after recount · {t.handedBack} handed back
               </p>
             )}
             {t.target > 0 && (

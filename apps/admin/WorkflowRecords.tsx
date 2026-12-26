@@ -48,9 +48,24 @@ function describe(e: Event, index: Index) {
         return (
           e.cartons + " carton" + (e.cartons === 1 ? "" : "s") + " registered"
         );
+      case "ETA":
+        return "Carrier arrival revised · " + stamp(e.eta);
       case "CARTON":
         return (
           e.lines.reduce((n, x) => n + x.quantity, 0) + " books checked in"
+        );
+      case "DOCK_CHECK":
+        return e.quantity + " sent for independent review";
+      case "DOCK_REVIEW":
+        if (!e.approved)
+          return "Review declined · " + e.quantity + " still set aside";
+        return (
+          e.quantity +
+          (e.action === "RECOUNT"
+            ? " received after recount"
+            : e.action === "CARRIER_RETURN"
+              ? " handed back to carrier"
+              : " returned to publisher before receipt")
         );
       case "PLACE":
       case "PICK":
@@ -81,7 +96,9 @@ function describe(e: Event, index: Index) {
       case "DISPATCH":
         return "Set dispatched";
       case "REJECT":
-        return "School rejected · " + e.issue.toLowerCase().replaceAll("_", " ");
+        return (
+          "School rejected · " + e.issue.toLowerCase().replaceAll("_", " ")
+        );
       case "RETURN":
         return "Warehouse return confirmed";
       case "DENIED":
@@ -110,6 +127,14 @@ function describe(e: Event, index: Index) {
         )
       : null,
     e.kind === "RECEIVE" ? join(e.receipt, e.seal) : null,
+    e.kind === "DOCK_CHECK" || e.kind === "DOCK_REVIEW"
+      ? join(
+          "Report " + e.lineNo,
+          e.action.toLowerCase().replaceAll("_", " "),
+          e.edition,
+          e.kind === "DOCK_REVIEW" ? e.receipt : null,
+        )
+      : null,
     e.kind === "DISPATCH"
       ? join(
           e.verified ? "Seal checked" : "No verified dispatch seal",
@@ -128,7 +153,10 @@ type RecordLine = ReturnType<typeof describeRecords>[number];
 export function Focus({ row }: { row: RecordLine }) {
   const { e, context, title, details } = row;
   const attention =
-    e.kind === "DENIED" || e.kind === "REJECT" ||
+    e.kind === "DENIED" ||
+    e.kind === "REJECT" ||
+    e.kind === "DOCK_CHECK" ||
+    (e.kind === "DOCK_REVIEW" && !e.approved) ||
     ("passed" in e && !e.passed) ||
     (e.kind === "CARTON" && e.exceptions.length > 0) ||
     (e.kind === "RECEIVE" && !e.seal);
