@@ -165,12 +165,17 @@ export function Workflow({ user, navigate }: Props) {
     events.findIndex((e) => stageOf(e) === j),
   );
   const admin = user.role === "ADMIN";
+  const schoolTrips = t.school;
+  const onward = t.received - schoolTrips.received;
+  const awaitingReturn = schoolTrips.rejections - schoolTrips.returns;
+  const awaitingDispatch =
+    schoolTrips.returns - (schoolTrips.attempts - schoolTrips.originals);
   const tiles = [
     [filtered ? "Assigned books" : "Books in", filtered ? t.assigned : t.books],
     ["Sorted sets", t.sorted],
-    ["Packed", t.packed],
-    ["Dispatched", t.sent],
-    ["Received", t.received],
+    ["Pack actions", t.packed],
+    ["School dispatches", schoolTrips.attempts],
+    ["School receipts", schoolTrips.received],
   ];
   return (
     <section className="wf stack">
@@ -343,12 +348,30 @@ export function Workflow({ user, navigate }: Props) {
               </div>
             ))}
           </div>
-          <div>
+          <section className="wf-checks" aria-label="Delivery reconciliation">
+            <div className="wf-equation">
+              <span><b>{schoolTrips.attempts}</b> dispatches</span>
+              <span>− <b>{schoolTrips.rejections}</b> rejected</span>
+              <span>− <b>{schoolTrips.inTransit}</b> in transit</span>
+              <span>= <b>{schoolTrips.received}</b> received</span>
+            </div>
+            <p>
+              Original dispatches <strong>{schoolTrips.originals}</strong> · Replacements sent{" "}
+              <strong>{schoolTrips.attempts - schoolTrips.originals}</strong> · Replacements received{" "}
+              <strong>{schoolTrips.replacementsReceived}</strong> · Seals matched <strong>{schoolTrips.matched}</strong>
+            </p>
+            <p>
+              Warehouse returns <strong>{schoolTrips.returns}</strong> · Blocked receipt attempts{" "}
+              <strong>{t.denied}</strong> · Overdue trips <strong>{late}</strong>
+            </p>
+            {(onward>0 || open.size>schoolTrips.inTransit) &&
+              <p>Onward transfers · {onward} received · {open.size-schoolTrips.inTransit} in transit</p>}
             {!filtered && t.booked > 0 && (
               <p>
                 {t.cartons} / {t.booked} cartons checked · {t.atDock} awaiting
                 sort · {t.review} {t.review === 1 ? "copy" : "copies"} flagged
-                for review · {t.recounted} received after recount · {t.handedBack} handed back
+                for review · {t.recounted} received after recount ·{" "}
+                {t.handedBack} handed back
               </p>
             )}
             {t.target > 0 && (
@@ -357,18 +380,33 @@ export function Workflow({ user, navigate }: Props) {
                 {t.target - t.sorted} still needed
               </p>
             )}
-            <p>
-              {open.size} in transit · {late} overdue · {t.matched} seals
-              matched · {t.denied} declined receipt{" "}
-              {t.denied === 1 ? "attempt" : "attempts"}
-            </p>
+            {!!t.retired && (
+              <p>
+                {t.retired} {t.retired === 1 ? "bag" : "bags"} unpacked or
+                repacked
+              </p>
+            )}
+            {schoolTrips.rejections > 0 &&
+              !recipe &&
+              (awaitingReturn > 0 || awaitingDispatch > 0) && (
+                <p className="note">
+                  {awaitingReturn} awaiting warehouse return ·{" "}
+                  {awaitingDispatch} awaiting replacement dispatch
+                </p>
+              )}
+            {recipe && schoolTrips.rejections > 0 && (
+              <small>
+                Replacements can move to the correct class. Clear the booklist
+                filter to check outstanding returns for the school.
+              </small>
+            )}
             {t.received > t.matched && (
               <p className="note">
                 {t.received - t.matched} receipts have no matching seal
                 evidence.
               </p>
             )}
-          </div>
+          </section>
           <div className="row">
             <h2>School &amp; class register</h2>
             <button
@@ -382,10 +420,10 @@ export function Workflow({ user, navigate }: Props) {
           <SchoolRegister lanes={lanes} current={row?.plan} />
           <small>
             Totals cover {admin ? "all sites" : "this location’s records"}. Bin
-            coverage uses current targets, including books sent to packing.
-            Packs count completed pack actions. Each onward transfer counts
-            separately. Packing uses shared stock, so a bin placement does not
-            identify a specific bag.
+            coverage uses current targets, including books sent to packing. Pack
+            actions include replacements. A blocked scan creates no receipt.
+            Onward transfers are shown separately. Packing uses shared stock, so
+            a bin placement does not identify a specific bag.
           </small>
           <Log
             key={school + "/" + recipe}

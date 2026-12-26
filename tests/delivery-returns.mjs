@@ -227,6 +227,12 @@ test("Returns preserve custody, permit one matched replacement and reconcile wit
   assert.equal(total.open.size, 0);
   assert.equal(total.total.received, 3);
   assert.equal(total.total.sent, 3);
+  assert.deepEqual(total.total.school,{
+    attempts:6, originals:3, rejections:3, returns:3, received:3, matched:3,
+    replacementsReceived:3, inTransit:0,
+  });
+  assert.equal(total.lanes.find(x=>x.plan.id===ids[0]).school.rejections,3);
+  assert.equal(total.lanes.find(x=>x.plan.id===ids[1]).school.replacementsReceived,1);
   const book=new Excel.Workbook();
   await book.xlsx.load(Buffer.from(await (await admin("excel")).arrayBuffer()));
   const selectRows=sheet=>book.getWorksheet(sheet).getSheetValues().filter(x=>ids.includes(x?.[9]));

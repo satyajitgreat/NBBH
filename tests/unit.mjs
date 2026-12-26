@@ -30,6 +30,34 @@ test("Workflow counts 105 complete sets until the last ten maths books arrive", 
   assert.equal(replay(first).total.sorted, 105);
 });
 
+test("Replay separates blocked scans, school rejections, replacements and onward receipts",()=>{
+  const plans=[{id:"A5",schoolId:"A"},{id:"A6",schoolId:"A"}];
+  const leg=(kind,transfer,recipeId,extra={})=>({kind,transfer,recipeId,site:"A",...extra});
+  const failed=[
+    leg("PACK","","A5"),leg("UNPACK","","A5"),leg("PACK","","A5"),
+    leg("DISPATCH","original","A5"),leg("DENIED","original","A5"),
+    leg("REJECT","original","A5"),
+  ];
+  const snapshot=rows=>project(plans,[],rows).total;
+  const before=snapshot(failed.slice(0,-1));
+  assert.deepEqual([before.packed,before.retired,before.denied,before.school.inTransit,before.school.rejections],[2,1,1,1,0]);
+  const after=snapshot(failed);
+  assert.deepEqual([after.school.rejections,after.school.inTransit,after.school.returns],[1,0,0]);
+  const returned=[...failed,leg("RETURN","original","A5")];
+  assert.equal(snapshot(returned).school.returns,1);
+  const replacement=[...returned,leg("PACK","","A6"),leg("DISPATCH","new","A6",{replacement:true})];
+  const pending=snapshot(replacement).school;
+  assert.deepEqual([pending.originals,pending.attempts,pending.inTransit,pending.replacementsReceived],[1,2,1,0]);
+  const delivered=[...replacement,leg("RECEIVE","new","A6",{replacement:true,seal:"demo"}),
+    leg("DISPATCH","onward","A6",{site:"campus"}),leg("RECEIVE","onward","A6",{site:"campus",seal:"demo2"})];
+  const final=project(plans,[],delivered);
+  assert.equal(final.total.received,2);
+  assert.deepEqual(final.total.school,{attempts:2,originals:1,rejections:1,returns:1,received:1,matched:1,replacementsReceived:1,inTransit:0});
+  assert.equal(final.lanes[0].school.received,0);
+  assert.equal(final.lanes[1].school.replacementsReceived,1);
+  assert.equal(snapshot(failed).school.received,0);
+});
+
 test("checkout rejects missing acknowledgement and unsupported tender", () => {
   const b = {
     shiftId: "S",

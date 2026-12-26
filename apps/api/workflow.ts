@@ -126,9 +126,11 @@ export async function schoolWorkflow(
   // value, failed attempt input, or a seal belonging to another trip.
   const legs =
     await scoped(`select t.id transfer,t.bag "bagId",g.recipe "recipeId",t.reference,t.origin site,t.destination,
- t.created as "at",t.sender actor,t.expected_at "expectedAt",coalesce(o.matched,false) verified,
+ t.created as "at",t.sender actor,t.expected_at "expectedAt",coalesce(o.matched and o.actor=t.sender,false) verified,
+ exists(select from replacement_dispatches link where link.shipment=t.id) replacement,
  r.receipt,r.received,r.receiver,
- case when r.received is not null and i.matched and o.matched and i.seal=o.seal then i.seal end seal
+ case when r.received is not null and i.matched and o.matched and i.seal=o.seal
+   and t.sender=o.actor and r.receiver=i.actor then i.seal end seal
  from sealed_transfers t join bags g on g.id=t.bag left join sealed_receipts r on r.transfer_id=t.id
  left join transfer_seal_checks o on o.shipment=t.id and o.stage='SEND'
  left join transfer_seal_checks i on i.shipment=t.id and i.stage='RECEIVE'

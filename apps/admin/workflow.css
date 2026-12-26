@@ -85,6 +85,30 @@
   font-size: 1.8rem;
   line-height: 1.18;
 }
+.wf-checks {
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: #425b52;
+  font-size: 0.9rem;
+}
+.wf-equation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding-bottom: 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 1.05rem;
+}
+.wf-equation span:last-child {
+  font-weight: 700;
+  color: var(--green);
+}
 .wf-metrics > div:last-child,
 .wf-school > .row {
   background: var(--faint);

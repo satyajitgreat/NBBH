@@ -49,10 +49,22 @@ export function timeline(data: Workflow) {
 }
 type Counts = {
   packed: number;
+  retired: number;
   sent: number;
   received: number;
   matched: number;
+  school: ReturnType<typeof schoolCounts>;
 };
+const schoolCounts = () => ({
+  attempts: 0,
+  originals: 0,
+  rejections: 0,
+  returns: 0,
+  received: 0,
+  matched: 0,
+  replacementsReceived: 0,
+  inTransit: 0,
+});
 export type Lane = {
   plan: WorkflowPlan;
   bins: (Workflow["bins"][number] & {
@@ -62,7 +74,14 @@ export type Lane = {
   sorted: number;
   target: number;
 } & Counts;
-const counts = (): Counts => ({ packed: 0, sent: 0, received: 0, matched: 0 });
+const counts = (): Counts => ({
+  packed: 0,
+  retired: 0,
+  sent: 0,
+  received: 0,
+  matched: 0,
+  school: schoolCounts(),
+});
 export function project(
   plans: WorkflowPlan[],
   bins: Workflow["bins"],
@@ -97,6 +116,32 @@ export function project(
   }
   for (const e of events) {
     const lane = lanes.get(recipeOf(e) ?? "");
+    // Mirror physical_control for the visible prefix of the replay.
+    // A campus forwarding a bag is custody history, not a second delivery.
+    if (lane && e.site === lane.plan.schoolId) {
+      for (const school of [lane.school, total.school]) {
+        switch (e.kind) {
+          case "DISPATCH":
+            school.attempts++;
+            if (!e.replacement) school.originals++;
+            school.inTransit++;
+            break;
+          case "REJECT":
+            school.rejections++;
+            school.inTransit--;
+            break;
+          case "RETURN":
+            school.returns++;
+            break;
+          case "RECEIVE":
+            school.received++;
+            if (e.replacement) school.replacementsReceived++;
+            if (e.seal) school.matched++;
+            school.inTransit--;
+            break;
+        }
+      }
+    }
     switch (e.kind) {
       case "LOAD":
         total.booked += e.cartons;
@@ -138,6 +183,13 @@ export function project(
         if (lane) {
           lane.packed++;
           total.packed++;
+        }
+        break;
+      case "UNPACK":
+      case "REPACK":
+        if (lane) {
+          lane.retired++;
+          total.retired++;
         }
         break;
       case "DISPATCH":

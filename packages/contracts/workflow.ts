@@ -85,6 +85,7 @@ const step = z.discriminatedUnion("kind", [
   }),
   leg.extend({
     kind: z.literal("DISPATCH"),
+    replacement: z.boolean(),
     expectedAt: stamp,
     verified: z.boolean(),
   }),
@@ -98,6 +99,7 @@ const step = z.discriminatedUnion("kind", [
   }),
   leg.extend({
     kind: z.literal("RECEIVE"),
+    replacement: z.boolean(),
     receipt: text,
     seal: text.nullable(),
   }),

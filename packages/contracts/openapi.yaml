@@ -39664,6 +39664,9 @@
                                 "type": "string",
                                 "const": "DISPATCH"
                               },
+                              "replacement": {
+                                "type": "boolean"
+                              },
                               "expectedAt": {
                                 "type": "string",
                                 "format": "date-time",
@@ -39684,6 +39687,7 @@
                               "destination",
                               "reference",
                               "kind",
+                              "replacement",
                               "expectedAt",
                               "verified"
                             ],
@@ -39849,6 +39853,9 @@
                                 "type": "string",
                                 "const": "RECEIVE"
                               },
+                              "replacement": {
+                                "type": "boolean"
+                              },
                               "receipt": {
                                 "type": "string"
                               },
@@ -39870,6 +39877,7 @@
                               "destination",
                               "reference",
                               "kind",
+                              "replacement",
                               "receipt",
                               "seal"
                             ],

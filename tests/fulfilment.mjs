@@ -201,6 +201,14 @@ test("Packing, dispatch and receipt share a class history without leaking the ex
   assert.equal(progress(events).total.packed, 2);
   assert.equal(progress(events).total.sent, 2);
   assert.equal(progress(events).total.matched, 2);
+  const school = progress(events).total.school;
+  assert.equal(school.attempts,1);
+  assert.equal(school.received,1);
+  assert.equal(school.matched,1);
+  assert.equal(school.rejections,0);
+  assert.equal(school.replacementsReceived,0);
+  assert.equal(school.inTransit,0);
+  assert.equal(progress(events.slice(0,first)).total.school.inTransit,1);
   assert.equal(progress(events).open.size, 0);
   assert.equal(events.filter((e) => e.kind === "BATCH" && e.passed).length, 1);
   assert.deepEqual(

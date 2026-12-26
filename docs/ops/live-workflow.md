@@ -10,6 +10,8 @@ Open **Live workflow** in the NBBH staff portal. The top panel shows the latest 
 4. Check the individual sealed bag before dispatch. **Dispatch** shows the inspection, transfer reference, expected arrival and route. Each onward trip has its own transfer and receipt. In-transit and overdue counts refer to open trips.
 5. In **School receiving**, scan or enter the bag ID, inspect the physical seal and confirm each receipt. **Receipt** shows acknowledgements and declined attempts. The registered seal appears only on a matched receipt. Older refusals without a recorded reason appear as declined. A saved receipt does not distinguish camera scans from typed IDs.
 
+School dispatches include replacement attempts. Subtract school rejections and trips still in transit to obtain the school receipt count. The register attributes a wrong-class rejection to the class sent and a replacement receipt to the corrected class. Compare all classes at the school to review open returns and replacements. Blocked attempts cover refused scans and other denied receipt commands. Only an explicit school rejection starts a return.
+
 The buttons under the live register open the existing staff desks. All stock and custody changes still require the usual staff permissions and checks. The overview refreshes every 15 seconds while visible. Use **Refresh workflow** to reload immediately after another operator records an action.
 
 ## Replay a shift or investigate a bag
@@ -24,4 +26,4 @@ Administrators can follow all locations. Warehouse operators and managers see si
 
 The dashboard shows all retained history in scope. Bin targets are current definitions. Placed quantities include stock forwarded to packing, less releases. The totals describe activity rather than the current inventory balance. Unallocated loose stock, sales and returns belong in their respective desks. The ERP links a PO and LR to a carton and its placements. At the packing station stock can be pooled. The system does not infer a carton of origin for a specific bag from a shared SKU.
 
-The approved API and admin builds must be updated together. The read operation `GET /api/v1/school-workflow` uses the schema through migration 039 and reads a consistent snapshot. Existing access audit rules apply. No demo server, separate login, database migration or automatic stock posting is required. Use the synthetic integration environment for rehearsal. The existing release hold remains in place.
+The approved API and admin builds must be updated together. The read operation `GET /api/v1/school-workflow` reads a consistent snapshot. Apply all pending migrations for this release. Receipts CSV distinguishes school deliveries, replacements and onward transfers. Only trips originating at the booklist packing station contribute to the school receipt totals. These figures have the same scope as the physical controls in Finance. Use synthetic records for rehearsal. The release hold remains in place.
