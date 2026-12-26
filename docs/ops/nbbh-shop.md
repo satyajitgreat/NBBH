@@ -22,12 +22,18 @@ Run this build against synthetic records. Follow the [local setup](../../README.
 ## Family collection
 
 1. Open the customer app. Select a school, class, academic year, section and language combination where choices appear. The app uses the published booklist for that school. Conflicting lists require clarification at the school desk.
-2. Check the edition, copy count and total. Remove unwanted lines and review the quote. Save the order reference and private restore secret separately. A quote does not reserve stock.
+2. Check the edition, copy count and total. Optional items start included. Expand **Review items / Request changes** to remove a title or undo a removal. Check the deduction for all copies of that title. Review the quote and save the order reference and private restore secret separately. A quote does not reserve stock.
 3. Submit the reviewed quote. A school reviewer may request changes. Read the difference and consent again before approval. After approval, the order shows the hold deadline. Choose cash at pickup and pay the cashier at the school.
 4. Collect packed items with a pickup code. For a partial collection, generate a new code for the remaining lines. Print the collection summary if needed. The summary omits private codes.
 5. To reopen an order on another device, choose **Find my order** and supply the reference and secret. Recovery replaces the secret and cancels the old pickup code. Save the new secret. If you still have the order open in an authenticated session, **Need a new restore secret?** can issue a replacement. Clearing the device signs out the current family session for all its orders. Without either a saved secret or an active session, there is no self-service reset.
 6. For another child, select **Switch or add order**. Save the current reference and secret, then select **Start another order**. Use the school, class, languages and last eight characters of the reference to pick the right order. A family can create up to three open requests before payment. Only paid orders can produce pickup codes.
 7. **Find my order** shows open and recently finished orders on this device. Recovery adds one selected order to the current family session. Siblings’ orders stay on their original devices. Use **Clear family session** before sharing a phone. This removes access in every tab for the current session.
+
+### When the school changes a list
+
+Publishing a replacement stops approval of earlier quotes, even if the amount is unchanged. In the family order, select **Choose updated booklist**. Check the class, section, languages and each edition again. Review any optional titles again before submitting. Your reference and saved restore secret remain valid. The earlier consent stays in the order history.
+
+The review desk flags affected orders in **Pickup queue**. Wait for renewed family consent before claiming the new request. An existing approved hold keeps its original deadline and editions. Confirm these with the family before payment. To switch to a different list before paying, withdraw the reservation and create a new order. A paid collection follows its recorded items.
 
 ## Receiving and short supply
 

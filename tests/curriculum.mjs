@@ -113,6 +113,69 @@ test("Joint packing shares loose copies, replays original labels, and repacks wi
   assert.equal((await bags("packingDesk")).recipes.filter(x=>ids.includes(x.id)&&x.buildable===1).length,2);
 });
 
+test("Publishing a new edition stops pending approvals, preserves holds and allows a fresh family quote", async () => {
+  const reviewer = await login("reviewer");
+  const proposal = { ...input, classLabel: "Edition check" };
+  const first = await admin("proposeRecipe", proposal);
+  await controller("decideRecipe", approve, first);
+  const family = async () => {
+    const {token} = await call("guestSession", {base});
+    return (op, body, row={}) => call(op, {base, token, body, id:row.id, version:row.version});
+  };
+  const guest = await family(), sibling = await family();
+  const request = {recipeId:first.id, exclude:[]};
+  const submit = async f => {
+    const draft = await f("draft", {eventId:"A"});
+    const quote = await f("estimate", request, draft);
+    return f("submit", {quoteId:quote.quoteId}, quote);
+  };
+  const held = await reviewer("approve", {}, await reviewer("claim", {}, await submit(sibling)));
+  const submitted = await submit(guest);
+  const review = await reviewer("claim", {}, await submit(guest));
+  const correction = {remove:["BK4"], reason:"Optional copies unavailable"};
+  const revised = await reviewer("revise", correction, await reviewer("claim", {}, await submit(guest)));
+  assert.equal(revised.omittedItems[0].quantity, 3);
+  await assert.rejects(guest("estimate", request, review), {code:"INVALID_STATE"});
+  const next = await admin("proposeRecipe", {
+    ...proposal, previous:first.id, language3:null,
+    items:[{...input.items[0], edition:"New printing"},input.items[1]],
+  });
+  await controller("decideRecipe", approve, next);
+  const conflict = {code:"RECIPE_REPLACED",status:412};
+  await assert.rejects(reviewer("claim", {}, submitted), conflict);
+  await assert.rejects(reviewer("approve", {}, review), conflict);
+  await assert.rejects(reviewer("revise", correction, review), conflict);
+  await assert.rejects(guest("submit", {quoteId:revised.quoteId}, revised), conflict);
+  await assert.rejects(guest("estimate", request, review), conflict);
+  await assert.rejects(sibling("amend", {remove:["BK4"]}, held), conflict);
+  assert.equal((await guest("track", {}, review)).listReplaced, true);
+  const queue = (await reviewer("queue", {}, {id:"A"})).items;
+  for (const row of [submitted, review, revised, held])
+    assert.equal(queue.find(o=>o.id===row.id).listReplaced, true);
+  const withdraw = {reason:"End of family order rehearsal"};
+  const tendered = await sibling("tender", {}, held);
+  assert.equal(tendered.cashDue, true);
+  await sibling("withdraw", withdraw, tendered);
+  for (const row of [submitted, review, revised]) {
+    const quote = await guest("estimate", {recipeId:next.id,exclude:["BK4"]}, row);
+    assert.equal(quote.id, row.id);
+    assert.equal(quote.state, "DRAFT");
+    assert.equal(quote.previous, undefined);
+    assert.equal(quote.expiresAt, null);
+    assert.equal(quote.language3, null);
+    assert.equal(quote.omittedItems.length, 1);
+    assert.equal(quote.items[0].edition, "New printing");
+    assert.equal(quote.totalPaise, 60000);
+    await assert.rejects(guest("submit", {quoteId:row.quoteId}, quote), {code:"REPRICE_REQUIRED"});
+    const sent = await guest("submit", {quoteId:quote.quoteId}, quote);
+    const reserved = await reviewer("approve", {}, await reviewer("claim", {}, sent));
+    assert.equal(reserved.state, "APPROVED");
+    const consents = await db.query("select quote from quote_consents where order_id=$1", [row.id]);
+    assert.equal(consents.rowCount, 2);
+    await guest("withdraw", withdraw, reserved);
+  }
+});
+
 test("Sealed bag custody requires a matching scan at destination and prevents duplicate movement",async()=>{
   const reason="Physical seal checked",checked=true;
   const bag=(await bags("bulkPack",{reason,checked,plans:[{recipeId:"A-5-Hindi",quantity:1}]})).items[0];

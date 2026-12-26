@@ -1099,11 +1099,27 @@ function Queue({ u }: { u: User }) {
                       .filter(Boolean)
                       .join(" · ")}
                   </h3>
+                  {o.recipeVersion && (
+                    <small>{[o.academicYear, o.section && "Section " + o.section,
+                      o.kind, "v" + o.recipeVersion].filter(Boolean).join(" · ")}</small>
+                  )}
+                  {o.listReplaced && (
+                    <p className="note">
+                      {["SUBMITTED", "IN_REVIEW", "REVISION_REQUIRED"].includes(o.state)
+                        ? "List replaced. The family must choose the updated booklist and submit a new quote."
+                        : "Newer list available. Confirm the reserved editions shown on this order."}
+                    </p>
+                  )}
                   {!!o.exclude?.length && (
-                    <p className="note">Omit {o.exclude.join(", ")}</p>
+                    <p className="note">
+                      Omit {o.exclude.map((sku: string) => {
+                        const line = o.omittedItems?.find((i: any) => i.skuId === sku);
+                        return line ? line.quantity + " × " + line.title + " (" + sku + ")" : sku;
+                      }).join(", ")}
+                    </p>
                   )}
                   <Lines items={o.items?.filter((i: any) => !i.released)} />
-                  {u.role === "REVIEWER" &&
+                  {!o.listReplaced && u.role === "REVIEWER" &&
                     (o.state === "SUBMITTED" ? (
                       <button onClick={() => act("claim")}>Claim</button>
                     ) : (

@@ -6,6 +6,7 @@ import {
   stage,
   classChoices,
   removedTitles,
+  selectionTotals,
 } from "../apps/customer/selection.ts";
 const a = {
   recipeId: "H-1",
@@ -18,6 +19,18 @@ const a = {
 };
 const b = { ...a, recipeId: "B-1", language2: "Bengali" };
 const row = { ...a, eventId: "LV", quoteId: "Q", exclude: [] };
+test("Selection counts copies, optional copies and deductions in paise", () => {
+  const items = [a.items[0], { ...a.items[1], optional: true }];
+  assert.deepEqual(selectionTotals(items, []), {
+    copies: 3, optionalCopies: 2, skipped: 0, total: 63000, skippedPaise: 0,
+  });
+  assert.deepEqual(selectionTotals(items, ["M"]), {
+    copies: 1, optionalCopies: 0, skipped: 2, total: 19000, skippedPaise: 44000,
+  });
+  assert.deepEqual(selectionTotals(items, ["M", "R"]), {
+    copies: 0, optionalCopies: 0, skipped: 3, total: 0, skippedPaise: 63000,
+  });
+});
 test("Class choices are in numeric order and removed items use the published titles", () => {
   assert.deepEqual(
     classChoices([{ classLabel: "10" }, { classLabel: "6" }, a, b]),

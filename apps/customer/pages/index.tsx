@@ -14,6 +14,7 @@ import {
   currentQuote,
   classChoices,
   removedTitles,
+  selectionTotals,
   listLabel as label,
   type Booklist,
 } from "../selection";
@@ -267,8 +268,10 @@ export default function Guest() {
           const x = await call("track", { id: order.id });
           if (!live || n !== seq.current || lock.current) return;
           lastRead = Date.now();
-          if (x.version > order.version) {
+          if (x.version > order.version ||
+            (x.version === order.version && x.listReplaced && !order.listReplaced)) {
             accept(x);
+            if (x.version > order.version) edit(false);
             show("");
           } else {
             pause(false);
@@ -305,6 +308,15 @@ export default function Guest() {
       clearInterval(t);
     };
   }, [order]);
+  function refreshBooklist() {
+    edit(true);
+    refresh((n) => n + 1);
+    change("");
+    variantSet("");
+    setSecond("");
+    setThird("");
+    omit([]);
+  }
   function act(op: Operation, body: unknown = {}) {
     run(async () => {
       try {
@@ -312,16 +324,9 @@ export default function Guest() {
         notifyTabs({ changed: order.id });
       } catch (e: any) {
         if (e.code === "RECIPE_REPLACED") {
-          edit(true);
-          refresh((n) => n + 1);
-          change("");
-          variantSet("");
-          setSecond("");
-          setThird("");
-          omit([]);
-          throw Error(
-            "The school published a new booklist. Select your class and review a new quote.",
-          );
+          accept(await call("track", { id: order.id }));
+          if (order.state !== "APPROVED") refreshBooklist();
+          throw Error("The school has published a new booklist. Check the updated order below.");
         }
         throw e;
       }
@@ -334,11 +339,15 @@ export default function Guest() {
     second,
     third,
   );
-  const draft = !order || order.state === "DRAFT";
+  const selection = selectionTotals(recipe?.items ?? [], exclude);
+  const needsRefresh = !!order?.listReplaced &&
+    ["DRAFT", "SUBMITTED", "IN_REVIEW", "REVISION_REQUIRED"].includes(order.state);
+  const draft = !order || order.state === "DRAFT" || (needsRefresh && editing);
   const hasQuote = !!order?.quoteId && !!order?.items?.length;
   const reviewing = !!order && draft && hasQuote && !editing;
   const validQuote =
     reviewing &&
+    !needsRefresh &&
     currentQuote(
       order,
       event,
@@ -355,8 +364,6 @@ export default function Guest() {
   useEffect(() => {
     if (reviewing) quotePanel.current?.focus();
   }, [reviewing, order?.quoteId]);
-  const sum = (items: any[]) =>
-    items.reduce((a, b) => a + b.quantity * b.pricePaise, 0);
   const picker = (
     label: string,
     options: string[],
@@ -657,8 +664,25 @@ export default function Guest() {
                 )}
               </details>
               <span className="status">{order.state}</span>
-              <p>{next[order.state]}</p>
-              {order.expiresAt && (
+              {needsRefresh ? (
+                <div className="note stack" role="status">
+                  <strong>Your school has changed the booklist.</strong>
+                  Choose your class again and check the new items. Your order
+                  reference stays the same. You will need to accept a new quote.
+                  {!editing && (
+                    <button onClick={refreshBooklist}>Choose updated booklist</button>
+                  )}
+                </div>
+              ) : (
+                <p>{next[order.state]}</p>
+              )}
+              {order.listReplaced && order.state === "APPROVED" && (
+                <p className="note">
+                  A newer list is available. Your reservation covers the items below
+                  until the deadline. Check the edition with the school before paying.
+                </p>
+              )}
+              {order.expiresAt && !needsRefresh && (
                 <small>Deadline {stamp(order.expiresAt)}</small>
               )}
               {familyPanel}
@@ -739,11 +763,21 @@ export default function Guest() {
                   ))}
                   <details>
                     <summary>Review items / Request changes</summary>
+                    <p>
+                      Optional items are included in the estimate. Remove any
+                      titles you already have. Check the edition and quantity first.
+                    </p>
                     {recipe.items.map((i: any) => (
                       <div className="line row" key={i.skuId}>
-                        {i.title}
+                        <span>
+                          {i.quantity} × {i.title}
+                          {i.edition && " · " + i.edition}
+                          {i.optional && " · Optional"}
+                          {" · "}{money(i.pricePaise * i.quantity)}
+                        </span>
                         <button
                           className="light"
+                          aria-label={(exclude.includes(i.skuId) ? "Undo removal of " : "Remove ") + i.title}
                           onClick={() =>
                             omit(
                               exclude.includes(i.skuId)
@@ -757,17 +791,18 @@ export default function Guest() {
                       </div>
                     ))}
                   </details>
-                  <div className="total row">
-                    Estimate{" "}
-                    <b>
-                      {money(
-                        sum(
-                          recipe.items.filter(
-                            (i: any) => !exclude.includes(i.skuId),
-                          ),
-                        ),
-                      )}
-                    </b>
+                  <div aria-live="polite">
+                    <p>
+                      {selection.copies} {selection.copies === 1 ? "copy" : "copies"} selected
+                      {selection.optionalCopies > 0 && " · " + selection.optionalCopies + " optional"}
+                    </p>
+                    {selection.skipped > 0 && (
+                      <p className="note">
+                        Removed · {removedTitles(exclude, recipe)} · {money(selection.skippedPaise)} less
+                      </p>
+                    )}
+                    {!selection.copies && <p>Include at least one item to continue.</p>}
+                    <div className="total row">Estimate <b>{money(selection.total)}</b></div>
                   </div>
                   <button
                     disabled={exclude.length === recipe.items.length}
@@ -798,9 +833,12 @@ export default function Guest() {
                           accept(x);
                         }
                         const quote = await call("estimate", {
-                          id: x.id,
-                          version: x.version,
+                          id: x.id, version: x.version,
                           body: { recipeId: recipe.recipeId, exclude },
+                        }).catch((e: any) => {
+                          if (e.code !== "RECIPE_REPLACED") throw e;
+                          refreshBooklist();
+                          throw Error("The school just updated this list. Choose your class again.");
                         });
                         accept(quote);
                         notifyTabs({ changed: quote.id });
@@ -825,20 +863,23 @@ export default function Guest() {
                   {label(order)} · v{order.recipeVersion}
                 </p>
               )}
+              {needsRefresh && <p>Previous quote · for reference only</p>}
               <Lines items={order.items} />
               {order.exclude?.length > 0 && (
                 <p className="note">
                   Removed ·{" "}
                   {removedTitles(
                     order.exclude,
-                    recipes.find((r) => r.recipeId === order.recipeId),
+                    order.omittedItems?.length === order.exclude.length
+                      ? { ...order, items: order.omittedItems }
+                      : recipes.find((r) => r.recipeId === order.recipeId),
                   )}
                 </p>
               )}
               <div className="total row">
                 Order total <b>{money(order.totalPaise)}</b>
               </div>
-              {order.state === "REVISION_REQUIRED" && order.previous && (
+              {!needsRefresh && order.state === "REVISION_REQUIRED" && order.previous && (
                 <section className="stack">
                   <h3>What changed</h3>
                   <p>{order.changeReason}</p>
@@ -863,7 +904,7 @@ export default function Guest() {
                   </button>
                 </section>
               )}
-              {order.state === "APPROVED" && order.items.length > 1 && (
+              {!order.listReplaced && order.state === "APPROVED" && order.items.length > 1 && (
                 <details>
                   <summary>Change approved items</summary>
                   <form
@@ -914,7 +955,7 @@ export default function Guest() {
                   Print collection summary
                 </button>
               )}
-              {reviewing && (
+              {reviewing && !needsRefresh && (
                 <>
                   {catalogue === "ready" && !validQuote && (
                     <p role="alert">

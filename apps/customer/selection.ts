@@ -5,6 +5,7 @@ export interface Item {
   pricePaise: number;
   category: string;
   edition?: string;
+  optional?: boolean;
   released?: boolean;
 }
 export interface Booklist {
@@ -32,6 +33,23 @@ export function removedTitles(ids: string[], list?: Booklist) {
   return ids
     .map((id) => list?.items.find((item) => item.skuId === id)?.title || id)
     .join(", ");
+}
+
+export function selectionTotals(items: Item[], excluded: string[]) {
+  const omit = new Set(excluded);
+  let copies = 0, optionalCopies = 0, skipped = 0, total = 0, skippedPaise = 0;
+  for (const item of items) {
+    const price = item.pricePaise * item.quantity;
+    if (omit.has(item.skuId)) {
+      skipped += item.quantity;
+      skippedPaise += price;
+    } else {
+      copies += item.quantity;
+      total += price;
+      if (item.optional) optionalCopies += item.quantity;
+    }
+  }
+  return { copies, optionalCopies, skipped, total, skippedPaise };
 }
 
 const variantsOf = (rows: Booklist[], language: "language2" | "language3") =>

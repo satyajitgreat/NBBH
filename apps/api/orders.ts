@@ -17,6 +17,9 @@ export async function orders(
   v: number,
 ) {
   const { one, all, move, post } = db;
+  const readOrder = `select o.*, exists(
+    select from recipe_replacements r where r.previous=o.detail->>'recipeId'
+  ) as replaced from orders o`;
   const view = (o: any) => ({
     ...o.detail,
     id: o.id,
@@ -25,6 +28,7 @@ export async function orders(
     version: o.version,
     expiresAt: o.deadline,
     createdAt: o.created,
+    ...(o.replaced && { listReplaced: true }),
   });
   if (op === "familyOrders") {
     check(a.role === "GUEST", "FORBIDDEN", 403);
@@ -79,7 +83,7 @@ export async function orders(
     return {
       items: (
         await all(
-          "select * from orders where event=$1 and state not in ('DRAFT','CLOSED','CANCELLED','EXPIRED') order by created",
+          readOrder + " where event=$1 and state not in ('DRAFT','CLOSED','CANCELLED','EXPIRED') order by created",
           id,
         )
       ).map(view),
@@ -120,7 +124,10 @@ export async function orders(
       secret: key,
     };
   }
-  const o = await one("select * from orders where id=$1 for update", id);
+  const o = await one(
+    op === "track" ? readOrder + " where o.id=$1" : "select * from orders where id=$1 for update",
+    id,
+  );
   check(
     o && (a.role === "GUEST" ? a.uid === o.owner : a.loc === o.event),
     "FORBIDDEN",
@@ -165,10 +172,23 @@ export async function orders(
     check(o.claimant === a.uid && o.deadline > Date.now(), "CLAIM_LOST");
   if (["cash", "tender", "amend"].includes(op))
     check(o.deadline > Date.now(), "HOLD_EXPIRED");
+  // Publication takes the matching event lock exclusively. Check in a fresh
+  // statement after acquiring the shared lock, even for an unchanged price.
+  const replaced = async () => !!(await one(
+    "select 1 from recipe_replacements where previous=$1",
+    d.recipeId,
+  ));
+  if (["submit", "claim", "approve", "revise", "amend"].includes(op))
+    check(
+      await one("select 1 from published_recipes where id=$1 and event=$2", d.recipeId, l),
+      "RECIPE_REPLACED",
+      412,
+    );
   let proof;
   switch (op) {
     case "estimate": {
-      state("DRAFT");
+      state("DRAFT", "SUBMITTED", "IN_REVIEW", "REVISION_REQUIRED");
+      if (o.state !== "DRAFT") check(await replaced(), "INVALID_STATE");
       const r = (
         await one(
           "select detail from published_recipes where event=$1 and id=$2",
@@ -176,6 +196,8 @@ export async function orders(
           b.recipeId,
         )
       )?.detail;
+      if (!r)
+        check(!(await one("select 1 from recipes where event=$1 and id=$2", l, b.recipeId)), "RECIPE_REPLACED", 412);
       check(
         r && new Set(b.exclude).size === b.exclude.length &&
           b.exclude.every((s: string) =>
@@ -186,13 +208,21 @@ export async function orders(
       );
       const items = r.items.filter((i: any) => !b.exclude.includes(i.skuId));
       check(items.length, "NO_ITEMS", 422);
-      Object.assign(d, {
+      // Rebuild from scratch. A former review claim, omitted title, language
+      // or revision reason must never carry into a different class list.
+      o.state = "DRAFT";
+      o.claimant = null;
+      o.deadline = null;
+      o.detail = {
+        cashDue: false,
+        packed: false,
         ...r,
         items,
         exclude: b.exclude,
+        omittedItems: r.items.filter((i: any) => b.exclude.includes(i.skuId)),
         totalPaise: total(items),
         quoteId: uuid(),
-      });
+      };
       break;
     }
     case "revise":
@@ -233,6 +263,10 @@ export async function orders(
         quoteId: d.quoteId,
       };
       d.changeReason = op === "revise" ? b.reason : "Requested by customer";
+      d.omittedItems = [
+        ...(d.omittedItems ?? []),
+        ...prior.filter((i: any) => b.remove.includes(i.skuId)),
+      ];
       d.exclude = [...d.exclude, ...b.remove];
       d.items = next;
       d.totalPaise = total(next);
@@ -245,7 +279,6 @@ export async function orders(
     }
     case "submit":
       state("DRAFT", "REVISION_REQUIRED");
-      if(o.state==="DRAFT")check(await one("select 1 from published_recipes where id=$1 and event=$2",d.recipeId,l),"RECIPE_REPLACED",412);
       check(d.quoteId === b.quoteId, "REPRICE_REQUIRED");
       await all(
         "insert into quote_consents(order_id,quote,owner,version,digest,detail) values($1,$2,$3,$4,$5,$6)",
@@ -402,7 +435,7 @@ export async function orders(
   const updated = await one(
     "update orders set detail=$2,version=version+1,state=$3,deadline=$4,claimant=$5,proof=$6,cashier=$7,shift=$8 where id=$1 returning *",
     id,
-    d,
+    o.detail,
     o.state,
     o.deadline,
     o.claimant,
