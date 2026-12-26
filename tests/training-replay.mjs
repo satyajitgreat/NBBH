@@ -79,11 +79,15 @@ try {
     "05b7c0a4ac1449f6fcd285ef695d888e5a0b963ff0eb149504c7298c1b4495d9",
   );
   await page
-    .getByLabel("School", { exact: true })
+    .getByRole("combobox", { name: "School", exact: true })
     .selectOption({ label: "Riverside Academy" });
-  await page.getByLabel("Class", { exact: true }).selectOption("5");
+  await page
+    .getByRole("combobox", { name: "Class", exact: true })
+    .selectOption({ label: "Class 5" });
   await text("30 of 115 acknowledgements");
-  await page.getByLabel("Find a receipt").fill("nb27-rv-05-b-001");
+  await page
+    .getByRole("searchbox", { name: "Find a receipt" })
+    .fill("nb27-rv-05-b-001");
   await text("1 of 115 acknowledgements");
   assert.equal(
     (await download("Download receipts CSV")).toString().trim().split(/\r?\n/)
