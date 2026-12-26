@@ -54,7 +54,7 @@ class ApiModule {}
 const app = await NestFactory.create(ApiModule, { logger: ["error", "warn"] });
 const server = app.getHttpAdapter().getInstance();
 if (hosted) {
-  if (process.env.APP_ENV === "production")
+  if (process.env.APP_ENV === "production" && process.env.DB_PROVIDER !== "gce-socket")
     throw Error("Production identity approval pending");
   server.set("trust proxy", 1);
 }

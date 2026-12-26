@@ -70,6 +70,25 @@ jobs:
           for stage in staging production; do
             docker compose --env-file .env.example -f "compose.$stage.yml" --profile ops config --quiet
           done
+  gce-rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Private VM rehearsal on a disposable runner without cloud access
+        run: |
+          set -euo pipefail
+          sudo git config --global --add safe.directory "$PWD"
+          sudo bash scripts/gce.sh prepare "$(git rev-parse HEAD)"
+          sudo bash scripts/gce.sh restore-check
+          invite=$(sudo bash scripts/gce.sh invite bootstrap rehearsal operator@example.invalid shop)
+          sudo APPROVED_INVITE="$invite" bash scripts/gce.sh invite handoff "$invite"
+          sudo test -s "$(sudo find /run/nbbh/handoff -type f -name '*.txt' -print -quit)"
+          test -z "$(docker ps --filter publish=5432 --format '{{.ID}}')"
+          test -z "$(docker ps --filter publish=443 --format '{{.ID}}')"
+
   staging-rehearsal:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

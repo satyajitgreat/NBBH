@@ -1,3 +1,4 @@
+import { countedDrawer } from "../scripts/count-fixture.mjs";
 // Standalone acceptance test. Start a migrated, unseeded nbbh_test with
 // a disposable NBBH_TEST_MFA_KEY. Email is captured in memory.
 import { test, after } from "node:test";
@@ -279,7 +280,7 @@ test("Vacant shop to one sealed school set, one paid family collection and zero 
   await verifyQueue(packer, undefined);
   await cashier(
     "closeShift",
-    { countPaise: 15000 },
+    countedDrawer(15000),
     { id: shift.shiftId, version: 1 },
   );
   const payment = await admin("supplierEntry", {

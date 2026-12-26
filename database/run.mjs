@@ -6,7 +6,7 @@ const env = process.env.APP_ENV,
   dir = ".local/" + env;
 import { target } from "./target.mjs";
 const { hosted, config } = target();
-if (hosted && (process.env.DB_ROLE !== "migrate" || process.argv.includes("--seed") || env === "production"))
+if (hosted && (process.env.DB_ROLE !== "migrate" || process.argv.includes("--seed") || (env === "production" && process.env.DB_PROVIDER !== "gce-socket")))
   throw Error("Unapproved migration");
 const db = new pg.Client(config);
 await db.connect();

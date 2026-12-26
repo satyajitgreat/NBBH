@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import Excel from "exceljs";
-import { addRegisters } from "../dist/apps/api/register.js";
+import { schoolTabs } from "../dist/apps/api/schoolRegister.js";
 test("Weekly class register preserves original cash columns and counts locally named grades", () => {
   const wb = new Excel.Workbook();
   const data = {
@@ -23,7 +23,7 @@ test("Weekly class register preserves original cash columns and counts locally n
     bags: [{ id: "NEW", label: "11" }],
     returns: [],
     trade: [],
-    collections: [{ loc: "LV", day: "2026-12-21", id: "X", amount: "19000" }],
+    collections: [{ loc: "LV", day: "2026-12-21", id: "X", amount: "19000", card: "0" }],
     tickets: [
       {
         loc: "LV",
@@ -51,7 +51,11 @@ test("Weekly class register preserves original cash columns and counts locally n
       },
     ],
   };
-  addRegisters(wb, data);
+  schoolTabs((name, columns) => {
+    const sheet=wb.addWorksheet(name);
+    sheet.addRow(columns);
+    return sheet;
+  }, data);
   const week = wb.getWorksheet("Mon-Sat"),
     sun = wb.getWorksheet("Sunday exceptions");
   const labels = week.getRow(1).values;

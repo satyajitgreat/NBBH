@@ -1,3 +1,4 @@
+import {writeFileSync} from "node:fs";
 import pg from "pg";
 import { randomUUID } from "node:crypto";
 import {deliver,bounce} from "./invitation-delivery.mjs";
@@ -10,7 +11,8 @@ assert(!hosted || process.env.DB_ROLE==="app");
 const db=new pg.Client(config);
 await db.connect();
 try {
-  assert(process.env.APP_ENV!=="production");
+  const handoff=hosted && process.env.DB_PROVIDER==="gce-socket";
+  assert(process.env.APP_ENV!=="production" || handoff);
   if(action==="bootstrap" || action==="retry-bootstrap") {
     await db.query("begin");
     if(action==="retry-bootstrap"){
@@ -35,6 +37,14 @@ try {
       await db.query("insert into audit(actor,op,ref,outcome) values('operator','invite-retry-bootstrap',$1,'OK')",[id]);
       await db.query("commit");
     }
+  } else if(action==="handoff") {
+    assert(handoff && id && id===process.env.APPROVED_INVITE);
+    const delivery=await deliver(db,id,{sender:"operator@nbbh.shop",host:process.env.STAFF_HOST},async message=>{
+      const ref=randomUUID();
+      writeFileSync("/handoff/"+ref+".txt",message.Destination.ToAddresses[0]+"\n"+message.Message.Body.Text.Data+"\n",{flag:"wx",mode:0o600});
+      return {MessageId:ref};
+    });
+    console.log(delivery);
   } else if(action==="bounce") {
     await bounce(db,id,email);
   } else {

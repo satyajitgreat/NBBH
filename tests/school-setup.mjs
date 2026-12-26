@@ -1,3 +1,4 @@
+import { countedDrawer } from "../scripts/count-fixture.mjs";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -245,7 +246,7 @@ test("School bulk preparation stays available during intake pauses, staffing los
   assert.equal(result.state, "CLOSED");
   await cash(
     "closeShift",
-    { countPaise: tender.totalPaise },
+    countedDrawer(tender.totalPaise),
     { id: (await cash("me")).activeShiftId, version: 1 },
   );
   const entries = await db.query(
