@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { target } from "../database/target.mjs";
+import { gcePlan } from "./gce-plan.mjs";
 import {checkShopHosts, shopHosts} from "./shop-hosts.mjs";
 import { createRequire } from "node:module";
 
@@ -127,4 +128,49 @@ test("AI accepts one pending request", async () => {
   finish({ok:false});
   await first;
   assert(!a.health().busy);
+});
+
+test("GCE requires the production socket, approved SHA, isolated hosts and scoped credentials",()=>{
+  const production = { APP_ENV:"production", NODE_ENV:"production", CONTAINER:"yes",
+    GUEST_HOST:"nbbh.shop", STAFF_HOST:"staff.nbbh.shop", DB_PROVIDER:"gce-socket",
+    DB_ROLE:"app", NBBH_RELEASE:"a".repeat(40) };
+  const secret = path => {
+    if(path==="/run/secrets/production_approval")return "nbbh.shop "+production.NBBH_RELEASE;
+    assert.equal(path,"/run/secrets/db_password");
+    return "b".repeat(64);
+  };
+  for(const role of ["app","migrate","report"]){
+    const result=target({...production,DB_ROLE:role},secret);
+    assert.equal(result.hosted,true);
+    assert.equal(result.config.host,"/var/run/postgresql");
+    assert.equal(result.config.database,"nbbh_production");
+    assert.equal(result.config.user,"nbbh_production_"+role);
+  }
+  for(const overrides of [
+    {NBBH_RELEASE:"b".repeat(40)},{NBBH_RELEASE:""},{CONTAINER:"no"},{DB_ROLE:"postgres"},
+    {DB_HOST:"postgres"},{PGHOST:"localhost"},{PGOPTIONS:"-c search_path=other"},
+    {DATABASE_URL:"postgres://postgres/nbbh_production"},{APP_ENV:"local"},
+    {GUEST_HOST:"staff.nbbh.shop"},{STAFF_HOST:"staff.staging.nbbh.shop"},{NBBH_DRILL:"yes"},
+    {DB_PROVIDER:"unrecognised"},{NODE_ENV:"test"}
+  ])assert.throws(()=>target({...production,...overrides},secret));
+  assert.throws(()=>target(production,p=>p.endsWith("password")?"":secret(p)));
+});
+
+test("offline Compute Engine plan separates cutover, restricts SSH and requires explicit inputs",()=>{
+  const inputs={project:"example-erp",zone:"asia-south1-a",machine:"e2-standard-2",diskGiB:"80",retentionDays:"7"};
+  const [plan,launch]=gcePlan(inputs).split("# Separate launch step");
+  assert.match(plan,/--project=example-erp compute networks create nbbh-shop/);
+  assert.match(plan,/--region=asia-south1 /);
+  assert.match(plan,/--allow=tcp:22 --source-ranges=35\.235\.240\.0\/20/);
+  assert.match(plan,/--no-service-account --no-scopes/);
+  assert.match(plan,/--max-retention-days=7 /);
+  assert.match(plan,/--boot-disk-size=80GB/);
+  assert.doesNotMatch(plan,/0\.0\.0\.0\/0|tcp:80|tcp:443|5432|billing|services enable/);
+  assert.match(launch,/--allow=tcp:80,tcp:443 --source-ranges=0\.0\.0\.0\/0/);
+  for (const key of Object.keys(inputs)) {
+    assert.throws(()=>gcePlan({...inputs,[key]:undefined}));
+    assert.throws(()=>gcePlan({...inputs,[key]:inputs[key]+" --other"}));
+  }
+  assert.throws(()=>gcePlan({...inputs,zone:"asia-south1"}));
+  assert.throws(()=>gcePlan({...inputs,retentionDays:"0"}));
 });

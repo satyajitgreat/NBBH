@@ -8,12 +8,18 @@ export NBBH_RELEASE=$(git rev-parse --verify HEAD)
 [[ "$NBBH_RELEASE" =~ ^[a-f0-9]{40}$ && -z "$(git status --porcelain)" ]]
 export SECRET_DIR=/var/lib/nbbh/secrets HANDOFF_DIR=/run/nbbh/handoff
 install -d -m 0700 /var/lib/nbbh "$SECRET_DIR" /run/nbbh
+exec 9>/run/nbbh/release.lock
+flock -n 9 || { echo "Another release operation is active." >&2; exit 1; }
 install -d -o 1000 -g 1000 -m 0700 "$HANDOFF_DIR"
 dc() { docker compose --env-file /dev/null -f compose.gce.yml "$@"; }
 db() { dc exec -T postgres sh -ec 'export PGPASSWORD=$(cat /run/secrets/pg_super); exec "$@"' -- "$@"; }
 psql_admin() { db psql -X -U postgres -v ON_ERROR_STOP=1 -d "$1"; }
 require_release() {
   [[ "$(cat "$SECRET_DIR/approved")" = "nbbh.shop $NBBH_RELEASE" ]]
+  [[ "$(cat "$SECRET_DIR/ready")" = "$NBBH_RELEASE" ]]
+}
+ledger() {
+  db psql -XAt -U postgres -v ON_ERROR_STOP=1 -d "$1" -c 'select name,hash from migrations order by name'
 }
 case "$1" in
   prepare)
@@ -34,6 +40,8 @@ case "$1" in
       grep -Eq '^[0-9a-f]{64}$' "$SECRET_DIR/$k"
     done
     dc --profile ops build
+    : >"$SECRET_DIR/ready"
+    : >"$SECRET_DIR/restored"
     dc up -d --wait postgres
     psql_admin postgres <<'SQL'
 select format('create role nbbh_production_%I login password %L',r,trim(trailing E'\n' from pg_read_file('/run/secrets/'||r||'_password')))
@@ -67,19 +75,25 @@ SQL
     dc run --rm --no-deps report scripts/reconcile.mjs
     dc up -d --wait --wait-timeout 180 api worker customer admin report
     dc exec -T api node -e 'fetch("http://127.0.0.1:4100/readyz").then(r=>{if(!r.ok)process.exit(1)})'
+    echo "$NBBH_RELEASE" >"$SECRET_DIR/ready"
     echo "Private services ready. Verify the restore drill and DNS before opening HTTPS."
     ;;
   restore-check)
     require_release
+    : >"$SECRET_DIR/restored"
     name="restore_$(date -u +%Y%m%d%H%M%S)"
     db createdb -U postgres "$name"
     db pg_dump -U postgres -Fc nbbh_production | db pg_restore --exit-on-error -U postgres -d "$name"
+    expected=$(ledger nbbh_production)
+    actual=$(ledger "$name")
+    [[ -n "$expected" && "$actual" == "$expected" ]]
     psql_admin "$name" <<'SQL'
 select count(*) as restored_migrations from migrations;
 select * from physical_control;
 select * from supplier_bank_control;
 SQL
     db dropdb -U postgres "$name"
+    echo "$NBBH_RELEASE" >"$SECRET_DIR/restored"
     ;;
   invite)
     require_release
@@ -88,6 +102,7 @@ SQL
     ;;
   publish)
     require_release
+    [[ "$(cat "$SECRET_DIR/restored")" = "$NBBH_RELEASE" ]]
     [[ "$2" == "$NBBH_RELEASE" && "$3" == "nbbh.shop" ]]
     export BIND_ADDRESS=0.0.0.0
     dc up -d --wait --wait-timeout 180

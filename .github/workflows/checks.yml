@@ -82,7 +82,9 @@ jobs:
           set -euo pipefail
           sudo git config --global --add safe.directory "$PWD"
           sudo bash scripts/gce.sh prepare "$(git rev-parse HEAD)"
+          sudo test ! -s /var/lib/nbbh/secrets/restored
           sudo bash scripts/gce.sh restore-check
+          test "$(sudo cat /var/lib/nbbh/secrets/restored)" = "$(git rev-parse HEAD)"
           invite=$(sudo bash scripts/gce.sh invite bootstrap rehearsal operator@example.invalid shop)
           sudo APPROVED_INVITE="$invite" bash scripts/gce.sh invite handoff "$invite"
           sudo test -s "$(sudo find /run/nbbh/handoff -type f -name '*.txt' -print -quit)"

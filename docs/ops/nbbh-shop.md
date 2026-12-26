@@ -1,6 +1,6 @@
 # NBBH pilot for nbbh.shop
 
-Run this build against synthetic records. Follow the [local setup](../../README.md#run-locally) to install dependencies, run the migrations through 054 and start PostgreSQL, the API, worker and both web apps. Keep the local database, demo credentials and recovery secrets private.
+Run this build against synthetic records. Follow the [local setup](../../README.md#run-locally) to install dependencies, run the migrations through 079 and start PostgreSQL, the API, worker and both web apps. Keep the local database, demo credentials and recovery secrets private.
 
 ## Register publishers and books
 
@@ -13,7 +13,7 @@ Run this build against synthetic records. Follow the [local setup](../../README.
 ## Register a school
 
 1. In **Schools → School setup → Add school**, enter the campus name and a unique, permanent location code. Enter the agreed commission percentage on books and the fixed expense in rupees per family order. Enter zero explicitly where applicable. Use a reference the reviewer can check. Avoid recording private personal details.
-2. A second administrator checks the code, campus and agreement, then approves or declines. A proposer may withdraw a pending request. Approval adds a school with public intake paused. The terms apply to collections, with the expense posted once on the first collection and commission on each collection of books. This screen does not amend previously approved terms.
+2. A second administrator checks the code, campus and agreement, then approves or declines. A proposer may withdraw a pending request. Approval adds a school with public intake paused. The terms apply to collections, with the expense posted once on the first collection and commission on each collection of books. A positive initial commission is recorded as a books-only agreement. Use the independent agreement revision process to change terms. Migration 079 carries forward eligible approved school terms without posting historical fees again.
 3. Use **Booklists** to propose the class, languages, edition and quantities. Arrange a separate review. Refresh **School setup** after approval. Use **Staff access** to assign staff at the exact school code. An invitation alone does not count as an active staff member.
 4. For bulk deliveries assign WAREHOUSE staff at the packing station and at a different receiving site. In **Packing & dispatch → School receiving points**, propose the destination and get independent approval. Use **Carton sorting** to assign a shelf to the published class. Family intake can remain paused throughout.
 5. To take family orders, staff the school with a REVIEWER, CASHIER and PACKER and publish at least one list. Enter a reason and open family orders. If a required role loses coverage, the school disappears from new family searches and orders until coverage returns. Choose **Pause family orders** to keep intake closed after coverage returns. Complete existing approved and paid collections with authorised staff.
@@ -109,9 +109,13 @@ For a split purchase, use the exact **Payment invoices** shown on the supplier e
 
 Use a separate, disposable `nbbh_test` database, with no fixtures or existing staff. The test refuses an occupied database. Set `APP_ENV=test` and a random 32-byte hex `NBBH_TEST_MFA_KEY` for both the test and API. Use the normal build, run migrations without `--seed`, then start the test API and worker. Run `node --test tests/empty-shop.mjs`. This standalone check uses an in-memory mailbox and creates temporary users with two-factor authentication. It exercises school and publisher registration, a class list, a two-copy carton, one sealed school handover, one family collection and a simulated ₹190 supplier settlement. It requires a clear dock, school acknowledgement and a bank match at completion. Keep the regular seeded test environment separate.
 
+### Booklists and returning bags
+
+Use a current booklist for ordinary packing. A replacement for a rejected bag follows its recorded edition, even when the school has since changed its list. Verify the original claim and seal before dispatch. Count the replacement once on final acceptance. Keep unresolved torn copies at the receiving dock out of available stock.
+
 ### Moving between Windows and Linux
 
-Run `node database/run.mjs` with the correct environment and an isolated copy of the database first. The runner checks every applied filename and checksum before executing any pending migration. It uses LF line endings for SQL and accepts matching historic Windows checksums through migration 050. Original database entries remain unchanged. Investigate any missing or changed file against the exact source revision before proceeding. Never edit the migration history to clear an error.
+Run `node database/run.mjs` with the correct environment and an isolated copy of the database first. The runner checks every applied filename and checksum before executing any pending migration. It uses LF line endings for SQL and accepts matching historical Windows checksums through migration 073 in the integrated release. The common history ends at 038. The ERP sequence continues through 061. The runner validates and renumbers earlier warehouse entries 039 through 054 as 062 through 077, preserving their recorded hashes. Migration 078 corrects incoming quantities and dates. Migration 079 carries approved school commissions into accounting. Investigate any missing or changed file against the exact source revision before proceeding. Never edit the migration history to clear an error.
 
 The source manifest includes a migration digest of the ordered filename and canonical checksum pairs. Use `node scripts/generate.mjs --check` to check the API client, contracts and screen list. For reconciliation set both `APP_ENV` and the matching database target. A logical restore into `nbbh_recovery` uses `APP_ENV=recovery`. A physical copy of the isolated `nbbh_test` cluster still uses `APP_ENV=test`.
 
@@ -119,6 +123,6 @@ The source manifest includes a migration digest of the ordered filename and cano
 
 Only nbbh.shop is in scope. The planned customer host is `nbbh.shop`. The staff site uses `staff.nbbh.shop` to keep staff access separate. The staging names are `staging.nbbh.shop` and `staff.staging.nbbh.shop`. The deployment tools and hosted database startup validate this pairing. Counter preview builds use the staging staff host. Production builds use the production staff host. The disconnected container test uses reserved .invalid fixture names and a loopback database. These settings do not configure live DNS.
 
-The older ECS template still supplies a database URL while hosted startup requires role credentials and a mounted CA. Keep that path disabled pending an infrastructure review. Do not work around the startup checks. Use the reviewed staging configuration when staging access is available.
+Use the [Compute Engine guide](gce.md) for the proposed single-server deployment. It uses separate database roles over a local socket and a private staff invitation handoff. The older AWS workflows are separate and should remain disabled for this rollout.
 
 Production stays on hold. Complete the [readiness checks](../V9_PRODUCTION_READINESS.md), including independent staging and recovery evidence, staff authentication, TLS and physical scan testing. Do not use test logins, local bridges or training statements for a real deployment.
