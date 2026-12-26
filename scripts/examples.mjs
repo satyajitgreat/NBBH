@@ -118,6 +118,8 @@ export const examples = {
   countSubmit: { quantity },
   supplierEntry:{kind:"ADVANCE",reference,publisher:"P1",amountPaise:10000,reason},
   supplierDecision:{approve:true,verified:true,reason},
+  importBankStatement:{reference,csv:"date_ist,reference,counterparty,direction,amount_paise,currency,invoice\n2026-12-22,DEMO-101,SUNRISE,DEBIT,19000,INR,INV-101",reason,checked:true},
+  reviewBankDebit:{decision:"MATCH",entryId:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",reason,checked:true,dateChecked:false},
   isolateStock:{reference,skuId,quantity,origin:"LOOSE",reason},
   decideInspection:{outcome:"RETURN",purchaseReference:"PO1",reason},
   dispatchReturn:{reference},verifyCredit:{reference,creditPaise:7000,reason},

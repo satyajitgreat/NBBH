@@ -72,6 +72,9 @@ test("upgrade requests fresh consent only for unreserved requests and preserves 
     await migrate(40);
     await migrate(41);
     await migrate(42);
+    await migrate(43);
+    assert.deepEqual((await db.query("select matched,open_debits,invalid from supplier_bank_control")).rows,
+      [{matched:0,open_debits:0,invalid:0}]);
     assert.equal((await db.query("select snapshot->>'need' n from shortage_history where snapshot->>'loc'='upgrade'")).rows[0].n,"12");
     assert.equal((await db.query("select seal_required from sealed_transfers")).rows[0].seal_required,false);
     assert.equal((await db.query("select * from transfer_seal_checks")).rowCount,0);

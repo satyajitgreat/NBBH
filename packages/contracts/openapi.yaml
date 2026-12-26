@@ -12720,6 +12720,965 @@
         }
       }
     },
+    "/admin/supplier-bank": {
+      "get": {
+        "operationId": "supplierBank",
+        "tags": [
+          "A11"
+        ],
+        "description": "ADMIN",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "control": {
+                      "type": "object",
+                      "properties": {
+                        "statementPaise": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "bankPaise": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "matched": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "openDebits": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "openPayments": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "invalid": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "statementPaise",
+                        "bankPaise",
+                        "matched",
+                        "openDebits",
+                        "openPayments",
+                        "invalid"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "lines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "statement": {
+                            "type": "string"
+                          },
+                          "reference": {
+                            "type": "string"
+                          },
+                          "importer": {
+                            "type": "string"
+                          },
+                          "valueDate": {
+                            "type": "string"
+                          },
+                          "publisher": {
+                            "type": "string"
+                          },
+                          "invoice": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "amountPaise": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "state": {
+                            "type": "string"
+                          },
+                          "entryId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "entryPublisher": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "entryInvoice": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "entryPaise": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "proposer": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "approver": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "reviewer": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "reviewed": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "reason": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "postedDate": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "statement",
+                          "reference",
+                          "importer",
+                          "valueDate",
+                          "publisher",
+                          "invoice",
+                          "amountPaise",
+                          "state",
+                          "entryId",
+                          "entryPublisher",
+                          "entryInvoice",
+                          "entryPaise",
+                          "proposer",
+                          "approver",
+                          "reviewer",
+                          "reviewed",
+                          "reason",
+                          "postedDate"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "unmatched": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "reference": {
+                            "type": "string"
+                          },
+                          "publisher": {
+                            "type": "string"
+                          },
+                          "amountPaise": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "invoice": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "reference",
+                          "publisher",
+                          "amountPaise",
+                          "invoice"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "serverTime": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "control",
+                    "lines",
+                    "unmatched"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "UNAUTHENTICATED",
+                  "message": "UNAUTHENTICATED",
+                  "requestId": "T1",
+                  "fieldErrors": [],
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "FORBIDDEN",
+                  "message": "FORBIDDEN",
+                  "requestId": "T1",
+                  "fieldErrors": [],
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "KEY_REUSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "KEY_REUSED",
+                  "message": "KEY_REUSED",
+                  "requestId": "T1",
+                  "fieldErrors": [],
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "STALE_VERSION",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "STALE_VERSION",
+                  "message": "STALE_VERSION",
+                  "requestId": "T1",
+                  "fieldErrors": [],
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_INPUT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "INVALID_INPUT",
+                  "message": "INVALID_INPUT",
+                  "requestId": "T1",
+                  "fieldErrors": [],
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMIT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "RATE_LIMIT",
+                  "message": "RATE_LIMIT",
+                  "requestId": "T1",
+                  "fieldErrors": [],
+                  "retryable": true
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "OUTCOME_UNKNOWN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "OUTCOME_UNKNOWN",
+                  "message": "OUTCOME_UNKNOWN",
+                  "requestId": "T1",
+                  "fieldErrors": [],
+                  "retryable": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected or uncertain",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "requestId",
+                    "retryable"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/supplier-bank/statements": {
+      "post": {
+        "operationId": "importBankStatement",
+        "tags": [
+          "A11"
+        ],
+        "description": "ADMIN",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "reference": {
+                    "type": "string",
+                    "pattern": "^[\\w.-]{1,100}$"
+                  },
+                  "csv": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240000
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 300
+                  },
+                  "checked": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                },
+                "required": [
+                  "reference",
+                  "csv",
+                  "reason",
+                  "checked"
+                ],
+                "additionalProperties": false
+              },
+              "example": {
+                "reference": "REF001",
+                "csv": "date_ist,reference,counterparty,direction,amount_paise,currency,invoice\n2026-12-22,DEMO-101,SUNRISE,DEBIT,19000,INR,INV-101",
+                "reason": "Physical recount confirmed",
+                "checked": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "amountPaise": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "serverTime": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "count",
+                    "amountPaise"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "UNAUTHENTICATED",
+                  "message": "UNAUTHENTICATED",
+                  "requestId": "T1",
+                  "fieldErrors": [],
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "FORBIDDEN",
+                  "message": "FORBIDDEN",
+                  "requestId": "T1",
+                  "fieldErrors": [],
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "KEY_REUSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "KEY_REUSED",
+                  "message": "KEY_REUSED",
+                  "requestId": "T1",
+                  "fieldErrors": [],
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "STALE_VERSION",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "STALE_VERSION",
+                  "message": "STALE_VERSION",
+                  "requestId": "T1",
+                  "fieldErrors": [],
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_INPUT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "INVALID_INPUT",
+                  "message": "INVALID_INPUT",
+                  "requestId": "T1",
+                  "fieldErrors": [],
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMIT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "RATE_LIMIT",
+                  "message": "RATE_LIMIT",
+                  "requestId": "T1",
+                  "fieldErrors": [],
+                  "retryable": true
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "OUTCOME_UNKNOWN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "OUTCOME_UNKNOWN",
+                  "message": "OUTCOME_UNKNOWN",
+                  "requestId": "T1",
+                  "fieldErrors": [],
+                  "retryable": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected or uncertain",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "requestId",
+                    "retryable"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/supplier-bank/{id}/decision": {
+      "post": {
+        "operationId": "reviewBankDebit",
+        "tags": [
+          "A11"
+        ],
+        "description": "ADMIN",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "decision": {
+                        "type": "string",
+                        "const": "MATCH"
+                      },
+                      "entryId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 3,
+                        "maxLength": 300
+                      },
+                      "checked": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "dateChecked": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "decision",
+                      "entryId",
+                      "reason",
+                      "checked",
+                      "dateChecked"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "decision": {
+                        "type": "string",
+                        "const": "VOID"
+                      },
+                      "entryId": {
+                        "type": "null"
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 3,
+                        "maxLength": 300
+                      },
+                      "checked": {
+                        "type": "boolean",
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "decision",
+                      "entryId",
+                      "reason",
+                      "checked"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "example": {
+                "decision": "MATCH",
+                "entryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                "reason": "Physical recount confirmed",
+                "checked": true,
+                "dateChecked": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "MATCHED",
+                        "VOID"
+                      ]
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "serverTime": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "state"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "UNAUTHENTICATED",
+                  "message": "UNAUTHENTICATED",
+                  "requestId": "T1",
+                  "fieldErrors": [],
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "FORBIDDEN",
+                  "message": "FORBIDDEN",
+                  "requestId": "T1",
+                  "fieldErrors": [],
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "KEY_REUSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "KEY_REUSED",
+                  "message": "KEY_REUSED",
+                  "requestId": "T1",
+                  "fieldErrors": [],
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "STALE_VERSION",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "STALE_VERSION",
+                  "message": "STALE_VERSION",
+                  "requestId": "T1",
+                  "fieldErrors": [],
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_INPUT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "INVALID_INPUT",
+                  "message": "INVALID_INPUT",
+                  "requestId": "T1",
+                  "fieldErrors": [],
+                  "retryable": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMIT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "RATE_LIMIT",
+                  "message": "RATE_LIMIT",
+                  "requestId": "T1",
+                  "fieldErrors": [],
+                  "retryable": true
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "OUTCOME_UNKNOWN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "OUTCOME_UNKNOWN",
+                  "message": "OUTCOME_UNKNOWN",
+                  "requestId": "T1",
+                  "fieldErrors": [],
+                  "retryable": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected or uncertain",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "requestId",
+                    "retryable"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/supplier-ledger/{id}/decision": {
       "post": {
         "operationId": "supplierDecision",

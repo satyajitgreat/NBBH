@@ -2,6 +2,22 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { target } from "../database/target.mjs";
+import {checkShopHosts, shopHosts} from "./shop-hosts.mjs";
+
+test("The NBBH storefront and staff portal use distinct hosts under one registered domain",()=>{
+  const live=shopHosts("production"),stage=shopHosts("staging");
+  assert.equal(live.guestHost,"nbbh.shop");
+  assert.equal(live.staffHost,"staff.nbbh.shop");
+  checkShopHosts("production",live);
+  checkShopHosts("staging",stage);
+  assert.throws(()=>checkShopHosts("staging",live));
+  assert.throws(()=>checkShopHosts("production",stage));
+  assert.throws(()=>checkShopHosts("production",{...live,staffHost:live.guestHost}));
+  assert.throws(()=>checkShopHosts("production",{...live,guestHost:"nbbh.shop.example.org"}));
+  const sample=readFileSync(".env.example","utf8");
+  for(const [label,name] of [["GUEST_HOST",stage.guestHost],["STAFF_HOST",stage.staffHost]])
+    assert(sample.split(/\r?\n/).includes(label+"="+name));
+});
 
 const e = {
   APP_ENV: "staging", NODE_ENV: "production", DB_ROLE: "app",

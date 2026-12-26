@@ -3,6 +3,7 @@ import { Scanner } from "../Scanner";
 import { Packing } from "../Packing";
 import { Curriculum } from "../Curriculum";
 import { Suppliers } from "../Suppliers";
+import { BankReconciliation } from "../BankReconciliation";
 import { Aliases } from "../Aliases";
 import { Imports } from "../Imports";
 import { Enrollment, StaffAccess } from "../Access";
@@ -219,6 +220,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
           "Pickup review",
           "Trade",
           "Supplier ledger",
+          "Bank reconciliation",
           "Booklists",
           "Economics",
           "Approvals",
@@ -290,6 +292,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       {view==="Packing bench"&&warehouse&&<Packing location={loc(u)} user={u}/>}
       {view === "Booklists" && admin && <Curriculum user={u.userId}/>}
       {view === "Supplier ledger" && admin && <Suppliers user={u.userId}/>}
+      {view === "Bank reconciliation" && admin && <BankReconciliation user={u.userId}/>}
       {view === "Trade" && admin && <Trade user={u.userId} />}
       {view === "Stock control" && <StockDesk user={u} />}
       {view === "Delivery exceptions" && (admin || warehouse || u.role==="MANAGER") && (
@@ -321,7 +324,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
         view !== "Stock control" && view !== "Carton sorting" &&
         view !== "Live workflow" && view !== "Mobile handover" && view !== "Delivery exceptions" && view !== "Return inspection" &&
         view !== "Packing & dispatch" && view !== "School receiving" &&
-        view !== "Packing bench" && view !== "Booklists" && view !== "Supplier ledger" && view !== "Trade" &&
+        view !== "Packing bench" && view !== "Booklists" && view !== "Supplier ledger" && view !== "Bank reconciliation" && view !== "Trade" &&
         view !== "Orders" &&
         view !== "Checkout" &&
         view !== "Close shift" && <Tools key={view} view={view} role={u.role} />}

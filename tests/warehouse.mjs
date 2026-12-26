@@ -276,7 +276,10 @@ test("V05 full set 2137.50, removal 1970, stale discount refusal and net refund"
   await db.query(
     "insert into journal(loc,source,debit,credit,amount) values('A','V05','Inventory','Opening',4000)",
   );
-  const { activeShiftId: shiftId } = await guest("me");
+  const me = await guest("me");
+  const shiftId = me.activeShiftId ?? (await guest("openShift", {
+    deviceId: me.deviceId, locationId: "A", openingCashPaise: 0,
+  })).shiftId;
   assert.ok(shiftId);
   const proposal = { recipeId, rateBps: 500, reason, previous: null };
   await assert.rejects(guest("proposePrice", proposal), { status: 403 });

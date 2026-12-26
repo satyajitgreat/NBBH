@@ -26,6 +26,7 @@ import { routes } from "../../packages/contracts/index.js";
 import { hosted, pool, sql, uuid, secret, digest, check } from "./core.js";
 import { sales } from "./sales.js";
 import { orders } from "./orders.js";
+import { bank, bankOps } from "./bank.js";
 import { office, sendFile } from "./office.js";
 @Module({})
 class ApiModule {}
@@ -155,7 +156,7 @@ async function handler(req: Request, res: Response) {
       await throttle(db,op==="login" ? "account:"+b.userId : "activate:"+req.ip);
     }
     await all(
-      ["excel","purchasePdf","purchaseExcel","supplierDesk","stockHistory","packingDesk","supplyPlan","dockDesk","schoolFulfilment","schoolWorkflow","deliveryDesk","returnInventory"].includes(op) ? "begin isolation level repeatable read" : "begin",
+      ["excel","purchasePdf","purchaseExcel","supplierDesk","supplierBank","stockHistory","packingDesk","supplyPlan","dockDesk","schoolFulfilment","schoolWorkflow","deliveryDesk","returnInventory"].includes(op) ? "begin isolation level repeatable read" : "begin",
     );
     let result: any;
     const session = async (uid: string) => {
@@ -323,6 +324,7 @@ async function handler(req: Request, res: Response) {
         else if(sampleOps.has(op))result=await samples(db,op,a,b,id,v);
         else if(sealOps.has(op))result=await sealCounts(db,op,a,b,id,v);
         else if(adjustmentOps.has(op))result=await adjustments(db,op,a,b,id,v);
+        else if(bankOps.has(op))result=await bank(db,op,a.uid,b,id,v);
         else if(supplierOps.has(op))result=await suppliers(db,op,a,b,id,v);
         else if(inspectionOps.has(op))result=await inspection(db,op,a,b,id,v);
         else if (dockOps.has(op)) result = await dock(db, op, a, b, id, v);

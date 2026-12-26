@@ -375,6 +375,16 @@ export const responses: Record<string, z.ZodType> = {
   curriculum:z.object({recipes:z.array(z.object({id,eventId:id,detail:booklist,successor:id.nullable()})),proposals:z.array(proposal)}),
   proposeRecipe:proposal,decideRecipe:proposal,
   supplierEntry,supplierDecision:supplierEntry,
+  importBankStatement:z.object({id,count:qty,amountPaise:qty}),
+  reviewBankDebit:z.object({id,state:z.enum(["MATCHED","VOID"])}),
+  supplierBank:z.object({
+    control:z.object({statementPaise:qty,bankPaise:qty,matched:qty,openDebits:qty,openPayments:qty,invalid:qty}),
+    lines:z.array(z.object({id,statement:id,reference:id,importer:id,valueDate:id,publisher:id,invoice:id.nullable(),
+      amountPaise:qty,state:id,entryId:id.nullable(),entryPublisher:id.nullable(),entryInvoice:id.nullable(),
+      entryPaise:qty.nullable(),proposer:id.nullable(),approver:id.nullable(),reviewer:id.nullable(),
+      reviewed:date.nullable(),reason:id.nullable(),postedDate:id.nullable()})),
+    unmatched:z.array(z.object({reference:id,publisher:id,amountPaise:qty,invoice:id.nullable()}))
+  }),
   supplierDesk:z.object({
     orders:z.array(z.object({reference:id,publisher:id,invoice:id,creator:id,billedPaise:qty,creditedPaise:qty,paidPaise:qty,balancePaise:z.int(),returnPending:z.boolean()})),
     advances:z.array(z.object({reference:id,publisher:id,amountPaise:qty,balancePaise:qty})),

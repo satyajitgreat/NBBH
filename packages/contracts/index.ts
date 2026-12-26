@@ -143,6 +143,13 @@ export const routes: Record<
   reverseInvoice:["A04","procurement/{id}/reversals",admin,z.strictObject({splitId:z.uuid().nullable(),reason}),true],
   reviewChange:["A04","admin/supplier-changes/{id}/review",admin,z.strictObject({approve:z.boolean(),reason}),true],
   supplierDesk:["A11","admin/supplier-ledger",admin],
+  supplierBank:["A11","admin/supplier-bank",admin],
+  importBankStatement:["A11","admin/supplier-bank/statements",admin,z.strictObject({
+    reference,csv:z.string().min(1).max(240000),reason,checked:z.literal(true)})],
+  reviewBankDebit:["A11","admin/supplier-bank/{id}/decision",admin,z.discriminatedUnion("decision",[
+    z.strictObject({decision:z.literal("MATCH"),entryId:z.uuid(),reason,checked:z.literal(true),dateChecked:z.boolean()}),
+    z.strictObject({decision:z.literal("VOID"),entryId:z.null(),reason,checked:z.literal(true)})
+  ]),true],
   supplierEntry:["A11","admin/supplier-ledger",admin,z.discriminatedUnion("kind",[
     z.strictObject({...supplierFields,kind:z.literal("ADVANCE"),publisher:id}),
     z.strictObject({...supplierFields,kind:z.literal("PAYMENT"),purchaseReference:id}),

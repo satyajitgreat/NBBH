@@ -8,8 +8,11 @@ import {
   explain,
 } from "../../../packages/ui/shared";
 import { call, Operation } from "../../../packages/api-client";
+import { Books, Guide, Steps } from "../Family";
+import { resolveList, currentQuote, listLabel as label, type Booklist } from "../selection";
 const ref = "nbbh:order";
 const next: Record<string, string> = {
+  DRAFT: "Review your selection and save your private restore secret before you submit.",
   REVISION_REQUIRED: "Review the new quote. Your items are not reserved yet.",
   SUBMITTED: "Waiting for school review.",
   IN_REVIEW: "A staff member is checking your order.",
@@ -25,7 +28,14 @@ export default function Guest() {
   const [events, list] = useState<any[]>([]),
     [event, choose] = useState(""),
     [order, setOrder] = useState<any>(),
-    [recipes, load] = useState<any[]>([]),
+    [recipes, load] = useState<Booklist[]>([]),
+    [catalogue, catalogueState] = useState<"idle"|"loading"|"ready"|"failed">("idle"),
+    [reload, refresh] = useState(0),
+    [editing, edit] = useState(false),
+    [restoring, restore] = useState(false),
+    [withdrawal, withdraw] = useState(false),
+    [clearing, clear] = useState(false),
+    [fetchFailed, markFailed] = useState(false),
     [variant,variantSet]=useState(""),
     [grade, change] = useState(""),
     [second, setSecond] = useState(""),
@@ -38,11 +48,16 @@ export default function Guest() {
     [ready, start] = useState(false);
   const { run, alert, busy, lock } = useTask();
   const seq = useRef(0);
+  const quotePanel = useRef<HTMLDivElement>(null);
+  const recovery = useRef<HTMLDetailsElement>(null);
+  const cachedDraft = useRef<{school:string; key:string} | null>(null);
   function accept(x: any) {
     pause(false);
     seq.current++;
     setOrder(x);
-    sessionStorage.setItem(ref, x.id);
+    try { sessionStorage.setItem(ref, x.id); } catch {
+      restore(true);
+    }
     choose(x.eventId);
     if (x.secret) save(x.secret);
     if (x.proof) show(x.proof);
@@ -51,20 +66,29 @@ export default function Guest() {
   useEffect(() => {
     let live = true;
     async function init() {
-      const id = sessionStorage.getItem(ref);
+      let id: string|null = null;
+      try { id = sessionStorage.getItem(ref); } catch { if(live) restore(true); }
       try {
         const all = await call("events");
         if (!live) return;
+        markFailed(false);
         list(all.items);
         const target = new URLSearchParams(location.search).get("event");
         if (target && all.items.some((e: any) => e.id === target))
           choose(target);
         if (id) {
-          const x = await call("track", { id });
-          if (live) accept(x);
+          try {
+            const x = await call("track", { id });
+            if (live) accept(x);
+          } catch {
+            if(live){
+              fail("We could not reopen this order. Retry or recover it with your private restore secret.");
+              if(recovery.current) recovery.current.open=true;
+            }
+          }
         }
       } catch (e) {
-        if (live) fail(explain(e));
+        if (live) { markFailed(true); fail("The school list could not be loaded. Please retry."); }
       } finally {
         if (live) start(true);
       }
@@ -80,19 +104,20 @@ export default function Guest() {
     setThird("");
     omit([]);
     load([]);
+    catalogueState(event?"loading":"idle");
     if (!event) return;
     let live = true;
     call("catalogue", { id: event })
       .then((x) => {
-        if (live) load(x.items);
+        if (live) {load(x.items); catalogueState("ready");}
       })
       .catch((e) => {
-        if (live) fail(explain(e));
+        if (live) catalogueState("failed");
       });
     return () => {
       live = false;
     };
-  }, [event]);
+  }, [event,reload]);
   useEffect(() => {
     if (!order || ["CLOSED", "CANCELLED", "EXPIRED"].includes(order.state))
       return;
@@ -129,7 +154,7 @@ export default function Guest() {
         try{accept(await call(op,{id:order.id,version:order.version,body}))}
         catch(e:any){
           if(e.code==="RECIPE_REPLACED"){
-            load((await call("catalogue",{id:event})).items);
+            edit(true);refresh(n=>n+1);
             change("");variantSet("");setSecond("");setThird("");omit([]);
             throw Error("The school published a new booklist. Select your class and review a new quote.");
           }
@@ -138,16 +163,20 @@ export default function Guest() {
       },
     );
   }
-  const classes=recipes.filter(r=>r.classLabel===grade);
-  const label=(r:any)=>[r.academicYear,r.section&&"Section "+r.section,r.kind??"COMBINED"].filter(Boolean).join(" · ");
-  const variants=[...new Set<string>(classes.map(label))];
-  const byClass=variants.length<=1?classes:classes.filter(r=>label(r)===variant);
-  const choices=(rows:any[],key:string)=>rows.some(r=>r[key])?[...new Set<string>(rows.map(r=>r[key]||"None"))]:[];
-  const seconds=choices(byClass,"language2");
-  const bySecond=byClass.filter(r=>!seconds.length||(r.language2||"None")===(seconds.length===1?seconds[0]:second));
-  const thirds=choices(bySecond,"language3");
-  const recipe=bySecond.find(r=>!thirds.length||(r.language3||"None")===(thirds.length===1?thirds[0]:third));
+  const {variants,seconds,thirds,recipe,ambiguous}=resolveList(recipes,grade,variant,second,third);
   const draft = !order || order.state === "DRAFT";
+  const hasQuote=!!order?.quoteId && !!order?.items?.length;
+  const reviewing=!!order && draft && hasQuote && !editing;
+  const validQuote=reviewing && currentQuote(order,event,recipes.find(r=>r.recipeId===order.recipeId),order.exclude??[]);
+  const openRecovery=()=>{
+    if(!recovery.current)return;
+    recovery.current.open=true;
+    recovery.current.scrollIntoView({block:"center"});
+    recovery.current.querySelector("input")?.focus();
+  };
+  useEffect(()=>{
+    if(reviewing) quotePanel.current?.focus();
+  },[reviewing,order?.quoteId]);
   const sum = (items: any[]) =>
     items.reduce((a, b) => a + b.quantity * b.pricePaise, 0);
   const picker = (
@@ -175,37 +204,49 @@ export default function Guest() {
     );
   const school = events.find((e) => e.id === event)?.name;
   return (
-    <>
-      <Header label="School collection" />
-      <main style={{ maxWidth: 720 }}>
+    <div className="family">
+      <Header label="School collection">
+        <a href="#collection-guide">Collection guide</a>
+        {!order && <button type="button" className="recoverLink" onClick={openRecovery} disabled={!ready}>Find my order</button>}
+      </Header>
+      <main>
+        {!order && !event && <div className="welcome">
+          <div><span>For students and families</span>
+            <h1>Your school books,<br/><em>all in one place.</em></h1>
+            <p>Find your class list, choose the books you need and collect your set at school.</p></div>
+          <Books/>
+        </div>}
+        {(order||event)&&<h1 className="schoolTitle">{school || "Your school order"}</h1>}
+        <Steps state={order?.state}/>
         <fieldset disabled={busy || !ready || uncertain}>
-          <h1>{school || "Order your school set"}</h1>
           {alert}
+          {restoring&&<p className="note">This browser cannot remember orders. Save your reference and private restore secret before leaving.</p>}
           {error && (
             <p role="alert" className="error">
-              {error}
+              {error} {!order&&<button className="light" onClick={()=>location.reload()}>Retry</button>}
             </p>
           )}
           {!ready
             ? "Loading…"
             : !order && (
-                <div className="box stack">
+                <div className="box stack find">
+                  <h2>Find your booklist</h2>
                   <label>
                     School
                     <select
                       value={event}
-                      onChange={(e) => choose(e.target.value)}
+                      onChange={(e) => {change(""); choose(e.target.value);fail("");}}
                     >
                       <option value="">Select a school</option>
-                      {events.map((e) => (
+                      {[...events].sort((a,b)=>a.name.localeCompare(b.name,"en-IN")).map((e) => (
                         <option value={e.id} key={e.id}>
                           {e.name}
                         </option>
                       ))}
                     </select>
                   </label>
-                  {!events.length && <p>No active events</p>}
-                  <details>
+                  {!fetchFailed&&!events.length && <p>There are no open school collections. You can still recover an existing order below.</p>}
+                  <details ref={recovery}>
                     <summary>Recover an existing order</summary>
                     <form
                       onSubmit={(e) => {
@@ -257,8 +298,12 @@ export default function Guest() {
               )}
             </div>
           )}
-          {draft && event && (
+          {draft && event && (!reviewing || catalogue!=="ready") && (
             <div className="box stack">
+              {catalogue==="loading"&&<p role="status">Loading the school booklists…</p>}
+              {catalogue==="failed"&&<><p role="alert">We couldn’t load this school’s booklists.</p><button onClick={()=>refresh(n=>n+1)}>Retry booklists</button></>}
+              {catalogue==="ready"&&!recipes.length&&<p>No booklists have been published for this school yet. Check with the school desk.</p>}
+              {ambiguous&&<p role="alert">More than one list matches this selection. Confirm your booklist with the school before ordering.</p>}
               {picker(
                 "Class",
                 recipes.map((r) => r.classLabel),
@@ -342,17 +387,21 @@ export default function Guest() {
                       run(async () => {
                         let x = order;
                         if (!x) {
-                          await call("guestSession");
-                          x = await call("draft", { body: { eventId: event } });
+                          if(cachedDraft.current?.school!==event){
+                            await call("guestSession");
+                            cachedDraft.current={school:event,key:crypto.randomUUID()};
+                          }
+                          x = await call("draft", { key:cachedDraft.current.key, body: { eventId: event } });
+                          cachedDraft.current=null;
                           accept(x);
                         }
-                        accept(
-                          await call("estimate", {
+                        const quote=await call("estimate", {
                             id: x.id,
                             version: x.version,
                             body: { recipeId: recipe.recipeId, exclude },
-                          }),
-                        );
+                          });
+                        accept(quote);
+                        edit(false);
                       })
                     }
                   >
@@ -362,8 +411,8 @@ export default function Guest() {
               )}
             </div>
           )}
-          {order?.items && (
-            <div className="box stack">
+          {order?.items && (!draft || reviewing) && (
+            <div className="box stack" ref={quotePanel} tabIndex={-1}>
               <h2>
                 {order.classLabel} ·{" "}
                 {[order.language2, order.language3].filter(Boolean).join(" / ")}
@@ -444,13 +493,22 @@ export default function Guest() {
                   Invoice {order.invoiceNumber} · {stamp(order.lastReleaseAt)}
                 </p>
               )}
-              {draft && (
-                <button
+              {reviewing && (<>
+                {catalogue==="ready"&&!validQuote&&<p role="alert">The published list has changed. Choose the current list and review a fresh quote.</p>}
+                <button disabled={!validQuote||catalogue!=="ready"}
                   onClick={() => act("submit", { quoteId: order.quoteId })}
                 >
                   Accept this quote and submit
                 </button>
-              )}
+                <button className="light" onClick={()=>{
+                  const original=recipes.find(r=>r.recipeId===order.recipeId);
+                  if(original){
+                    change(original.classLabel);variantSet(label(original));
+                    setSecond(original.language2||"None");setThird(original.language3||"None");omit(order.exclude??[]);
+                  }else{change("");omit([]);}
+                  edit(true);
+                }}>Edit booklist</button>
+              </>)}
               {order.state === "APPROVED" &&
                 (order.cashDue ? (
                   <p className="note">Cash still due</p>
@@ -464,7 +522,7 @@ export default function Guest() {
                   <p>{order.packed ? "Packed" : "Waiting for packing"}</p>
                   <h3>Still to collect</h3>
                   <Lines items={order.items.filter((i: any) => !i.released)} />
-                  {proof && <div className="bill">Pickup code · {proof}</div>}
+                  {proof && <div className="bill no-print">Pickup code · {proof}</div>}
                   <button onClick={() => act("proof")}>
                     {proof ? "Replace" : "Generate"} pickup code
                   </button>
@@ -483,35 +541,37 @@ export default function Guest() {
               ].includes(order.state) && (
                 <button
                   className="warn"
-                  onClick={() => {
-                    const reason = prompt("Why are you withdrawing?");
-                    if (reason) act("withdraw", { reason });
-                  }}
+                  onClick={() => {withdraw(true);clear(false)}}
                 >
                   Withdraw
                 </button>
               )}
               <button
                 className="light"
-                onClick={() => {
-                  if (
-                    confirm(
-                      "Save your order reference and secret first. Clear this device?",
-                    )
-                  )
-                    run(async () => {
-                      await call("guestSession");
-                      sessionStorage.removeItem(ref);
-                      location.reload();
-                    });
-                }}
+                onClick={() => {clear(true);withdraw(false)}}
               >
                 Clear family session
               </button>
             </div>
           )}
+          {withdrawal && ["DRAFT","SUBMITTED","IN_REVIEW","APPROVED","REVISION_REQUIRED"].includes(order?.state)&&
+            <form className="box" onSubmit={e=>{e.preventDefault();const reason=String(new FormData(e.currentTarget).get("reason")).trim();if(reason.length>=3)act("withdraw",{reason});}}>
+              <label>Reason for withdrawing<input name="reason" required minLength={3} maxLength={300} pattern=".*\S.*\S.*\S.*"/></label>
+              <p>This cancels the order and releases any reserved copies.</p>
+              <div className="actions"><button className="warn">Confirm withdrawal</button><button type="button" className="light" onClick={()=>withdraw(false)}>Keep order</button></div>
+            </form>}
+          {clearing&&<div className="box stack">
+            <p>Save your order reference and private restore secret first. Clearing this device removes access to your order here.</p>
+            <div className="actions"><button onClick={()=>run(async()=>{
+              await call("guestSession");
+              try{sessionStorage.removeItem(ref)}catch{ /* The browser has disabled storage. */ }
+              location.assign("/");
+            })}>Clear this device</button><button className="light" onClick={()=>clear(false)}>Go back</button></div>
+          </div>}
         </fieldset>
+        <Guide/>
+        <footer>Navin Bharati Book House <span>nbbh.shop</span></footer>
       </main>
-    </>
+    </div>
   );
 }

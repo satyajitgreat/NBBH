@@ -1,0 +1,70 @@
+.family {--ink:#123e36;--green:#075a48;--line:#d9e1d9;--paper:#f8f7f2;min-height:100vh;background:var(--paper);color:var(--ink)}
+.family main,.family .head{max-width:1060px;padding:0 32px}
+.family header{background:#fffefb;color:var(--ink);border-bottom:1px solid #dce3da}
+.family .head {min-height:84px;gap:18px}
+.family .head svg{background:#0e483c;border-radius:13px;padding:6px;height:49px;width:49px}
+.family .head small{font-size:.69rem;color:#526c63}
+.family .head b{font-size:1.4rem;margin-bottom:4px}
+.family .head a{font-weight:600;color:#175342;text-underline-offset:4px;text-decoration:none;font-size:.92rem}
+.family .head a:hover{text-decoration:underline}
+.family .recoverLink{margin-left:6px;padding:10px 19px;font-size:.94rem}
+.family .welcome{position:relative;display:grid;grid-template-columns:1.1fr 1fr;align-items:center;overflow:hidden;color:#fffefa;background:linear-gradient(105deg,#103e35,#145847);border-radius:24px;margin-top:30px;min-height:292px}
+.family .welcome>div{padding:32px 0 34px 44px;z-index:1}
+.family .welcome span,.family .tag{font-size:.71rem;letter-spacing:.16em;text-transform:uppercase;font-weight:700}
+.family .welcome span{color:#fbcc77}
+.family .welcome h1{font:normal clamp(2.15rem,4.35vw,3.7rem)/1.01 Georgia,serif;letter-spacing:-.042em;margin:12px 0 15px}
+.family .welcome em{color:#ffda91}
+.family .welcome p{max-width:395px;color:#e2eee8;line-height:1.55}
+.family .shelf{width:100%;padding:14px 20px 4px 0}
+.family .schoolTitle{margin-top:32px}
+.family .steps {display:flex;align-items:center;list-style:none;padding:0 8px;margin:27px 0}
+.family .steps li{display:flex;align-items:center;white-space:nowrap;gap:10px;color:#536561;font-size:.93rem;font-weight:550}
+.family .steps li:not(:last-of-type){flex:1}
+.family .steps li:not(:last-of-type):after{content:"";height:1px;flex:1;margin:0 clamp(10px,2vw,25px) 0 clamp(0px,1vw,15px);background:#cbd8cf}
+.family .steps span{display:grid;place-items:center;width:30px;height:30px;border:1px solid #c5d0c9;border-radius:50%;font-size:.88rem;background:white}
+.family .steps .current,.family .steps .complete{color:var(--green);font-weight:700}
+.family .steps :is(.current,.complete) span{background:var(--green);border-color:var(--green);color:white}
+.family .steps .complete:after{background:#77a99b!important}
+.family fieldset{max-width:850px;margin:auto;gap:16px}
+.family .box{padding:clamp(18px,3vw,32px);gap:16px;border-radius:18px;box-shadow:0 6px 20px rgba(16,53,41,.04)}
+.family .box h2,.family .guide h2{font-size:1.72rem}
+.family label{font-size:.94rem}
+.family :is(select,input:not([type=checkbox])){min-height:51px;font-weight:450;font-size:1rem;border-color:#99b1a8;border-radius:10px}
+.family select{width:100%;padding-right:14px}
+.family summary{font-weight:600;color:#165846;font-size:.97rem}
+.family .find details{border-top:1px solid var(--line);padding-top:3px}
+.family .find summary{padding-bottom:0}
+.family .find details[open] summary{margin-bottom:18px}
+.family .guide,.family footer{max-width:850px;margin:34px auto 0}
+.family .guide h2{margin-bottom:10px}
+.family .guide details{border-bottom:1px solid #d4dfd6;padding:3px 0}
+.family .guide details p{margin:0 0 12px;font-size:.96rem;color:#425e55;max-width:74ch}
+.family footer{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;color:#526b61;padding-bottom:24px;font-size:.85rem}
+.family .status{width:fit-content;font-size:.86rem}
+.family .line b,.family .total b{font-variant-numeric:tabular-nums}
+.family .actions label{display:flex;align-items:center}
+.family .box[tabindex="-1"]:focus{outline:none}
+@media(max-width:760px){
+.family main,.family .head{padding:0 16px}
+.family .head{gap:9px;min-height:72px}
+.family .head svg{width:38px;height:38px}
+.family .head b{font-size:1.04rem}
+.family .head small{font-size:.58rem;letter-spacing:.05em}
+.family .head a{display:none}
+.family .head .grow{min-width:100px}
+.family .recoverLink{font-size:.8rem;min-height:40px;padding:7px 10px;margin:0}
+.family .welcome{margin-top:16px;border-radius:18px;min-height:222px;grid-template-columns:1fr}
+.family .welcome>div{padding:22px 18px}
+.family .welcome h1{font-size:clamp(1.85rem,6.5vw,2.5rem);margin:10px 0}
+.family .welcome p{max-width:62%;font-size:.9rem}
+.family .shelf{position:absolute;width:44%;right:-4%;bottom:5%;padding:0}
+.family .welcome span{font-size:.63rem;letter-spacing:.11em}
+.family .steps{padding:0;display:grid;grid-template-columns:repeat(4,1fr);margin:20px 0}
+.family .steps li{flex-direction:column;gap:5px;font-size:clamp(.63rem,2.65vw,.8rem);position:relative}
+.family .steps li:not(:last-of-type):after{position:absolute;left:calc(50% + 20px);width:calc(100% - 40px);top:14px;margin:0}
+.family .box h2,.family .guide h2{font-size:1.45rem}
+.family .guide{margin-top:22px}
+.family .box{gap:12px}
+}
+@media(max-width:390px){.family .shelf{bottom:6%;width:43%}.family .head svg{display:none}.family .head .grow{flex-basis:120px}.family .welcome p{max-width:65%}}
+@media print{.family .guide,.family .steps,.family .welcome,.family form,.family details{display:none}.family main{padding:0}.family .box{box-shadow:none}}

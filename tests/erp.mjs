@@ -5,7 +5,8 @@ import fs from "node:fs";
 import pg from "pg";
 import { call } from "../packages/api-client/index.ts";
 import { randomUUID as uuid } from "node:crypto";
-import { execFile, execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import {receiptText} from "./pdf-text.mjs";
 import { promisify } from "node:util";
 const runCheck=promisify(execFile);
 if (process.env.APP_ENV !== "test") throw Error("test only");
@@ -156,9 +157,7 @@ test("rollback after journal failure then V01 competing commands, immutable retr
   assert.equal((await admin("report")).cashPaise, 20000);
   const pdf = await cashier("pdf", { id: result.receiptId });
   assert.match(
-    execFileSync("pdftotext", ["-", "-"], {
-      input: Buffer.from(await pdf.arrayBuffer()),
-    }).toString(),
+    await receiptText(pdf),
     /100.00/,
   );
   const x = await admin("excel");

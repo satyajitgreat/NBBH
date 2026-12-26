@@ -235,6 +235,13 @@ try {
 (select coalesce(sum(balance),0) from available_advances) supplier_advances,
 (select coalesce(sum(case when debit='SupplierAdvances' then amount when credit='SupplierAdvances' then -amount else 0 end),0) from journal) supplier_ledger,
 (select count(*) from available_advances where balance<0) overallocated_advances,
+(select statement_paise from supplier_bank_control) supplier_statement_paise,
+(select bank_paise from supplier_bank_control) supplier_bank_paise,
+(select statement_paise-bank_paise from supplier_bank_control) supplier_bank_difference_paise,
+(select matched from supplier_bank_control) bank_matches,
+(select open_debits from supplier_bank_control) unresolved_bank_debits,
+(select open_payments from supplier_bank_control) unreconciled_supplier_payments,
+(select invalid from supplier_bank_control) bank_match_drift,
 (select count(*) from purchase_balances where balance<0) supplier_credits_due,
 (select count(*) from procurement where invoice is not null and matched_at is null) disputed_invoices,
 (select count(*) from physical_counts c where state in ('REVIEW','INVESTIGATE') or (state='OPEN' and exists(select 1 from count_decisions d where d.replacement=c.id))) unresolved_counts,
@@ -344,7 +351,11 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
     or (g.lines is null and (m.units is distinct from -s.quantity or m.held is distinct from -s.quantity))))) offline_drift,
 (select count(*) from outbox where done is null) pending,
 (select count(*) from shifts s where counted is not null and counted<>opening+coalesce((select sum(amount-card) from receipts where shift=s.id),0)-coalesce((select sum(f.amount) from return_drawers f where f.refund_shift=s.id and f.approved is not null),0)-coalesce((select sum(c.amount) from pos_cancellations c where c.shift=s.id),0)) cash_differences`);
-  const ok =
+  const bank_reconciled = Number(r.bank_match_drift)===0 &&
+    Number(r.unresolved_bank_debits)===0 && Number(r.unreconciled_supplier_payments)===0 &&
+    r.supplier_statement_paise===r.supplier_bank_paise;
+  const ok = Number(r.bank_match_drift)===0 &&
+    (!process.argv.includes("--require-bank-match") || bank_reconciled) &&
     [
       "pickup_drift","cancellation_drift","allocation_drift","offline_drift",
       "price_drift",
@@ -370,7 +381,7 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
     r.cash === r.journal_cash &&
     r.card_receipts === r.card_journal &&
     r.advances === r.owed;
-  console.log(JSON.stringify({ ...r, ok }));
+  console.log(JSON.stringify({ ...r, bank_reconciled, ok }));
   if (!ok) process.exitCode = 1;
   await c.query("commit");
 } finally {

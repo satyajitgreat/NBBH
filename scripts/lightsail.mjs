@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import assert from "node:assert/strict";
 import {checkIngress} from "./check-ingress.mjs";
+import {checkShopHosts} from "./shop-hosts.mjs";
 import { jobs, validate } from "./release.mjs";
 
 const [, , action, stage, release] = process.argv;
@@ -14,6 +15,7 @@ const root = "/etc/nbbh/" + stage;
 const file = resolve(root, "releases", release, "manifest.json");
 const read = p => JSON.parse(readFileSync(p,"utf8"));
 const t = read(root + "/target.json");
+checkShopHosts(stage,t);
 const m = read(file);
 assert(t.environment === stage && t.region === "ap-south-1" && t.profile === "lightsail");
 assert(m.releaseId === release && m.hostId === t.hostId && t.hostId);

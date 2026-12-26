@@ -17,6 +17,7 @@ export function Suppliers({user}:{user:string}){
     const fingerprint=JSON.stringify([entry?.id,body]);
     if(form.dataset.intent!==fingerprint){form.dataset.intent=fingerprint;form.dataset.key=crypto.randomUUID()}
     run(async()=>{
+      if(entry&&body.approve&&!body.verified)throw Error("Check the source evidence and current balances before approval.");
       if(entry&&body.approve&&!confirm("Record "+money(entry.amountPaise)+" for "+entry.publisher+" against "+entry.reference+"?"))return;
       await call(entry?"supplierDecision":"supplierEntry",{body,id:entry?.id,version:entry?.version,key:form.dataset.key});
       delete form.dataset.intent;
@@ -70,6 +71,7 @@ export function Suppliers({user}:{user:string}){
             <option value="yes">Approve</option><option value="no">Decline</option></select></label>
           <label className="actions"><input type="checkbox" name="verified"/>I checked the source evidence and current balances</label>
           <label>Review note<input name="reason" minLength={3} required maxLength={300}/></label>
+          {x.kind!=="ALLOCATE"&&<p>Check the posted debit separately under Bank reconciliation.</p>}
           <button>Record decision</button>
         </form>}
       </section>)}

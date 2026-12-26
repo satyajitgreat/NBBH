@@ -33,6 +33,9 @@ A04,negotiateCredit,post,inventory/inspections/{id}/negotiation,ADMIN,9.12.0,con
 A04,reverseInvoice,post,procurement/{id}/reversals,ADMIN,9.12.0,contract
 A04,reviewChange,post,admin/supplier-changes/{id}/review,ADMIN,9.12.0,contract
 A11,supplierDesk,get,admin/supplier-ledger,ADMIN,9.12.0,contract
+A11,supplierBank,get,admin/supplier-bank,ADMIN,9.12.0,contract
+A11,importBankStatement,post,admin/supplier-bank/statements,ADMIN,9.12.0,contract
+A11,reviewBankDebit,post,admin/supplier-bank/{id}/decision,ADMIN,9.12.0,contract
 A11,supplierEntry,post,admin/supplier-ledger,ADMIN,9.12.0,contract
 A11,supplierDecision,post,admin/supplier-ledger/{id}/decision,ADMIN,9.12.0,contract
 A04,stockHistory,get,admin/inventory/{id}/history,ADMIN,9.12.0,contract
