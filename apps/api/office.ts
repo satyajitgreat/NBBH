@@ -397,13 +397,15 @@ export async function sendFile(op: string, result: any, res: Response) {
         );
     for (const t of result.tenders ?? [])
       doc.text(
-        "Paid " +
+          (t.kind === "CASH" ? "Tendered " : "Paid ") +
           t.kind +
           " INR " +
           (t.amountPaise / 100).toFixed(2) +
           (t.reference ? " Ref " + t.reference : ""),
       );
     doc.text("Total INR " + (result.totalPaise / 100).toFixed(2));
+    if (result.tenders?.some((t: any) => t.kind === "CASH") || result.changePaise > 0)
+      doc.text("Change returned INR " + (result.changePaise / 100).toFixed(2));
     doc.end();
   } else {
     const wb = new Excel.Workbook(),

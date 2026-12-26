@@ -15,6 +15,7 @@ import { Packing } from "../Packing";
 import { Curriculum } from "../Curriculum";
 import { SchoolSetup } from "../SchoolSetup";
 import { FamilyShop } from "../FamilyShop";
+import { FamilyReplay } from "../FamilyJourney";
 import { Suppliers } from "../Suppliers";
 import { BankReconciliation } from "../BankReconciliation";
 import { Finance } from "../Finance";
@@ -225,7 +226,12 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
         <Amount label="Opening cash" value={float} set={setFloat} />
         {alert}
         <button disabled={busy}>Open shift</button>
-      </form><Custody u={u}/></>
+      </form>
+      {queue && <details className="box">
+        <summary>Practise family pickup without opening a shift</summary>
+        <FamilyReplay navigate={tab}/>
+      </details>}
+      <Custody u={u}/></>
     );
   const tabs = [
     ...(admin || warehouse || u.role === "MANAGER" ? ["Mobile handover","Delivery exceptions","Return inspection"] : []),
@@ -250,6 +256,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
     ...(cashier ? ["Checkout", "Paid pickups", "Return"] : []),
     ...(warehouse || u.role === "PACKER" ? ["Hand over"] : []),
     ...(queue ? ["Orders"] : []),
+    ...(admin || queue ? ["Family pickup replay"] : []),
     ...(warehouse ? ["Receive", "Seal","Packing bench"] : []),
     ...(admin || warehouse || u.role === "MANAGER" ? ["Stock control","Live workflow","Eastern Carrier replay","Carton sorting","Packing & dispatch","School receiving"] : []),
     "Restock",
@@ -303,6 +310,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       {view==="Packing bench"&&warehouse&&<Packing location={loc(u)} user={u}/>}
       {view === "School setup" && admin && <SchoolSetup user={u.userId} navigate={tab}/>}
       {view === "Family bookshop" && admin && <FamilyShop navigate={tab}/>}
+      {view === "Family pickup replay" && (admin||queue) && <FamilyReplay navigate={tab}/>}
       {view === "Booklists" && admin && <Curriculum user={u.userId}/>}
       {view === "Supplier ledger" && admin && <Suppliers user={u.userId}/>}
       {view === "Bank reconciliation" && admin && <BankReconciliation user={u.userId}/>}
@@ -1148,7 +1156,9 @@ function Queue({ u }: { u: User }) {
                         " · " +
                         x.state +
                         (op === "cash"
-                          ? " · Return " + money(x.changePaise)
+                          ? " · Receipt " + x.receiptId + " · Return " + money(x.changePaise)
+                          : op === "handover" && x.invoiceNumber
+                          ? " · Invoice #" + x.invoiceNumber
                           : ""),
                     );
                   } finally {

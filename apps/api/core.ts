@@ -82,5 +82,6 @@ export type DB = ReturnType<typeof sql>;
 export async function releaseHolds(db: DB, o: any) {
   if (o.state === "APPROVED")
     for (const i of o.detail.items.sort(sort))
-      await db.move(o.event, i.skuId, 0, -i.quantity, "release:" + o.id);
+      // A family can amend, re-approve and release the same title more than once.
+      await db.move(o.event, i.skuId, 0, -i.quantity, o.id + ":" + o.version);
 }
