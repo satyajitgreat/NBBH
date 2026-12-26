@@ -172,7 +172,7 @@ const register=fs.readFileSync("docs/frontend/screens.csv","utf8").trimEnd().spl
 const screens=[register[0],...rows.slice(1).map(row=>{
   const columns=row.split(",").slice(0,6);
   const prior=register.find(line=>line.split(",")[1]===columns[1]);
-    if (["guestLogout","replaceRestoreSecret"].includes(columns[1])) return [...columns,"School collection","implemented","current family session","recover with latest secret","family-access.mjs"].join(",");
+    if (["guestLogout","replaceRestoreSecret","familyOrders","restoreToFamily"].includes(columns[1])) return [...columns,"School collection","implemented","current family session","recover with latest secret","family-access.mjs"].join(",");
   if(columns[3].startsWith("admin/supplier-bank"))return [...columns,"Bank reconciliation","implemented","independent admin","refresh matching evidence","supplier-bank.mjs"].join(",");
   if(columns[1].endsWith("PublisherReplacement"))return [...columns,"Publisher returns","implemented","station receipt and independent admin review","refresh claim and verify parcel","settlement.mjs"].join(",");
   if(columns[3].startsWith("delivery-exceptions"))return [...columns,"Delivery exceptions","implemented","campus or packing station","refresh the case and verify custody","delivery-returns.mjs"].join(",");

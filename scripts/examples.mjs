@@ -109,6 +109,7 @@ export const examples = {
   submit: { quoteId },
   withdraw: { reason },
   recover: { id: "order-1", secret: "EXAMPLE_ONLY" },
+  restoreToFamily: { id: "581d85ad-5a96-4eb9-91b5-a4fafc886665", secret: "EXAMPLE_ONLY" },
   reject: { reason },
   cash: { amountPaise },
   pack: { books: true, notebooks: true, stationery: true },

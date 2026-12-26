@@ -43,6 +43,13 @@
 .family .status{width:fit-content;font-size:.86rem}
 .family .private b{display:block;font-family:monospace;overflow-wrap:anywhere;user-select:all;padding:12px;background:#f6f2e8}
 .family .private p{margin:12px 0}
+.family .familyOrders{margin:8px 0;gap:12px}
+.family .familyOrders>button{justify-self:start}
+.family .familyRow{display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:space-between;border-top:1px solid var(--line);padding-top:12px}
+.family .familyRow>div{flex:1 1 190px;min-width:0;overflow-wrap:anywhere}
+.family .familyRow small{display:block;margin-top:4px;color:#425e55}
+.family .familyOrders .savedCheck{display:flex;align-items:center;gap:10px;padding:12px;background:#fff5dc;border-radius:10px}
+.family .savedCheck input{flex:none;width:20px;height:20px}
 @media print{.family .no-print,.family button,.family .error,.family .actions{display:none!important}.family header{background:white;color:#163e36}.family .line{break-inside:avoid}}
 .family .line b,.family .total b{font-variant-numeric:tabular-nums}
 .family .actions label{display:flex;align-items:center}

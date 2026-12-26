@@ -230,6 +230,10 @@ export const responses: Record<string, z.ZodType> = {
   cancelCart:z.object({id,cancelled:z.literal(true)}),
   updates:feed, guestUpdates:feed,
   guestLogout:z.object({signedOut:z.literal(true)}),
+  familyOrders:z.object({items:z.array(z.object({
+    id:z.uuid(),eventId:id,school:id,state:id,classLabel:id.nullable(),
+    language2:id.nullable(),language3:id.nullable(),createdAt:date,
+  }))}),
   replaceRestoreSecret:z.object({id,version,secret:id.optional()}),
   stage:z.object({id,version}),
   reviseImport:z.object({id,version}),

@@ -499,6 +499,11 @@ export const routes: Record<
   catalogue: ["A16", "public/events/{id}/catalogue", "PUBLIC"],
   guestSession: ["A16", "guest/sessions", "PUBLIC", z.strictObject({})],
   guestLogout: ["A16", "guest/logout", guest, z.strictObject({})],
+  familyOrders: ["A16", "guest/orders", guest],
+  restoreToFamily: [
+    "A16", "guest/restore", guest,
+    z.strictObject({ id: z.uuid(), secret: z.string().min(12).max(128) }),
+  ],
   replaceRestoreSecret: ["A16", "guest/orders/{id}/restore-secret", guest, z.strictObject({}), true],
   draft: ["A16", "guest/orders", guest, z.strictObject({ eventId: id })],
   estimate: [

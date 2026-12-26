@@ -149,6 +149,8 @@ A16,events,get,public/events,PUBLIC,9.12.0,contract
 A16,catalogue,get,public/events/{id}/catalogue,PUBLIC,9.12.0,contract
 A16,guestSession,post,guest/sessions,PUBLIC,9.12.0,contract
 A16,guestLogout,post,guest/logout,GUEST,9.12.0,contract
+A16,familyOrders,get,guest/orders,GUEST,9.12.0,contract
+A16,restoreToFamily,post,guest/restore,GUEST,9.12.0,contract
 A16,replaceRestoreSecret,post,guest/orders/{id}/restore-secret,GUEST,9.12.0,contract
 A16,draft,post,guest/orders,GUEST,9.12.0,contract
 A16,estimate,post,guest/orders/{id}/quotes,GUEST,9.12.0,contract

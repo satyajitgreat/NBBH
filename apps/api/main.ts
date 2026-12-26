@@ -125,6 +125,7 @@ async function handler(req: Request, res: Response) {
           "proof",
           "handover",
           "recover",
+          "restoreToFamily",
           "replaceRestoreSecret",
           "inspectPickup",
           "issuePickup",
@@ -226,24 +227,8 @@ async function handler(req: Request, res: Response) {
           uid,
         );
         if (op === "recover") {
-          const o = await one(
-            "update orders set owner=$1,secret=$2,proof=null,version=version+1 where id=$3 and secret=$4 returning *",
-            uid,
-            digest(key + uid),
-            b.id,
-            digest(b.secret),
-          );
-          check(o, "INVALID_RECOVERY", 403);
-          const rotated = secret();
-          await all(
-            "update orders set secret=$2 where id=$1",
-            b.id,
-            digest(rotated),
-          );
-          result = {
-            ...(await orders(db, "track", a, {}, b.id, 0)),
-            secret: rotated,
-          };
+          result = await orders(db, "restoreToFamily", a, b, "", 0);
+          ref = result.id;
         }
       }
       a.shift = (

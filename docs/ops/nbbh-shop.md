@@ -1,6 +1,6 @@
 # NBBH pilot for nbbh.shop
 
-Run this build against synthetic records. Follow the [local setup](../../README.md#run-locally) to install dependencies, run the migrations through 047 and start PostgreSQL, the API, worker and both web apps. Keep the local database, demo credentials and recovery secrets private.
+Run this build against synthetic records. Follow the [local setup](../../README.md#run-locally) to install dependencies, run the migrations through 048 and start PostgreSQL, the API, worker and both web apps. Keep the local database, demo credentials and recovery secrets private.
 
 ## Family collection
 
@@ -9,6 +9,8 @@ Run this build against synthetic records. Follow the [local setup](../../README.
 3. Submit the reviewed quote. A school reviewer may request changes. Read the difference and consent again before approval. After approval, the order shows the hold deadline. Choose cash at pickup and pay the cashier at the school.
 4. Collect packed items with a pickup code. For a partial collection, generate a new code for the remaining lines. Print the collection summary if needed. The summary omits private codes.
 5. To reopen an order on another device, choose **Find my order** and supply the reference and secret. Recovery replaces the secret and cancels the old pickup code. Save the new secret. If you still have the order open in an authenticated session, **Need a new restore secret?** can issue a replacement. Clearing the device signs out the current family session for all its orders. Without either a saved secret or an active session, there is no self-service reset.
+6. For another child, select **Switch or add order**. Save the current reference and secret, then select **Start another order**. Use the school, class, languages and last eight characters of the reference to pick the right order. A family can create up to three open requests before payment. Only paid orders can produce pickup codes.
+7. **Find my order** shows open and recently finished orders on this device. Recovery adds one selected order to the current family session. Siblings’ orders stay on their original devices. Use **Clear family session** before sharing a phone. This removes access in every tab for the current session.
 
 ## Receiving and short supply
 

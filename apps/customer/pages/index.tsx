@@ -18,6 +18,15 @@ import {
   type Booklist,
 } from "../selection";
 const ref = "nbbh:order";
+type FamilyOrder = {
+  id: string;
+  school: string;
+  classLabel: string | null;
+  language2: string | null;
+  language3: string | null;
+  createdAt: string;
+  state: string;
+};
 const next: Record<string, string> = {
   DRAFT:
     "Review your selection and save your private restore secret before you submit.",
@@ -36,6 +45,8 @@ export default function Guest() {
   const [events, list] = useState<any[]>([]),
     [event, choose] = useState(""),
     [order, setOrder] = useState<any>(),
+    [siblings, setSiblings] = useState<FamilyOrder[] | null>(null),
+    [saved, setSaved] = useState(false),
     [recipes, load] = useState<Booklist[]>([]),
     [catalogue, catalogueState] = useState<
       "idle" | "loading" | "ready" | "failed"
@@ -62,6 +73,7 @@ export default function Guest() {
   const recovery = useRef<HTMLDetailsElement>(null);
   const cachedDraft = useRef<{ school: string; key: string } | null>(null);
   const privatePanel = useRef<HTMLDetailsElement>(null);
+  const familyChannel = useRef<BroadcastChannel | null>(null);
   const leave = () => {
     try {
       sessionStorage.removeItem(ref);
@@ -73,20 +85,23 @@ export default function Guest() {
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
     const channel = new BroadcastChannel("nbbh-family");
+    familyChannel.current = channel;
     channel.onmessage = ({ data }) => {
       if (data === "signed-out") leave();
+      if (data?.changed || data?.replaced) setSiblings(null);
       if (order && data?.replaced === order.id) {
         save("");
         show("");
       }
     };
-    return () => channel.close();
+    return () => {
+      familyChannel.current = null;
+      channel.close();
+    };
   }, [order?.id]);
   function notifyTabs(message: unknown) {
-    if (typeof BroadcastChannel === "undefined") return;
-    const channel = new BroadcastChannel("nbbh-family");
-    channel.postMessage(message);
-    channel.close();
+    // A second channel in this tab would also clear the secret we just issued.
+    familyChannel.current?.postMessage(message);
   }
   function replaceSecret() {
     run(async () => {
@@ -100,10 +115,48 @@ export default function Guest() {
       if (privatePanel.current) privatePanel.current.open = true;
     });
   }
+  function listFamily() {
+    run(async () => {
+      setSaved(false);
+      setSiblings(null);
+      try {
+        const rows = await call("familyOrders");
+        setSiblings(rows.items);
+      } catch (e: any) {
+        if (e.status !== 401) throw e;
+        if (order) {
+          save("");
+          show("");
+          pause(true);
+          throw Error("Session ended. Reopen your order to recover it.");
+        }
+        setSiblings([]);
+      }
+    });
+  }
+  function switchOrder(id: string) {
+    if (secret && !saved) return;
+    run(async () => {
+      const selected = await call("track", { id });
+      seq.current++;
+      save("");
+      show("");
+      edit(false);
+      clear(false);
+      withdraw(false);
+      setSaved(false);
+      setSiblings(null);
+      cachedDraft.current = null;
+      refresh((n) => n + 1);
+      accept(selected);
+      window.scrollTo(0, 0);
+    });
+  }
   function accept(x: any) {
     pause(false);
     seq.current++;
     const { secret: privateValue, proof: pickup, ...record } = x;
+    setSiblings(null);
     setOrder(record);
     try {
       sessionStorage.setItem(ref, x.id);
@@ -111,7 +164,10 @@ export default function Guest() {
       restore(true);
     }
     choose(x.eventId);
-    if (privateValue) save(privateValue);
+    if (privateValue) {
+      setSaved(false);
+      save(privateValue);
+    }
     if (pickup) show(pickup);
     fail("");
   }
@@ -226,6 +282,8 @@ export default function Guest() {
           cursor = undefined;
           lastRead = 0;
           pause(true);
+          save("");
+          setSiblings(null);
           show("");
           fail(
             "Your family session ended. Reopen this page and use the order reference and restore secret.",
@@ -251,6 +309,7 @@ export default function Guest() {
     run(async () => {
       try {
         accept(await call(op, { id: order.id, version: order.version, body }));
+        notifyTabs({ changed: order.id });
       } catch (e: any) {
         if (e.code === "RECIPE_REPLACED") {
           edit(true);
@@ -288,6 +347,7 @@ export default function Guest() {
     );
   const openRecovery = () => {
     if (!recovery.current) return;
+    listFamily();
     recovery.current.open = true;
     recovery.current.scrollIntoView({ block: "center" });
     recovery.current.querySelector("input")?.focus();
@@ -321,6 +381,106 @@ export default function Guest() {
       </label>
     );
   const school = events.find((e) => e.id === event)?.name;
+  const familyPanel = (
+    <div className="familyOrders stack no-print">
+      {siblings === null ? (
+        <button type="button" className="light" onClick={listFamily}>
+          {order ? "Switch or add order" : "Show orders on this device"}
+        </button>
+      ) : (
+        <>
+          <h3>Orders on this device</h3>
+          {!siblings.length ? (
+            <p>
+              No orders found in this session. Use your order reference and
+              private restore secret below.
+            </p>
+          ) : (
+            <p>
+              Open orders and the last 20 finished orders in this family
+              session. Each order has its own restore secret and pickup code.
+            </p>
+          )}
+          {secret && (
+            <label className="savedCheck">
+              <input
+                type="checkbox"
+                checked={saved}
+                onChange={(e) => setSaved(e.target.checked)}
+              />
+              I saved this order’s reference and private restore secret before
+              leaving.
+            </label>
+          )}
+          {siblings.map((row) => (
+            <div key={row.id} className="familyRow">
+              <div>
+                <b>
+                  {row.school}
+                  {row.classLabel ? " · Class " + row.classLabel : ""}
+                </b>
+                <small>
+                  {[
+                    row.language2,
+                    row.language3,
+                    row.state.replaceAll("_", " "),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </small>
+                <small>
+                  {stamp(row.createdAt)} · Ref {row.id.slice(-8)}
+                </small>
+              </div>
+              {row.id === order?.id ? (
+                <strong>Current</strong>
+              ) : (
+                <button
+                  type="button"
+                  className="light"
+                  disabled={!!secret && !saved}
+                  aria-label={"Open order " + row.id.slice(-8)}
+                  onClick={() => switchOrder(row.id)}
+                >
+                  Open
+                </button>
+              )}
+            </div>
+          ))}
+          <div className="actions">
+            {order && (
+              <button
+                type="button"
+                disabled={!!secret && !saved}
+                onClick={leave}
+              >
+                Start another order
+              </button>
+            )}
+            {!order && siblings.length > 0 && (
+              <button
+                type="button"
+                className="light"
+                onClick={() => clear(true)}
+              >
+                Clear family session
+              </button>
+            )}
+            <button type="button" className="light" onClick={listFamily}>
+              Refresh orders
+            </button>
+            <button
+              type="button"
+              className="light"
+              onClick={() => setSiblings(null)}
+            >
+              Hide orders
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
   return (
     <div className="family">
       <Header label="School collection">
@@ -414,6 +574,12 @@ export default function Guest() {
                   )}
                   <details ref={recovery}>
                     <summary>Recover an existing order</summary>
+                    {familyPanel}
+                    <p>
+                      This order will join any family orders on this device. Use
+                      a private device. Recovery cancels the previous secret and
+                      pickup code.
+                    </p>
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
@@ -421,12 +587,21 @@ export default function Guest() {
                           new FormData(e.currentTarget),
                         );
                         run(async () => {
-                          const recovered = await call("recover", {
+                          const request = {
                             body: {
                               id: String(body.id).trim(),
                               secret: String(body.secret).trim(),
                             },
-                          });
+                          };
+                          let recovered;
+                          try {
+                            recovered = await call("restoreToFamily", request);
+                          } catch (err: any) {
+                            if (err.status !== 401) throw err;
+                            recovered = await call("recover", request);
+                          }
+                          setSiblings(null);
+                          clear(false);
                           accept(recovered);
                           notifyTabs({ replaced: recovered.id });
                         });
@@ -486,6 +661,7 @@ export default function Guest() {
               {order.expiresAt && (
                 <small>Deadline {stamp(order.expiresAt)}</small>
               )}
+              {familyPanel}
             </div>
           )}
           {draft && event && (!reviewing || catalogue !== "ready") && (
@@ -617,6 +793,8 @@ export default function Guest() {
                             x = await call("draft", request);
                           }
                           cachedDraft.current = null;
+                          setSiblings(null);
+                          clear(false);
                           accept(x);
                         }
                         const quote = await call("estimate", {
@@ -625,6 +803,7 @@ export default function Guest() {
                           body: { recipeId: recipe.recipeId, exclude },
                         });
                         accept(quote);
+                        notifyTabs({ changed: quote.id });
                         edit(false);
                       })
                     }

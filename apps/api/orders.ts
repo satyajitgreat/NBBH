@@ -26,6 +26,40 @@ export async function orders(
     expiresAt: o.deadline,
     createdAt: o.created,
   });
+  if (op === "familyOrders") {
+    check(a.role === "GUEST", "FORBIDDEN", 403);
+    // Include all pending collections and the latest twenty finished orders.
+    // Keep item details, proofs and restore secrets off the switcher.
+    const items = await all(
+      `with mine as (
+         select o.id, o.event "eventId", e.name school, o.state,
+                o.detail->>'classLabel' "classLabel", o.detail->>'language2' "language2",
+                o.detail->>'language3' "language3", o.created "createdAt",
+                o.state in ('CLOSED','CANCELLED','EXPIRED') finished
+           from orders o join events e on e.id=o.event where o.owner=$1
+       ), recent as (
+         select * from mine where finished order by "createdAt" desc, id limit 20
+       )
+       select * from mine where not finished union all select * from recent
+       order by finished, "createdAt" desc, id`,
+      a.uid,
+    );
+    return { items };
+  }
+  if (op === "restoreToFamily") {
+    check(a.role === "GUEST", "FORBIDDEN", 403);
+    check(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(b.id), "INVALID_RECOVERY", 403);
+    const rotated = secret();
+    const restored = await one(
+      "update orders set owner=$1,secret=$2,proof=null,version=version+1 where id=$3 and secret=$4 returning *",
+      a.uid,
+      digest(rotated),
+      b.id,
+      digest(b.secret),
+    );
+    check(restored, "INVALID_RECOVERY", 403);
+    return { ...view(restored), secret: rotated };
+  }
   if (op === "events")
     return {
       items: await all("select id,name from events where active order by id"),

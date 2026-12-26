@@ -67,6 +67,7 @@ export function Steps({state}:{state?:string}){
 export function Guide(){
  return <div id="collection-guide" className="guide">
   <h2>Collection guide</h2>
+  <details><summary>How do I order for another child?</summary><p>Choose “Switch or add order”, save the current order’s reference and secret, then start another order. Use “Find my order” to see your orders on this device. Clear the family session before sharing your phone.</p></details>
   <details><summary>When is my set reserved?</summary><p>Review the quote and submit it to your school. A reservation starts once staff approve your order. Check the deadline on your order before visiting the desk.</p></details>
   <details><summary>Where do I pay and collect my books?</summary><p>Choose cash at pickup and pay the school cashier before the hold expires. Once your set is packed, generate a pickup code and show it to the collection desk. Generate a new code for any remaining items.</p></details>
   <details><summary>How do I return to my order?</summary><p>Save the order reference and private restore secret when you review the quote. On another device, choose “Recover an existing order” and enter both. Save the new secret after recovery. Keep it private, even at pickup.</p></details>
