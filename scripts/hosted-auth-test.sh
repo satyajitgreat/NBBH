@@ -56,6 +56,24 @@ await db.query("grant select,insert,update,delete on all tables in schema public
 await db.end();
 JS
 export DB_ROLE=report
+if [[ $APP_ENV == production ]]; then
+  node --input-type=module <<'JS'
+import {spawnSync} from "node:child_process";
+import assert from "node:assert/strict";
+import pg from "pg";
+import {target} from "./database/target.mjs";
+for(const DB_ROLE of ["app","migrate"]){
+  const writer=new pg.Client(target({...process.env,DB_ROLE}).config);
+  await writer.connect();
+  try{
+    const close=spawnSync(process.execPath,["scripts/reconcile.mjs","--cutover"],{encoding:"utf8"});
+    assert.equal(close.status,1);
+    assert.match(close.stderr,/Drain business database connections/);
+  }finally{await writer.end()}
+}
+console.log("PASS cutover refuses open application and migration sessions");
+JS
+fi
 node scripts/reconcile.mjs --cutover >"$d/close.json"
 NBBH_RECOVERY_CONTROLS=1 node scripts/reconcile.mjs >"$d/report.json"
 node --input-type=module <<'JS'

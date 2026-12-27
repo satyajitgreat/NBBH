@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import {isDeepStrictEqual} from "node:util";
 import {statementQuery,archiveQuery,partyStatement} from "../../packages/contracts/partyStatement.js";
 import {check,uuid,type DB} from "./core.js";
@@ -55,7 +56,13 @@ export async function statement(db:DB, input:unknown) {
   const {kind,code,start=null,end=null}=statementQuery.parse(input);
   check(!start||!end||start<=end,"INVALID_PERIOD",422);
   const customer=kind==="CUSTOMER";
-  const party=await db.one("select label,(now() at time zone 'Asia/Kolkata')::date::text as today from party_directory where kind=$1 and code=$2",kind,code);
+  const party=await db.one(`select coalesce((
+    select h.label from party_history h join control_reviews r on r.batch=h.batch
+    where h.kind=p.kind and h.code=p.code and r.approved
+      and ($3::date is null or r.reviewed < (($3::date+1)::timestamp at time zone 'Asia/Kolkata'))
+    order by h.revision desc limit 1),p.code) as label,
+    (now() at time zone 'Asia/Kolkata')::date::text as today
+    from party_directory p where kind=$1 and code=$2`,kind,code,end);
   check(party,"PARTY_NOT_FOUND",404);
   const accounts=customer?["Receivable","CustomerCredits","CustomerFunds","CustomerDeposit"]:
     ["Payable","SupplierAdvances","SupplierPrepayment"];
@@ -142,9 +149,12 @@ export async function statement(db:DB, input:unknown) {
       previous::float8 "previousPaise",rate::float8 "unitPaise"
     from events where ($2::date is null or at_time >= ($2::date::timestamp at time zone 'Asia/Kolkata'))
       and ($3::date is null or at_time < (($3::date+1)::timestamp at time zone 'Asia/Kolkata'))
-    order by at_time desc,reference,source,event,sku limit 10001`,code,start,end);
+    order by at_time desc,reference,source,event,sku,quantity,previous,rate limit 10001`,code,start,end);
   check(history.length<=10000,"NARROW_REPORT_DATES",422);
-  return {kind,code,expected,history,label:party.label,start,end,opening:openingBalance,increases,decreases,closing:balance,entries,revisions};
+  const report=partyStatement.parse({kind,code,expected,history,label:party.label,start,end,opening:openingBalance,increases,decreases,closing:balance,entries,revisions});
+  // Schema order is canonical. Never include the preview token in archived data.
+  const previewDigest=createHash("sha256").update("party-statement-v1\n").update(JSON.stringify(report)).digest("hex");
+  return {...report,previewDigest};
 }
 
 export async function archive(db:DB,op:string,uid:string,b:any){
@@ -160,10 +170,10 @@ export async function archive(db:DB,op:string,uid:string,b:any){
     return {records,report};
   }
   if(op==="freezeStatement"){
-    const {opening,closing,...query}=b;
-    const report=partyStatement.parse(await statement(db,query));
+    const {opening,closing,previewDigest,...query}=b;
+    const {previewDigest:current,...report}=await statement(db,query);
     check(report.expected===null,"COMPLETED_DAY_REQUIRED",422);
-    check(report.opening===opening && report.closing===closing,"RELOAD_STATEMENT");
+    check(current===previewDigest && report.opening===opening && report.closing===closing,"RELOAD_STATEMENT");
     const id=uuid();
     await db.all("insert into statement_snapshots(id,maker,report) values($1,$2,$3)",id,uid,report);
     return {id};

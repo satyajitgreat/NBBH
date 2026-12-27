@@ -5,7 +5,7 @@ import {mkdtempSync,readFileSync,readdirSync,unlinkSync,rmdirSync} from "node:fs
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {spawnSync} from "node:child_process";
-import {counterSchema,saveReceipt,writeLedger} from "../packages/counter-store.ts";
+import {counterSchema,removeRefusal,recordReturn,saveReceipt,writeLedger} from "../packages/counter-store.ts";
 import {acknowledge} from "../packages/offline.ts";
 import {fixture} from "./counter-restart.mjs";
 
@@ -47,6 +47,17 @@ test("native SQLCipher upgrade, process death, protected resume and atomic ackno
    assert.deepEqual(JSON.parse(final.books[0][1]),next);
    assert.deepEqual(final.receipts,[[owner,number,JSON.stringify(receipt)]]);
    assert.deepEqual(final.online,first.online);
+   const declined=JSON.stringify({key:"retry-key",refusal:"QUOTE_EXPIRED"});
+   run("killed-after-commit",[["insert into pending values(?,?)",[owner,declined]]]);
+   const returned=[[removeRefusal,[owner,declined]],[recordReturn,[owner,"retry-key","QUOTE_EXPIRED",5000]]];
+   run("crash",returned);
+   const interrupted=run("read");
+   assert.ok(interrupted.online.some(([id,r])=>id===owner&&r===declined));
+   assert.deepEqual(interrupted.returns,[]);
+   run("killed-after-commit",returned);
+   const resolved=run("read");
+   assert.deepEqual(resolved.online,first.online);
+   assert.deepEqual(resolved.returns,[[owner,"retry-key","QUOTE_EXPIRED","5000"]]);
  }finally{
    for(const name of readdirSync(dir))if(/^counter\.db(?:-journal|-wal|-shm)?$/.test(name))unlinkSync(join(dir,name));
    rmdirSync(dir);

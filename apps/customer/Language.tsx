@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 
 const translations: Record<string, [string, string]> = {
+  "Browser storage unavailable. Save your order reference and private restore secret before leaving.": ["ब्राउज़र में सहेजना संभव नहीं है। जाने से पहले अपना ऑर्डर नंबर और निजी रिकवरी कोड लिख लें।","ব্রাউজারে সংরক্ষণ করা যাচ্ছে না। বেরোনোর আগে অর্ডার নম্বর ও ব্যক্তিগত পুনরুদ্ধার কোড লিখে রাখুন।"],
   "Working…": ["काम जारी है…","কাজ চলছে…"],
   "The school list could not be loaded. Please retry.": ["स्कूल सूची नहीं खुली। फिर कोशिश करें।","স্কুলের তালিকা খোলা যায়নি। আবার চেষ্টা করুন।"],
   "This browser cannot remember orders. Save your reference and private restore secret before leaving.": ["यह ब्राउज़र ऑर्डर याद नहीं रख सकता। जाने से पहले ऑर्डर संख्या और गुप्त कुंजी सहेजें।","এই ব্রাউজার অর্ডার ধরে রাখতে পারে না। যাওয়ার আগে অর্ডার নম্বর ও গোপন চাবি রাখুন।"],

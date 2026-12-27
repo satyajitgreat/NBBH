@@ -43,12 +43,23 @@ assert.equal(current.decision, "HOLD");
 assert.equal(current.migrationDigest, candidateDigests().migrationDigest);
 
 // Keep the recorded load, recovery and control results on the build that ran them.
-// Prove that only the three admin quotation routes were added to 9.38.0.
+// Check preview binding separately before comparing the quotation and historical contracts.
 const baselineVersion = "9.37.0";
 assert.equal(current.baseline, "evidence/v9-local-summary-" + baselineVersion + ".json");
 const baseline = JSON.parse(read(current.baseline));
 const baselineEvidence = read("evidence/v9-verification-" + baselineVersion + ".txt");
 const prior = structuredClone(contract);
+const freeze = prior.paths["/reports/statement-archive"].post.requestBody.content["application/json"];
+const preview = prior.paths["/reports/party-statement"].get.responses[200].content["application/json"];
+for (const {schema} of [freeze, preview]) {
+  assert.deepEqual(schema.properties.previewDigest, {type:"string",pattern:"^[a-f0-9]{64}$"});
+  assert.equal(schema.required.filter(k=>k==="previewDigest").length,1);
+  delete schema.properties.previewDigest;
+  schema.required=schema.required.filter(k=>k!=="previewDigest");
+}
+assert.match(freeze.example.previewDigest,/^[a-f0-9]{64}$/);
+delete freeze.example.previewDigest;
+assert.equal(createHash("sha256").update(JSON.stringify(prior,null,2)).digest("hex"),current.quotationContractSha256);
 const additions = [
   ["/admin/school-quotations", "get", "schoolQuotations"],
   ["/admin/school-quotations/save", "post", "saveSchoolQuotation"],

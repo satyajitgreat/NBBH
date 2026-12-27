@@ -73,12 +73,20 @@ test("directory changes require independent approval, reject stale revisions and
   await assert.rejects(publish(a), { status: 403 });
   await publish();
   await assert.rejects(publish(), { status: 409 });
+  const period={kind:"CUSTOMER",code:customer.code,end:"2000-01-01"};
+  const prior=await a("partyStatement",{},undefined,undefined,period);
+  assert.equal(prior.label,customer.code);
+  const snap=await a("freezeStatement",{...period,opening:0,closing:0,previewDigest:prior.previewDigest});
   const stale = await stage([customer]);
   await assert.rejects(stale(), { code: "STALE_PARTY" });
   await stale(b, false);
   await (
     await stage([{ ...customer, label: "Revised Market", revision: 1 }])
   )();
+  const revised=await a("partyStatement",{},undefined,undefined,period);
+  assert.equal(revised.label,customer.code);
+  assert.equal(revised.previewDigest,prior.previewDigest);
+  await b("verifyStatement",{snapshot:snap.id,opening:0,closing:0,evidence:"Cutoff before first rename",approve:true});
   const desk = await a("controlDesk");
   assert.deepEqual(desk.forecast, []);
   assert.equal(
@@ -712,6 +720,10 @@ test("opening deposits apply only to matching balances, preserve cash and revers
 
 test("frozen statements require a different reviewer, matching cutoff and unchanged posting detail",async()=>{
   const key=randomUUID(),query={kind:"CUSTOMER",code:"CARRY"},period={...query,end:"2000-01-01",opening:0,closing:0};
+  const preview=await a("partyStatement",{},undefined,undefined,{...query,end:period.end});
+  assert.equal(preview.label,query.code);
+  period.previewDigest=preview.previewDigest;
+  await assert.rejects(a("freezeStatement",{...period,previewDigest:"0".repeat(64)}),{code:"RELOAD_STATEMENT"});
   const get=(actor,snapshot)=>actor("statementArchive",{},undefined,undefined,{...query,snapshot});
   await assert.rejects(staff("freezeStatement",period),{status:403});
   await assert.rejects(a("freezeStatement",{...period,end:"2099-01-01"}),{code:"COMPLETED_DAY_REQUIRED"});
@@ -789,7 +801,7 @@ test("IST cutoff carries earlier amounts, includes the last instant and detects 
     const saved=await statement(ctx,period);
     assert.deepEqual(saved.entries.map(e=>e.reference),["day1","day2"]);
     assert.deepEqual([saved.opening,saved.closing],[125,675]);
-    const freeze=()=>archive(ctx,"freezeStatement","admin",{...period,opening:125,closing:675});
+    const freeze=()=>archive(ctx,"freezeStatement","admin",{...period,opening:125,closing:675,previewDigest:saved.previewDigest});
     const check=snapshot=>archive(ctx,"verifyStatement","controller",{snapshot,opening:125,closing:675,evidence:"External statement",approve:true});
     const approved=await freeze();
     await check(approved.id);
@@ -797,9 +809,12 @@ test("IST cutoff carries earlier amounts, includes the last instant and detects 
     await post("late1","2000-01-02T10:00:00Z",75);
     await post("late2","2000-01-02T10:01:00Z",75,true);
     assert.equal((await statement(ctx,period)).closing,675);
+    await assert.rejects(freeze(),{code:"RELOAD_STATEMENT"});
     await assert.rejects(check(pending.id),{code:"CUTOFF_CHANGED"});
     const frozen=await archive(ctx,"statementArchive","admin",{kind:"CUSTOMER",code:"CARRY",snapshot:approved.id});
-    assert.deepEqual(frozen.report,saved);
+    const {previewDigest,...archived}=saved;
+    assert.match(previewDigest,/^[a-f0-9]{64}$/);
+    assert.deepEqual(frozen.report,archived);
   }finally{await db.query("rollback")}
 });
 
@@ -823,7 +838,7 @@ test("10,000 simultaneous postings preserve journal order and exact cutoff total
     assert.equal(report.entries.length,10000);
     assert.equal(report.closing,1010000);
     assert.equal(new Set(report.entries.map(e=>e.reference)).size,10000);
-    const values={opening:0,closing:1010000};
+    const values={opening:0,closing:1010000,previewDigest:report.previewDigest};
     const {id}=await archive(ctx,"freezeStatement","admin",{...period,...values});
     await archive(ctx,"verifyStatement","controller",{...values,snapshot:id,evidence:"Synthetic volume check",approve:true});
     await add(10001,10001);

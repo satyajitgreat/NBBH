@@ -9,7 +9,8 @@ Contract SHA-256 6f02cf6710ec717d329797c2f38d562286bff9b557f03213579b4fa62302222
 Local checks | Six tests in tests/quotation.mjs passed on disposable PostgreSQL. They cover projected margins, rounding, commission caps, missing costs, denied staff roles and a two-class simulation without business postings.
 
 NBBH 9.37.0 | merged family pickup and V9.38 controls | HOLD
-Contract SHA-256 bfd02c30fcac3bd3b799f84980c7bda1e4ee12b9efc72d3ee1dbe88f28396b7b
+Contract SHA-256 c78512469e631b3188f0f7340bbd6fe7b717e391dbd8c91d87d71d445e36667f
+Prior merged runs used bfd02c30fcac3bd3b799f84980c7bda1e4ee12b9efc72d3ee1dbe88f28396b7b. Audit fixes require a new statement preview before freezing.
 370 operations, 348 paths. Migrations 001–124. No hosted deployment or live transactions.
 Earlier test results below retain their original scopes and fingerprints.
 

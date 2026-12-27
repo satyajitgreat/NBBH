@@ -115,7 +115,7 @@ export function PartyStatements(){
           <small>Historical reconstruction. Save a copy for independent verification before issuing it.</small>
           <button onClick={()=>run(async()=>{
             const {kind,code,start,end,opening,closing}=data;
-            const {id}=await call("freezeStatement",{body:{kind,code,...(start?{start}:{}),end,opening,closing}});
+            const {id}=await call("freezeStatement",{body:{kind,code,...(start?{start}:{}),end,opening,closing,previewDigest:data.previewDigest}});
             await loadArchive({kind,code},id);
           })}>Save historical snapshot</button>
         </> : <>

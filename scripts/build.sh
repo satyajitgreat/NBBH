@@ -16,7 +16,7 @@ done
  node_modules/.bin/tsc --noEmit
  node_modules/.bin/expo export -p android --max-workers 2 )
 tar -czf "$out/mobile.tgz" -C apps/mobile dist
-tar -czf "$out/server.tgz" dist database package.json package-lock.json
+bash scripts/package-server.sh "$out/server.tgz"
 npm sbom --sbom-format cyclonedx >"$out/server.cdx.json"
 (cd apps/mobile; npm sbom --sbom-format cyclonedx) >"$out/mobile.cdx.json"
 sha256sum package-lock.json apps/mobile/package-lock.json database/*.sql packages/contracts/openapi.yaml >"$out/inputs.sha256"

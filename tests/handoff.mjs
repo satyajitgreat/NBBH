@@ -72,7 +72,7 @@ test("linked local results reject stale contracts, missing restores, wrong sampl
     for (const [path, from, to] of [
       ["docs/V9_PRODUCTION_READINESS.md", "v9-queue-pilots-123.json", "missing.json"],
       ["docs/V9_PRODUCTION_READINESS.md", "migration 123 trials", "migration 124 trials"],
-      ["docs/V9_PRODUCTION_READINESS.md", "compares 45", "compares 39"],
+      ["docs/V9_PRODUCTION_READINESS.md", "compares 53", "compares 39"],
       ["docs/ops/service-9.37.md", "070–125", "070–122"],
       ["docs/ops/external-validation.md", "apply through 125", "apply through 122"],
       ["evidence/v9-38-local-controls.json", '"fail": 0', '"fail": 1'],
@@ -80,6 +80,7 @@ test("linked local results reject stale contracts, missing restores, wrong sampl
       ["evidence/v9-38-local-controls.json", '"contractDigest": "', '"contractDigest": "stale'],
       [summary, '"contractSha256": "', '"contractSha256": "stale'],
       [summary, '"migrationDigest": "', '"migrationDigest": "stale'],
+      [summary, '"quotationContractSha256": "', '"quotationContractSha256": "stale'],
       [summary, '"priorContractSha256": "', '"priorContractSha256": "stale'],
       [summary, '"migration": 125', '"migration": 123'],
       [summary, baseline, "missing.json"],

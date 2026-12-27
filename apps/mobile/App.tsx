@@ -9,6 +9,7 @@ import {
   View,
   Alert,
 } from "react-native";
+import {counterPaise as paise,recoverCheckout} from "../../packages/checkout-recovery";
 import {CounterService} from "./CounterService";
 import {Scan} from "./Scan";
 import {counterRestriction,receiptHTML,scanLeased} from "../../packages/mobile-tools";
@@ -19,7 +20,7 @@ import * as SQLite from "expo-sqlite";
 import * as SecureStore from "expo-secure-store";
 import * as Crypto from "expo-crypto";
 import { call, Operation, Options } from "../../packages/api-client";
-import {counterSchema,writeLedger,saveReceipt,checkpoint,rememberCounter,forgetCounter,unlockCounter} from "../../packages/counter-store";
+import {counterSchema,removeRefusal,recordReturn,writeLedger,saveReceipt,checkpoint,rememberCounter,forgetCounter,unlockCounter} from "../../packages/counter-store";
 import { queueClaim, acknowledgeClaim, basket, AllocationLine, prepareCash, acknowledge, Ledger, startReturn, refreshAllocation, reconnectLedger } from "../../packages/offline";
 const base = process.env.EXPO_PUBLIC_API || "http://10.0.2.2:4100";
 const restricted=counterRestriction(SecureStore,async()=>{
@@ -33,10 +34,6 @@ const money = (p: number) =>
   Number.isSafeInteger(p)
     ? "₹" + (p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })
     : "Unknown";
-const paise = (s: string) => {
-  if (!/^\d+(\.\d{1,2})?$/.test(s)) throw Error("Check rupees");
-  return Math.round(+s * 100);
-};
 async function vault(restarting=false) {
   let key = await SecureStore.getItemAsync("db_key");
   if(!key && restarting)throw Error("Storage key unavailable. Preserve this phone for recovery.");
@@ -312,8 +309,15 @@ export default function App() {
     note("Synced offline receipts: " + numbers.join(", "));
   }
   async function send(req: any) {
-    const existing = await api("command", { id: req.key });
-    const result = existing.result || (await api("checkout", req));
+    const {receipt:result,refusal}=await recoverCheckout(
+      ()=>api("command",{id:req.key}),()=>api("checkout",req));
+    if(refusal){
+      const rejected={...req,refusal};
+      await store.current!.runAsync("update pending set request=? where owner=?",JSON.stringify(rejected),owner(who));
+      hold(rejected);
+      return;
+    }
+    if(!result)throw Error("Sale status unknown. Recover the original sale.");
     await store.current!.runAsync(
       "delete from pending where owner=?",
       owner(who),
@@ -325,11 +329,27 @@ export default function App() {
     load([]);
     hold(null);
   }
+  async function acknowledgeReturn(){
+    const req=pending;
+    if(!req?.refusal)return;
+    // Keep both writes on the already keyed SQLCipher connection under run's UI lock.
+    const tx=store.current!;
+    await tx.withTransactionAsync(async ()=>{
+      const removed=await tx.runAsync(removeRefusal,owner(who),JSON.stringify(req));
+      if(removed.changes!==1)throw Error("Reopen the counter to check the sale.");
+      await tx.runAsync(recordReturn,
+        owner(who),req.key,req.refusal,req.body.tenders[0].amountPaise);
+    });
+    edit(req.lines??cart);show(null);cash("");hold(null);
+    if(req.body.shiftId!==who.activeShiftId||req.refusal==="SHIFT_REQUIRED")
+      fail("Sign in again to confirm the current shift before quoting.");
+  }
   async function submit() {
     if(await restricted()){pause(true);throw Error(pauseWarning)}
     const amountPaise = paise(amount);
-    if (amountPaise < quote.totalPaise) throw Error("Collect full cash first.");
+    if (!amountPaise || amountPaise < quote.totalPaise) throw Error("Collect full cash first.");
     const req = {
+      lines:cart,
       version: quote.version,
       key: Crypto.randomUUID(),
       body: {
@@ -416,7 +436,14 @@ export default function App() {
                 {who.userId} · {who.locations[0]} ·{" "}
                 {who.activeShiftId || "No shift"}
               </Text>
-              {who.local ? <Text>Offline restart · Online checkout unavailable</Text> : pending ? (
+              {who.local ? <Text>Offline restart · Online checkout unavailable</Text> : pending?.refusal ? (
+                <>
+                  <Text>Sale declined ({pending.refusal}). Return the full cash tender of {money(pending.body.tenders[0].amountPaise)} and retain the goods. Ask a supervisor if anything is missing.</Text>
+                  <Button text="Confirm cash returned" press={()=>Alert.alert("Cash returned and goods accounted for?",
+                    "This records the cash return on this device. Review a fresh quote before collecting again.",
+                    [{text:"Cancel"},{text:"Confirm",onPress:()=>run(acknowledgeReturn)}])}/>
+                </>
+              ) : pending ? (
                 <>
                   <Text>Check status before taking money again.</Text>
                   <Button

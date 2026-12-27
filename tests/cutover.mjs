@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { target } from "../database/target.mjs";
 import {
+  frozenActivation,
   counts,
   closeRecord,
   checkClose,
@@ -177,5 +178,18 @@ test("deploy rechecks cutoff after migration and rollback skips migration", () =
       /snapshot changed/,
     );
     assert.equal(calls.includes("migrate"), !before);
+  }
+});
+
+test("production activation stops writers and leaves failed deployments locked",async()=>{
+  for(const failure of ["","drain","close","restart","activate"]){
+    const log=[];
+    const step=name=>()=>{log.push(name);if(name===failure)throw Error(name)};
+    const run=()=>frozenActivation({acquire:step("lock"),release:step("release"),stop:step("stop"),
+      running:()=>failure==="drain"||failure==="restart"&&log.includes("close")?"api":"",
+      close:step("close"),activate:step("activate")});
+    if(!failure){await run();assert.deepEqual(log,["lock","stop","close","activate","release"])}
+    else{await assert.rejects(run);assert.equal(log.at(-1),"stop");assert.ok(!log.includes("release"));
+      if(failure!=="activate")assert.ok(!log.includes("activate"))}
   }
 });

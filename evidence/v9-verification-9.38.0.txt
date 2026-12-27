@@ -1,8 +1,10 @@
 NBBH 9.38.0 | Admin school quotations | HOLD
-Contract SHA-256 6c3fc3f4013d73d9e7cadbc705a46be0d7664c0678ffb1d46e459821630ed582
+Contract SHA-256 41d1f144a5a901cf9963757247b8693b4301b240090f23f12fe3887ab8393c9c
 374 operations, 352 paths. Migrations 001–125.
 Current metadata in evidence/v9-local-summary-9.38.0.json
 
+The statement preview and freeze operations now require matching preview digests.
+The quotation-only revision used 6c3fc3f4013d73d9e7cadbc705a46be0d7664c0678ffb1d46e459821630ed582.
 The save, history and PDF routes require ADMIN. The handoff check independently verifies the previous
 contract without those three routes and the migration digest through 124.
 

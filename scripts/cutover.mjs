@@ -104,6 +104,22 @@ export function checkClose(record, manifest, target, now = Date.now()) {
 
 // Called only after manifest and image verification. Keep application startup
 // behind the second comparison if a migration changed any business balances.
+export async function frozenActivation({acquire,release,stop,running,close,activate}) {
+  acquire();
+  try {
+    stop();
+    assert.equal(running(),"","Writers still running");
+    close();
+    assert.equal(running(),"","Writers restarted during cutover");
+    await activate();
+  } catch (error) {
+    // Leave the lock in place for explicit operator recovery even if stop fails.
+    stop();
+    throw error;
+  }
+  release();
+}
+
 export function applyClose({
   manifest,
   target,
