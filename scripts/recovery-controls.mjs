@@ -26,6 +26,7 @@ const tables = {
   moves: "id",
   journal: "id",
   statement_snapshots: "id",
+  school_quotation_copies: "id",
   statement_verifications: "id",
   offline_escalations: "conflict",
   offline_resolutions: "conflict",

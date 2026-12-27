@@ -15,6 +15,8 @@ import {tradeLinks} from "./tradeLinks.js";
 import {commissionControl} from "./commissionControl.js";
 import {schoolProfit} from "./profit.js";
 import {schoolRegister} from "./schoolRegister.js";
+import { sendSchoolCopy } from "./printQuotation.js";
+import { saveSchoolCopy, savedSchoolCopies, readSchoolCopy } from "./schoolCopy.js";
 import { simulateQuotation } from "./quotation.js";
 import {shiftControl} from "./shiftControl.js";
 import {custody} from "./custody.js";
@@ -210,7 +212,7 @@ async function handler(req: Request, res: Response) {
     await all(
       // Product reads use the same snapshot for staff authorization and stock.
       // No queued row lock or mutable business data on a cashier lookup.
-      ["statementArchive","freezeStatement","verifyStatement","partyStatement","products","paymentExcel","gateStatus","controlDesk","dockDesk","schoolFulfilment","schoolWorkflow","deliveryDesk","returnInventory","routeChecks","routeAgreements","collectionDesk","saleCosts","tradeSchools","schoolDirectory","schoolProfit","profitExcel","accountingDesk","attributionDesk","schoolRegister","schoolExcel","excel","financialExcel","settlementExcel","creditPickExcel","challanExcel","creditQuoteExcel","packingSlipExcel","requisitionPdf","requisitionExcel","purchasePdf","purchaseExcel","supplierDesk","editionHistory","stockHistory","packingDesk","supplyPlan","supplierBank","dockDesk","schoolFulfilment","schoolRoutes","schoolSetup","checkImport","publisherDirectory","schoolWorkflow","deliveryDesk","returnInventory","routeChecks","routeAgreements","collectionDesk","saleCosts","tradeSchools","schoolDirectory","schoolProfit","accountingDesk","attributionDesk","familyRegister","familyReport"].includes(op) ? "begin isolation level repeatable read" : "begin",
+      ["saveSchoolQuotation","statementArchive","freezeStatement","verifyStatement","partyStatement","products","paymentExcel","gateStatus","controlDesk","dockDesk","schoolFulfilment","schoolWorkflow","deliveryDesk","returnInventory","routeChecks","routeAgreements","collectionDesk","saleCosts","tradeSchools","schoolDirectory","schoolProfit","profitExcel","accountingDesk","attributionDesk","schoolRegister","schoolExcel","excel","financialExcel","settlementExcel","creditPickExcel","challanExcel","creditQuoteExcel","packingSlipExcel","requisitionPdf","requisitionExcel","purchasePdf","purchaseExcel","supplierDesk","editionHistory","stockHistory","packingDesk","supplyPlan","supplierBank","dockDesk","schoolFulfilment","schoolRoutes","schoolSetup","checkImport","publisherDirectory","schoolWorkflow","deliveryDesk","returnInventory","routeChecks","routeAgreements","collectionDesk","saleCosts","tradeSchools","schoolDirectory","schoolProfit","accountingDesk","attributionDesk","familyRegister","familyReport"].includes(op) ? "begin isolation level repeatable read" : "begin",
     );
     let result: any;
     let sessionCookie: string | undefined;
@@ -375,7 +377,10 @@ async function handler(req: Request, res: Response) {
       }
       if (!result) {
         if(schema)await permit(db,op,b);
-        if(op==="counterMode"||op==="schoolMode"){
+        if(op==="saveSchoolQuotation")result=await saveSchoolCopy(db,a.uid,b);
+        else if(op==="schoolQuotations")result=await savedSchoolCopies(db,req.query);
+        else if(op==="schoolQuotationPdf")result=await readSchoolCopy(db,id,req.query);
+        else if(op==="counterMode"||op==="schoolMode"){
           result=await one("select mode from service_gate where singleton");
           check(result,"GATE_UNAVAILABLE",503);
           res.set("Cache-Control","no-store");
@@ -496,6 +501,7 @@ async function handler(req: Request, res: Response) {
     if(sessionCookie)res.cookie(cookie,sessionCookie,{
       sameSite:"strict",httpOnly:true,secure:hosted,path:"/api/v1",maxAge:28800000,
     });
+    if (op==="schoolQuotationPdf") return await sendSchoolCopy(result,res,req.query.download==="1");
     if (documentOps.has(op)) return await sendFile(op, result, res);
     if (schema || a.role==="ADMIN" || op==="guestCashHistory" || op==="returnHistory" || op==="lookupReturn" || op==="schoolFulfilment" || op==="schoolWorkflow" || op==="deliveryDesk" || op==="returnInventory" || result.proof || result.secret || pickupOps.has(op))
       res.set("Cache-Control", "no-store");

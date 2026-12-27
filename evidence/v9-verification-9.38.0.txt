@@ -1,3 +1,21 @@
+NBBH 9.38.0 | Admin school quotations | HOLD
+Contract SHA-256 6c3fc3f4013d73d9e7cadbc705a46be0d7664c0678ffb1d46e459821630ed582
+374 operations, 352 paths. Migrations 001–125.
+Current metadata in evidence/v9-local-summary-9.38.0.json
+
+The save, history and PDF routes require ADMIN. The handoff check independently verifies the previous
+contract without those three routes and the migration digest through 124.
+
+Local checks on disposable PostgreSQL and Node 24.18.0
+* Applied through 125 and reran the migrations. The compiled API reported 9.38.0 and passed readiness.
+* All seven quotation tests passed, including role denials, stale pricing and duplicate requests.
+* The staff production build ran in Chromium. Saved 115 sets, reopened the offer after refresh,
+  checked the school PDF text at 15% commission and downloaded it using its quotation reference.
+* The saved PDF was unchanged after adjusting a test purchase cost. The cost was restored.
+* Generation, handoff, cutover, release and V9 checks passed. Deployment remains on hold.
+
+Historical results below apply to the version alignment before saved quotations.
+
 NBBH 9.38.0 | API version alignment | HOLD
 Contract SHA-256 20ff99de301db799b162fe8836a11f201b9fc0155bab7cb91425bd3212f3c4af
 371 operations, 349 paths. Migrations 001–124.

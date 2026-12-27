@@ -33,10 +33,11 @@ for (const [operationId, [group, path, roles, body, match]] of Object.entries(
       required: true,
       schema: { type: "string" },
     });
-  const isDocument=["paymentExcel","guestReceipt","stationReceipt","returnVoucher","guestBill","pdf", "excel","profitExcel","schoolExcel","financialExcel","settlementExcel","creditPickExcel","challanExcel","creditQuoteExcel","packingSlipExcel","requisitionPdf","requisitionExcel","purchasePdf","purchaseExcel"].includes(operationId);
-  if (isDocument)
+  const isDocument=["schoolQuotationPdf","paymentExcel","guestReceipt","stationReceipt","returnVoucher","guestBill","pdf", "excel","profitExcel","schoolExcel","financialExcel","settlementExcel","creditPickExcel","challanExcel","creditQuoteExcel","packingSlipExcel","requisitionPdf","requisitionExcel","purchasePdf","purchaseExcel"].includes(operationId);
+  if (isDocument && operationId!=="schoolQuotationPdf")
     parameters.push({name:"lang",in:"query",required:false,schema:{type:"string",enum:["en","hi","bn"],default:"en"}});
-  if (operationId === "pdf") {
+  if (operationId === "schoolQuotations") parameters.push({name:"before",in:"query",required:false,schema:{type:"string",format:"uuid"}});
+  if (operationId === "pdf" || operationId === "schoolQuotationPdf") {
     parameters.push({
       name: "download", in: "query", required: false,
       description: "Use 1 for a file attachment. Omit for inline viewing.",
@@ -117,16 +118,16 @@ for (const [operationId, [group, path, roles, body, match]] of Object.entries(
     responses: {
       200: {
         description: "Success",
-        ...(operationId === "pdf" && {
+        ...((operationId === "pdf" || operationId === "schoolQuotationPdf") && {
           headers: {
-            "Content-Disposition": { description: "Inline or attachment with the receipt filename", schema: {type: "string"} },
+            "Content-Disposition": { description: operationId === "pdf" ? "Inline or attachment with the receipt filename" : "Inline or attachment with the quotation filename", schema: {type: "string"} },
             "Content-Length": { description: "PDF length in bytes", schema: {type: "integer", minimum: 1} },
           },
         }),
         ...(isDocument
           ? {
               content: {
-                [["guestReceipt","stationReceipt","returnVoucher","guestBill","pdf","purchasePdf","requisitionPdf"].includes(operationId)
+                [["schoolQuotationPdf","guestReceipt","stationReceipt","returnVoucher","guestBill","pdf","purchasePdf","requisitionPdf"].includes(operationId)
                   ? "application/pdf"
                   : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"]:
                   { schema: { type: "string", format: "binary" } },
@@ -260,7 +261,7 @@ const screens=[register[0],...rows.slice(1).map(row=>{
   }
   if(columns[1]==="trainingReplay")return [...columns,"Eastern Carrier replay","implemented","synthetic records only","return to live records","training-replay.mjs"].join(",");
     if(columns[1]==="findBooklists")return [...columns,"Family bookshop","implemented","published and open schools","retry search","family-access.mjs"].join(",");
-    if(columns[1]==="simulateQuotation")return [...columns,"Quotation simulator","implemented","admin only","review costs and recalculate","quotation-ui.mjs"].join(",");
+    if(["simulateQuotation","schoolQuotations","saveSchoolQuotation","schoolQuotationPdf"].includes(columns[1]))return [...columns,"Quotation simulator","implemented","admin only","review costs and recalculate","quotation-ui.mjs"].join(",");
     if(["shopLists","shopDesk","publishNotice"].includes(columns[1]))return [...columns,"Family bookshop","implemented","admin","refresh published school details","bookshop.mjs"].join(",");
     if(["observeEdition","editionChecks"].includes(columns[1]))return [...columns,"Catalogue evidence","browser-exercised","admin only","compare the original page and copy marking","warehouse-ui.mjs"].join(",");
     if(columns[1]==="reviewEdition")return [...columns,"Catalogue evidence","browser-exercised","independent admin","record evidence decision without altering history","warehouse-ui.mjs"].join(",");

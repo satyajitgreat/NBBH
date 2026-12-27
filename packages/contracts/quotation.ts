@@ -11,7 +11,7 @@ const manual = z.strictObject({
   costPaise: money,
   booksPaise: money,
 });
-const published = z.strictObject({
+export const published = z.strictObject({
   kind: z.literal("lists"),
   school: key,
   lines: z

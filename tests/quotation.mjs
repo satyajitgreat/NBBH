@@ -152,13 +152,52 @@ if (process.env.APP_ENV === "test" && process.env.NBBH_DRILL === "disposable") {
   after(async () => {
     for (const token of tokens) await call("logout", { base, token, body: {} });
   });
+  const terms = {
+    ...quote,
+    commissionBps: 1500,
+    compareBps: 1000,
+    source: {
+      ...lists,
+      lines: [
+        ...lists.lines,
+        { recipeId: "A-6-Hindi-French", sets: 15, includeOptional: true },
+      ],
+    },
+  };
+  const expected = {
+    salesPaise: 11800000,
+    eligiblePaise: 9500000,
+    commissionPaise: 1425000,
+    netPaise: 1225000,
+    grossPaise: 3080000,
+    prices: [100000, 120000],
+  };
+  async function denyOffers(token, status) {
+    for (const operation of [
+      "saveSchoolQuotation",
+      "schoolQuotations",
+      "schoolQuotationPdf",
+    ]) {
+      await assert.rejects(
+        call(operation, {
+          base,
+          token,
+          id: randomUUID(),
+          body: { terms, expected },
+        }),
+        { status },
+      );
+    }
+  }
   test("permission and execution both deny non-admin accounts", async () => {
     const simulate = (token) =>
       call("simulateQuotation", { base, body: quote, token });
     await assert.rejects(simulate(undefined), { status: 401 });
+    await denyOffers(undefined, 401);
     const guest = await call("guestSession", { base, body: {} });
     try {
       await assert.rejects(simulate(guest.token), { status: 403 });
+      await denyOffers(guest.token, 403);
     } finally {
       await call("guestLogout", { base, token: guest.token, body: {} });
     }
@@ -177,6 +216,7 @@ if (process.env.APP_ENV === "test" && process.env.NBBH_DRILL === "disposable") {
         ),
       );
       await assert.rejects(simulate(token), { status: 403 });
+      await denyOffers(token, 403);
     }
   });
   test("admin quotation uses actual lists and posts no business data", async () => {
@@ -228,5 +268,133 @@ if (process.env.APP_ENV === "test" && process.env.NBBH_DRILL === "disposable") {
       status: 422,
     });
     assert.deepEqual(await balances(), before);
+  });
+  test("save once, retain only school terms and generate a confidential school PDF", async () => {
+    const token = await login("admin");
+    const key = randomUUID();
+    const save = (body, k = randomUUID()) =>
+      call("saveSchoolQuotation", { base, token, key: k, body });
+    const list = (query = {}) =>
+      call("schoolQuotations", { base, token, query });
+    const business = async () =>
+      (
+        await db.query(`select
+      (select count(*) from journal) journal,(select count(*) from moves) moves,
+      (select count(*) from accounting_requests) agreements,
+      (select count(*) from commission_activity) fees`)
+      ).rows[0];
+    const count = async () =>
+      Number(
+        (await db.query("select count(*) from school_quotation_copies")).rows[0]
+          .count,
+      );
+    const before = await business(),
+      initial = await count();
+    await assert.rejects(save({ terms: quote, expected }), { status: 422 });
+    await assert.rejects(
+      save({ terms, expected, offer: { costPaise: 8720000 } }),
+      { status: 422 },
+    );
+    for (const stale of [
+      { netPaise: 0 },
+      { prices: [99999, 120000] },
+      { commissionPaise: 950000 },
+    ]) {
+      await assert.rejects(
+        save({ terms, expected: { ...expected, ...stale } }),
+        { status: 409, code: "QUOTE_CHANGED" },
+      );
+    }
+    assert.equal(await count(), initial);
+    const record = ({ requestId, serverTime, ...copy }) => copy;
+    const saved = record(await save({ terms, expected }, key));
+    assert.deepEqual(record(await save({ terms, expected }, key)), saved);
+    await assert.rejects(
+      save({ terms: { ...terms, compareBps: 700 }, expected }, key),
+      { status: 409, code: "KEY_REUSED" },
+    );
+    assert.equal(await count(), initial + 1);
+    const { id, reference, offer } = saved;
+    assert.match(reference, /^NBBH-Q-\d{4}-\d{4,}$/);
+    assert.equal(offer.school, "School A");
+    assert.equal(offer.sets, 115);
+    assert.equal(offer.commissionBps, 1500);
+    assert.equal(offer.commissionPaise, 1425000);
+    assert.equal(offer.salesPaise, 11800000);
+    assert.equal(offer.eligiblePaise, 9500000);
+    assert.deepEqual(
+      offer.lines.map((l) => [l.sets, l.pricePaise]),
+      [
+        [100, 100000],
+        [15, 120000],
+      ],
+    );
+    const stored = (
+      await db.query("select offer from school_quotation_copies where id=$1", [
+        id,
+      ])
+    ).rows[0].offer;
+    assert.deepEqual(stored, offer);
+    const command = (
+      await db.query(
+        "select to_jsonb(c) as record from commands c where key=$1",
+        [key],
+      )
+    ).rows[0].record;
+    assert.doesNotMatch(
+      JSON.stringify(command),
+      /costPaise|netPaise|grossPaise|marginBps|targetBps|compareBps|fixedPaise|breakEvenBps/i,
+    );
+    assert.doesNotMatch(
+      JSON.stringify(saved),
+      /cost|profit|margin|expense|gross|netPaise|target|fixed|compare|breakEven|recipeId|author/i,
+    );
+    assert.deepEqual((await list()).items[0], saved);
+    assert(!(await list({ before: id })).items.some((i) => i.id === id));
+    await assert.rejects(
+      db.query("update school_quotation_copies set offer=offer where id=$1", [
+        id,
+      ]),
+    );
+    await assert.rejects(
+      db.query("delete from school_quotation_copies where id=$1", [id]),
+    );
+    await assert.rejects(
+      call("schoolQuotationPdf", { base, token, id: randomUUID() }),
+      { status: 404 },
+    );
+    await assert.rejects(
+      call("schoolQuotationPdf", {
+        base,
+        token,
+        id,
+        query: { includeCosts: "1" },
+      }),
+      { status: 422 },
+    );
+    const pdf = await call("schoolQuotationPdf", { base, token, id });
+    const bytes = Buffer.from(await pdf.arrayBuffer());
+    assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
+    const path = base + "/api/v1/admin/school-quotations/" + id + "/school.pdf";
+    for (const [suffix, mode] of [
+      ["", "inline"],
+      ["?download=1", "attachment"],
+    ]) {
+      const response = await fetch(path + suffix, {
+        headers: { Authorization: "Bearer " + token },
+      });
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("content-type"), "application/pdf");
+      assert.equal(
+        response.headers.get("content-disposition"),
+        mode + '; filename="' + reference + '.pdf"',
+      );
+      assert.match(response.headers.get("cache-control"), /no-store/);
+      assert.ok(
+        Buffer.from(await response.arrayBuffer()).equals(bytes),
+        "The saved document changed",
+      );
+    }
+    assert.deepEqual(await business(), before);
   });
 }

@@ -251,3 +251,14 @@
     padding: 7px 3px;
   }
 }
+
+.qs .offerHistory{scroll-margin-top:16px;padding:16px 21px;margin-bottom:18px;gap:12px}
+.qs .offerHistory button{font-size:.9rem;padding:6px 14px;min-height:36px}
+.qs .offerRecord{background:#f7faf6;border:1px solid #dce8de;border-radius:12px;padding:18px;display:grid;gap:12px;font-size:15px}
+.qs .offerRecord h3{font-size:1.3rem;font-weight:650}
+.qs .offerRef{color:#0a604b;font-size:13px;letter-spacing:1px;font-weight:700}
+.qs .offerFooter{border-top:1px solid #d5dfd6;padding-top:15px;flex-wrap:wrap}
+.qs .offerPdf{display:inline-flex;align-items:center;min-height:44px;background:#075840;color:#fff;padding:11px 20px;border-radius:10px;font-weight:650;text-decoration:none;}
+.qs .offerSave{border-color:#aac7b4;gap:12px}
+.qs .offerSave button{justify-content:center;min-height:46px}
+.qs .offerRecord .qsLine{flex-wrap:wrap}

@@ -90,6 +90,67 @@ try {
   await checkProfit("₹12,000.00");
   assert.equal(await byLabel("Proposed rate (%)").inputValue(), "18.75");
   assert.deepEqual(writes, []);
+  assert.equal(
+    await p.getByRole("button", { name: "Save quotation" }).count(),
+    0,
+  );
+  await p.setViewportSize({ width: 1336, height: 950 });
+  await byLabel("Quotation source").selectOption("A");
+  await byLabel("Booklist 1").selectOption("A-5-Hindi");
+  await p
+    .getByRole("button", { name: "+ Add another class", exact: true })
+    .click();
+  await byLabel("Booklist 2").selectOption("A-6-Hindi-French");
+  await byLabel("Expected sets").last().fill("15");
+  await byLabel("Proposed rate (%)").fill("15");
+  await checkProfit("₹12,250.00");
+  await p.getByRole("button", { name: "Save quotation", exact: true }).click();
+  await p.getByRole("button", { name: /Saved · NBBH-Q-/ }).waitFor();
+  const card = p.locator(".offerRecord").first();
+  const reference = await card.locator(".offerRef").innerText();
+  assert.match(reference, /^NBBH-Q-\d{4}-\d{4,}$/);
+  assert.match(await card.innerText(), /115 sets/);
+  await p.reload();
+  await simulator(p).click();
+  await p.getByRole("button", { name: /View saved/ }).click();
+  assert.equal(await card.locator(".offerRef").innerText(), reference);
+  await p.setViewportSize({ width: 375, height: 810 });
+  await fits();
+  await card.getByRole("link", { name: "Generate school PDF" }).click();
+  const dialog = p.getByRole("dialog", { name: "School quotation" });
+  await dialog.getByLabel("Quotation page 1").waitFor();
+  const printed = (await dialog.locator("pre").textContent()).replace(
+    /\s/g,
+    "",
+  );
+  for (const value of [
+    reference,
+    "SchoolA",
+    "Class5",
+    "Class6",
+    "115",
+    "₹1,18,000",
+    "₹95,000",
+    "15%",
+    "₹14,250",
+  ]) {
+    assert.ok(printed.includes(value), value + " missing in school PDF");
+  }
+  assert.doesNotMatch(
+    printed,
+    /purchase|profit|margin|expense|cost|overhead|break.even|target|₹87,200|₹30,800|₹12,250|₹4,300|₹9,500|10%/i,
+  );
+  const download = p.waitForEvent("download");
+  await dialog.getByRole("link", { name: "Download PDF" }).click();
+  const file = await download;
+  assert.equal(file.suggestedFilename(), reference + ".pdf");
+  assert.equal(await file.failure(), null);
+  assert.equal(writes.length, 1);
+  assert.ok(writes[0].endsWith("/admin/school-quotations/save"));
+  console.log(
+    "PASS saved offer, reopened after refresh, school PDF text, privacy and download",
+  );
+
   console.log(
     "PASS admin-only quotations, two classes, commission basis, loss, target margin and phone layout",
   );

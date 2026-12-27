@@ -1,6 +1,6 @@
 # Payment review and customer service · 9.37.0
 
-This local candidate requires migrations 070–124 after 069. Use matching clients, API and worker. Preserve existing device ledgers, pending commands and evidence. Rehearse upgrades and recovery with a disposable copy before a controlled cutover. Keep production disabled.
+This local candidate requires migrations 070–125 after 069. Use matching clients, API and worker. Preserve existing device ledgers, pending commands and evidence. Rehearse upgrades and recovery with a disposable copy before a controlled cutover. Keep production disabled.
 
 ## Handwritten access slips
 

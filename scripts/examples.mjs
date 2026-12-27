@@ -14,6 +14,7 @@ const skuId = "BK1",
 export const examples = {
   freezeStatement:{kind:"CUSTOMER",code:"School-A",end:"2025-03-31",opening:0,closing:100},
   verifyStatement:{snapshot:"00000000-0000-4000-8000-000000000001",opening:0,closing:100,evidence:"Control register 31",approve:true},
+  saveSchoolQuotation:{terms:{source:{kind:"lists",school:"A",lines:[{recipeId,sets:100,includeOptional:true}]},basis:"books",commissionBps:1500,compareBps:1000,discountBps:0,targetBps:1000,capPaise:null,perSetPaise:0,fixedPaise:0},expected:{salesPaise:10000000,eligiblePaise:8000000,commissionPaise:1200000,grossPaise:2600000,netPaise:1400000,prices:[100000]}},
   simulateQuotation: {
     source: {kind:"manual",sets:100,pricePaise:120000,costPaise:89000,booksPaise:80000},
     basis:"books",commissionBps:1000,compareBps:1500,discountBps:0,targetBps:1000,

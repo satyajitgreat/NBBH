@@ -1,4 +1,5 @@
 // Validate current release identifiers independently of historical evidence blocks.
+import { migrationPlan } from "../database/migrations.mjs";
 import { candidateDigests } from "./candidate-digests.mjs";
 import { recoveryTableCount } from "./recovery-controls.mjs";
 import { resolve, sep } from "node:path";
@@ -39,18 +40,33 @@ assert.equal(current.migration, Number(migration));
 assert.equal(current.operations, operations.length);
 assert.equal(current.paths, paths);
 assert.equal(current.decision, "HOLD");
+assert.equal(current.migrationDigest, candidateDigests().migrationDigest);
 
 // Keep the recorded load, recovery and control results on the build that ran them.
-// Reuse them as a baseline only while the OpenAPI change is limited to info.version.
+// Prove that only the three admin quotation routes were added to 9.38.0.
 const baselineVersion = "9.37.0";
 assert.equal(current.baseline, "evidence/v9-local-summary-" + baselineVersion + ".json");
 const baseline = JSON.parse(read(current.baseline));
 const baselineEvidence = read("evidence/v9-verification-" + baselineVersion + ".txt");
-const previous = { ...contract, info: { ...contract.info, version: baselineVersion } };
+const prior = structuredClone(contract);
+const additions = [
+  ["/admin/school-quotations", "get", "schoolQuotations"],
+  ["/admin/school-quotations/save", "post", "saveSchoolQuotation"],
+  ["/admin/school-quotations/{id}/school.pdf", "get", "schoolQuotationPdf"],
+];
+for (const [path, method, id] of additions) {
+  const route = prior.paths[path];
+  assert.deepEqual(Object.keys(route), [method]);
+  assert.equal(route[method].operationId, id);
+  assert.equal(route[method].description, "ADMIN");
+  delete prior.paths[path];
+}
+assert.equal(createHash("sha256").update(JSON.stringify(prior, null, 2)).digest("hex"), current.priorContractSha256);
+const previous = { ...prior, info: { ...prior.info, version: baselineVersion } };
 const previousHash = createHash("sha256").update(JSON.stringify(previous, null, 2)).digest("hex");
 assert.equal(baseline.candidate, baselineVersion);
-assert.equal(baseline.contractSha256, previousHash, "Contract changed beyond the version bump");
-assert.equal(baseline.migration, current.migration);
+assert.equal(baseline.contractSha256, previousHash, "Unexpected changes to existing operations");
+assert.equal(baseline.migration + 1, current.migration);
 assert.ok(baselineEvidence.includes(previousHash));
 assert.ok(baselineEvidence.includes(current.baseline));
 assert.ok(read("docs/ops/external-validation.md").includes("apply through " + migration + "."), "External validation migration mismatch");
@@ -61,12 +77,13 @@ assert.ok(readiness.includes("../"+controlPath), "Missing controls report");
 const local = JSON.parse(read(controlPath));
 assert.equal(local.api,baselineVersion);
 assert.equal(version, local.milestone + ".0");
-assert.equal(local.migration,Number(migration));
+assert.equal(local.migration,baseline.migration);
 assert.equal(local.integration.contractDigest,previousHash);
-assert.equal(local.integration.operations,operations.length);
-assert.equal(local.integration.paths,paths);
+assert.equal(local.integration.operations,operations.length - additions.length);
+assert.equal(local.integration.paths,paths - additions.length);
 assert.match(local.contractDigest, /^[a-f0-9]{64}$/);
-assert.equal(local.migrationDigest,candidateDigests().migrationDigest);
+const originalSQL = migrationPlan([]).slice(0,baseline.migration).map(({name,hash}) => [name,hash]);
+assert.equal(local.migrationDigest,createHash("sha256").update(JSON.stringify(originalSQL)).digest("hex"));
 assert.equal(local.decision,"HOLD");
 for (const suite of [local.full,local.targeted,local.localStaging,local.isolatedProductionProfileAndExternal]) {
   assert.ok(Number.isInteger(suite.tests) && suite.tests > 0);
@@ -126,7 +143,7 @@ assert.ok(read(evidence).includes(localSummary), "Missing local evidence referen
   {
     const pairs = baseline.postMergeRecovery?.pairs;
     assert.ok(Array.isArray(pairs), "Missing post-merge restore evidence");
-    assert.equal(baseline.postMergeRecovery.migration, Number(migration));
+    assert.equal(baseline.postMergeRecovery.migration, baseline.migration);
     assert.deepEqual(pairs.map(p => p.suite).sort(), [...names, "controls"].sort());
     for (const pair of pairs) {
       assert.match(pair.source, /^[a-f0-9]{64}$/);

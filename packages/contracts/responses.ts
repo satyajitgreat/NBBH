@@ -8,6 +8,7 @@ import { trainingResponse } from "./training.ts";
 import { bookshopResults, publicCatalogue, schoolDirectory, shopDesk } from "./bookshop.ts";
 import {partyStatement,archiveResult,snapshotId} from "./partyStatement.ts";
 import { familyRegister, familyReport } from "./family-report.ts";
+import { savedOffer } from "./schoolCopy.ts";
 import { quotationResult } from "./quotation.ts";
 const id = z.string(),
   qty = z.int().nonnegative(),
@@ -304,6 +305,8 @@ export const responses: Record<string, z.ZodType> = {
   partyStatement,
   familyRegister,
   familyReport,
+  saveSchoolQuotation:savedOffer,
+  schoolQuotations:z.strictObject({items:z.array(savedOffer),hasMore:z.boolean()}),
   simulateQuotation: quotationResult,
   publishNotice: z.object({id, version}),
   catalogue: publicCatalogue,

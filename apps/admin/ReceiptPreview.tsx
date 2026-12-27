@@ -42,7 +42,9 @@ function ReceiptPage({
   zoom,
   textOnly,
   onAspect,
+  school,
 }: {
+  school: boolean;
   pdf: PDFDocumentProxy;
   number: number;
   zoom: number;
@@ -100,12 +102,12 @@ function ReceiptPage({
     );
   return (
     <>
-      {text === undefined && <p role="status">Rendering receipt…</p>}
+      {text === undefined && <p role="status">Rendering {school ? "quotation" : "receipt"}…</p>}
       <canvas
         ref={canvas}
         hidden={textOnly || text === undefined}
         style={{ width: zoom + "%" }}
-        aria-label={"Receipt page " + number}
+        aria-label={(school ? "Quotation page " : "Receipt page ") + number}
       />
       {text !== undefined && (
         <pre className={textOnly ? "" : "receiptReader"}>
@@ -117,6 +119,8 @@ function ReceiptPage({
 }
 
 function Preview({ href, dismiss }: { href: string; dismiss: () => void }) {
+  const school = href.startsWith("/api/v1/admin/school-quotations/");
+  const title = school ? "School quotation" : "Receipt preview";
   const dialog = useRef<HTMLDialogElement>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy>();
   const [failed, setFailed] = useState(false);
@@ -183,14 +187,14 @@ function Preview({ href, dismiss }: { href: string; dismiss: () => void }) {
       className="receiptPreview"
       style={{ "--receipt-ratio": aspect } as CSSProperties}
       ref={dialog}
-      aria-label="Receipt preview"
+      aria-label={title}
       onCancel={(event) => {
         event.preventDefault();
         close();
       }}
     >
       <div className="receiptTitle">
-        <h2>Receipt preview</h2>
+        <h2>{title}</h2>
         <button type="button" aria-label="Close preview" onClick={close}>
           Close ×
         </button>
@@ -254,7 +258,7 @@ function Preview({ href, dismiss }: { href: string; dismiss: () => void }) {
         {failed ? (
           <div role="alert">
             <p>
-              Couldn’t load the receipt. Check your staff session and try again.
+              Couldn’t load the {school ? "quotation" : "receipt"}. Check your staff session and try again.
             </p>
             <button
               type="button"
@@ -268,6 +272,7 @@ function Preview({ href, dismiss }: { href: string; dismiss: () => void }) {
           </div>
         ) : pdf ? (
           <ReceiptPage
+            school={school}
             pdf={pdf}
             number={page}
             zoom={zoom}
@@ -275,7 +280,7 @@ function Preview({ href, dismiss }: { href: string; dismiss: () => void }) {
             onAspect={setAspect}
           />
         ) : (
-          <p role="status">Opening receipt…</p>
+          <p role="status">Opening {school ? "quotation" : "receipt"}…</p>
         )}
       </div>
       <div className="receiptFiles">
@@ -286,7 +291,7 @@ function Preview({ href, dismiss }: { href: string; dismiss: () => void }) {
           className="button"
           download
           href={
-            href.startsWith("/api/v1/receipts/") ? href + (href.includes("?") ? "&" : "?") + "download=1" : href
+            school || href.startsWith("/api/v1/receipts/") ? href + (href.includes("?") ? "&" : "?") + "download=1" : href
           }
         >
           Download PDF
