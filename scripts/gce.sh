@@ -83,6 +83,11 @@ revoke all on sessions,staff_identity,staff_invites,staff_sessions from nbbh_pro
 alter role nbbh_production_report set default_transaction_read_only=on;
 SQL
     dc run --rm --no-deps report scripts/reconcile.mjs
+    # Require the first scheduled reconciliation before starting the web tier.
+    if ! dc up -d --wait --wait-timeout 180 report; then
+      dc logs --tail 10 report >&2
+      exit 1
+    fi
     dc up -d --wait --wait-timeout 180 api worker customer admin report
     dc exec -T api node -e 'fetch("http://127.0.0.1:4100/readyz").then(r=>{if(!r.ok)process.exit(1)})'
     echo "$NBBH_RELEASE" >"$SECRET_DIR/ready"

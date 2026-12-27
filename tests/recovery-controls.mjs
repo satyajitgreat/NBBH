@@ -7,13 +7,20 @@ assert.equal(process.env.APP_ENV, "recovery");
 assert.equal(process.env.NBBH_DRILL, "disposable");
 assert.equal(new URL(process.env.DATABASE_URL).port, "55433");
 const db = new pg.Client(target().config);
-const { controlDigest, ok, ...controls } = JSON.parse(
+// reconcile.mjs hashes the raw ledger controls before attaching these two
+// summaries. Verify both separately, keeping the v1 backup format intact.
+const { controlDigest, ok, physical, bank_reconciled, ...controls } = JSON.parse(
   readFileSync(".local/test/snapshot-control"),
 );
 assert.equal(ok, true);
 await db.connect();
 try {
   await db.query("begin isolation level repeatable read");
+  assert.deepEqual((await db.query("select * from physical_control")).rows[0],physical);
+  assert.equal(bank_reconciled, true);
+  const restored = JSON.parse(readFileSync(".local/test/restored-control"));
+  assert.equal(restored.bank_reconciled, bank_reconciled);
+  assert.equal(restored.controlDigest, controlDigest);
   await db.query(
     "create temp table test_receipts as select * from public.receipts",
   );

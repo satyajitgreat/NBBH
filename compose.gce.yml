@@ -102,7 +102,9 @@ services:
     cpus: 0.20
     healthcheck:
       <<: *health
-      test: ["CMD","node","-e","if(Date.now()-require('fs').statSync('/tmp/reconciled').mtimeMs>970000)process.exit(1)"]
+      # Check the successful run marker without spawning a third Node runtime
+      # in the resource-limited report container.
+      test: ["CMD-SHELL", "test -s /tmp/reconciled && test $$(( $$(date +%s) - $$(stat -c %Y /tmp/reconciled) )) -le 970"]
   migrate:
     <<: *db
     build:

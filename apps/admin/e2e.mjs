@@ -217,13 +217,32 @@ try {
     if(await g.getByLabel(label).count())await g.getByLabel(label).selectOption({index:1});
   await click(g,"Review quote");
   await g.getByRole("button",{name:/^Order 2/}).waitFor();
+  const savedSlip=g.getByText("Save your private restore secret",{exact:true});
+  await savedSlip.waitFor();
+  const selectedOrder=g.locator('button[aria-current="true"]');
+  await selectedOrder.filter({hasText:/^Order 2/}).waitFor();
+  const releaseSwitch=Promise.withResolvers();
+  const prefix=firstChild.split(" · ")[1];
+  assert.match(prefix,/^[a-f0-9]{8}$/i);
+  const switching="**/api/v1/guest/orders/"+prefix+"*";
+  await g.route(switching,async route=>{
+    await releaseSwitch.promise;
+    await route.continue();
+  },{times:1});
   g.once("dialog",d=>d.accept());
-  await click(g,firstChild);
-  await g.getByRole("button",{name:firstChild,disabled:true}).waitFor();
-  assert.equal(await g.getByText("Save your private restore secret").count(),0);
+  try {
+    await Promise.all([g.waitForRequest(switching),click(g,firstChild)]);
+    await savedSlip.waitFor({state:"detached"});
+  } finally {
+    releaseSwitch.resolve();
+  }
+  // A busy fieldset also disables every button before the new order arrives.
+  await selectedOrder.filter({hasText:firstChild}).waitFor();
+  assert.equal(await savedSlip.count(),0);
   await g.reload();
   await g.getByRole("button",{name:/^Order 2/}).click();
-  await g.getByRole("button",{name:/^Order 2/,disabled:true}).waitFor();
+  await selectedOrder.filter({hasText:/^Order 2/}).waitFor();
+  assert.equal(await savedSlip.count(),0);
   console.log("PASS sibling quotes, switching and reload with separate private secrets");
   console.log("PASS guest event, language choice, estimate, reload and interrupted feed recovery");
     await g.close();

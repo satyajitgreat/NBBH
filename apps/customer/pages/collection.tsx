@@ -69,14 +69,15 @@ export default function Guest() {
   function accept(x: any) {
     pause(false);
     seq.current++;
-    setOrder(x);
+    const { secret: restoreSecret, proof: pickupProof, ...record } = x;
+    setOrder(record);
     sessionStorage.setItem(ref, x.id);
     const ids=Array.from(new Set([...storedOrders(),x.id]));
     sessionStorage.setItem(familyKey,JSON.stringify(ids));
     setFamily(ids);
     choose(x.eventId);
-    if (x.secret) save(x.secret);
-    show(x.proof ?? "");
+    if (restoreSecret) save(restoreSecret);
+    show(pickupProof ?? "");
     fail("");
   }
   useEffect(() => {
@@ -225,8 +226,12 @@ export default function Guest() {
             <strong>Family orders</strong>
             <small>Each order has a separate quote, payment and pickup code. Save each restore secret before switching.</small>
             {family.map((id,i)=><button key={id} className="light" disabled={order?.id===id}
+              aria-current={order?.id===id ? "true" : undefined}
               onClick={()=>run(async()=>{
                 if(secret && !confirm("Save this restore secret before switching orders. Continue?"))return;
+                // Hide the previous child's one-time values before waiting for the network.
+                seq.current++;
+                save("");show("");
                 const current=await call("track",{id});
                 resetChoice();accept(current);
               })}>Order {i+1} · {id.slice(0,8)}</button>)}

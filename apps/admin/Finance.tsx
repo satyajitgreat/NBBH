@@ -139,8 +139,15 @@ function Policies({ user }: { user: string }) {
 }
 function Bank({ user }: { user: string }) {
   const [draft,writeDraft]=useState("");
+  const [reading,setReading]=useState(false);
+  const [fileError,setFileError]=useState("");
   const change=React.useRef(0);
-  const update=(text:string)=>{change.current++;writeDraft(text)};
+  const update=(text:string)=>{
+    change.current++;
+    setReading(false);
+    setFileError("");
+    writeDraft(text);
+  };
   const preview=React.useMemo(()=>{
    if(!draft)return {error:"",rows:[]};
    try{return {error:"",rows:standardStatement(draft)}}catch(e:any){return {error:e.message,rows:[]}}
@@ -210,22 +217,31 @@ function Bank({ user }: { user: string }) {
           </label>
           <label>
             Statement CSV
-            <input type="file" accept=".csv,text/csv" name="file" onChange={e=>{
+            <input type="file" accept=".csv,text/csv" name="file" onChange={async e=>{
               const file=e.currentTarget.files?.[0];e.currentTarget.value="";update("");
               if(!file)return;
               const revision=change.current;
-              run(async()=>{
+              // A background bank refresh must never discard a selected local file.
+              setReading(true);
+              try {
                 if(file.size>512000)throw Error("Split the statement into files of up to 500 KB.");
                 const text=decode(new Uint8Array(await file.arrayBuffer()));
                 if(revision===change.current)update(text);
-              });
+              } catch(error) {
+                if(revision===change.current){
+                  setReading(false);
+                  setFileError(error instanceof Error ? error.message : "Unable to read the statement.");
+                }
+              }
             }} />
           </label>
+          {reading&&<p role="status">Reading statement…</p>}
+          {fileError&&<p role="alert">{fileError}</p>}
           <label>Review statement draft
           <textarea rows={5} value={draft} maxLength={512000} onChange={e=>update(e.target.value)}/></label>
           {preview.error&&<p role="alert">{preview.error}</p>}
           {preview.rows.length>0&&<p>{preview.rows.length} ready for independent review · Credits {money(preview.rows.reduce((n,x)=>n+(x.direction==="IN"?x.amountPaise:0),0))} · Debits {money(preview.rows.reduce((n,x)=>n+(x.direction==="OUT"?x.amountPaise:0),0))}</p>}
-          <button disabled={!preview.rows.length}>Import for independent review</button>
+          <button disabled={reading||!preview.rows.length}>Import for independent review</button>
         </form>
         <strong>
           {open.length} open statement rows · {desk.unmatched.length} unmatched

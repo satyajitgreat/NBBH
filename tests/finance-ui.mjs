@@ -180,7 +180,11 @@ try {
       "date,rail,direction,reference,amountINR,reversalOf\n2026-01-02,UPI,IN,UTR-UI,90.00,\n",
     ),
   });
-  await a.getByText(/1 ready for independent review/).waitFor();
+  await a.getByText(/1 ready for independent review.*Credits .*90\.00.*Debits .*0\.00/).waitFor();
+  assert.match(
+    await a.getByLabel("Review statement draft").inputValue(),
+    /2026-01-02,UPI,IN,UTR-UI,90\.00,/,
+  );
   await a.getByText("Map a bank or UPI statement", { exact: true }).click();
   await a
     .getByLabel("Paste source rows")
