@@ -49,7 +49,15 @@ jobs:
           test -x /usr/bin/chromium || sudo ln -sf "$(command -v google-chrome)" /usr/bin/chromium
           npm ci
           sudo apt-get update && sudo apt-get install -y poppler-utils python3-openpyxl libssl-dev
-          node --test scripts/release.test.mjs scripts/v9.test.mjs
+          node --test scripts/release.test.mjs scripts/v9.test.mjs tests/cutover.mjs
+          (
+            export APP_ENV=test NBBH_DRILL=disposable
+            source scripts/db.sh
+            trap 'pg_ctl -D "$d/data" stop -m fast' EXIT
+            node database/run.mjs --seed
+            node tests/cutover-db.mjs
+          )
+          mv .local/test .local/cutover-fixture
           bash -n scripts/v9-backup.sh
           bash -n scripts/v9-backup-watch.sh
           bash -n scripts/v9-restore.sh
@@ -63,7 +71,7 @@ jobs:
           bash scripts/test-work-orders.sh
           bash scripts/test-work-orders.sh service
           bash scripts/test-work-orders.sh finance
-          for suite in access accounting attribution custody profit routing shift-control school-register; do
+          for suite in access collection accounting attribution custody profit routing shift-control school-register; do
             bash scripts/test-work-orders.sh "$suite"
           done
           ./ops restore-drill --env recovery --release ci-${{ github.sha }}

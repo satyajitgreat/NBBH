@@ -16,7 +16,7 @@ async function sign(userId) {
     base,
     body: { userId, password: users[userId] },
   });
-  return (op, body, id, key) => call(op, { base, token, id, body, key });
+  return (op, body, id, key, query) => call(op, { base, token, id, body, key, query });
 }
 const a = await sign("admin"),
   b = await sign("controller"),
@@ -689,7 +689,149 @@ test("opening deposits apply only to matching balances, preserve cash and revers
   });
   assert.equal(await balance("OWE-C"), 6000);
   assert.equal(await balance("PRE-C"), 0);
+  const account=(kind,code,filters={},actor=a)=>actor("partyStatement",{},undefined,undefined,{kind,code,...filters});
+  const ar=await account("CUSTOMER","CARRY");
+  const ap=await account("SUPPLIER","BOOK-CARRY");
+  assert.equal(ar.closing,6000);
+  assert.equal(ar.expected,ar.closing);
+  assert.equal((await account("SUPPLIER","BOOK-CARRY",{end:"2099-01-01"})).expected,ap.closing);
+  assert.equal((await account("SUPPLIER","BOOK-CARRY",{end:"2000-01-01"})).expected,null);
+  assert.equal(ap.expected,ap.closing);
+  assert.equal(ap.closing,-2000);
+  assert.equal(ar.entries.find(e=>e.reference==="A1").change,0);
+  assert.equal(ap.entries.find(e=>e.reference==="A2").change,0);
+  assert.equal(ar.revisions[0].label,"New Market");
+  assert.equal(ap.revisions[0].label,"Book House");
+  assert.equal((await account("SUPPLIER","BOOK-CARRY",{start:"2099-01-01"})).opening,-2000);
+  assert.equal((await account("CUSTOMER","CARRY",{end:"2000-01-01"})).closing,0);
+  await assert.rejects(account("CUSTOMER","CARRY",{},staff),{status:403});
+  await assert.rejects(account("CUSTOMER","BOOK-CARRY"),{status:404});
+  await assert.rejects(account("SUPPLIER","BOOK-CARRY",{start:"2026-01-31",end:"2026-01-01"}),{status:422});
   assert.equal(await before(), n);
+});
+
+test("frozen statements require a different reviewer, matching cutoff and unchanged posting detail",async()=>{
+  const key=randomUUID(),query={kind:"CUSTOMER",code:"CARRY"},period={...query,end:"2000-01-01",opening:0,closing:0};
+  const get=(actor,snapshot)=>actor("statementArchive",{},undefined,undefined,{...query,snapshot});
+  await assert.rejects(staff("freezeStatement",period),{status:403});
+  await assert.rejects(a("freezeStatement",{...period,end:"2099-01-01"}),{code:"COMPLETED_DAY_REQUIRED"});
+  await assert.rejects(a("freezeStatement",{...period,closing:1}),{code:"RELOAD_STATEMENT"});
+  const {id}=await a("freezeStatement",period,undefined,key);
+  assert.equal((await a("freezeStatement",period,undefined,key)).id,id);
+  const review={snapshot:id,opening:0,closing:0,evidence:"Manual book 31",approve:true};
+  await assert.rejects(a("verifyStatement",review),{code:"INDEPENDENT_REVIEW"});
+  await assert.rejects(b("verifyStatement",{...review,opening:1}),{code:"CUTOFF_BALANCE_MISMATCH"});
+  await assert.rejects(get(staff,id),{status:403});
+  await assert.rejects(a("statementArchive",{},undefined,undefined,{...query,code:"OTHER",snapshot:id}),{status:404});
+  const before=await get(b,id);
+  assert.equal(before.records[0].own,false);
+  assert.equal(before.records[0].approved,null);
+  await b("verifyStatement",review);
+  await assert.rejects(b("verifyStatement",review),{code:"ALREADY_REVIEWED"});
+  const after=await get(a,id);
+  assert.equal(after.records[0].approved,true);
+  assert.deepEqual(after.report,before.report);
+  await assert.rejects(db.query("delete from statement_snapshots where id=$1",[id]));
+  await assert.rejects(db.query("update statement_verifications set approved=false where id=$1",[id]));
+  // Simulate a saved report predating a correction without editing any ledger.
+  const stale=randomUUID();
+  await db.query("insert into statement_snapshots(id,maker,report) values($1,'admin',$2)",[stale,{...before.report,label:"Prior name"}]);
+  await assert.rejects(b("verifyStatement",{...review,snapshot:stale}),{code:"CUTOFF_CHANGED"});
+  await b("verifyStatement",{...review,snapshot:stale,approve:false});
+  assert.equal((await get(a,stale)).records.find(r=>r.id===stale).approved,false);
+});
+
+test("legacy edition observations page without exposing them as verified stock",async()=>{
+  const {items}=await a("editionHistory",undefined,"BK3");
+  const legacy=items.find(r=>r.recipe==="A-5-Hindi");
+  const sample={recipe:legacy.recipe,title:legacy.title,pricePaise:legacy.pricePaise,quantity:legacy.quantity,
+    listRef:"Archival class 5 page 3",copyRef:"Library 001",edition:"2024",copyEdition:"2024"};
+  const observation=await a("observeEdition",sample,"BK3");
+  assert.equal(observation.status,"INCOMPLETE");
+  await b("reviewEdition",{accepted:false,reason:"Original publication lacks edition"},observation.id);
+  await assert.rejects(staff("editionChecks"),{status:403});
+  const read=(query={})=>b("editionChecks",undefined,undefined,undefined,{skuId:"BK3",...query});
+  assert.equal((await read()).items.length,0);
+  await assert.rejects(read({cursor:"abc"}),{code:"INVALID_CURSOR"});
+  await db.query("begin");
+  try{
+    await db.query(`insert into edition_observations(id,recipe,sku,maker,snapshot,evidence,outcome,differences)
+      select gen_random_uuid(),recipe,sku,maker,snapshot,evidence||jsonb_build_object('copyRef','Library '||n),outcome,differences
+      from edition_observations cross join generate_series(2,52) n where id=$1`,[observation.id]);
+    // Exercise the real query on this connection, then discard the synthetic page.
+    const {sales}=await import("../dist/apps/api/sales.js");
+    const {sql}=await import("../dist/apps/api/core.js");
+    const page=cursor=>sales(sql(db),"editionChecks",{loc:"shop"},{},"",0,"",{skuId:"BK3",cursor});
+    const first=await page(),last=await page(first.nextCursor);
+    assert.equal(first.items.length,50);
+    assert.equal(last.items.length,1);
+    assert.equal(last.nextCursor,null);
+    assert.equal(new Set([...first.items,...last.items].map(r=>r.id)).size,51);
+  }finally{await db.query("rollback")}
+});
+
+test("IST cutoff carries earlier amounts, includes the last instant and detects offsetting corrections",async()=>{
+  const {statement,archive}=await import("../dist/apps/api/partyStatement.js");
+  const {sql}=await import("../dist/apps/api/core.js");
+  const ctx=sql(db),period={kind:"CUSTOMER",code:"CARRY",start:"2000-01-02",end:"2000-01-02"};
+  await db.query("begin");
+  try{
+    const post=async(ref,stamp,amount,credit=false)=>{
+      await db.query(`insert into opening_items(reference,batch,kind,code,loc,amount)
+        select $1,batch,'AR','CARRY','shop',$2 from opening_items where code='CARRY' limit 1`,[ref,amount]);
+      await db.query(`insert into journal(loc,source,debit,credit,amount,at)
+        values('shop',$1,$2,$3,$4,$5)`,["OPENITEM:"+ref,credit?"Opening":"Receivable",credit?"Receivable":"Opening",amount,stamp]);
+    };
+    await post("day0","2000-01-01T18:29:59.999Z",125);
+    await post("day1","2000-01-01T18:30:00Z",250);
+    await post("day2","2000-01-02T18:29:59.999999Z",300);
+    await post("day3","2000-01-02T18:30:00Z",999);
+    const saved=await statement(ctx,period);
+    assert.deepEqual(saved.entries.map(e=>e.reference),["day1","day2"]);
+    assert.deepEqual([saved.opening,saved.closing],[125,675]);
+    const freeze=()=>archive(ctx,"freezeStatement","admin",{...period,opening:125,closing:675});
+    const check=snapshot=>archive(ctx,"verifyStatement","controller",{snapshot,opening:125,closing:675,evidence:"External statement",approve:true});
+    const approved=await freeze();
+    await check(approved.id);
+    const pending=await freeze();
+    await post("late1","2000-01-02T10:00:00Z",75);
+    await post("late2","2000-01-02T10:01:00Z",75,true);
+    assert.equal((await statement(ctx,period)).closing,675);
+    await assert.rejects(check(pending.id),{code:"CUTOFF_CHANGED"});
+    const frozen=await archive(ctx,"statementArchive","admin",{kind:"CUSTOMER",code:"CARRY",snapshot:approved.id});
+    assert.deepEqual(frozen.report,saved);
+  }finally{await db.query("rollback")}
+});
+
+test("10,000 simultaneous postings preserve journal order and exact cutoff totals, overflow requires a narrower range",async()=>{
+  const {statement,archive}=await import("../dist/apps/api/partyStatement.js");
+  const {sql}=await import("../dist/apps/api/core.js");
+  const ctx=sql(db),period={kind:"CUSTOMER",code:"CARRY",start:"1999-01-01",end:"1999-01-01"};
+  await db.query("begin");
+  try{
+    const add=async(first,last)=>db.query(`
+      with batch as (select batch from opening_items where code='CARRY' limit 1),
+      inserted as (
+        insert into opening_items(reference,batch,kind,code,loc,amount)
+        select 'MASS-'||n,batch,'AR','CARRY','shop',101 from batch cross join generate_series($1::int,$2::int) n
+        returning reference,amount
+      )
+      insert into journal(loc,source,debit,credit,amount,at)
+      select 'shop','OPENITEM:'||reference,'Receivable','Opening',amount,'1999-01-01T08:00:00Z' from inserted`,[first,last]);
+    await add(1,10000);
+    const report=await statement(ctx,period);
+    assert.equal(report.entries.length,10000);
+    assert.equal(report.closing,1010000);
+    assert.equal(new Set(report.entries.map(e=>e.reference)).size,10000);
+    const values={opening:0,closing:1010000};
+    const {id}=await archive(ctx,"freezeStatement","admin",{...period,...values});
+    await archive(ctx,"verifyStatement","controller",{...values,snapshot:id,evidence:"Synthetic volume check",approve:true});
+    await add(10001,10001);
+    await assert.rejects(statement(ctx,period),{code:"NARROW_REPORT_DATES"});
+    await assert.rejects(archive(ctx,"freezeStatement","admin",{...period,...values}),{code:"NARROW_REPORT_DATES"});
+    const saved=await archive(ctx,"statementArchive","admin",{kind:period.kind,code:period.code,snapshot:id});
+    assert.deepEqual(saved.report.entries,report.entries);
+  }finally{await db.query("rollback")}
 });
 
 test("opening advances settle current invoices once, respect party and location, and reverse without bank entries", async () => {
@@ -799,6 +941,15 @@ test("opening advances settle current invoices once, respect party and location,
   await post(usePo, useSale);
   assert.equal(await outstanding(), 1000);
   assert.equal(await payable(), 7000);
+  const verifyAccounts = async ()=>{
+    for(const [kind,code,closing] of [["SUPPLIER","P31",-23000],["CUSTOMER","CURRENT",-5000]]){
+      const report=await a("partyStatement",{},undefined,undefined,{kind,code});
+      assert.equal(report.closing,closing);
+      assert.equal(report.expected,closing);
+      assert.equal(report.entries.filter(e=>e.activity==="APPLY_INVOICE").length,1);
+    }
+  };
+  await verifyAccounts();
   await assert.rejects(
     admin("reverseInvoice", { splitId: null, reason }, matched),
     { code: "RESOLVE_PAYMENTS_FIRST" },
@@ -818,6 +969,7 @@ test("opening advances settle current invoices once, respect party and location,
     amountPaise: x.amountPaise,
   });
   await post(reverse(usePo), reverse(useSale));
+  await verifyAccounts();
   assert.equal(await payable(), 21000);
   assert.equal(await outstanding(), 10000);
   const contenders = await Promise.all(

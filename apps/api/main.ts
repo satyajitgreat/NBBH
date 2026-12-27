@@ -36,6 +36,7 @@ import { requisition } from "./requisition.js";
 import { workOrders,workOps } from "./workOrders.js";
 import {taskGuide} from "./taskGuide.js";
 import {seasonalReport} from "./seasonal.js";
+import {statement,archive} from "./partyStatement.js";
 import {financialBooks} from "./books.js";
 import {accountingOps,accounting} from "./accounting.js";
 import {financeOps,finance} from "./finance.js";
@@ -70,8 +71,6 @@ class ApiModule {}
 const app = await NestFactory.create(ApiModule, { logger: ["error", "warn"] });
 const server = app.getHttpAdapter().getInstance();
 if (hosted) {
-  if (process.env.APP_ENV === "production" && process.env.DB_PROVIDER !== "gce-socket")
-    throw Error("Production identity approval pending");
   server.set("trust proxy", 1);
 }
 server.disable("x-powered-by");
@@ -79,6 +78,7 @@ import {claims} from "./claims.js";
 import { admission } from "./admission.js";
 const newGuest = admission(hosted ? 4 : 8, 200, 8000);
 const sensitiveOps=new Set(["restoreToFamily","replaceRestoreSecret","proof","refundProof","payGuestRefund","handover","recover","inspectPickup","inspectFamilyPickup","issuePickup","replacePickup","cancelPickup"]);
+const documentOps=new Set(["paymentExcel","guestReceipt","stationReceipt","returnVoucher","guestBill","pdf", "excel","profitExcel","schoolExcel","financialExcel","settlementExcel","creditPickExcel","challanExcel","creditQuoteExcel","packingSlipExcel","requisitionPdf","requisitionExcel","purchasePdf","purchaseExcel"]);
 const limits = new Map<string, number>();
 setInterval(() => limits.clear(), 60000).unref();
 const paths = Object.entries(routes).map(
@@ -188,6 +188,10 @@ async function handler(req: Request, res: Response) {
     const b: any = schema ? schema.parse(req.body) : {};
     if (versioned)
       check(Number.isSafeInteger(v) && v > 0, "STALE_VERSION", 412);
+    const reportQuery={...req.query};
+    if(documentOps.has(op)) delete reportQuery.lang;
+    if(documentOps.has(op) && req.query.lang!==undefined)
+      check(typeof req.query.lang==="string" && ["en","hi","bn"].includes(req.query.lang),"INVALID_PRINT_LANGUAGE",422);
     if(op==="guestSession")leaveQueue=await newGuest();
     c = await pool.connect();
     const db = sql(c),
@@ -205,7 +209,7 @@ async function handler(req: Request, res: Response) {
     await all(
       // Product reads use the same snapshot for staff authorization and stock.
       // No queued row lock or mutable business data on a cashier lookup.
-      ["products","paymentExcel","gateStatus","controlDesk","dockDesk","schoolFulfilment","schoolWorkflow","deliveryDesk","returnInventory","routeChecks","routeAgreements","collectionDesk","saleCosts","tradeSchools","schoolDirectory","schoolProfit","profitExcel","accountingDesk","attributionDesk","schoolRegister","schoolExcel","excel","financialExcel","settlementExcel","creditPickExcel","challanExcel","creditQuoteExcel","packingSlipExcel","requisitionPdf","requisitionExcel","purchasePdf","purchaseExcel","supplierDesk","stockHistory","packingDesk","supplyPlan","supplierBank","dockDesk","schoolFulfilment","schoolRoutes","schoolSetup","checkImport","publisherDirectory","schoolWorkflow","deliveryDesk","returnInventory","routeChecks","routeAgreements","collectionDesk","saleCosts","tradeSchools","schoolDirectory","schoolProfit","accountingDesk","attributionDesk","familyRegister","familyReport"].includes(op) ? "begin isolation level repeatable read" : "begin",
+      ["statementArchive","freezeStatement","verifyStatement","partyStatement","products","paymentExcel","gateStatus","controlDesk","dockDesk","schoolFulfilment","schoolWorkflow","deliveryDesk","returnInventory","routeChecks","routeAgreements","collectionDesk","saleCosts","tradeSchools","schoolDirectory","schoolProfit","profitExcel","accountingDesk","attributionDesk","schoolRegister","schoolExcel","excel","financialExcel","settlementExcel","creditPickExcel","challanExcel","creditQuoteExcel","packingSlipExcel","requisitionPdf","requisitionExcel","purchasePdf","purchaseExcel","supplierDesk","editionHistory","stockHistory","packingDesk","supplyPlan","supplierBank","dockDesk","schoolFulfilment","schoolRoutes","schoolSetup","checkImport","publisherDirectory","schoolWorkflow","deliveryDesk","returnInventory","routeChecks","routeAgreements","collectionDesk","saleCosts","tradeSchools","schoolDirectory","schoolProfit","accountingDesk","attributionDesk","familyRegister","familyReport"].includes(op) ? "begin isolation level repeatable read" : "begin",
     );
     let result: any;
     let sessionCookie: string | undefined;
@@ -377,7 +381,7 @@ async function handler(req: Request, res: Response) {
         else if (["payeeDesk","proposePayee","decidePayee","clearPayeeHold","verifyPayee","payeeStatus"].includes(op))result=await payee(db,op,a,id,b);
         else if(["claimDesk","recordClaim","proposeClaim","decideClaim"].includes(op)) result=await claims(db,op,a,id,b,v,key);
         else if(op==="paymentExcel"){
-          const range=paymentScope(req.query);
+          const range=paymentScope(reportQuery);
           const data=await paymentCases(db,"paymentDesk",a.uid,id,b);
           result={...data,range,stamp:(await one("select transaction_timestamp() as stamp")).stamp};
         }
@@ -390,7 +394,7 @@ async function handler(req: Request, res: Response) {
           result = { signedOut: true };
         } else if (["inviteStaff","staffAccess","manageStaff"].includes(op)) {
           result=await staff(db,op,a,b,id);
-        } else if (["allocateOffline","offlineStatus","syncOffline","returnOffline","resolveOffline","offlineReview","requestRecovery","decideRecovery"].includes(op)) {
+        } else if (["allocateOffline","offlineStatus","syncOffline","returnOffline","escalateOffline","resolveOffline","offlineReview","requestRecovery","decideRecovery"].includes(op)) {
           result=await offline(db,op,a,b,id,key);
         } else if (["correctDeposit","decideDepositCorrection","requestPayout","reviewPayout","finishPayout","investigateShift","signShift"].includes(op)) result=await shiftControl(db,op,a,b,id,v);
         else if (["depositCash","reviewDeposit","cashDesk","offerCash","signCash","recountCash"].includes(op)) result=await custody(db,op,a,b,id,v);
@@ -420,10 +424,12 @@ async function handler(req: Request, res: Response) {
         else if(["saleCosts","requestSaleCost","reviewSaleCost"].includes(op))result=await saleCosts(db,op,a.uid,b,id,v);
         else if(["tradeSchools","proposeTradeLink","reviewTradeLink"].includes(op))result=await tradeLinks(db,op,a.uid,b,id,v);
         else if(["changeCommission","decideCommissionChange","schoolDirectory","linkSchool","decideSchoolLink"].includes(op))result=await commissionControl(db,op,a.uid,b,id,v);
-        else if(op==="schoolProfit"||op==="profitExcel")result=await schoolProfit(db,req.query,op==="profitExcel");
-        else if(op==="schoolRegister"||op==="schoolExcel")result=await schoolRegister(db,req.query,op==="schoolExcel");
+        else if(op==="schoolProfit"||op==="profitExcel")result=await schoolProfit(db,reportQuery,op==="profitExcel",op==="profitExcel" ? req.query.lang as "hi"|"bn"|"en"|undefined : "en");
+        else if(op==="schoolRegister"||op==="schoolExcel")result=await schoolRegister(db,reportQuery,op==="schoolExcel");
         else if(op==="seasonalReport")result=await seasonalReport(db,req.query);
-        else if(op==="financialBooks"||op==="financialExcel")result=await financialBooks(db,req.query);
+        else if(["statementArchive","freezeStatement","verifyStatement"].includes(op))result=await archive(db,op,a.uid,op==="statementArchive"?req.query:b);
+        else if(op==="partyStatement")result=await statement(db,req.query);
+        else if(op==="financialBooks"||op==="financialExcel")result=await financialBooks(db,reportQuery);
         else if(["attributionDesk","addCostBill","reviewCostBill","proposeCostPlan","reviewCostPlan"].includes(op))result=await attribution(db,op,a,b,id,v);
         else if(costOps.has(op))result=await costing(db,op,a,b,id,v);
         else if(accountingOps.has(op))result=await accounting(db,op,a,b,id,v);
@@ -485,7 +491,7 @@ async function handler(req: Request, res: Response) {
     if(sessionCookie)res.cookie(cookie,sessionCookie,{
       sameSite:"strict",httpOnly:true,secure:hosted,path:"/api/v1",maxAge:28800000,
     });
-    if (["paymentExcel","guestReceipt","stationReceipt","returnVoucher","guestBill","pdf", "excel","profitExcel","schoolExcel","financialExcel","settlementExcel","creditPickExcel","challanExcel","creditQuoteExcel","packingSlipExcel","requisitionPdf","requisitionExcel","purchasePdf","purchaseExcel"].includes(op)) return await sendFile(op, result, res);
+    if (documentOps.has(op)) return await sendFile(op, result, res);
     if (schema || a.role==="ADMIN" || op==="guestCashHistory" || op==="returnHistory" || op==="lookupReturn" || op==="schoolFulfilment" || op==="schoolWorkflow" || op==="deliveryDesk" || op==="returnInventory" || result.proof || result.secret || pickupOps.has(op))
       res.set("Cache-Control", "no-store");
     return res.json({ ...result, requestId: rid, serverTime: new Date() });

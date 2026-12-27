@@ -1,7 +1,9 @@
 import { familyQuoteDriftSQL } from "./family-control.mjs";
 import pg from "pg";
 import { target } from "../database/target.mjs";
-const flags = new Set(["--require-bank-match","--require-dock-clear","--require-school-clear"]);
+import { closeRecord } from "./cutover.mjs";
+const cutover = process.argv.includes("--cutover");
+const flags = new Set(["--cutover","--require-bank-match","--require-dock-clear","--require-school-clear"]);
 if (process.argv.slice(2).some(arg => !flags.has(arg))) throw Error("Unknown reconciliation option");
 const managed = ["staging", "production"].includes(process.env.APP_ENV);
 if (managed && process.env.DB_ROLE !== "report") throw Error("Invalid report role");
@@ -766,6 +768,22 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
  (select count(*) from offline_return_checks where sample is not null) offline_seal_matches,
  (select count(*) from offline_return_checks where sample is null) offline_bag_only,
 (select count(*) from outbox where done is null) pending,
+(select count(*) from offline_escalations e join offline_conflicts c on c.id=e.conflict
+ join offline_grants g on g.id=c.grant_id left join offline_resolutions r on r.conflict=e.conflict
+ where e.maker=g.uid or e.maker=r.reviewer or r.resolved<e.raised) escalation_drift,
+(select count(*) from edition_observations o left join edition_decisions d on d.observation=o.id
+ where d.reviewer=o.maker or d.decided<o.recorded or (d.accepted and o.outcome<>'MATCH')
+ or (o.outcome='MATCH') is distinct from (cardinality(o.differences)=0)
+ or not exists(select 1 from recipes r cross join lateral jsonb_array_elements(r.detail->'items') x
+  where r.id=o.recipe and x->>'skuId'=o.sku and x @> jsonb_strip_nulls(o.snapshot)
+    and x->>'edition' is not distinct from o.snapshot->>'edition')) edition_drift,
+(select count(*) from statement_snapshots s left join statement_verifications v using(id)
+ where s.maker=v.reviewer or v.decided<s.captured
+ or (v.approved and (v.opening is distinct from (s.report->>'opening')::bigint
+    or v.closing is distinct from (s.report->>'closing')::bigint))
+ or (s.report->>'closing')::numeric is distinct from (s.report->>'opening')::numeric
+    + coalesce((select sum((x->>'change')::numeric) from jsonb_array_elements(s.report->'entries') x),0)
+ ) statement_drift,
 (select count(*) from deposit_register d where d.maker=d.reviewer or
  d.amount is distinct from (select sum(amount) from cash_handover where id=any(d.members) and accepted and recipient is null and loc=d.loc)
  or (d.approved is not false and not exists(select from deposit_changes where deposit=d.id and approved) and exists(select from deposit_members m left join deposit_reviews r using(deposit)
@@ -847,7 +865,7 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
     Number(r.credit_limit_drift)===0 &&
     Number(r.request_drift)===0 &&
     Number(r.requisition_drift)===0 &&
-    Number(r.trade_line_drift)===0 &&
+    r.escalation_drift==="0" && r.edition_drift==="0" && r.statement_drift==="0" && Number(r.trade_line_drift)===0 &&
     Number(r.correction_drift)===0 && Number(r.period_drift)===0 && Number(r.commission_change_drift)===0 && Number(r.trade_school_drift)===0 && Number(r.school_link_drift)===0 && Number(r.commission_payment_drift)===0 && Number(r.revision_drift)===0 && Number(r.commission_drift)===0 && Number(r.agreement_drift)===0 && Number(r.settlement_drift)===0 &&
     Number(r.bill_drift)===0 && Number(r.credit_attribution_drift)===0 && Number(r.cost_plan_drift)===0 && Number(r.deposit_correction_drift)===0 && Number(r.payout_drift)===0 && Number(r.signoff_drift)===0 && Number(r.deposit_drift)===0 && Number(r.cash_handover_drift)===0 && Number(r.drawer_count_drift)===0 && Number(r.overclaimed)===0 && Number(r.bank_undo_drift)===0 && Number(r.bank_reversal_drift)===0 && Number(r.route_drift)===0 && Number(r.fee_drift)===0 && Number(r.supplier_adjustment_drift)===0 && Number(r.repair_drift)===0 && Number(r.historical_cost_drift)===0 && Number(r.cost_return_drift)===0 && Number(r.bank_match_drift)===0 && Number(r.exchange_drift)===0 &&
     Number(r.customer_action_drift)===0 && Number(r.customer_return_drift)===0 &&
@@ -862,15 +880,38 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
     r.card_receipts === r.card_journal &&
     r.dispute_drift==="0" && r.guest_refund_drift==="0" && r.advances === r.owed;
   const expected = process.env.NBBH_SOURCE_CONTROL_SHA256;
-  if (expected !== undefined || process.env.NBBH_RECOVERY_CONTROLS === "1") {
+  if (cutover || expected !== undefined || process.env.NBBH_RECOVERY_CONTROLS === "1") {
     if (expected !== undefined && !/^[a-f0-9]{64}$/.test(expected)) throw Error("Invalid recovery control");
     const { recoveryDigest } = await import("./recovery-controls.mjs");
-    r.controlDigest = await recoveryDigest(c, r);
+    if (cutover) {
+      const [counts] = await q(`select
+        (select count(*) from guest_cases g
+          left join guest_decisions d on d.case_id=g.id
+          left join guest_refunds f on f.case_id=g.id
+          where d.approved is not false and f.case_id is null) open_guest_refunds,
+        (select count(*) from payout_history where state in ('POSTED','AUTHORIZED','REVIEW')) open_counter_returns,
+        (select count(*) from payment_status s left join lateral
+          (select * from payment_findings where member=s.payment_id and member_version=s.fingerprint
+           order by created desc limit 1) f on true
+          left join payment_decisions d on d.case_id=f.id
+          where d.approved is not true or f.action='ESCALATE') open_payment_reviews,
+        (select count(*) from orders o where state='APPROVED' and outstanding_payment(o.id)) protected_payment_holds,
+        (select count(*) from offline_grants where state='OPEN') open_grants,
+        (select count(*) from shifts where closed is null or counted is null) open_shifts`);
+      Object.assign(r, counts);
+    }
+    r.controlDigest = await recoveryDigest(c, cutover ? {...r, physical} : r);
     if (expected !== undefined && r.controlDigest !== expected) throw Error("Recovery control mismatch");
   }
-  console.log(JSON.stringify({ ...r, physical, bank_reconciled, ok }));
-  if (!ok) process.exitCode = 1;
+  const report = { ...r, physical, bank_reconciled, ok };
+  let output = report;
+  if (cutover) {
+    const [snapshot] = await q("select transaction_timestamp() as cutoff");
+    output = closeRecord(report, snapshot.cutoff.toISOString(), process.env);
+  }
   await c.query("commit");
+  console.log(JSON.stringify(output));
+  if (!ok || (cutover && !output.cleared)) process.exitCode = 1;
 } finally {
   await c.end();
 }

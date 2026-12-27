@@ -62,6 +62,10 @@ A11,importSupplierStatement,post,admin/supplier-bank/statements,ADMIN,9.37.0,Ban
 A11,reviewBankDebit,post,admin/supplier-bank/{id}/decision,ADMIN,9.37.0,Bank reconciliation,implemented,independent admin,refresh matching evidence,supplier-bank.mjs
 A11,supplierEntry,post,admin/supplier-ledger,ADMIN,9.37.0,Supplier balances,implemented,independent admin,refresh before approval,procurement.mjs
 A11,supplierDecision,post,admin/supplier-ledger/{id}/decision,ADMIN,9.37.0,Supplier balances,implemented,independent admin,refresh before approval,procurement.mjs
+A02,observeEdition,post,admin/inventory/{id}/observations,ADMIN,9.37.0,Catalogue evidence,browser-exercised,admin only,compare the original page and copy marking,warehouse-ui.mjs
+A02,reviewEdition,post,admin/edition-checks/{id}/review,ADMIN,9.37.0,Catalogue evidence,browser-exercised,independent admin,record evidence decision without altering history,warehouse-ui.mjs
+A02,editionChecks,get,admin/edition-checks,ADMIN,9.37.0,Catalogue evidence,browser-exercised,admin only,compare the original page and copy marking,warehouse-ui.mjs
+A02,editionHistory,get,admin/inventory/{id}/editions,ADMIN,9.37.0,Stock movement history,browser-exercised,admin only,load the SKU and check active and superseded editions,warehouse-ui.mjs
 A04,stockHistory,get,admin/inventory/{id}/history,ADMIN,9.37.0,Stock history,implemented,admin,refresh stock,procurement.mjs
 A04,inspectionCases,get,inventory/inspections,ADMIN WAREHOUSE,9.37.0,Damage and returns,implemented,role and location,refresh case,procurement.mjs
 A04,isolateStock,post,inventory/inspections,WAREHOUSE,9.37.0,Damage and returns,implemented,role and location,refresh case,procurement.mjs
@@ -92,6 +96,10 @@ A09,proposeReturnPolicy,post,return-policies,ADMIN,9.37.0,Trade,implemented,inde
 A09,reviewReturnPolicy,post,return-policies/{id}/review,ADMIN,9.37.0,Trade,implemented,independent admin,refresh,exchange-bank.mjs
 A11,correctExpense,post,accounting/corrections,ADMIN,9.37.0,Trade,implemented,independent admin,refresh,accounting.mjs
 A14,seasonalReport,get,reports/seasonal,ADMIN,9.37.0,Seasonal demand,API-tested,admin,recheck historical coverage,controls.mjs
+A12,statementArchive,get,reports/statement-archive,ADMIN,9.37.0,Trade,browser-exercised,admin only,refresh statement and check postings,finance-ui.mjs
+A12,freezeStatement,post,reports/statement-archive,ADMIN,9.37.0,Trade,browser-exercised,admin only,refresh statement and check postings,finance-ui.mjs
+A12,verifyStatement,post,reports/statement-verification,ADMIN,9.37.0,Trade,browser-exercised,admin only,refresh statement and check postings,finance-ui.mjs
+A12,partyStatement,get,reports/party-statement,ADMIN,9.37.0,Trade,browser-exercised,admin only,refresh statement and check postings,finance-ui.mjs
 A12,financialBooks,get,reports/financial-books,ADMIN,9.37.0,Trade,implemented,admin,refresh dates,accounting.mjs
 A12,schoolRegister,get,reports/school-register,ADMIN,9.37.0,Finance,implemented,admin,refresh dates,school-register.mjs
 A12,schoolExcel,get,reports/school-register.xlsx,ADMIN,9.37.0,Finance,implemented,admin,refresh dates,school-register.mjs
@@ -176,6 +184,7 @@ A08,deviceCheck,post,offline/check,PUBLIC,9.37.0,Offline cash,mobile-unverified,
 A01,stepUp,post,sessions/verify,ADMIN,9.37.0,Staff access,implemented,session and OTP,verify again,recovery-ui.mjs
 A08,requestRecovery,post,admin/offline/{id}/recovery,ADMIN,9.37.0,Device recovery,implemented,independent admins,review and retry,recovery-ui.mjs
 A08,decideRecovery,post,admin/recovery/{id}/decision,ADMIN,9.37.0,Device recovery,implemented,independent admins,review and retry,recovery-ui.mjs
+A08,escalateOffline,post,admin/offline/conflicts/{id}/escalate,ADMIN,9.37.0,Offline conflicts,browser-exercised,admin only,reconcile receipts then refresh,recovery-ui.mjs
 A08,resolveOffline,post,admin/offline/conflicts/{id}/resolve,ADMIN,9.37.0,Offline conflicts,browser-exercised,admin only,reconcile receipts then refresh,recovery-ui.mjs
 A13,payeeDesk,get,admin/payees,ADMIN,9.37.0,Physical QR verification,API-tested,cashier or admin,recheck after changes,guest-service.mjs
 A13,proposePayee,post,admin/payees/proposals,ADMIN,9.37.0,Physical QR verification,API-tested,cashier or admin,recheck after changes,guest-service.mjs

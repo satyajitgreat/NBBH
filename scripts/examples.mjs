@@ -12,6 +12,8 @@ const skuId = "BK1",
   destination = "shop",
   deviceId = "cashier-device";
 export const examples = {
+  freezeStatement:{kind:"CUSTOMER",code:"School-A",end:"2025-03-31",opening:0,closing:100},
+  verifyStatement:{snapshot:"00000000-0000-4000-8000-000000000001",opening:0,closing:100,evidence:"Control register 31",approve:true},
   changeGate:{action:"STOP",reason,evidence:"INCIDENT-41"},
   requestSweep:{reason},
   staffGuide:{phrase:"Open stock control"},guestGuide:{phrase:"Track my order"},
@@ -51,6 +53,9 @@ export const examples = {
   deviceCheck:{grantId:"00000000-0000-4000-8000-000000000001",deviceSecret:"0".repeat(64)},
   stepUp:{otp:"123456"},
   requestRecovery:{sequence:1,entries:[],counts:[1],cashPaise:0,pieces:[],deviceSecured:true,verified:true,reason},
+  escalateOffline:{reason},
+  observeEdition:{recipe:recipeId,listRef:"LIST-01",copyRef:"COPY-01",title:"Reader",edition:"2026",copyEdition:"2026",quantity,pricePaise:5000},
+  reviewEdition:{accepted:true,reason},
   resolveOffline:{reason},
   decideRecovery:{approve:false,reason},
   allocateOffline:{shiftId,skuId,quantity},
@@ -428,5 +433,7 @@ Object.assign(replies,{
   returnEligibility:{invoiceId:"I",postedAt:"2026-01-01T00:00:00Z",originalCashier:true,window:null,originalCardPaise:0,items:[]},
   completeExchange:{id:"X",state:"EXCHANGED",invoiceId:"I",receiptId:"R",differencePaise:100},myExchanges:{items:[]},withdrawReturn:{id:"X",state:"WITHDRAWN"},declineReturn:{id:"X",state:"DECLINED"},
   requests:{items:[]},authorize:{id:"EXAMPLE-1",state:"REFUNDED"},
+  escalateOffline:{id:"EXAMPLE-1",status:"ESCALATED"},observeEdition:{id:"EXAMPLE-1",status:"MATCH"},
+  reviewEdition:{id:"EXAMPLE-1",status:"VERIFIED"},editionChecks:{items:[],nextCursor:null},
   offlineReview:{items:[],conflicts:[]},resolveOffline:{id:"EXAMPLE-1",status:"RESOLVED"},
 });

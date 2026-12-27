@@ -1,3 +1,4 @@
+import {PrintLanguage} from "./PrintLanguage";
 import React, {
   useCallback,
   useEffect,
@@ -66,6 +67,7 @@ export function Workflow({ user, navigate, recording, initial }: WorkflowProps &
   recording?: Recording;
   initial?: number;
 }) {
+  const [lang,setLang]=useState("en");
   const [live, show] = useState<Snapshot>();
   const data = recording?.workflow ?? live;
   const [error, fail] = useState(""),
@@ -438,13 +440,14 @@ export function Workflow({ user, navigate, recording, initial }: WorkflowProps &
           </section>
           <div className="row">
             <h2>School &amp; class register</h2>
+            <PrintLanguage value={lang} onChange={setLang}/>
             <button
               className="light"
               disabled={!t.received}
               onClick={() => {
-                if (!recording) return exportReceipts(visible, data.asOf);
+                if (!recording) return exportReceipts(visible, data.asOf,lang);
                 const ids = new Set(visible.map(r => r.e.id));
-                downloadTrainingReceipts(recording.receipts.filter(r => ids.has(r.receipt.id)));
+                downloadTrainingReceipts(recording.receipts.filter(r => ids.has(r.receipt.id)),lang);
               }}
             >
               Receipts CSV

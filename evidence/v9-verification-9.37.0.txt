@@ -1,3 +1,8 @@
+NBBH 9.37.0 | merged family pickup and V9.38 controls | HOLD
+Contract SHA-256 bfd02c30fcac3bd3b799f84980c7bda1e4ee12b9efc72d3ee1dbe88f28396b7b
+370 operations, 348 paths. Migrations 001–124. No hosted deployment or live transactions.
+Earlier test results below retain their original scopes and fingerprints.
+
 NBBH 9.37.0 | family pickup at the paid counter | HOLD
 Contract SHA-256 5ac6978ca6b1d496d44f4ecf1644d78621155832e0baff14ecf6216d54b4d26a
 361 operations, 340 paths. Migrations 001–122. No hosted deployment or live transactions.
@@ -5,8 +10,28 @@ Local checks | 19 unit tests passed. The isolated family report test verified re
 
 Earlier verification for the merged contract follows.
 NBBH 9.37.0 | local development verification | HOLD
-Contract SHA-256 5b7307af3a95829fc5f52e7380fe1f9367622210fea4879491eab466077765fb
-360 operations, 339 paths. Migrations 001–122. No hosted deployment or live transactions.
+Contract SHA-256 9e3b64c533f0438ff2031ed8f0cc8e80e790a700b5d7a3415b8b162c4cdb14a3
+369 operations, 347 paths. Migrations 001–124. No hosted deployment or live transactions.
+Migration 124 | Local ops verify passed 158 tests and 43 checkpoints including interrupted copy submission and the independent review screen. The synthetic ledger control returned ok with deliberately open bank, carton and return cases. All 14 stopped-source and cold restore pairs matched across 44 tables. The controls fixture retained an independently declined historical copy observation with a missing edition. The finance and supply runs passed 79 and 63 tests. Independent runs passed 16 controls tests, 25 guest-service tests, 12 identity tests, 6 upgrade fixtures, 4 recovery browser checks, 33 service browser checks, and 70 local regression tests. Counts overlap. See docs/ops/evidence-review.md and postMergeRecovery in evidence/v9-local-summary-9.37.0.json.
+
+Earlier migration 123 multilingual documents and operational checks | Local ops verify passed 152 tests and 43 checkpoints. Search and checkout at 100 sessions returned zero request errors. Final aggregate reconciliation passed with deliberately open operational cases. The service, finance and interrupted-session suites passed 38 browser checkpoints. Four offline browser checks covered filtering, independent recovery, payment exception review and closure. The guest-service rerun passed 25 tests including three-language multi-page text and transaction totals. A separate 59-test Node group passed. Groups overlap and were run on successive development revisions.
+
+Performance | Two 15-minute local trials on migration 123 completed 240 orders and 270 sales each. Queue p95 was 4324 ms on the baseline, above the unchanged 3000 ms limit. The revised trial measured 2375 ms and passed latency, health and reconciliation checks. See evidence/v9-queue-pilots-123.json for scope and raw metrics. No hosted, physical-device or live payment testing.
+
+Historical statements and interrupted sessions | Migration 123. Local ops verify passed 152 Node cases and 42 checkpoints. Search and checkout reported zero errors with 100 staff sessions. Aggregate reconciliation passed with intentionally open bank, carton and return cases in this shared fixture. Six earlier databases upgraded twice and retained their marker tables. The identity suite passed 12 cases. Focused Node tests passed 59 cases. The nine finance and family browser checks included two independent staff sessions and exclusion of private register references from print.
+
+Earlier migration 123 restore | All 14 source and restore pairs matched across 39 tables including statement snapshots and reviews. See recoveryAt123 in evidence/v9-local-summary-9.37.0.json. The 14 controls cases include the IST midnight boundary, unchanged totals with offsetting changes, reviewer separation and immutable decisions. The guest restore included 24 guest cases and the upgrade test. Runs used disposable data at successive revisions. Counts overlap.
+
+Customer browser | At 320px, Hindi and Bengali tests interrupted updates and order retrieval on the collection page. A subsequent targeted browser run dropped successful quote and submission responses, checked a stale tab rejection and recovered the same submitted order on the main bookshop page in both languages. No live transactions, hosted infrastructure or physical device were involved.
+
+Earlier checks at migration 122
+Financial regression | Local ops verify passed with 152 Node tests and 40 PASS checkpoints. At 100 staff sessions, search and checkout each had zero request errors. Final reconciliation returned ok=true. The shared fixture still contains unmatched bank activity, open cartons and unresolved returns. Operational clearance is separate from ledger consistency. The 59 focused Node tests and 8 finance and family browser checkpoints passed separately. These groups overlap.
+
+Financial follow-up | The 24 guest service tests, 12 controls tests, joint 9 procurement and 6 settlement tests, customer actions, receivables and routing passed. The finance and family browser cases covered printable statements, a simulated one-paise discrepancy blocking issue, today's cutoff, supplier activity, signed payouts and independent inspection. All 13 local cold-copy pairs matched at migration 122. Two fixtures ran in a fresh container after test storage filled. The postMergeRecovery section records both control digests for each pair. These are local development runs at successive revisions. Live settlement and hosted disaster recovery remain unverified.
+
+Post-merge local checks based on a76eb82 | 59 focused Node tests, 24 guest service tests, 4 curriculum tests and 32 browser checkpoints across access and service workflows passed during development. Seven family access tests, the bookshop test and the upgrade test passed with final reconciliation. A separate family report rehearsal passed split pickup, cross-shift refunds, signed counts, downloads and read-only replay. Local mixed bursts finished 179 invoices and 179 guest submissions with zero request errors. PostgreSQL restart and identical reconciliation passed. See docs/V9_PERFORMANCE_REPORT.md and docs/V9_POST_MERGE_GAPS.md. Test groups overlap and were run at successive revisions.
+
+Earlier merge verification at 5b7307af3a95829fc5f52e7380fe1f9367622210fea4879491eab466077765fb
 Integration | Merged local V9.37.0 and GitHub bookshop work. All six fixture histories upgraded twice and preserved the original marker tables. The source SQL hashes were checked through 122. Production remains on hold.
 
 Merged checks | Local ops verify, 59 focused Node tests, identity tests, access and service browser workflows, routing recovery and the Android preview bundle passed. The browser rerun covered dispute review, pickup resumption, refund authorization, recipient verification and receipt lookup. No physical device was used.

@@ -17,7 +17,7 @@ async function session(userId) {
     body: { userId, password: users[userId] },
   });
   return (op, body = {}, row = {}, key = randomUUID()) =>
-    call(op, { base, token, body, id: row.id, version: row.version, key });
+    call(op, { base, token, body, id: row.id, version: row.version, key, query:row.query });
 }
 const [admin, controller, manager, buyer, warehouse] = await Promise.all(
   ["admin", "controller", "manager", "buyer", "warehouse"].map(session),
@@ -216,7 +216,13 @@ test("refund authorization reserves funds, races, cancellation and payment retry
     ).n,
     "1",
   );
+  const getStatement=()=>admin("partyStatement",{}, {query:{kind:"CUSTOMER",code:debtor}});
+  const before=await getStatement();
+  assert.equal(before.closing,before.expected);
   const unused = await approve(await refund(credit, "PAY-C", 3999));
+  const reserved=await getStatement();
+  assert.equal(reserved.closing,before.closing);
+  assert.equal(reserved.expected,reserved.closing);
   await finish(unused, "CANCELLED", false);
   assert.equal((await desk(credit)).remainingPaise, 3999);
 });

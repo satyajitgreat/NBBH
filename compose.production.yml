@@ -16,6 +16,8 @@ x-runtime: &runtime
   mem_limit: 448m
 x-settings: &settings
   APP_ENV: production
+  DB_PROVIDER: lightsail
+  NBBH_RELEASE_ID: ${NBBH_RELEASE_ID:?}
   DB_HOST: ${DB_HOST:?}
   STAFF_HOST: ${STAFF_HOST:?}
   GUEST_HOST: ${GUEST_HOST:?}
@@ -24,6 +26,7 @@ x-db: &db
   networks: [outbound]
   secrets:
     - db_ca
+    - production_approval
     - {source: app_password, target: db_password}
 x-health: &health
   interval: 20s
@@ -37,6 +40,7 @@ services:
     environment: {<<: *settings, DB_ROLE: app, SERVICE: api}
     secrets:
       - db_ca
+      - production_approval
       - mfa_key
       - {source: app_password, target: db_password}
     networks:
@@ -75,6 +79,7 @@ services:
     environment: {<<: *settings, DB_ROLE: report}
     secrets:
       - db_ca
+      - production_approval
       - {source: report_password, target: db_password}
     command: ["scripts/maintenance.mjs"]
     mem_limit: 256m
@@ -90,6 +95,7 @@ services:
     restart: "no"
     secrets:
       - db_ca
+      - production_approval
       - {source: migrate_password, target: db_password}
   caddy:
     <<: *runtime
@@ -116,6 +122,7 @@ volumes:
   certs: {}
   config: {}
 secrets:
+  production_approval: {file: "${SECRET_DIR:?}/releases/${NBBH_RELEASE_ID:?}/approved"}
   mfa_key: {file: "${SECRET_DIR:?}/mfa_key"}
   app_password: {file: "${SECRET_DIR:?}/app"}
   report_password: {file: "${SECRET_DIR:?}/report"}

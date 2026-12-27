@@ -122,7 +122,7 @@ export async function inspectInbox(directory, channel, environment) {
 export async function inbox({ directory, channel, environment, token }) {
   if (
     !["alert", "archive"].includes(channel) ||
-    !["test", "staging"].includes(environment) ||
+    !["test", "staging", "production"].includes(environment) ||
     typeof token !== "string" ||
     !/^\S{32,512}$/.test(token)
   )
@@ -183,7 +183,8 @@ if (
 ) {
   const channel = process.argv[2],
     directory = process.argv[3],
-    environment = "staging";
+    environment = process.env.NBBH_INBOX_ENV ?? "staging";
+  if (!["staging","production"].includes(environment)) throw Error("Invalid receiver environment");
   if (!["alert", "archive"].includes(channel) || !directory)
     throw Error("Supply channel and directory");
   if (process.argv[4] === "verify")

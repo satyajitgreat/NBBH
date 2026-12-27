@@ -92,8 +92,19 @@ function Recovery({grant:g,run,busy,refresh}:any){
    <button disabled={busy}>Submit for independent review</button>
  </form>;
 }
-export function StaffAccess(){
+export function StaffAccess({userId}:{userId:string}){
+  const [reasons,changeReason]=useState<Record<string,string>>({});
+  const escalated=(c:any)=>!!c.escalation&&!c.resolved;
   const [conflicts,setConflicts]=useState<any[]>([]);
+  const [conflictQuery,searchConflicts]=useState("");
+  const [scope,filter]=useState("ALL");
+  const [notes,writeNote]=useState<Record<string,string>>({});
+  const status=(c:any)=>c.resolved?"RESOLVED":c.invoiceId||c.state==="CLOSED"?"READY":"BLOCKED";
+  const matches=conflicts.filter(c=>(scope==="ALL"||status(c)===scope||(scope==="ESCALATED"&&escalated(c)))&&
+    [c.userId,c.locationId,c.id,c.grantId,c.shiftId,c.code,c.invoiceId,c.intent,c.reviewer,c.escalation?.maker]
+      .some(value=>value && String(value).toLowerCase().includes(conflictQuery.trim().toLowerCase())));
+  const blocked=conflicts.filter(c=>status(c)==="BLOCKED").length;
+  const ready=conflicts.filter(c=>status(c)==="READY").length;
   const [verified,setVerified]=useState('');
   const [staff,setStaff]=useState<any[]>([]),[leases,setLeases]=useState<any[]>([]);
   const {busy,run,alert}=useTask();
@@ -138,20 +149,48 @@ export function StaffAccess(){
     </div>)}
     <h2>Offline conflicts ({conflicts.filter(c=>!c.resolved).length} open)</h2>
     <button disabled={busy} onClick={()=>run(refresh)}>Refresh allocations and conflicts</button>
-    {conflicts.map(c=><details key={c.id} className="box">
-      <summary>{c.resolved?"Resolved":"Open"} · {c.userId} · {c.locationId} · {c.code} · {stamp(c.observed)}</summary>
+    <div className="stack">
+      <label>Conflict stage<select value={scope} disabled={busy} onChange={e=>filter(e.target.value)}>
+        <option value="ALL">All conflicts</option>
+        <option value="ESCALATED">Escalated and open ({conflicts.filter(escalated).length})</option>
+        <option value="BLOCKED">Awaiting receipt or recovery</option>
+        <option value="READY">Ready for reconciliation</option>
+        <option value="RESOLVED">Resolved in the last 30 days</option>
+      </select></label>
+      <label>Find offline conflict<input type="search" value={conflictQuery} disabled={busy} onChange={e=>searchConflicts(e.target.value)}
+        placeholder="Staff, location, drawer, allocation, code, intent or invoice"/></label>
+      <small role="status">{blocked} awaiting receipt or recovery · {ready} ready for reconciliation · {matches.length} shown</small>
+      {(scope!=="ALL"||conflictQuery)&&<button type="button" onClick={()=>{filter("ALL");searchConflicts("")}}>Clear conflict filters</button>}
+    </div>
+    {matches.map(c=><details key={c.id} className="box">
+      <summary>{c.resolved?"Resolved":escalated(c)?"Open · Escalated":"Open"} · {c.userId} · {c.locationId} · {c.code} · {stamp(c.observed)}</summary>
       <p>{c.operation} · Allocation {c.grantId} · {c.state}</p>
+      <p>Conflict {c.id}</p>
       <p>Drawer {c.shiftId}</p>
       <p>Reported sequence {c.sequence} · Server expects {c.nextSequence}</p>
       {c.intent && <p>Sale intent {c.intent}</p>}
       {c.invoiceId && <p>Matching posted invoice {c.invoiceId}</p>}
+      {c.escalation?<p>Escalated by {c.escalation.maker} · {stamp(c.escalation.raised)} · {c.escalation.reason}</p>:
+        !c.resolved&&<form onSubmit={e=>{
+          e.preventDefault();
+          run(async()=>{
+            await call("escalateOffline",{id:c.id,body:{reason:reasons[c.id]}});
+            changeReason(old=>{const copy={...old};delete copy[c.id];return copy});
+            await refresh();
+          });
+        }}>
+          <label>Reason for escalation<input minLength={8} maxLength={150} required value={reasons[c.id]??""}
+            onChange={e=>{const text=e.target.value;changeReason(old=>({...old,[c.id]:text}))}}/></label>
+          <small>Another administrator must reconcile this conflict. Leave out payment secrets and personal details.</small>
+          <button disabled={busy}>Escalate for independent review</button>
+        </form>}
       {c.resolved ? <p>{stamp(c.resolved)} · {c.reviewer} · {c.reason}</p> :
-        c.invoiceId || c.state==="CLOSED" ? <form onSubmit={event=>{
+        c.invoiceId || c.state==="CLOSED" ? c.escalation?.maker===userId?<p>Awaiting reconciliation by another administrator.</p>:<form onSubmit={event=>{
           event.preventDefault();
           const reason=new FormData(event.currentTarget).get("reason");
-          run(async()=>{await call("resolveOffline",{id:c.id,body:{reason}});await refresh()});
+          run(async()=>{await call("resolveOffline",{id:c.id,body:{reason}});writeNote(previous=>{const copy={...previous};delete copy[c.id];return copy});await refresh()});
         }}>
-          <label>How were the receipt, cash and stock reconciled?<input required name="reason" minLength={8} maxLength={150}/></label>
+          <label>How were the receipt, cash and stock reconciled?<input required name="reason" minLength={8} maxLength={150} value={notes[c.id]??""} onChange={e=>{const value=e.target.value;writeNote(n=>({...n,[c.id]:value}))}}/></label>
           <button disabled={busy}>Record resolution</button>
         </form> : <p>Verify the original receipt and retry on the paired device. For a lost device, complete supervised recovery first.</p>}
     </details>)}

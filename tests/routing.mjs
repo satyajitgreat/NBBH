@@ -23,7 +23,7 @@ async function session(userId) {
     body: { userId, password: users[userId] },
   });
   return (op, body = {}, row = {}, key = randomUUID()) =>
-    call(op, { base, token, body, id: row.id, version: row.version, key });
+    call(op, { base, token, body, id: row.id, version: row.version, key, query:row.query });
 }
 const [admin, controller, manager, buyer, warehouse] = await Promise.all(
   ["admin", "controller", "manager", "buyer", "warehouse"].map(session),
@@ -589,6 +589,13 @@ test("One set-off spans two publishers, holds partial reversals and restores onl
       ["P7", 6000],
     ],
   );
+  for (const [code,expected] of [["P6",0],["P7",6000]]) {
+    const report = await admin("partyStatement",{}, {query:{kind:"SUPPLIER",code}});
+    assert.equal(report.expected,report.closing);
+    const lines = report.entries.filter(e=>["MULTI60","SPLIT60","RESTORE60"].includes(e.reference));
+    assert.equal(lines.reduce((sum,e)=>sum+e.change,0),expected);
+    assert.equal(lines.length,code==="P6"?2:3);
+  }
   const exposure = (await admin("routeAgreements")).exposure.find(
     (x) => x.invoice === "MULTI60",
   );

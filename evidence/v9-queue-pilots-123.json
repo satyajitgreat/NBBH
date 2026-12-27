@@ -1,0 +1,171 @@
+{
+  "migration": 123,
+  "scope": "Local disposable loopback, four schools, two CPU cores and 4 GiB per container. Development builds overlap with other local jobs. No hosted acceptance.",
+  "baseline": {
+    "reviewIntervalMs": 4000,
+    "setup": {
+      "sessions": 25,
+      "schools": 4,
+      "rounds": 30,
+      "cpu": "Intel(R) Core(TM) i5-6400 CPU @ 2.70GHz",
+      "logical": 4,
+      "memoryMiB": 11921
+    },
+    "roundsCompleted": 30,
+    "orders": 240,
+    "sales": 270,
+    "resources": {
+      "samples": 3592,
+      "peakConnections": 12,
+      "peakActive": 7,
+      "maxOutstanding": 30,
+      "peakMiB": 1285,
+      "jobs": 2949,
+      "pending": 0,
+      "max_lag_ms": "664",
+      "meanCpuPercentOneCore": 22,
+      "cpuLimit": "200000 100000",
+      "memoryLimit": "4294967296"
+    },
+    "monitor": {
+      "signals": [],
+      "window": [
+        "nbbh_completed_sales_10m 340",
+        "nbbh_slow_sales_10m 0",
+        "nbbh_alarm_server_errors 0",
+        "nbbh_alarm_sale_p95 0",
+        "nbbh_alarm_checkout_review 0",
+        "nbbh_oldest_job_seconds 0",
+        "nbbh_worker_age_seconds 6"
+      ]
+    },
+    "latency": [
+      {
+        "operation": "checkout",
+        "count": 270,
+        "p50": 90,
+        "p95": 166,
+        "targetMs": 2000,
+        "underTarget": true,
+        "max": 250
+      },
+      {
+        "operation": "approval",
+        "count": 240,
+        "p50": 93,
+        "p95": 199,
+        "targetMs": 2000,
+        "underTarget": true,
+        "max": 385
+      },
+      {
+        "operation": "queue",
+        "count": 240,
+        "p50": 3431,
+        "p95": 4324,
+        "targetMs": 3000,
+        "underTarget": false,
+        "max": 4352
+      },
+      {
+        "operation": "guest",
+        "count": 240,
+        "p50": 15,
+        "p95": 45,
+        "targetMs": null,
+        "underTarget": null,
+        "max": 69
+      }
+    ],
+    "missedTargets": [
+      "queue"
+    ],
+    "completion": null,
+    "reconciled": null
+  },
+  "revised": {
+    "reviewIntervalMs": 2000,
+    "setup": {
+      "sessions": 25,
+      "schools": 4,
+      "rounds": 30,
+      "cpu": "Intel(R) Core(TM) i5-6400 CPU @ 2.70GHz",
+      "logical": 4,
+      "memoryMiB": 11921
+    },
+    "roundsCompleted": 30,
+    "orders": 240,
+    "sales": 270,
+    "resources": {
+      "samples": 3590,
+      "peakConnections": 12,
+      "peakActive": 5,
+      "maxOutstanding": 32,
+      "peakMiB": 1309,
+      "jobs": 2949,
+      "pending": 0,
+      "max_lag_ms": "824",
+      "meanCpuPercentOneCore": 24,
+      "cpuLimit": "200000 100000",
+      "memoryLimit": "4294967296"
+    },
+    "monitor": {
+      "signals": [],
+      "window": [
+        "nbbh_completed_sales_10m 340",
+        "nbbh_slow_sales_10m 0",
+        "nbbh_alarm_server_errors 0",
+        "nbbh_alarm_sale_p95 0",
+        "nbbh_alarm_checkout_review 0",
+        "nbbh_oldest_job_seconds 0",
+        "nbbh_worker_age_seconds 9"
+      ]
+    },
+    "latency": [
+      {
+        "operation": "checkout",
+        "count": 270,
+        "p50": 82,
+        "p95": 169,
+        "targetMs": 2000,
+        "underTarget": true,
+        "max": 259
+      },
+      {
+        "operation": "approval",
+        "count": 240,
+        "p50": 133,
+        "p95": 346,
+        "targetMs": 2000,
+        "underTarget": true,
+        "max": 752
+      },
+      {
+        "operation": "queue",
+        "count": 240,
+        "p50": 1807,
+        "p95": 2375,
+        "targetMs": 3000,
+        "underTarget": true,
+        "max": 2451
+      },
+      {
+        "operation": "guest",
+        "count": 240,
+        "p50": 23,
+        "p95": 73,
+        "targetMs": null,
+        "underTarget": null,
+        "max": 144
+      }
+    ],
+    "missedTargets": [],
+    "completion": {
+      "elapsed": 900000,
+      "failures": 0,
+      "orders": 240,
+      "sales": 270
+    },
+    "reconciled": true
+  }
+}

@@ -1,3 +1,4 @@
+import {spawnSync} from "node:child_process";
 import Excel from "exceljs";
 import { test, after } from "node:test";
 import { readFileSync } from "node:fs";
@@ -18,7 +19,7 @@ async function session(userId) {
     body: { userId, password: users[userId] },
   });
   return (op, body = {}, row = {}, key = randomUUID()) =>
-    call(op, { base, token, body, id: row.id, version: row.version, key });
+    call(op, { base, token, body, id: row.id, version: row.version, key, query:row.query });
 }
 const [admin, controller, manager, buyer, warehouse] = await Promise.all(
   ["admin", "controller", "manager", "buyer", "warehouse"].map(session),
@@ -115,6 +116,19 @@ test("review, reject, supersede stale requests and convert only once with partia
     await (await admin("requisitionPdf", {}, active)).arrayBuffer(),
   );
   assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
+  for (const [lang,title,tab] of [["hi","आंतरिक माँग पत्र","माँग पत्र"],["bn","অভ্যন্তরীণ চাহিদাপত্র","চাহিদাপত্র"]]){
+    const ref={...active,query:{lang}};
+    const input=Buffer.from(await(await admin("requisitionPdf",{},ref)).arrayBuffer());
+    const extract=spawnSync("pdftotext",["-","-"],{input,encoding:"utf8"});
+    assert.equal(extract.status,0);
+    assert.ok(extract.stdout.includes(title),extract.stdout);
+    assert.ok(extract.stdout.includes(one.reference));
+    assert.doesNotMatch(extract.stdout,/See Excel/);
+    const wb=new Excel.Workbook();
+    await wb.xlsx.load(await(await admin("requisitionExcel",{},ref)).arrayBuffer());
+    assert.equal(wb.getWorksheet(tab).getCell("B1").value,title);
+    assert.equal(wb.getWorksheet(tab).getSheetValues().find(r=>r?.[1]==="PURCHASE")[5],3);
+  }
   const workbook = new Excel.Workbook();
   await workbook.xlsx.load(
     Buffer.from(

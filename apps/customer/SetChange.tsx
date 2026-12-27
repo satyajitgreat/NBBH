@@ -1,3 +1,4 @@
+import {useText} from "./Language";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
 import { money, stamp, Lines } from "../../packages/ui/shared";
@@ -12,6 +13,7 @@ export function SetChange({
   run: (task: () => Promise<unknown>) => Promise<void>;
   busy: boolean;
 }) {
+  const t=useText();
   const [child, choose] = useState(1),
     [phrase, write] = useState(""),
     [result, set] = useState<any>(),
@@ -47,17 +49,17 @@ export function SetChange({
   }
   return (
     <details className="box">
-      <summary data-guide="change">Review a change by title or SKU</summary>
+      <summary data-guide="change">{t("Review a change by title or SKU")}</summary>
       <fieldset className="stack" disabled={busy}>
         <p>
-          Enter “remove” followed by the exact title or SKU. You can also write “BK3 हटाएँ” or “BK3 বাদ দিন”.{" "}
+          {t("Enter “remove” followed by the exact title or SKU. You can also write “BK3 हटाएँ” or “BK3 বাদ দিন”.")}{" "}
           {approved
-            ? "A confirmed change releases all holds for a fresh review."
-            : "Use “restore” to add back a title removed from this set."}
+            ? t("A confirmed change releases all holds for a fresh review.")
+            : t("Use “restore” to add back a title removed from this set.")}
         </p>
         {order.childGroups && (
           <label>
-            Set to change
+            {t("Set to change")}
             <select
               value={child}
               onChange={(e) => {
@@ -74,7 +76,7 @@ export function SetChange({
           </label>
         )}
         <label>
-          Change request
+          {t("Change request")}
           <input
             autoComplete="off"
             value={phrase}
@@ -90,12 +92,12 @@ export function SetChange({
           disabled={!phrase.trim()}
           onClick={() => preview()}
         >
-          Preview set change
+          {t("Preview set change")}
         </button>
-        {message && <p role="alert">{message}</p>}
+        {message && <p role="alert">{t(message)}</p>}
         {result?.choices.length > 0 && (
           <div>
-            <p>Which edition?</p>
+            <p>{t("Which edition?")}</p>
             {result.choices.map((x: any) => (
               <button
                 key={x.skuId}
@@ -110,25 +112,24 @@ export function SetChange({
         {result?.preview && (
           <section className="stack" role="status">
             <strong>
-              Child {child} ·{" "}
-              {result.intent === "REMOVE_ITEM" ? "Remove" : "Restore"}{" "}
+              {t("Child")} {child} ·{" "}
+              {result.intent === "REMOVE_ITEM" ? t("Remove") : t("Restore")}{" "}
               {result.item.quantity} × {result.item.title} · {result.item.skuId}{" "}
               · {result.item.edition}
             </strong>
             {result.preview.groups.map((g: any, i: number) => (
               <section key={i}>
-                <h4>Child {i + 1} after change</h4>
+                <h4>{t("Child")} {i + 1} {t("after change")}</h4>
                 <Lines items={g.items} />
               </section>
             ))}
             <p>
-              Previous {money(result.originalPaise)} · Revised{" "}
-              {money(result.preview.totalPaise)} · Difference{" "}
+              {t("Previous")} {money(result.originalPaise)} · {t("Revised")}{" "}
+              {money(result.preview.totalPaise)} · {t("Difference")}{" "}
               {money(result.preview.totalPaise - result.originalPaise)}
             </p>
             <small>
-              Review by {stamp(result.expiresAt)}. You will still need to accept
-              the updated quote.
+              {t("Review by")} {stamp(result.expiresAt)}. {t("You will still need to accept the updated quote.")}
             </small>
             <button
               type="button"
@@ -159,11 +160,11 @@ export function SetChange({
               }
             >
               {approved
-                ? "Release holds and request revised quote"
-                : "Apply to draft quote"}
+                ? t("Release holds and request revised quote")
+                : t("Apply to draft quote")}
             </button>
             <button type="button" onClick={clear}>
-              Discard preview
+              {t("Discard preview")}
             </button>
           </section>
         )}

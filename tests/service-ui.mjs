@@ -225,6 +225,17 @@ try {
   await click(a, "Imports");
   await a.getByText("Map a file or pasted table").click();
   const source = a.getByLabel("Source table file");
+  for(const [header,title,amount] of [
+    ["पुस्तक कोड;शीर्षक;मूल्य;प्रकाशक","हिन्दी","१२.२५"],
+    ["বইয়ের কোড;বইয়ের নাম;দাম;প্রকাশক","বাংলা","১২.২৫"]
+  ]){
+    await source.setInputFiles({name:"regional.csv",mimeType:"text/csv",
+      buffer:Buffer.from("\uFEFFsep=;\r\n"+header+"\r\n0008;"+title+";"+amount+";P1","utf16le").swap16()});
+    await a.waitForFunction(t=>Array.from(document.querySelectorAll("textarea")).some(el=>el.value.includes(t)),title);
+    await click(a,"Copy mapped rows to editor");
+    assert.ok((await a.getByLabel("Catalogue CSV").inputValue()).includes('0008,"'+title+'",1225,P1'));
+  }
+  console.log("PASS browser UTF-16BE Hindi and Bengali headings, separator, prices and text codes");
   for (const [format, buffer] of await officeFixtures()) {
     await source.setInputFiles({
       name: "source.txt",
@@ -234,6 +245,19 @@ try {
     await a
       .getByText(format + " · Local table preview", { exact: true })
       .waitFor();
+    if(format==="Excel XML"){
+      for(const [attribute,warning] of [
+        ['ss:Formula="=2+2"',/Export formulas, hidden/],
+        ['ss:Index="101"',/Invalid or repeated cell position/],
+        ['ss:Hidden="1"',/Export formulas, hidden/],
+      ]){
+        await source.setInputFiles({name:"bad.xml",mimeType:"application/xml",buffer:Buffer.from(buffer.toString().replace('ss:Index="1"',attribute))});
+        await a.getByText(warning).waitFor();
+        assert.equal(await a.getByRole("button",{name:"Map selected records"}).count(),0);
+      }
+      await source.setInputFiles({name:"books.xml",mimeType:"application/xml",buffer});
+      await a.getByText("Excel XML · Local table preview",{exact:true}).waitFor();
+    }
     if (format === "XLSX") {
       const choose = a.getByLabel("Source sheet or table");
       await choose.selectOption("0");
@@ -466,6 +490,11 @@ try {
   console.log(
     "PASS guided draft preview and explicit selection of the second child",
   );
+  await combined.goto(guest + "/");
+  await combined.getByText(/Use collection details to review each child/).waitFor();
+  assert.equal(await combined.getByRole("button",{name:"Edit booklist"}).count(),0);
+  await combined.getByRole("link",{name:"Collection details, receipts and refunds"}).click();
+  await combined.getByText(/Child 2 ·/).first().waitFor();
   await click(combined, "Withdraw");
   await combined.getByText("CANCELLED", { exact: true }).waitFor();
   await combined.close();
@@ -600,7 +629,36 @@ try {
   await family
     .getByText("Report a payment or pickup problem", { exact: true })
     .click();
+  const language=family.getByRole("combobox",{name:/^Language/});
+  const dialogs=[];
+  family.removeAllListeners("dialog");
+  const cancel=async d=>{dialogs.push(d.message());await d.dismiss()};
+  family.on("dialog",cancel);
+  for(const [lang,problem,refund,check,reason] of [
+    ["hi","जाँच के लिए वितरण रोकें","न लिए गए सामान की धनवापसी माँगें","स्वतंत्र जाँच","कारण लिखें"],
+    ["bn","যাচাইয়ের জন্য সংগ্রহ স্থগিত করুন","না নেওয়া সামগ্রীর টাকা ফেরত চান","আলাদা যাচাই","কারণ লিখুন"]
+  ]){
+    await language.selectOption(lang);
+    await click(family,problem);
+    assert.ok(dialogs.at(-1).includes(check));
+    await click(family,refund);
+    assert.ok(dialogs.at(-1).includes(reason));
+    await family.getByText("FUNDED",{exact:true}).waitFor();
+    const path=await family.locator('a[href*="/receipt?lang="]').getAttribute("href");
+    const pdf=await family.request.get(new URL(path,guest).href);
+    assert.equal(pdf.headers()["content-language"],lang);
+    assert.match(pdf.headers()["cache-control"],/no-store/);
+  }
+  await language.selectOption("en");
+  family.off("dialog",cancel);
+  family.on("dialog",d=>d.accept(d.type()==="prompt"?"Verified in person":""));
+  console.log("PASS Hindi and Bengali dispute and refund cancellations leave the funded order intact");
   await action(family, "Pause pickup for review", "/cases");
+  await family.getByText(/Pickup paused for independent review/).waitFor();
+  await family.goto(guest + "/");
+  await family.getByText(/Pickup paused\. Open collection details/).waitFor();
+  assert.equal(await family.getByRole("button",{name:/Generate pickup code/}).count(),0);
+  await family.getByRole("link",{name:"Collection details, receipts and refunds"}).click();
   await family.getByText(/Pickup paused for independent review/).waitFor();
   await reviewer.getByText(/PAYMENT dispute/).waitFor();
   const lead = await sign("admin");
@@ -661,11 +719,22 @@ try {
     assert.equal((await receipt.body()).subarray(0,5).toString(),"%PDF-");
   }
   console.log("PASS browser guest and local counter original cash receipt after refund");
+  for(const lang of ["hi","bn"]){
+    await language.selectOption(lang);
+    const path=await family.locator('a[href*="/bill?lang="]').getAttribute("href");
+    const translated=await family.request.get(new URL(path,guest).href);
+    assert.equal(translated.headers()["content-language"],lang);
+    assert.equal((await translated.body()).subarray(0,5).toString(),"%PDF-");
+  }
+  await language.selectOption("en");
   const refundLink = await family
     .getByRole("link", { name: "Print cash refund (PDF)" })
     .getAttribute("href");
   const refund = await family.request.get(new URL(refundLink, guest).href);
   assert.equal((await refund.body()).subarray(0, 5).toString(), "%PDF-");
+  await family.goto(guest + "/");
+  await family.getByText(/Cash returned for uncollected items/).waitFor();
+  assert.equal(await family.getByLabel("Order progress").count(),0);
   console.log(
     "PASS browser guest pickup freeze, independent approval and cash refund payment",
   );

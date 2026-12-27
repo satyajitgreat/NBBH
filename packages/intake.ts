@@ -22,8 +22,8 @@ const normalize = (s: string) =>
     .toLowerCase()
     .replace(/[\s_.-]/g, "");
 const aliases = {
-  skuId: ["sku", "skuid", "itemcode", "bookcode", "productcode"],
-  title: ["title", "booktitle", "bookname", "name"],
+  skuId: ["sku", "skuid", "itemcode", "bookcode", "productcode", "पुस्तक कोड", "वस्तु कोड", "বই কোড", "বইয়ের কোড", "পণ্য কোড"].map(normalize),
+  title: ["title", "booktitle", "bookname", "name", "शीर्षक", "पुस्तक का नाम", "শিরোনাম", "বইয়ের নাম"].map(normalize),
   pricePaise: [
     "pricepaise",
     "mrppaise",
@@ -31,9 +31,9 @@ const aliases = {
     "price",
     "rate",
     "pricers",
-    "priceinr",
-  ],
-  publisher: ["publisher", "publisherid", "publishercode"],
+    "priceinr", "मूल्य", "कीमत", "दर", "एमआरपी", "মূল্য", "দাম", "দর", "এমআরপি",
+  ].map(normalize),
+  publisher: ["publisher", "publisherid", "publishercode", "प्रकाशक", "प्रकाशक कोड", "প্রকাশক", "প্রকাশক কোড"].map(normalize),
 };
 export function suggest(header: string[]): Mapping {
   return Object.fromEntries(
@@ -46,6 +46,13 @@ export function suggest(header: string[]): Mapping {
   ) as Mapping;
 }
 export function table(text: string, selected = ""): Table {
+  // Some spreadsheet exports declare the delimiter before their header row.
+  const declared=/^\uFEFF?sep=([,;|\t])(?:\r\n|\n|\r)/i.exec(text);
+  if(declared){
+    if(selected && selected!==declared[1])throw Error("Delimiter conflicts with the file's sep declaration");
+    selected=declared[1];
+    text=text.slice(declared[0].length);
+  }
   const matches: Table[] = [];
   for (const delimiter of selected ? [selected] : [",", "\t", ";", "|"]) {
     try {
@@ -95,6 +102,14 @@ export function price(
     Number((m[2] ?? "").padEnd(2, "0"));
   return n > 0 && n <= maximum ? String(n) : "";
 }
+// Convert a single numeral system in the catalogue price column only.
+// Never coerce product codes or alter the raw statement or opening-balance import.
+function catalogueAmount(s:string){
+  const zero=/[०-९]/u.test(s)?0x966:/[০-৯]/u.test(s)?0x9e6:0;
+  if(!zero)return s;
+  if(/[0-9]/.test(s)||(/[०-९]/u.test(s)&&/[০-৯]/u.test(s)))return "";
+  return s.replace(/[०-९০-৯]/gu,d=>String(d.charCodeAt(0)-zero));
+}
 export function mapRows(data: Table, map: Mapping, unit: "paise" | "rupees") {
   const seen = new Map<string, number>(),
     errors: string[] = [],
@@ -108,7 +123,7 @@ export function mapRows(data: Table, map: Mapping, unit: "paise" | "rupees") {
     const [sku, title, amount, publisher] = fields.map((k) =>
       row[map[k]].trim(),
     );
-    const value = price(amount, unit),
+    const value = price(catalogueAmount(amount), unit),
       issues: string[] = [];
     if (!/^[\w-]{1,60}$/.test(sku)) issues.push("SKU");
     if (!title || title.length > 200 || /^[=+@-]|[\u0000-\u001f]/.test(title))

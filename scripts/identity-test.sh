@@ -40,7 +40,8 @@ case "${1:-identity}" in
   cartons) node --test --test-concurrency=1 tests/cartons.mjs tests/upgrade.mjs ;;
   fulfilment) node --test --test-concurrency=1 tests/fulfilment.mjs tests/upgrade.mjs ;;
   work) node --test --test-concurrency=1 tests/work-orders.mjs tests/upgrade.mjs ;;
-  supply) node --test --test-concurrency=1 tests/requisitions.mjs tests/credit.mjs tests/upgrade.mjs ;;
+  # Node sorts test files even at concurrency one. Credit consumes the BK5 opening copy.
+  supply) node --test tests/requisitions.mjs; node --test --test-concurrency=1 tests/credit.mjs tests/upgrade.mjs ;;
   planning) node --test tests/planning.mjs tests/upgrade.mjs ;;
   catalogue) node --test tests/catalogue.mjs; node tests/catalogue-plans.mjs ;;
   counter) node --test --test-concurrency=1 tests/counter.mjs ;;

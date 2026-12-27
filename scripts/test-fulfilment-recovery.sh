@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 [[ "$APP_ENV" == test ]]
 suite=${1:-fulfilment}
-[[ "$suite" == guest-service || "$suite" == routing || "$suite" == fulfilment || "$suite" == receivables || "$suite" == customer-actions || "$suite" == profit || "$suite" == attribution || "$suite" == shift-control || "$suite" == custody || "$suite" == bank-changes || "$suite" == costing || "$suite" == accounting || "$suite" == exchange ]]
+[[ "$suite" == controls || "$suite" == guest-service || "$suite" == routing || "$suite" == fulfilment || "$suite" == receivables || "$suite" == customer-actions || "$suite" == profit || "$suite" == attribution || "$suite" == shift-control || "$suite" == custody || "$suite" == bank-changes || "$suite" == costing || "$suite" == accounting || "$suite" == exchange ]]
 if [[ ${2:-} == --restore-only ]]; then
   # Reuse only the stopped, private fixture from the same CI case.
   [[ "$PWD" == */.local/v934-* && -e .local/test/data/PG_VERSION ]]
@@ -36,7 +36,24 @@ import pg from "pg";
 const db = new pg.Client({connectionString:process.env.DATABASE_URL});
 await db.connect();
 try {
-  if(process.env.SUITE==="guest-service"){
+  if(process.env.SUITE==="controls"){
+    const evidence=await db.query(`select o.outcome,o.differences,d.accepted,o.maker<>d.reviewer independent
+      from edition_observations o join edition_decisions d on d.observation=o.id
+      where o.recipe='A-5-Hindi' and o.sku='BK3' and o.evidence->>'copyRef'='Library 001'`);
+    assert.deepEqual(evidence.rows,[{outcome:"INCOMPLETE",differences:["missingEdition"],accepted:false,independent:true}]);
+    console.log("PASS restored incomplete historical edition and independent decision");
+    const {rows}=await db.query(`select s.maker, v.reviewer, v.approved,s.report->>'label' as label,
+      v.opening,v.closing from statement_snapshots s join statement_verifications v using(id)
+      where s.report->>'code'='CARRY' order by v.approved desc`);
+    assert.deepEqual(rows.map(r=>r.approved),[true,false]);
+    assert.equal(rows[1].label,"Prior name");
+    for(const r of rows){
+      assert.notEqual(r.maker,r.reviewer);
+      assert.equal(r.opening,"0");
+      assert.equal(r.closing,"0");
+    }
+    console.log("PASS restored approved and rejected snapshots with independent reviewers");
+  }else if(process.env.SUITE==="guest-service"){
     const {rows:[r]}=await db.query(`select
       (select count(*)::int from payment_evidence) as callbacks,
       (select count(*)::int from payment_return_checks) as checks,

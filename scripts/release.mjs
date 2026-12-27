@@ -10,6 +10,8 @@ import { parseArgs } from "node:util";
 import { execFileSync } from "node:child_process";
 import { dirname, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import { candidateDigests } from "./candidate-digests.mjs";
+import { checkClose } from "./cutover.mjs";
 import { checkShopHosts } from "./shop-hosts.mjs";
 
 export const jobs = ["worker", "api", "admin", "customer", "migrate", "report"];
@@ -132,6 +134,9 @@ export function validate(m, t, dir) {
   );
   const all = m.environment === "production" || m.purpose === "pilot";
   const ids = [...required, ...(all ? pilot : [])];
+  const strictClose =
+    t.profile === "lightsail" && m.environment === "production";
+  if (strictClose) ids.push("cutover");
   if (m.purpose === "rollback") ids.push("rollback-target");
   const checks = m.checks;
   safe(
@@ -160,6 +165,26 @@ export function validate(m, t, dir) {
         digest(path) === c.digest,
       "EVIDENCE_DIGEST",
     );
+  }
+  if (strictClose) {
+    const inputs = candidateDigests();
+    safe(
+      m.contractDigest === inputs.contractDigest &&
+        m.migrationDigest === inputs.migrationDigest,
+      "CUTOVER_BUILD_MISMATCH",
+    );
+    const check = checks.find((c) => c.id === "cutover");
+    const record = json(resolve(dir, check.path));
+    safe(
+      check.role === "accounting" && check.timestamp === record.cutoff,
+      "CUTOVER_REVIEW",
+    );
+    if (record.noShipments || record.physical?.handoverComplete === false)
+      safe(
+        check.observed === "No school shipments at cutoff",
+        "EMPTY_HANDOVER_REVIEW",
+      );
+    checkClose(record, m, t);
   }
   const roles = all
     ? ["technical", "operator", "accounting"]

@@ -6,6 +6,14 @@ set -euo pipefail
 export DB_HOST=fixture.ap-south-1.rds.amazonaws.com
 [[ "$(getent hosts "$DB_HOST" | cut -d' ' -f1)" == 127.0.0.1 ]]
 export STAFF_HOST=staff.example.invalid GUEST_HOST=guest.example.invalid
+export FIXTURE_STAGE=staging
+if [[ ${TEST_LIGHTSAIL_PRODUCTION:-} == yes ]]; then
+  [[ ${TEST_EDGE:-} != yes ]]
+  unset NBBH_DRILL
+  export FIXTURE_STAGE=production DB_PROVIDER=lightsail CONTAINER=yes
+  export STAFF_HOST=staff.nbbh.shop GUEST_HOST=nbbh.shop
+  export NBBH_RELEASE_ID=local-fixture NBBH_RELEASE=$(openssl rand -hex 20)
+fi
 export PATH="$PWD/node_modules/@embedded-postgres/linux-x64/native/bin:$PWD/node_modules/.bin:$PATH"
 umask 077
 tsc
@@ -24,21 +32,31 @@ import fs from "node:fs";
 const db=new pg.Client({host:"127.0.0.1",database:"postgres",user:"fixture",password:fs.readFileSync(".local/auth/master","utf8").trim()});
 await db.connect();
 const pass=fs.readFileSync("/run/secrets/db_password","utf8").trim();
-for(const role of ["migrate","app","report"])await db.query("create role nbbh_staging_"+role+" login password '"+pass+"'");
-await db.query("create database nbbh_staging owner nbbh_staging_migrate");
+const name="nbbh_"+process.env.FIXTURE_STAGE;
+for(const role of ["migrate","app","report"])await db.query("create role "+name+"_"+role+" login password '"+pass+"'");
+await db.query("create database "+name+" owner "+name+"_migrate");
 await db.end();
 JS
-export NODE_ENV=production APP_ENV=staging DB_ROLE=migrate
+export NODE_ENV=production APP_ENV=$FIXTURE_STAGE DB_ROLE=migrate
+if [[ $APP_ENV == production ]]; then
+  echo "unapproved" >/run/secrets/production_approval
+  if node database/run.mjs 2>"$d/blocked"; then exit 1; fi
+  grep -q 'Unapproved Lightsail release' "$d/blocked"
+  echo "lightsail $GUEST_HOST $DB_HOST $NBBH_RELEASE_ID $NBBH_RELEASE" >/run/secrets/production_approval
+  if node database/run.mjs --seed 2>"$d/blocked"; then exit 1; fi
+  grep -q 'Unapproved migration' "$d/blocked"
+fi
 node database/run.mjs
 node --input-type=module <<'JS'
 import pg from "pg";
 import {target} from "./database/target.mjs";
 const db=new pg.Client(target().config);
 await db.connect();
-await db.query("grant select,insert,update,delete on all tables in schema public to nbbh_staging_app;grant usage on all sequences in schema public to nbbh_staging_app;revoke insert,update,delete,truncate on migrations from nbbh_staging_app;grant select on all tables in schema public to nbbh_staging_report");
+await db.query("grant select,insert,update,delete on all tables in schema public to nbbh_staging_app;grant usage on all sequences in schema public to nbbh_staging_app;revoke insert,update,delete,truncate on migrations from nbbh_staging_app;grant select on all tables in schema public to nbbh_staging_report".replaceAll("nbbh_staging","nbbh_"+process.env.APP_ENV));
 await db.end();
 JS
 export DB_ROLE=report
+node scripts/reconcile.mjs --cutover >"$d/close.json"
 NBBH_RECOVERY_CONTROLS=1 node scripts/reconcile.mjs >"$d/report.json"
 node --input-type=module <<'JS'
 import pg from "pg";
@@ -54,7 +72,7 @@ for(const table of ["receipts","payment_evidence","guest_refunds","journal","mig
   await assert.rejects(db.query("delete from "+table+" where false"),{code:"42501"});
 }
 await db.end();
-console.log("PASS staging report role verifies recovery controls without ledger or migration write grants");
+console.log("PASS hosted report role verifies recovery controls without ledger or migration write grants");
 JS
 export DB_ROLE=app
 if NBBH_RECOVERY_CONTROLS=1 node scripts/reconcile.mjs 2>"$d/denied"; then exit 1; fi
@@ -67,7 +85,7 @@ const db=new pg.Client(target().config);
 await db.connect();
 await assert.rejects(db.query("update migrations set hash=hash where false"),{code:"42501"});
 await db.end();
-console.log("PASS staging application role cannot change migration history");
+console.log("PASS hosted application role cannot change migration history");
 JS
 node scripts/staff-invites.mjs bootstrap hostedadmin hosted@example.invalid shop >"$d/id"
 node dist/apps/api/main.js & api=$!

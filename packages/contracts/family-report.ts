@@ -3,7 +3,7 @@ import { z } from "zod";
 export const registerQuery = z.strictObject({
   grade: z.string().trim().max(40).optional(),
   q: z.string().trim().max(100).optional(),
-  scope: z.enum(["all", "open", "collected", "stopped"]).optional(),
+  scope: z.enum(["all", "open", "collected", "refunded", "stopped"]).optional(),
   page: z
     .string()
     .regex(/^[1-9][0-9]{0,5}$/)
@@ -23,6 +23,8 @@ const summary = z.object({
   total: amount,
   packed: z.boolean(),
   cashDue: z.boolean(),
+  hasRefund: z.boolean().optional(),
+  paused: z.boolean().optional(),
 });
 export const familyRegister = z.object({
   page: z.int().positive(),
@@ -50,9 +52,18 @@ export const familyReport = z.object({
   schoolId: z.string(),
   asOf: time,
   items: item
-    .extend({ released: z.boolean(), held: z.int(), out: z.int() })
+    .extend({ released: z.boolean(), held: z.int(), out: z.int(), refunded: amount.optional() })
     .array(),
   history: familyEvent.array(),
+  adjusted: z.object({merchandiseCredits:amount,replacementSales:amount,netSales:z.int(),netCash:z.int()}).optional(),
+  returns: z.array(z.object({
+    id:z.uuid(), sku:z.string(), quantity:z.int().positive(), returnPaise:amount,
+    state:z.enum(["REVIEW","AUTHORIZED","DECLINED","EXPIRED","WITHDRAWN","POSTED","CONFIRMED","EXCHANGED"]),
+    originalNumber:z.string(), posted:z.boolean(), cashPaise:z.int(), replacementPaise:amount.nullable(),
+    reconciliation:z.enum(["Inactive","Pending","Review","Match"]),
+    replacement:z.string().nullable(), replacementNumber:z.string().nullable(),
+    differencePaise:z.int().nullable(), pendingInspection:amount.nullable()
+  })).optional(),
   receipt: z
     .object({ id: z.uuid(), tender: amount, amount, change: z.int() })
     .nullable(),
@@ -69,6 +80,7 @@ export const familyReport = z.object({
     .nullable(),
   ledger: z.object({
     cash: amount,
+    refunded: amount.optional(),
     sales: amount,
     advances: z.int(),
     cost: amount,

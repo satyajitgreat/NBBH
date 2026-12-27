@@ -1,3 +1,4 @@
+import { PrintLanguage } from "./PrintLanguage";
 import {
   useEffect,
   useRef,
@@ -285,7 +286,7 @@ function Preview({ href, dismiss }: { href: string; dismiss: () => void }) {
           className="button"
           download
           href={
-            href.startsWith("/api/v1/receipts/") ? href + "?download=1" : href
+            href.startsWith("/api/v1/receipts/") ? href + (href.includes("?") ? "&" : "?") + "download=1" : href
           }
         >
           Download PDF
@@ -296,17 +297,22 @@ function Preview({ href, dismiss }: { href: string; dismiss: () => void }) {
 }
 
 export function ReceiptLink({
-  href,
+  href: baseHref,
+  selectableLanguage = true,
   className,
   children,
 }: {
   href: string;
+  selectableLanguage?: boolean;
   className?: string;
   children: ReactNode;
 }) {
+  const [lang,setLang] = useState("en");
+  const href = baseHref + (lang==="en" ? "" : (baseHref.includes("?") ? "&" : "?")+"lang="+lang);
   const [open, setOpen] = useState(false);
   return (
     <>
+      {selectableLanguage && <PrintLanguage value={lang} onChange={setLang}/>}
       <a
         href={href}
         className={className}

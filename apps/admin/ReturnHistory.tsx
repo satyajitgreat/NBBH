@@ -1,3 +1,4 @@
+import {PrintLink} from "./PrintLanguage";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
 import { money, useTask } from "../../packages/ui/shared";
@@ -145,9 +146,9 @@ export function ReturnHistory({ admin = false }: { admin?: boolean }) {
               </p>
             )}
             {["CONFIRMED", "EXCHANGED"].includes(x.state) && (
-              <a href={"/api/v1/returns/" + x.id + "/voucher"}>
+              <PrintLink href={"/api/v1/returns/" + x.id + "/voucher"}>
                 Print return voucher
-              </a>
+              </PrintLink>
             )}
             {x.attestationId && x.attestationApproved === null && (
               <p>Under independent review. Do not pay again.</p>

@@ -60,7 +60,12 @@ async function measure() {
   resources.samples++;
 }
 const times = { checkout: [], approval: [], queue: [], guest: [] };
-const rounds = process.argv.includes("--smoke") ? 1 : 30;
+const soak = process.argv.includes("--soak");
+const rounds = soak ? 600 : process.argv.includes("--smoke") ? 1 : 30;
+const intervalMs = soak ? 12000 : 30000;
+if (soak) assert.equal((await db.query(
+  "select from stock where loc in ('A','B','C','D') and sku in ('BK2','BK3','BK4','BK6') and units >= 1800"
+)).rowCount, 16);
 let failures = 0;
 const closed = new Set(),
   sold = new Set();
@@ -88,7 +93,7 @@ async function person(loc, role) {
       await page.getByLabel("Staff ID").fill(userId);
       await page.getByLabel("Password").fill(password);
       const initial = page.waitForResponse((r) =>
-        r.url().endsWith("/events/" + loc + "/orders"),
+        new URL(r.url()).pathname === "/api/v1/events/" + loc + "/orders",
       );
       await page.getByRole("button", { name: "Sign in" }).click();
       const queue = await initial;
@@ -228,6 +233,7 @@ try {
       sessions: 25,
       schools: 4,
       rounds,
+      intervalMs,
       cpu: cpus()[0].model,
       logical: cpus().length,
       memoryMiB: Math.round(totalmem() / 1048576),
@@ -266,7 +272,7 @@ try {
       sold.size,
     );
     if (rounds > 1)
-      await wait(Math.max(0, start + (i + 1) * 30000 - performance.now()));
+      await wait(Math.max(0, start + (i + 1) * intervalMs - performance.now()));
   }
   const elapsed = Math.round(performance.now() - start);
   clearInterval(sampler);
@@ -290,7 +296,9 @@ try {
       memoryLimit: cgroup("memory.max"),
     }),
   );
-  if (rounds === 30) {
+  if (rounds > 1) {
+    assert.ok(elapsed >= rounds * intervalMs - 2);
+    assert.ok(elapsed <= rounds * intervalMs * 1.01);
     assert.equal(lag.pending, 0);
     const probe = await fetch(base + "/metrics");
     assert.ok(probe.ok);
@@ -352,14 +360,14 @@ try {
     0,
   );
   assert.equal(failures, 0);
-  if (rounds === 30)
+  if (rounds > 1)
     assert.deepEqual(
       missed,
       [],
       "P95 engineering targets missed: " + missed.join(", "),
     );
   console.log(
-    rounds === 30 ? "PASS synthetic pilot" : "PASS single-round smoke only",
+    rounds > 1 ? "PASS synthetic pilot" : "PASS single-round smoke only",
     JSON.stringify({
       elapsed,
       failures,

@@ -1,3 +1,4 @@
+import {schoolPrint} from "./schoolPrint";
 import React from "react";
 import type {
   Workflow,
@@ -284,7 +285,8 @@ export function SchoolRegister({
     </div>
   );
 }
-export function exportReceipts(rows: RecordLine[], asOf: string) {
+export function exportReceipts(rows: RecordLine[], asOf: string,lang="en") {
+  const tr=schoolPrint(lang);
   const cells: unknown[][] = [
     [
       "School",
@@ -304,7 +306,7 @@ export function exportReceipts(rows: RecordLine[], asOf: string) {
       "Receiver",
       "Received IST",
       "Transfer type",
-    ],
+    ].map(tr),
   ];
   for (const { e, plan: p } of rows) {
     if (e.kind !== "RECEIVE" || !p) continue;
@@ -325,18 +327,18 @@ export function exportReceipts(rows: RecordLine[], asOf: string) {
       e.seal,
       e.actor,
       stamp(e.at),
-      e.replacement
+      tr(e.replacement
         ? "Replacement"
         : e.site === p.schoolId
           ? "School"
-          : "Onward",
+          : "Onward"),
     ]);
   }
   downloadCSV(cells, "NBBH-receipts-" + asOf.slice(0, 10) + ".csv");
 }
-export function downloadTrainingReceipts(rows: TrainingReceipt[]) {
+export function downloadTrainingReceipts(rows: TrainingReceipt[],lang="en") {
   downloadCSV(
-    [receiptColumns, ...rows.map(receiptCells)],
+    [receiptColumns.map(schoolPrint(lang)), ...rows.map(receiptCells)],
     "NBBH-training-" + rows.length + "-receipts.csv",
   );
 }

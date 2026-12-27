@@ -1,3 +1,4 @@
+import {PrintLanguage} from "./PrintLanguage";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
 import { useTask, stamp, money } from "../../packages/ui/shared";
@@ -83,6 +84,7 @@ export function Requisitions({
   source: boolean;
   reload: () => Promise<void>;
 }) {
+  const [lang,setLang]=useState("en");
   const [items, set] = useState<any[]>();
   const { run, busy, alert } = useTask();
   const refresh = async () => {
@@ -116,13 +118,14 @@ export function Requisitions({
             </h3>
             {!source && (
               <div className="row">
+                <PrintLanguage value={lang} onChange={setLang}/>
                 {(["requisitionPdf", "requisitionExcel"] as const).map((op) => (
                   <button
                     key={op}
                     className="light"
                     onClick={() =>
                       run(async () => {
-                        const blob = await call(op, { id: x.id });
+                        const blob = await call(op, { id: x.id, query:{lang} });
                         const a = document.createElement("a");
                         a.href = URL.createObjectURL(blob);
                         a.download =

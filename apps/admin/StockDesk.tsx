@@ -1,7 +1,9 @@
+import {PrintLink} from "./PrintLanguage";
 import {WorkOrders,Amendment} from "./WorkOrders";
 import React, { useEffect, useState } from "react";
 import {SealCounts} from "./SealCounts";
 import {SampleOpenings} from "./SampleOpenings";
+import {EditionChecks} from "./EditionChecks";
 import {StockHistory} from "./StockHistory";
 import {PublisherClaim, claimOpen} from "./PublisherClaim";
 import { call, Operation } from "../../packages/api-client";
@@ -281,7 +283,7 @@ export function StockDesk({ user }: { user: User }) {
       {message && <p role="status">{message}</p>}
       {desk && (
         <>
-          {admin&&<StockHistory/>}
+          {admin&&<><StockHistory/><EditionChecks userId={user.userId}/></>}
           <small>
             Updated {stamp(desk.asOf)} · Latest 200 per list, open records first
           </small>
@@ -487,8 +489,8 @@ export function StockDesk({ user }: { user: User }) {
               {admin&&p.closure&&<p>Closed by {p.closure.actor} · {stamp(p.closure.closedAt)} · {p.closure.reason}</p>}
               <small>Expected {stamp(p.expectedAt)}</small>
               <div className="actions">
-                <a className="button" href={"/api/v1/procurement/"+p.id+"/document.pdf"} target="_blank" rel="noopener noreferrer">Preview PDF</a>
-                <a className="button" href={"/api/v1/procurement/"+p.id+"/document.xlsx"}>Save Excel</a>
+                <PrintLink className="button" href={"/api/v1/procurement/"+p.id+"/document.pdf"} target="_blank" rel="noopener noreferrer">Preview PDF</PrintLink>
+                <PrintLink className="button" href={"/api/v1/procurement/"+p.id+"/document.xlsx"}>Save Excel</PrintLink>
               </div>
               {p.lines.map((line:any)=>!line.quantity?<p key={line.skuId}>{line.skuId} · Cancelled before receipt</p>:<div className="line stack" key={line.skuId}>
                 <b>{line.skuId} · {line.received} / {line.quantity} received</b>

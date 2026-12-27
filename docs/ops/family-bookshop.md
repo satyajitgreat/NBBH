@@ -1,6 +1,14 @@
 # Navin Bharati Book House · Family shopping and release review
 
-**V9.34 · Deployment on hold**
+**V9.37.0 · Deployment on hold**
+
+## Interrupted family sessions
+
+Select English, Hindi or Bengali on the bookshop or collection page. If an order cannot be confirmed, wait for the status check or choose **Retry saved order** after reconnecting. The collection page disables actions while the status is uncertain. When an update fails, it removes the displayed pickup code. Check the refreshed order before generating a new code. Avoid submitting a second order to replace a missing response.
+
+Use the order reference and private restore secret if the session has ended. Keep the recovery slip separate from pickup codes. The slip check compares the handwritten details on the device. Clear the family session before handing over a shared device.
+
+Local verification uses `bash scripts/test-work-orders.sh collection` after a verified test build. It simulates lost replies after the server commits, an older tab trying to submit and failed retrieval on the family bookshop. The standard browser run also covers language persistence and interrupted updates on the collection page.
 
 ## School pickup and reconciliation
 
@@ -12,7 +20,13 @@ Administrators can select **Family bookshop → Orders & reconciliation** even a
 
 Choose **Download receipt PDF** to save the original invoice receipt directly. **Open receipt PDF** opens the same authenticated document in another tab for viewing, printing or saving from the PDF viewer. Browsers configured to always save PDFs may download it instead. For the ₹1,200 order paid with ₹1,500, the last line reads “Change returned INR 300.00”. The training replay has no receipt links.
 
-**Reconciled** requires a complete pickup, verified order and receipt totals, matching stock, cost and journal entries, and a balanced signed shift. Pending work stays visible. Investigate **Review** results and subsequent adjustments in Finance or Cash custody. The drawer is shift-wide. This order report does not certify a bank deposit or replace the full ERP reconciliation.
+Select **Any refund** to include both partial and full pickup refunds. Open orders include partially refunded orders with copies left to collect. A fully refunded order no longer appears under Open. Search by any child's class or language. When the school replaces one child's list before approval, select the current sets again in **Collection details, receipts and refunds** and obtain new family consent. Approved reservations keep their original deadline.
+
+**Reconciled** requires every unit to be collected or refunded, verified order and receipt totals, matching stock, cost and journal entries, and balanced signed shifts for both the sale and every payout. The cash journal shows the original amount. Deduct refunds and recognised sales to obtain the outstanding advance. Pending work stays visible. Investigate **Review** results and subsequent adjustments in Finance or Cash custody. **Returns after collection** follows the original and replacement invoices. Declined, expired and withdrawn requests are inactive. A live request, unsigned drawer or unfinished inspection keeps a valid transaction pending. Missing payout proof after posting, inconsistent accounting or a cash count discrepancy requires review. The report checks returned stock, original cost, replacement receipts, tender differences and journal entries.
+
+**Net sales after returns** deducts merchandise credits and adds replacement sales. **Net cash posted including advances** deducts uncollected refunds and adds the signed cash difference on each merchandise transaction. The gap between the two totals must equal the original order's outstanding advance. The original receipt and the pickup ledger stay unchanged.
+
+The drawer is shift-wide. This order report does not certify a bank deposit or replace the full ERP reconciliation.
 
 The portal suite exercises the API and a phone-sized staff screen with disposable orders. Run `bash scripts/test-v934.sh portal` in the isolated Linux test workspace.
 

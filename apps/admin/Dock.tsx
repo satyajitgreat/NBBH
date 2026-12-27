@@ -1,3 +1,4 @@
+import {PrintLanguage} from "./PrintLanguage";
 import React, { useEffect, useRef, useState } from "react";
 import { call, type Operation } from "../../packages/api-client";
 import {
@@ -305,6 +306,7 @@ export function Dock({
 }) {
   const admin = user.role === "ADMIN",
     worker = user.role === "WAREHOUSE";
+  const [lang,setLang]=useState("en");
   const [sites, setSites] = useState<string[]>([]),
     [d, show] = useState<Desk>(),
     [page, go] = useState(admin ? "School bins" : "Deliveries");
@@ -1098,10 +1100,11 @@ export function Dock({
       )}
       {page === "Labels" && (
         <>
+          <PrintLanguage value={lang} onChange={setLang}/>
           <button onClick={() => window.print()}>
             Print bin and carton labels
           </button>
-          <div className="labels">
+          <div className="labels" lang={lang}>
             {d.bins
               .filter((b) => b.active)
               .map((b) => (
@@ -1118,7 +1121,7 @@ export function Dock({
                 <Label
                   key={c.id}
                   value={c.id}
-                  title={"Carton " + c.ordinal + " / " + c.cartons}
+                  title={(lang==="hi"?"कार्टन ":lang==="bn"?"কার্টন ":"Carton ") + c.ordinal + " / " + c.cartons}
                   note={c.carrier + " · LR " + c.lr + " · " + c.reference}
                 />
               ))}

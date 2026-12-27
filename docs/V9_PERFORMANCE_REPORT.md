@@ -2,6 +2,49 @@
 
 These synthetic observations use Docker on an Intel Core i5-6400 at 2.70 GHz, 4 logical CPUs and 11,921 MiB visible memory. The network is loopback. Other local jobs could overlap. The pilot and burst exercises used different storage and builds during development. Repeat on the target host before promising service levels.
 
+## Two-hour local load test through migration 123
+
+The disposable pilot completed 600 rounds in 7,200 seconds with zero failures. Each 12-second round ran nine parallel counter sales and two waves of four family orders across schools A–D. Four Chromium queues and 21 API sessions stayed on one database. The final totals were 5,400 counter checkouts, 4,800 closed family orders and 10,200 each of invoices, receipts and cash debits. The stock check found no outstanding holds or negative stock. Independent reconciliation passed.
+
+| Operation | Samples | Median ms | p95 ms | Maximum ms | p95 limit ms |
+|---|---:|---:|---:|---:|---:|
+| Counter checkout | 5,400 | 51 | 120 | 364 | 2,000 |
+| Reviewer approval | 4,800 | 174 | 310 | 920 | 2,000 |
+| Submission to visible queue row | 4,800 | 1,325 | 1,838 | 2,426 | 3,000 |
+| Family submission | 4,800 | 15 | 48 | 170 | Unspecified |
+
+The worker processed 58,809 jobs with 877 ms maximum observed lag and none pending at completion. The final ten-minute window contained 850 sales, zero slow sales and no active health alarms. Peak sampled memory was 2,805 MiB, peak database connections 12 and average CPU 42% of one core. [Saved measurements and checkpoints](../evidence/v9-soak-123.json) use elapsed time at round completion before the scheduled pause.
+
+Reproduce with `APP_ENV=test NBBH_DRILL=disposable bash scripts/pilot-load.sh --soak` in a fresh test container with the test MFA key configured. The run used two CPUs, 4 GiB memory, a 2,000 MiB temporary filesystem and synthetic opening stock of 2,000 units per active event SKU in the seed. This opt-in stock level uses the regular opening movements and journal valuation. Default stock fixtures are unchanged. Regression jobs shared the host in separate containers. The test used the application snapshot at launch, before the later document and import changes. It measures a fixed workload averaging 85 transactions per minute, with pauses between bursts. It does not establish maximum throughput or real-site latency.
+
+## Fifteen-minute reviewer queue trials through migration 123
+
+Each run used 25 sessions at four schools, four connected browser queues, 30 rounds spaced 30 seconds apart, 240 completed school orders and 270 counter sales. Each disposable container had two CPU cores and 4 GiB. The comparison runs overlapped one another and other local development jobs. Use these observations for regression checks only. They do not establish peak site capacity or isolate the effect of any one change.
+
+The harness originally missed the filtered queue URL during setup. Both timed runs matched its pathname, preserved location checks and used the same latency limits. The four-second polling baseline missed the queue limit and stopped before final reconciliation. The revised ready queue polls every two seconds for reviewers, skips overlapping reads and refreshes on return to the tab. History and other roles retain the four-second interval.
+
+| Operation | Samples per run | Baseline p95 ms | Revised p95 ms | Limit ms |
+|---|---:|---:|---:|---:|
+| checkout | 270 | 166 | 169 | 2000 |
+| approval | 240 | 199 | 346 | 2000 |
+| queue | 240 | 4324 | 2375 | 3000 |
+| guest | 240 | 45 | 73 | Unspecified |
+
+The revised trial completed with zero failures, 2949 processed jobs, zero pending jobs, 824 ms maximum recorded job lag, 12 peak connections and 1309 MiB peak memory. No final health alarms were active. Reconciliation passed. See [paired measurements](../evidence/v9-queue-pilots-123.json). Reproduce in a fresh local test container using APP_ENV=test NBBH_DRILL=disposable bash scripts/pilot-load.sh.
+
+## Post-merge bursts through migration 122
+
+On the local development build based on a76eb82, `NBBH_DRILL=disposable bash scripts/v9-load.sh` ran four bursts against one fresh test database. Each guest created a session and submitted a quote. Each cashier used a distinct device. Durations include local contention and do not predict hosted capacity.
+
+| Cashiers + guests | Search p95 ms | Checkout p95 ms | Guest submission p95 ms | Errors |
+|---|---:|---:|---:|---:|
+| 4 + 4 | 83 | 96 | 238 | 0 |
+| 25 + 25 | 214 | 450 | 979 | 0 |
+| 50 + 50 | 141 | 454 | 1,342 | 0 |
+| 100 + 100 | 325 | 698 | 2,439 | 0 |
+
+All 179 invoices had unique numbers. All 179 guest submissions succeeded. The final projection had zero pending invoices. Maximum observed outbox lag was 788 ms across 995 jobs. The readiness endpoint returned 503 while PostgreSQL was down. Readiness recovered and reconciliation matched byte for byte after restart. This drill covers a local restart. A restore from a remote backup still needs independent verification.
+
 ## Fifteen-minute pilot through migration 105
 
 Four schools and 25 devices completed 30 rounds on a two-core, 4 GiB local container. All 240 guest orders and 270 counter sales passed. Reconciliation passed. No monitor alarms were active at the final probe. The 3,595 samples showed a peak of 12 database connections, 1,263 MiB and 30 outstanding jobs. CPU averaged 21% of one core including pauses. All 2,949 jobs finished with a maximum recorded lag of 697 ms.

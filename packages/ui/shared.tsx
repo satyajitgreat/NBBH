@@ -129,6 +129,9 @@ const guidance: Record<string, string> = {
 };
 export const explain = (e: any) =>
   e.code==="INTEGRITY_REVIEW_REQUIRED" ? "Verify reconciliation and every outstanding allocation before resuming." :
+  e.code==="ALREADY_ESCALATED" ? "Another administrator escalated this conflict. Refresh the conflict list." :
+  e.code==="EDITION_NOT_MATCHED" ? "Verify only exact matches. Decline the comparison and document the discrepancy." :
+  e.code==="LIST_ITEM_NOT_FOUND" ? "The SKU is absent from this published list. Refresh edition history." :
   e.code==="INDEPENDENT_REVIEW" ? "A different administrator must review this request." :
   e.code==="SERVICE_PAUSED" ? "Transactions are paused for an incident review. Do not collect or pay cash. Preserve offline receipts and check the last recorded status." :
   e.code==="CHECK_EXCHANGE_CASH" ? "Enter the actual cash received for this exchange." :
@@ -145,7 +148,7 @@ export const explain = (e: any) =>
     : [e.code, guidance[e.code] ?? (e.message !== e.code ? e.message : ""), e.requestId]
     .filter(Boolean).join(" · ") ||
   "Connection lost. Verify status before retrying.";
-export function useTask() {
+export function useTask(translate:(label:string)=>string = label=>label) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     lock = useRef(false);
@@ -165,10 +168,10 @@ export function useTask() {
   }
   const alert = (
     <>
-      {busy && <p role="status">Working…</p>}
+      {busy && <p role="status">{translate("Working…")}</p>}
       {error && (
         <p role="alert" className="error">
-          {error}
+          {translate(error)}
         </p>
       )}
     </>

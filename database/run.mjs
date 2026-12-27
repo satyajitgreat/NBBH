@@ -6,7 +6,7 @@ const env = process.env.APP_ENV,
   dir = ".local/" + env;
 import { target } from "./target.mjs";
 const { hosted, config } = target();
-if (hosted && (process.env.DB_ROLE !== "migrate" || process.argv.includes("--seed") || (env === "production" && process.env.DB_PROVIDER !== "gce-socket")))
+if (hosted && (process.env.DB_ROLE !== "migrate" || process.argv.includes("--seed")))
   throw Error("Unapproved migration");
 const db = new pg.Client(config);
 await db.connect();
@@ -72,7 +72,7 @@ try {
 insert into products select 'BK'||i,case i when 1 then 'Reading primer' when 2 then 'Maths' when 3 then 'Geography' when 4 then 'Notebook' else 'Practice title '||i end,case when i=4 then 'notebooks' else 'books' end,case i when 2 then 50000 when 3 then 30000 when 4 then 20000 else 10000 end,case i when 2 then 35000 when 3 then 24000 when 4 then 15000 else 7000 end,'P'||(1+i%105),lpad(i::text,12,'0') from generate_series(1,5000)i;
 insert into events select chr(i),'School '||chr(i),i<69,1000,3000 from generate_series(65,74)i;
 insert into stock values ('shop','BK1',2,0),('shop','BK5',1,0),('warehouse','BK5',13,0);
-insert into stock select id,sku,100,0 from events cross join products where active and sku in ('BK2','BK3','BK4','BK6','BK7','BK8','BK9');
+insert into stock select id,sku,${env === 'test' && process.env.NBBH_DRILL === 'disposable' && process.env.NBBH_SOAK === '1' ? 2000 : 100},0 from events cross join products where active and sku in ('BK2','BK3','BK4','BK6','BK7','BK8','BK9');
 insert into moves(loc,sku,units,held,source) select loc,sku,units,0,'opening' from stock;
 insert into journal(loc,source,debit,credit,amount) select loc,'opening:'||loc,'Inventory','Opening',sum(units*cost) from stock join products using(sku) group by loc;
 insert into policy select loc,sku,20,case when sku='BK5' then 6 else 1 end,5,0 from stock;

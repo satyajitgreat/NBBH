@@ -1,3 +1,5 @@
+import {reportLanguage} from "./reportLanguage.js";
+import {staffLabels} from "./staffLabels.js";
 import {paymentRegister} from "./paymentRegister.js";
 import { checkPayoutReference } from "./cashEvidence.js";
 import { reserveCardReference } from "./cardEvidence.js";
@@ -13,7 +15,7 @@ import { type DB, digest, uuid, check } from "./core.js";
 import { assess, parseTitles, publishTitles } from "./catalogue.js";
 import Excel from "exceljs";
 import PDFDocument from "pdfkit";
-import { buffer } from "node:stream/consumers";
+import {line,printSale,type PrintLanguage} from "./printSale.js";
 import type { Response } from "express";
 async function soldLines(db:DB,i:any) {
   if(i.items[0]?.items){
@@ -299,40 +301,43 @@ summary.bank=await bankTotals(db);
   return { id, state: "REFUNDED" };
 }
 export async function sendFile(op: string, result: any, res: Response) {
+  const lang=(res.req.query.lang??"en") as PrintLanguage;
+  const tr=staffLabels(lang);
+  res.set("Content-Language",lang).set("Cache-Control","private, no-store");
   if(op==="schoolExcel"||op==="profitExcel"){
     res.set("Cache-Control","no-store");
     res.attachment(op==="profitExcel"?"school-profit.xlsx":"school-register.xlsx");
-    res.send(await result.xlsx.writeBuffer());return;
+    res.send(await reportLanguage(result,lang).xlsx.writeBuffer());return;
   }
   if(op==="paymentExcel"){
     res.set("Cache-Control","private, no-store").attachment("payment-review.xlsx");
-    res.send(await paymentRegister(result).xlsx.writeBuffer());return;
+    res.send(await reportLanguage(paymentRegister(result),lang).xlsx.writeBuffer());return;
   }
   if(op==="financialExcel"){
     res.set("Cache-Control","no-store");
     res.attachment("financial-books.xlsx");
-    res.send(await booksWorkbook(result).xlsx.writeBuffer());return;
+    res.send(await reportLanguage(booksWorkbook(result),lang).xlsx.writeBuffer());return;
   }
   if(op==="settlementExcel"){
-    const x=result,title=x.kind==="NOTE"?"Customer credit note":x.kind==="RECEIPT"?"Payment receipt":"Balance allocation";
+    const x=result,title=x.kind==="NOTE"?tr("Customer credit note"):x.kind==="RECEIPT"?tr("Payment receipt"):tr("Balance allocation");
     const book=new Excel.Workbook(),sheet=book.addWorksheet(title);
     const applied=x.allocations.reduce((n:number,s:any)=>n+s.amountPaise,0);
     sheet.addRows([
       ["NAVIN BHARATI BOOK HOUSE",title,x.number],
-      ["Customer",x.debtor],["Reference",x.reference],["Posted UTC",x.posted.toISOString()],
-      ...(x.source?[["Original credit or payment",x.source]]:[]),
-      ...(x.invoice?[["Adjusted invoice",x.invoice],["SKU","Credit INR"],...x.lines.map((l:any)=>[l.skuId,l.amountPaise/100])]:[]),
-      ["Amount INR",x.amountPaise/100],
-      ["Invoice","Applied INR"],...x.allocations.map((s:any)=>[s.reference,s.amountPaise/100]),
-      ["Total applied INR",applied/100],
-      ...(x.kind==="APPLY"?[]:[["Unapplied at issue INR",(x.amountPaise-applied)/100]]),
+      [tr("Customer"),x.debtor],[tr("Reference"),x.reference],[tr("Posted UTC"),x.posted.toISOString()],
+      ...(x.source?[[tr("Original credit or payment"),x.source]]:[]),
+      ...(x.invoice?[[tr("Adjusted invoice"),x.invoice],["SKU",tr("Credit INR")],...x.lines.map((l:any)=>[l.skuId,l.amountPaise/100])]:[]),
+      [tr("Amount INR"),x.amountPaise/100],
+      [tr("Invoice"),tr("Applied INR")],...x.allocations.map((s:any)=>[s.reference,s.amountPaise/100]),
+      [tr("Total applied INR"),applied/100],
+      ...(x.kind==="APPLY"?[]:[[tr("Unapplied at issue INR"),(x.amountPaise-applied)/100]]),
       ...(x.kind==="RECEIPT"&&x.principalPaise<x.amountPaise?[
-        ["Principal reversed INR",(x.amountPaise-x.principalPaise)/100],
-        ["Remaining principal INR",x.principalPaise/100],
-        ["Currently unapplied INR",x.remainingPaise/100],
-        ["Above allocations are as originally issued."],
+        [tr("Principal reversed INR"),(x.amountPaise-x.principalPaise)/100],
+        [tr("Remaining principal INR"),x.principalPaise/100],
+        [tr("Currently unapplied INR"),x.remainingPaise/100],
+        [tr("Above allocations are as originally issued.")],
       ]:[]),
-      ...(x.kind==="NOTE"?[["Commercial adjustment only. No cash refund or goods receipt."]]:[])
+      ...(x.kind==="NOTE"?[[tr("Commercial adjustment only. No cash refund or goods receipt.")]]:[])
     ]);
     sheet.columns.forEach(c=>{c.width=36;c.alignment={wrapText:true}});
     sheet.getRow(1).font={bold:true};
@@ -341,18 +346,18 @@ export async function sendFile(op: string, result: any, res: Response) {
   }
   if(op==="creditPickExcel"||op==="challanExcel"){
     const pick=op==="creditPickExcel",d=result.detail;
-    const book=new Excel.Workbook(),sheet=book.addWorksheet(pick?"Picking list":"Delivery challan");
+    const book=new Excel.Workbook(),sheet=book.addWorksheet(pick?tr("Picking list"):tr("Delivery challan"));
     const number=(pick?"PICK-":"DC-")+result.number+(pick?"":"-"+result.version);
     sheet.addRows([
-     ["NAVIN BHARATI BOOK HOUSE",pick?"Picking list":"Delivery challan",number],
-     ["Customer",d.debtor,"PO",result.customer_order],
-     ["Quote","QUOTE-"+result.number,"Channel",d.channel,"Fulfilment",d.stockFrom??(d.channel==="ROUTED"?"Publisher direct":"shop")],
-     pick?[d.stockFrom??"Shop","Remaining reserved copies","Check live balance before issue"]:["Invoice reference",result.reference,"Delivery proof",result.proof],
-     ["SKU","Title","Units"],
+     ["NAVIN BHARATI BOOK HOUSE",pick?tr("Picking list"):tr("Delivery challan"),number],
+     [tr("Customer"),d.debtor,"PO",result.customer_order],
+     [tr("Quote"),"QUOTE-"+result.number,tr("Channel"),d.channel,tr("Fulfilment"),d.stockFrom??(d.channel==="ROUTED"?tr("Publisher direct"):"shop")],
+     pick?[d.stockFrom??"Shop",tr("Remaining reserved copies"),tr("Check live balance before issue")]:[tr("Invoice reference"),result.reference,tr("Delivery proof"),result.proof],
+     ["SKU",tr("Title"),tr("Units")],
      ...result.lines.map((l:any)=>[l.sku,d.titles.find((x:any)=>x.sku===l.sku)?.title,l.quantity]),
-     ["Total units","",result.lines.reduce((n:number,l:any)=>n+l.quantity,0)],
-     ...result.cartons.flatMap((c:any)=>[["Carton",c.reference],...c.lines.map((l:any)=>[l.skuId,d.titles.find((p:any)=>p.sku===l.skuId)?.title,l.quantity])]),
-     ["Prepared by","",pick?"Checked by":"Received by"]
+     [tr("Total units"),"",result.lines.reduce((n:number,l:any)=>n+l.quantity,0)],
+     ...result.cartons.flatMap((c:any)=>[[tr("Carton"),c.reference],...c.lines.map((l:any)=>[l.skuId,d.titles.find((p:any)=>p.sku===l.skuId)?.title,l.quantity])]),
+     [tr("Prepared by"),"",pick?"Checked by":"Received by"]
     ]);
     sheet.columns.forEach((col,i)=>{col.width=i===1?45:30;col.alignment={wrapText:true}});
     sheet.getRow(1).font={bold:true};
@@ -361,25 +366,25 @@ export async function sendFile(op: string, result: any, res: Response) {
   }
   if(op==="creditQuoteExcel"||op==="packingSlipExcel"){
     const pack=op==="packingSlipExcel",d=result.detail;
-    const book=new Excel.Workbook(),sheet=book.addWorksheet(pack?"Packing slip":"Quotation");
+    const book=new Excel.Workbook(),sheet=book.addWorksheet(pack?tr("Packing slip"):tr("Quotation"));
     const number=(pack?"PACK-":"QUOTE-")+result.number;
     sheet.addRows([
-      ["NAVIN BHARATI BOOK HOUSE",pack?"Packing slip":"Quotation",number],
-      ["Reference",result.reference,"Revision",result.version,"Status",result.state],
-      ["Created UTC",result.created.toISOString(),"Valid until UTC",result.expires.toISOString()]
+      ["NAVIN BHARATI BOOK HOUSE",pack?tr("Packing slip"):tr("Quotation"),number],
+      [tr("Reference"),result.reference,tr("Revision"),result.version,tr("Status"),result.state],
+      [tr("Created UTC"),result.created.toISOString(),tr("Valid until UTC"),result.expires.toISOString()]
     ]);
     if(pack){
-      sheet.addRows([...(d.plans??[d]).flatMap((p:any)=>[["Location",result.loc,"Recipe",p.recipeId],
-        ["Target",p.target,"Already sealed",p.sealed,"To pack",p.quantity]]),
-        ["SKU","Title","Edition","Required","Free at request","Other plans"],
+      sheet.addRows([...(d.plans??[d]).flatMap((p:any)=>[[tr("Location"),result.loc,tr("Recipe"),p.recipeId],
+        [tr("Target"),p.target,tr("Already sealed"),p.sealed,tr("To pack"),p.quantity]]),
+        ["SKU",tr("Title"),tr("Edition"),tr("Required"),tr("Free at request"),tr("Other plans")],
         ...d.components.map((c:any)=>[c.skuId,c.title,c.edition,c.required,c.free,c.allocated]),
-        ["Bag identifiers","Recipe"],...result.labels.map((x:any)=>[x.bag,x.recipe]),
-        ["Check the current request and independent inspection before release."]]);
+        [tr("Bag identifiers"),tr("Recipe")],...result.labels.map((x:any)=>[x.bag,x.recipe]),
+        [tr("Check the current request and independent inspection before release.")]]);
     }else{
-      sheet.addRows([["Customer",d.debtor,"Due date",d.dueDate],
-        ["Terms",result.reason,"Source",d.stockFrom??(d.channel==="ROUTED"?"Publisher direct":"shop")],["SKU","Quantity","Unit INR","Line INR","Title"],
+      sheet.addRows([[tr("Customer"),d.debtor,tr("Due date"),d.dueDate],
+        [tr("Terms"),result.reason,tr("Source"),d.stockFrom??(d.channel==="ROUTED"?tr("Publisher direct"):"shop")],["SKU",tr("Quantity"),tr("Unit INR"),tr("Line INR"),tr("Title")],
         ...d.lines.map((l:any)=>[l.skuId,l.quantity,l.unitPaise/100,l.unitPaise*l.quantity/100,d.titles.find((p:any)=>p.sku===l.skuId)?.title]),
-        ["Total INR",d.invoice/100],["Subject to stock availability and credit approval."]]);
+        [tr("Total INR"),d.invoice/100],[tr("Subject to stock availability and credit approval.")]]);
     }
     sheet.columns.forEach((col,i)=>{col.width=i===1?42:29;col.alignment={wrapText:true}});
     sheet.getRow(1).font={bold:true};
@@ -389,42 +394,41 @@ export async function sendFile(op: string, result: any, res: Response) {
   if(op==="requisitionPdf"||op==="requisitionExcel"){
     const x=result,h=x.snapshot;
     const rows=[
-      ["NAVIN BHARATI BOOK HOUSE","Internal requisition",x.ref,"Version",x.version],
-      ["Generated IST",x.generated,"State",x.state],
-      ["Draft",x.draft,"Revision",x.revision,"Updated UTC",h.updated],
-      [x.stale&&["SUBMITTED","APPROVED"].includes(x.state)?"STALE - DO NOT CONVERT":"Check current revision before acting"],
-      ["Source",x.publisher??"warehouse","Destination",x.destination],
-      ["Expected UTC",x.expected_at.toISOString(),"Needed UTC",x.needed_by.toISOString()],
+      ["NAVIN BHARATI BOOK HOUSE",tr("Internal requisition"),x.ref,tr("Version"),x.version],
+      [tr("Generated IST"),x.generated,tr("State"),x.state],
+      [tr("Draft"),x.draft,tr("Revision"),x.revision,tr("Updated UTC"),h.updated],
+      [x.stale&&["SUBMITTED","APPROVED"].includes(x.state)?tr("STALE - DO NOT CONVERT"):tr("Check current revision before acting")],
+      [tr("Source"),x.publisher??"warehouse",tr("Destination"),x.destination],
+      [tr("Expected UTC"),x.expected_at.toISOString(),tr("Needed UTC"),x.needed_by.toISOString()],
       ["SKU",x.sku,x.title],
-      ["At submission","Usable",x.evidence.free,"Committed",x.evidence.committed,"Other inbound",x.evidence.legacyInbound],
-      ["Target",x.settings?.target??"Unknown","Pack",x.settings?.pack??"Unknown","Minimum",x.settings?.minimum??"Unknown"],
-      ["Need",h.need,"Timely",h.timely,"Uncertain",h.uncertain],
-      ["Transfer",h.transfer,"Purchase",h.purchase,"Excess",h.purchase==null?"Unknown":h.purchase+h.transfer-h.need],
-      [x.kind,"Requested copies",x.quantity,"Received",x.received,"Open",x.cancelled_at?0:(x.amended??x.quantity)-x.received],
-      ...(x.amended?[["Current order",x.cancelled_at?"CANCELLED":x.amended,"Current arrival UTC",x.revised_eta.toISOString()]]:[]),
-      ...(x.unit_cost?[["Unit INR",Number(x.unit_cost)/100,"Total INR",Number(x.unit_cost)*x.quantity/100]]:[]),
-      ["Linked document",x.document??"None"],
-      ["Latest draft",x.current_revision,"Transfer",x.current_transfer,"Purchase",x.current_purchase],
-      ["Latest timely",x.current_timely,"Latest uncertain",x.current_uncertain],
-      ["Incoming at submission","Reference","Remaining","Expected UTC"],
+      [tr("At submission"),tr("Usable"),x.evidence.free,tr("Committed"),x.evidence.committed,tr("Other inbound"),x.evidence.legacyInbound],
+      [tr("Target"),x.settings?.target??tr("Unknown"),tr("Pack"),x.settings?.pack??tr("Unknown"),tr("Minimum"),x.settings?.minimum??tr("Unknown")],
+      [tr("Need"),h.need,tr("Timely"),h.timely,tr("Uncertain"),h.uncertain],
+      [tr("Transfer"),h.transfer,tr("Purchase"),h.purchase,tr("Excess"),h.purchase==null?tr("Unknown"):h.purchase+h.transfer-h.need],
+      [x.kind,tr("Requested copies"),x.quantity,tr("Received"),x.received,tr("Open"),x.cancelled_at?0:(x.amended??x.quantity)-x.received],
+      ...(x.amended?[[tr("Current order"),x.cancelled_at?"CANCELLED":x.amended,tr("Current arrival UTC"),x.revised_eta.toISOString()]]:[]),
+      ...(x.unit_cost?[[tr("Unit INR"),Number(x.unit_cost)/100,tr("Total INR"),Number(x.unit_cost)*x.quantity/100]]:[]),
+      [tr("Linked document"),x.document??tr("None")],
+      [tr("Latest draft"),x.current_revision,tr("Transfer"),x.current_transfer,tr("Purchase"),x.current_purchase],
+      [tr("Latest timely"),x.current_timely,tr("Latest uncertain"),x.current_uncertain],
+      [tr("Incoming at submission"),tr("Reference"),tr("Remaining"),tr("Expected UTC")],
       ...x.evidence.incoming.map((i:any)=>[i.kind,i.reference,i.remaining,i.expected_at]),
-      ["Last ten movements at submission","Source","Units","Held change"],
+      [tr("Last ten movements at submission"),tr("Source"),tr("Units"),tr("Held change")],
       ...x.evidence.movements.map((m:any)=>[m.id,m.source,m.units,m.held]),
-      ["State","Reviewer or maker","UTC","Reason"],
+      [tr("State"),tr("Reviewer or maker"),"UTC",tr("Reason")],
       ...x.events.map((e:any)=>[e.state,e.actor,e.posted.toISOString(),e.reason])
     ];
     if(op==="requisitionExcel"){
-      const wb=new Excel.Workbook(),sheet=wb.addWorksheet("Requisition");
+      const wb=new Excel.Workbook(),sheet=wb.addWorksheet(tr("Requisition"));
       for(const row of rows)sheet.addRow(row);
       sheet.columns.forEach((col,i)=>{col.width=i===3?50:28;col.alignment={wrapText:true}});
       res.attachment(x.ref+".xlsx");res.send(await wb.xlsx.writeBuffer());
     }else{
-      const doc=new PDFDocument({margin:40});
+      const doc=new PDFDocument({lang,margin:40});
       res.attachment(x.ref+".pdf");doc.pipe(res);
       for(const row of rows){
-        const text=row.map((value:unknown)=>/[^\x20-\x7e]/.test(String(value))?"[See Excel for multilingual text]":value).join("  |  ");
-        if(doc.y+doc.heightOfString(text)>740)doc.addPage().fontSize(11).text(x.ref+" / revision "+x.revision);
-        doc.fontSize(10).text(text).moveDown(.45);
+        if(doc.y>710)line(doc.addPage().fontSize(11),x.ref+" / "+tr("Revision")+" "+x.revision);
+        line(doc.fontSize(10),row.join("  |  "));
       }
       doc.end();
     }
@@ -432,191 +436,48 @@ export async function sendFile(op: string, result: any, res: Response) {
   }
   if(op==="purchasePdf"||op==="purchaseExcel"){
     const valued=result.totalCostPaise!==undefined;
-    const title=result.closure?"CLOSED DRAFT • NOT PLACED":result.state==="CANCELLED"?"CANCELLED - DO NOT RECEIVE":!result.approver?"DRAFT • NOT PLACED":valued?"Purchase order • Internal copy":"Warehouse receiving list";
+    const title=result.closure?tr("CLOSED DRAFT • NOT PLACED"):result.state==="CANCELLED"?tr("CANCELLED - DO NOT RECEIVE"):!result.approver?tr("DRAFT • NOT PLACED"):valued?tr("Purchase order • Internal copy"):tr("Warehouse receiving list");
     const heading=[title,result.reference,result.publisher,result.destination,result.state];
-    const columns=["SKU","Ordered","Received","Open",...(valued?["Unit INR","Line INR","Invoice units","Invoice unit INR"]:[])];
+    const columns=["SKU",tr("Ordered"),tr("Received"),tr("Open"),...(valued?[tr("Unit INR"),tr("Line INR"),tr("Invoice units"),tr("Invoice unit INR")]:[])];
     const rows=result.lines.map((x:any)=>[x.skuId,x.quantity,x.received,x.remaining,
       ...(valued?[x.unitCostPaise/100,x.unitCostPaise*x.quantity/100,x.invoiced,x.invoiceCostPaise==null?null:x.invoiceCostPaise/100]:[])]);
     const notes=result.receipts.map((x:any)=>[x.reference,x.at.toISOString(),x.sku,x.quantity,x.receiver]);
-    const invoices=(result.splits??[]).flatMap((s:any)=>s.lines.map((x:any)=>[s.reference,s.invoiceDate,x.skuId,x.quantity,x.unitPaise/100,s.matched?"Matched":"Waiting"]));
-    const reviews=result.corrections.map((x:any)=>[x.document,x.proposer,x.reason,x.reviewer,x.approved==null?"Pending":x.approved?"Approved":"Declined",x.decision]);
-    const info=["Arrival "+new Date(result.expectedAt).toISOString(),"Revision "+result.version,
+    const invoices=(result.splits??[]).flatMap((s:any)=>s.lines.map((x:any)=>[s.reference,s.invoiceDate,x.skuId,x.quantity,x.unitPaise/100,s.matched?tr("Matched"):tr("Waiting")]));
+    const reviews=result.corrections.map((x:any)=>[x.document,x.proposer,x.reason,x.reviewer,x.approved==null?tr("Pending"):x.approved?tr("Approved"):tr("Declined"),x.decision]);
+    const info=[tr("Arrival")+" "+new Date(result.expectedAt).toISOString(),tr("Revision")+" "+result.version,
       ...(result.closure?[result.closure.actor,result.closure.closedAt,result.closure.reason]:[]),
-      ...(valued?["Total INR "+(result.totalCostPaise/100).toFixed(2),"Invoice "+(result.invoice??(invoices.length?"split":"pending"))]:[])];
+      ...(valued?[tr("Total INR")+" "+(result.totalCostPaise/100).toFixed(2),tr("Invoice")+" "+(result.invoice??(invoices.length?tr("split"):tr("pending")))]:[])];
     res.set("Cache-Control","private, no-store");
     if(op==="purchaseExcel"){
       const book=new Excel.Workbook();
-      for(const [name,data] of [["Order",[heading,info,columns,...rows]],
-        ["Goods receipts",[["Reference","UTC","SKU","Units","Receiver"],...notes]],
-        ...(valued?[["Split invoices",[["Reference","Date","SKU","Units","Unit INR","Status"],...invoices]],["Invoice reviews",[["Document","Proposer","Reason","Reviewer","Decision","Reason"],...reviews]]]:[])] as [string,any[][]][]){
+      for(const [name,data] of [[tr("Order"),[heading,info,columns,...rows]],
+        [tr("Goods receipts"),[[tr("Reference"),"UTC","SKU",tr("Units"),tr("Receiver")],...notes]],
+        ...(valued?[[tr("Split invoices"),[[tr("Reference"),tr("Date"),"SKU",tr("Units"),tr("Unit INR"),tr("Status")],...invoices]],[tr("Invoice reviews"),[[tr("Document"),tr("Proposer"),tr("Reason"),tr("Reviewer"),tr("Decision"),tr("Reason")],...reviews]]]:[])] as [string,any[][]][]){
         const sheet=book.addWorksheet(name);
         sheet.addRows(data);
-        sheet.columns.forEach(c=>c.width=28);
+        sheet.columns.forEach(c=>{c.width=28});
+        sheet.eachRow(row=>row.eachCell(cell=>{cell.alignment={wrapText:true}}));
       }
       res.attachment(result.reference+".xlsx");
       res.send(await book.xlsx.writeBuffer());
     }else{
-      const doc=new PDFDocument({margin:36});
+      const doc=new PDFDocument({lang,margin:36});
       res.type("application/pdf").set("Content-Disposition",'inline; filename="'+result.reference+'.pdf"');
       doc.pipe(res);
-      doc.fontSize(16).text("Navin Bharati Book House").text(title);
-      doc.fontSize(11).text(heading.slice(1).join("  /  ")).text(info.join("  /  ")).moveDown();
-      for(const row of [columns,...rows,["Goods receipts"],["Reference","UTC","SKU","Units","Receiver"],...notes,...invoices,...reviews]){
-        if(doc.y>700){doc.addPage();doc.fontSize(12).text(title+" / "+result.reference)}
-        doc.fontSize(10).text(row.join("  |  ")).moveDown(.35);
+      line(doc.fontSize(16),"Navin Bharati Book House");
+      line(doc,title);
+      line(doc.fontSize(11),heading.slice(1).join("  /  "));
+      line(doc,info.join("  /  "));
+      for(const row of [columns,...rows,[tr("Goods receipts")],[tr("Reference"),"UTC","SKU",tr("Units"),tr("Receiver")],...notes,...(invoices.length?[[tr("Split invoices")],[tr("Reference"),tr("Date"),"SKU",tr("Units"),tr("Unit INR"),tr("Status")],...invoices]:[]),...(reviews.length?[[tr("Invoice reviews")],[tr("Document"),tr("Proposer"),tr("Reason"),tr("Reviewer"),tr("Decision"),tr("Reason")],...reviews]:[])]){
+        if(doc.y>700){doc.addPage();line(doc.fontSize(12),title+" / "+result.reference)}
+        line(doc.fontSize(10),row.join("  |  "));
       }
       doc.end();
     }
     return;
   }
-  if(op==="returnVoucher"){
-    const doc=new PDFDocument();
-    res.set("Cache-Control","private, no-store").type("application/pdf");doc.pipe(res);
-    doc.fontSize(18).text("NAVIN BHARATI BOOK HOUSE").fontSize(12)
-    .text(result.state==="CONFIRMED"?"Cash refund confirmation":"Exchange receipt")
-    .text("Request "+result.id).text("Location "+result.loc)
-    .text("Original invoice "+result.invoice).text("Original receipt "+result.receipt)
-    .text("Returned "+result.qty+" x "+result.sku)
-    .text("Returned value INR "+(result.refundPaise/100).toFixed(2))
-    .text("Posted "+new Date(result.posted).toISOString());
-    if(result.exceptionReference)doc.text("Approved cash exception "+result.exceptionReference);
-    if(result.attestationApproved)doc.text("Independent payout verification recorded");
-    if(result.state==="CONFIRMED")doc.text("Payout reference "+result.reference).text("Confirmed "+new Date(result.recorded).toISOString());
-    else doc.text("Replacement "+result.qty+" x "+result.replacement).text("New invoice "+result.replacementInvoice)
-    .text(result.differencePaise===0?"Even exchange":(result.differencePaise>0?"Cash collected INR ":"Cash refunded INR ")+(Math.abs(result.differencePaise)/100).toFixed(2));
-    if(result.state==="EXCHANGED"&&result.reference)doc.text("Cash refund reference "+result.reference);
-    if(result.cashReceivedPaise!=null)doc.text("Cash tendered INR "+(result.cashReceivedPaise/100).toFixed(2)).text("Change INR "+(result.changePaise/100).toFixed(2));
-    doc.end();return;
-  }
-  if(op==="guestReceipt"||op==="stationReceipt"){
-    const doc=new PDFDocument({size:"A5",margin:32});
-    res.set("Cache-Control","private, no-store").type("application/pdf");
-    doc.pipe(res);
-    const amount=(p:number)=>"INR "+(p/100).toFixed(2);
-    doc.fontSize(16).text("NAVIN BHARATI BOOK HOUSE")
-      .moveDown().fontSize(13).text(process.env.APP_ENV==="production"?"School order cash receipt":"Test school order cash receipt")
-      .fontSize(10).text("Event "+result.location)
-      .text("Collected "+new Date(result.at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST")
-      .text("Order "+result.orderId).text("Receipt "+result.receiptId)
-      .moveDown().fontSize(12).text("Cash tendered    "+amount(result.tenderPaise))
-      .text("Change returned    "+amount(result.changePaise))
-      .text("Net cash received    "+amount(result.amountPaise))
-      .moveDown().fontSize(10).text("Original payment only. Subsequent refunds are recorded separately.")
-      .text("Use the current pickup code for collection. Keep this receipt for enquiries.");
-    doc.end();return;
-  }
-  if (op === "pdf" || op === "guestBill") {
-    res.set("Cache-Control","private, no-store");
-    const doc = new PDFDocument();
-    const bytes = op === "pdf" ? buffer(doc) : null;
-    if (!bytes) {
-      res.type("application/pdf");
-      doc.pipe(res);
-    }
-    if(op==="guestBill" && result.refund){
-      for(const refund of result.refunds){
-      doc.fontSize(18).text("NAVIN BHARATI BOOK HOUSE").fontSize(12)
-        .text("Cash refund / "+refund.caseId)
-        .text("School event "+result.eventId).text("Order "+result.orderId)
-        .text("Original receipt "+result.receiptId)
-        .text("Paid "+new Date(refund.paid).toISOString())
-        .text("Returned for uncollected items INR "+(refund.amountPaise/100).toFixed(2));
-      doc.moveDown();
-      }
-      if(!result.invoiceNumber){doc.end();return}
-      doc.text("Original invoice "+result.invoiceNumber).addPage();
-    }
-    doc
-      .fontSize(18)
-      .text("NAVIN BHARATI BOOK HOUSE")
-      .fontSize(12)
-      .text((process.env.APP_ENV==="production"?"Sales invoice / ":"Test sales invoice / ") + result.invoiceNumber)
-      .text(result.receiptId);
-    if(op==="guestBill")doc.text("School event "+result.eventId)
-      .text("Order "+result.orderId).text("Issued "+new Date(result.postedAt).toISOString())
-      .text("Original bill. Check order status for outstanding items.");
-    if(result.statement){
-      const s=result.statement;
-      doc.moveDown().fontSize(11).text("Collection status before separate merchandise returns");
-      for(const line of s.lines)
-        doc.text(line.sku+"    Handed over "+line.issued+"    Pending "+line.pending+"    Refunded "+line.cancelled);
-      doc.text("Handed over INR "+(s.collected/100).toFixed(2))
-        .text("Paid and awaiting pickup INR "+(s.awaiting/100).toFixed(2))
-        .text("Uncollected items refunded INR "+(s.refunded/100).toFixed(2))
-        .moveDown().text("Original purchase").fontSize(12);
-    }
-    if (result.fulfilmentStatus === "CANCELLED")
-      doc.text("Uncollected items cancelled. Cash refund INR " + (result.refundPaise / 100).toFixed(2) + ". No further pickup.");
-    if (result.fulfilmentStatus === "PART_RELEASED")
-      doc.text(
-        "Part collected. Still reserved INR " +
-          (result.pendingPaise / 100).toFixed(2) +
-          ". No payment due.",
-      );
-    if (result.fulfilmentStatus === "RESERVED")
-      doc.text("Paid and reserved. Await separate handover. No payment due.");
-    if (result.outstandingLines?.length) {
-      doc.text("Awaiting collection");
-      for (const item of result.outstandingLines)
-        doc.text(
-          item.units +
-            " x " +
-            item.skuId +
-            " - " +
-            item.location +
-            " - Ready " +
-            item.ready +
-            ", waiting " +
-            item.waiting,
-        );
-      doc.text("Original purchase");
-    }
-    for (const g of result.groups)
-      for (const x of g.items ?? [g])
-        doc.text(
-          [
-            x.skuId,
-            x.title,
-            x.quantity,
-            "x INR",
-            (x.pricePaise / 100).toFixed(2),
-            x.disposition,
-            x.discountPaise
-              ? "Discount INR " +
-                (x.discountPaise / 100).toFixed(2) +
-                " Net INR " +
-                (x.netPaise / 100).toFixed(2)
-              : "",
-          ].join(" "),
-        );
-    if(result.exchange){
-      const x=result.exchange;
-      const amount=(p:number)=>"INR "+(p/100).toFixed(2);
-      doc.moveDown().text("Exchange against invoice "+x.original)
-        .text("Return credit "+amount(x.credit));
-      if(x.difference>0){
-        if(x.tendered!=null)doc.text("Cash tendered "+amount(x.tendered)).text("Change returned "+amount(x.returned));
-        doc.text("Net cash collected "+amount(x.difference));
-      }else if(x.difference<0){
-        doc.text("Cash paid to customer "+amount(-x.difference));
-        if(x.reference)doc.text("Payout reference "+x.reference);
-      }else doc.text("Even exchange. No cash collected or paid.");
-    }else for (const t of result.tenders ?? [])
-      doc.text(
-        (t.kind==="CASH"&&result.changePaise?"Tendered ":"Paid ") +
-          t.kind +
-          " INR " +
-          (t.amountPaise / 100).toFixed(2) +
-          (t.reference ? " Ref " + t.reference : ""),
-      );
-    if(result.changePaise)doc.text("Change returned INR "+(result.changePaise/100).toFixed(2));
-    doc.text((result.exchange?"Replacement value INR ":"Total INR ") + (result.totalPaise / 100).toFixed(2));
-    doc.end();
-    if (!bytes) return;
-    const disposition = res.req.query.download === "1" ? "attachment" : "inline";
-    res.type("application/pdf")
-      .set("Content-Disposition", disposition + '; filename="receipt-' + result.invoiceNumber + '.pdf"')
-      .send(await bytes);
+  if(["returnVoucher","guestReceipt","stationReceipt","guestBill","pdf"].includes(op)){
+    return printSale(op,result,res,(res.req.query.lang??"en") as PrintLanguage);
   } else {
     const wb = new Excel.Workbook(),
       sheet = wb.addWorksheet("Invoices");
@@ -649,6 +510,6 @@ export async function sendFile(op: string, result: any, res: Response) {
     for (const [key,value] of Object.entries(result.physical)) controls.addRow(["physical."+key,value]);
     addRegisters(wb, result.register);
     res.attachment("controls.xlsx");
-    res.send(await wb.xlsx.writeBuffer());
+    res.send(await reportLanguage(wb,lang).xlsx.writeBuffer());
   }
 }

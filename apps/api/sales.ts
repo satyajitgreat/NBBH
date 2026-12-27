@@ -280,6 +280,71 @@ export async function sales(
         ),
         nextCursor: null,
       };
+    case "observeEdition": {
+      const {recipe,...evidence}=b;
+      const snapshot=await one(`select x->>'title' title,x->>'edition' edition,
+        (x->>'quantity')::int quantity,(x->>'pricePaise')::float8 "pricePaise"
+        from recipes r cross join lateral jsonb_array_elements(r.detail->'items') x
+        where r.id=$1 and x->>'skuId'=$2`,recipe,id);
+      check(snapshot,"LIST_ITEM_NOT_FOUND",404);
+      const differences:string[]=[];
+      const same=(left:string,right:string)=>left.normalize("NFC")===right.normalize("NFC");
+      if(!same(snapshot.title,b.title))differences.push("title");
+      if(snapshot.quantity!==b.quantity)differences.push("quantity");
+      if(snapshot.pricePaise!==b.pricePaise)differences.push("pricePaise");
+      if(snapshot.edition&&!same(snapshot.edition,b.edition))differences.push("edition");
+      if(!same(b.copyEdition,b.edition))differences.push("copyEdition");
+      const status=differences.length?"MISMATCH":snapshot.edition?"MATCH":"INCOMPLETE";
+      if(!snapshot.edition)differences.push("missingEdition");
+      const observation=uuid();
+      await all(`insert into edition_observations(id,recipe,sku,maker,snapshot,evidence,outcome,differences)
+        values($1,$2,$3,$4,$5,$6,$7,$8)`,observation,recipe,id,a.uid,snapshot,evidence,status,differences);
+      return {id:observation,status};
+    }
+    case "reviewEdition": {
+      const row=await one("select maker,outcome from edition_observations where id::text=$1",id);
+      check(row,"NOT_FOUND",404);
+      check(row.maker!==a.uid,"INDEPENDENT_REVIEW",403);
+      check(!b.accepted||row.outcome==="MATCH","EDITION_NOT_MATCHED");
+      check(await one(`insert into edition_decisions(observation,reviewer,accepted,reason)
+        values($1,$2,$3,$4) on conflict do nothing returning observation`,id,a.uid,b.accepted,b.reason),"ALREADY_REVIEWED");
+      return {id,status:b.accepted?"VERIFIED":"DECLINED"};
+    }
+    case "editionChecks": {
+      const {cursor=null,skuId=null,scope="pending"}=q;
+      check(cursor===null||(typeof cursor==="string"&&/^[1-9][0-9]{0,17}$/.test(cursor)),"INVALID_CURSOR",422);
+      check((skuId===null||typeof skuId==="string"&&/^[\w.-]{1,100}$/.test(skuId))&&
+        (scope==="pending"||scope==="all"),"INVALID_FILTER",422);
+      const rows=await all(`select o.*,d.reviewer,d.accepted,d.reason,d.decided
+        from edition_observations o left join edition_decisions d on d.observation=o.id
+        where ($1::bigint is null or o.seq<$1) and ($2::text is null or o.sku=$2)
+        and ($3='all' or d.observation is null) order by o.seq desc limit 51`,cursor,skuId,scope);
+      return {items:rows.slice(0,50),nextCursor:rows.length>50?rows[49].seq:null};
+    }
+    case "editionHistory": {
+      check(await one("select 1 from products where sku=$1",id),"UNKNOWN_SKU",404);
+      const cursor=q.cursor??null;
+      check(cursor===null || (typeof cursor==="string" && cursor.length>0 && cursor.length<=256),"INVALID_CURSOR",422);
+      // Published snapshots only. Never infer the edition of existing stock
+      // from a newer list or group different schools by title alone.
+      const rows=await all(`select r.id recipe,r.event,
+        coalesce((r.detail->>'recipeVersion')::int,1) as version,
+        r.detail->>'academicYear' as year,r.detail->>'classLabel' grade,r.detail->>'section' as section,
+        r.detail->>'language2' "language2",r.detail->>'language3' "language3",
+        approved.decided published,changed.decided replaced,
+        x->>'title' title,x->>'edition' edition,(x->>'quantity')::int quantity,(x->>'pricePaise')::bigint::float8 "pricePaise",
+        rr.successor,y->>'edition' "nextEdition",(y->>'pricePaise')::bigint::float8 "nextPricePaise",
+        (y->>'quantity')::int "nextQuantity"
+        from recipes r cross join lateral jsonb_array_elements(r.detail->'items') x
+        left join curriculum_decisions approved on approved.draft::text=r.id and approved.approved
+        left join recipe_replacements rr on rr.previous=r.id
+        left join recipes n on n.id=rr.successor
+        left join curriculum_decisions changed on changed.draft::text=n.id and changed.approved
+        left join lateral jsonb_array_elements(n.detail->'items') y on y->>'skuId'=$1
+        where x->>'skuId'=$1 and ($2::text is null or r.id collate "C">$2)
+        order by r.id collate "C" limit 51`,id,cursor);
+      return {skuId:id,items:rows.slice(0,50),nextCursor:rows.length>50?rows[49].recipe:null};
+    }
     case "stockHistory": {
       const product=await one('select sku "skuId",title from products where sku=$1',id);
       check(product,"UNKNOWN_SKU",404);

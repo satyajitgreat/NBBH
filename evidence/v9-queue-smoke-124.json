@@ -1,0 +1,78 @@
+{
+  "scope": "One disposable synthetic loopback smoke round. No sustained load or hosted acceptance. The resource sample precedes the bounded worker drain.",
+  "migration": 124,
+  "contract": "9.37.0",
+  "setup": {
+    "sessions": 25,
+    "schools": 4,
+    "rounds": 1,
+    "intervalMs": 30000,
+    "cpu": "Intel(R) Core(TM) i5-6400 CPU @ 2.70GHz",
+    "logical": 4,
+    "memoryMiB": 11921
+  },
+  "beforeDrain": {
+    "samples": 25,
+    "peakConnections": 12,
+    "peakActive": 8,
+    "maxOutstanding": 23,
+    "peakMiB": 1222,
+    "jobs": 107,
+    "pending": 2,
+    "max_lag_ms": "936",
+    "meanCpuPercentOneCore": 116,
+    "cpuLimit": "max 100000",
+    "memoryLimit": "max"
+  },
+  "latency": [
+    {
+      "operation": "checkout",
+      "count": 9,
+      "p50": 148,
+      "p95": 249,
+      "targetMs": 2000,
+      "underTarget": true,
+      "max": 249
+    },
+    {
+      "operation": "approval",
+      "count": 8,
+      "p50": 169,
+      "p95": 398,
+      "targetMs": 2000,
+      "underTarget": true,
+      "max": 398
+    },
+    {
+      "operation": "queue",
+      "count": 8,
+      "p50": 909,
+      "p95": 2526,
+      "targetMs": 3000,
+      "underTarget": true,
+      "max": 2526
+    },
+    {
+      "operation": "guest",
+      "count": 8,
+      "p50": 81,
+      "p95": 187,
+      "targetMs": null,
+      "underTarget": null,
+      "max": 187
+    }
+  ],
+  "result": {
+    "elapsed": 6229,
+    "failures": 0,
+    "orders": 8,
+    "sales": 9
+  },
+  "afterDrain": {
+    "ok": true,
+    "pending": "0",
+    "stockDrift": "0",
+    "invoices": "17",
+    "receipts": "17"
+  }
+}

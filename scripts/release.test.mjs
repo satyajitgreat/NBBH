@@ -6,11 +6,13 @@ import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { validate, payload, required, pilot, jobs } from "./release.mjs";
 const hash = (data) => createHash("sha256").update(data).digest("hex");
-function setup(ctx) {
+import { candidateDigests } from "./candidate-digests.mjs";
+import { counts, closeRecord } from "./cutover.mjs";
+function setup(ctx, production = false, empty = false) {
   const dir = mkdtempSync(tmpdir() + "/nbbh-test-");
   ctx.after(() => rmSync(dir, { recursive: true, force: true }));
   const target = {
-    environment: "staging",
+    environment: production ? "production" : "staging",
     region: "ap-south-1",
     account: "000000000000",
     features: ["cash"],
@@ -35,7 +37,9 @@ function setup(ctx) {
       target.account +
       ".dkr.ecr." +
       target.region +
-      ".amazonaws.com/nbbh-staging-" +
+      ".amazonaws.com/nbbh-" +
+      target.environment +
+      "-" +
       k +
       "@sha256:" +
       hash(k);
@@ -50,6 +54,58 @@ function setup(ctx) {
       role: "review",
       digest: hash(id),
       timestamp: new Date(Date.now() - 10000).toISOString(),
+    });
+  }
+  if (production) {
+    Object.assign(m, candidateDigests());
+    target.profile = "lightsail";
+    target.dbHost = "db.ap-south-1.rds.amazonaws.com";
+    const timestamp = new Date(Date.now() - 10000).toISOString();
+    const report = closeRecord(
+      {
+        ok: true,
+        bank_reconciled: true,
+        controlDigest: hash("snapshot"),
+        physical: {
+          consistentCounts: true,
+          handoverComplete: !empty,
+          ...(empty
+            ? {
+                attempts: 0,
+                originals: 0,
+                rejections: 0,
+                inTransit: 0,
+                acknowledged: 0,
+                verified: 0,
+                replacementsReceived: 0,
+                awaitingReturn: 0,
+                awaitingReplacement: 0,
+              }
+            : {}),
+          returnsClear: true,
+          dockClear: true,
+        },
+        ...Object.fromEntries(counts.map((k) => [k, "0"])),
+      },
+      timestamp,
+      {
+        APP_ENV: m.environment,
+        NBBH_RELEASE_ID: m.releaseId,
+        NBBH_RELEASE: m.revision,
+        DB_HOST: target.dbHost,
+      },
+    );
+    const raw = JSON.stringify(report);
+    writeFileSync(dir + "/cutover", raw);
+    m.checks.push({
+      id: "cutover",
+      path: "cutover",
+      role: "accounting",
+      expected: "Clear",
+      observed: empty ? "No school shipments at cutoff" : "Clear",
+      status: "PASS",
+      digest: hash(raw),
+      timestamp,
     });
   }
   target.reviewers = {};
@@ -71,6 +127,26 @@ function setup(ctx) {
   }
   return { m, target, dir };
 }
+test("Lightsail production requires signed, unchanged accounting close evidence", (ctx) => {
+  const { m, target, dir } = setup(ctx, true);
+  assert.equal(validate(m, target, dir).status, "PASS");
+  for (const name of ["contractDigest", "migrationDigest"])
+    assert.throws(
+      () => validate({ ...m, [name]: hash("stale") }, target, dir),
+      /CUTOVER_BUILD_MISMATCH/,
+    );
+  const close = m.checks.pop();
+  assert.throws(() => validate(m, target, dir), /MISSING_CHECK/);
+  m.checks.push(close);
+  writeFileSync(dir + "/cutover", "{}");
+  assert.throws(() => validate(m, target, dir), /EVIDENCE_DIGEST/);
+});
+test("empty shipment scope requires explicit accounting acknowledgement", (ctx) => {
+  const { m, target, dir } = setup(ctx, true, true);
+  assert.equal(validate(m, target, dir).status, "PASS");
+  m.checks.find((c) => c.id === "cutover").observed = "Clear";
+  assert.throws(() => validate(m, target, dir), /EMPTY_HANDOVER_REVIEW/);
+});
 test("verifier only • independently signed fixture", (ctx) => {
   const { m, target, dir } = setup(ctx);
   assert.equal(validate(m, target, dir).status, "PASS");

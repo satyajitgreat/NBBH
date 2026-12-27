@@ -100,8 +100,13 @@ export function ColumnMap({
         <ul>
           <li>
             CSV, TSV and delimited text including Sheets exports. UTF-8 or
-            UTF-16 with a byte order mark.
+            UTF-16 with a byte order mark. A leading sep= declaration may specify a comma, tab, semicolon or pipe.
           </li>
+          {!controls && !bank && <li>
+            Catalogue mapping recognizes Hindi and Bengali headings. Use one
+            digit system per price (0–9, ०–९ or ০–৯). Confirm rupees or paise
+            before copying. Product and publisher codes stay unchanged.
+          </li>}
           <li>
             XLSX and ODS literal sheets. DOCX and ODT simple tables only. Select
             the header and final row. Check raw numeric values against displayed
@@ -109,7 +114,7 @@ export function ColumnMap({
           </li>
           <li>
             JSON array of flat records, optionally inside products, rows or
-            items. XML with repeated plain records and unique child fields.
+            items. JSON Lines with one flat object per line. Plain XML records and literal Excel XML worksheets with no formulas or hidden rows.
           </li>
           <li>
             dBASE III without memos. ASCII or Windows-1252 text. Deleted rows
@@ -127,7 +132,7 @@ export function ColumnMap({
         Source table file
         <input
           type="file"
-          accept=".csv,.tsv,.txt,.xlsx,.ods,.docx,.odt,.json,.xml,.dbf"
+          accept=".csv,.tsv,.txt,.xlsx,.ods,.docx,.odt,.json,.jsonl,.ndjson,.xml,.dbf"
           onChange={async (e) => {
             reset();
             put("");
@@ -147,7 +152,7 @@ export function ColumnMap({
                 source[2] === 3 &&
                 source[3] === 4
                   ? await officeSource(source)
-                  : structured(source, decode);
+                  : structured(source, decode, /\.(jsonl|ndjson)$/i.test(file.name));
               if (current !== serial.current) return;
               if (detected) {
                 const ix = Math.max(

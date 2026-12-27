@@ -1,3 +1,5 @@
+import {PrintLanguage} from "./PrintLanguage";
+import {schoolPrint} from "./schoolPrint";
 import React, { useEffect, useRef, useState } from "react";
 import type { ReturnTask as Task } from "../../packages/contracts/returns";
 import { call } from "../../packages/api-client";
@@ -36,7 +38,7 @@ const sum = (
 const pending = (t: Task) =>
   t.remaining + t.pending + t.inspections.reduce((n, i) => n + claimOpen(i), 0);
 const label = (t: Task) => (t.pool === "shortage" ? "Missing" : "Quarantine");
-function exportRows(items: Task[]) {
+function exportRows(items: Task[],lang:string) {
   const rows = [
     [
       "Return",
@@ -69,7 +71,7 @@ function exportRows(items: Task[]) {
       "Replacement receipts and decisions",
       "Verified credits (paise)",
       "Order balances (paise, per order)",
-    ],
+    ].map(schoolPrint(lang)),
   ];
   for (const t of items) {
     const cost = [
@@ -539,6 +541,7 @@ export function ReturnInspection({
   user: User;
   initial: string;
 }) {
+  const [lang,setLang]=useState("en");
   const [data, set] = useState<{
       items: Task[];
       valuation: {
@@ -728,10 +731,11 @@ export function ReturnInspection({
         <button className="light" disabled={busy} onClick={() => run(load)}>
           Refresh balances
         </button>
+        <PrintLanguage value={lang} onChange={setLang}/>
         <button
           className="light"
           disabled={!items.length || stale || busy}
-          onClick={() => exportRows(items)}
+          onClick={() => exportRows(items,lang)}
         >
           Export inspection CSV
         </button>

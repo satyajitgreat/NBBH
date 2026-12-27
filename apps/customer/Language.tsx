@@ -1,6 +1,123 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 
 const translations: Record<string, [string, string]> = {
+  "Working…": ["काम जारी है…","কাজ চলছে…"],
+  "The school list could not be loaded. Please retry.": ["स्कूल सूची नहीं खुली। फिर कोशिश करें।","স্কুলের তালিকা খোলা যায়নি। আবার চেষ্টা করুন।"],
+  "This browser cannot remember orders. Save your reference and private restore secret before leaving.": ["यह ब्राउज़र ऑर्डर याद नहीं रख सकता। जाने से पहले ऑर्डर संख्या और गुप्त कुंजी सहेजें।","এই ব্রাউজার অর্ডার ধরে রাখতে পারে না। যাওয়ার আগে অর্ডার নম্বর ও গোপন চাবি রাখুন।"],
+  "Transactions are paused for an incident review. Do not collect or pay cash. Preserve offline receipts and check the last recorded status.": ["जाँच के दौरान लेनदेन रुके हैं। नकद न लें या दें। ऑफलाइन रसीदें रखें और अंतिम स्थिति जाँचें।","তদন্ত চলাকালীন লেনদেন স্থগিত। নগদ নেবেন না বা দেবেন না। অফলাইন রসিদ রেখে শেষ অবস্থা দেখুন।"],
+  "A digital payment needs checking. Do not pay or collect cash again. Ask the payment desk to verify every attempt.": ["डिजिटल भुगतान की जाँच आवश्यक है। दोबारा नकद न दें या लें। भुगतान काउंटर से हर प्रयास जँचवाएँ।","ডিজিটাল পেমেন্ট যাচাই করতে হবে। আবার নগদ দেবেন না বা নেবেন না। কাউন্টারে প্রতিটি চেষ্টা যাচাই করান।"],
+  "Connection lost. Verify status before retrying.": ["संपर्क टूटा। फिर कोशिश से पहले स्थिति जाँचें।","সংযোগ বিচ্ছিন্ন। আবার চেষ্টা করার আগে অবস্থা দেখুন।"],
+  "Failed to fetch": ["संपर्क टूटा। फिर कोशिश से पहले स्थिति जाँचें।","সংযোগ বিচ্ছিন্ন। আবার চেষ্টা করার আগে অবস্থা দেখুন।"],
+  "Keep at least one item in each set.": ["हर सेट में कम से कम एक सामान रखें।","প্রতি সেটে অন্তত একটি সামগ্রী রাখুন।"],
+  "Use a new quote to add items after approval.": ["मंज़ूरी के बाद सामान जोड़ने के लिए नई राशि माँगें।","অনুমোদনের পরে সামগ্রী যোগ করতে নতুন দাম চান।"],
+  "This preview is out of date. Check the current order and preview again.": ["यह पूर्वावलोकन पुराना है। मौजूदा ऑर्डर जाँचकर फिर देखें।","এই প্রাকদর্শন পুরনো। বর্তমান অর্ডার যাচাই করে আবার দেখুন।"],
+  "I can only help with NAVIN BHARATI BOOK HOUSE orders and services. Use one exact title or SKU from this set.": ["मैं केवल NAVIN BHARATI BOOK HOUSE के ऑर्डर और सेवाओं में मदद कर सकता हूँ। सेट से एक सटीक नाम या SKU दें।","শুধু NAVIN BHARATI BOOK HOUSE-এর অর্ডার ও পরিষেবায় সাহায্য করতে পারি। সেটের সঠিক নাম বা SKU দিন।"],
+  "Review a change by title or SKU": ["नाम या SKU से बदलाव जाँचें","নাম বা SKU দিয়ে পরিবর্তন দেখুন"],
+  "Enter “remove” followed by the exact title or SKU. You can also write “BK3 हटाएँ” or “BK3 বাদ দিন”.": ["सटीक नाम या SKU के बाद ‘हटाएँ’ लिखें, जैसे ‘BK3 हटाएँ’।","সঠিক নাম বা SKU লিখে ‘বাদ দিন’ লিখুন, যেমন ‘BK3 বাদ দিন’।"],
+  "A confirmed change releases all holds for a fresh review.": ["बदलाव की पुष्टि करने से सभी आरक्षण हटेंगे और नई जाँच होगी।","পরিবর্তন নিশ্চিত করলে সব সংরক্ষণ ছাড়া হবে ও আবার যাচাই হবে।"],
+  "Use “restore” to add back a title removed from this set.": ["हटाई किताब फिर जोड़ने के लिए ‘restore’ लिखें।","বাদ দেওয়া বই আবার যোগ করতে ‘restore’ লিখুন।"],
+  "Set to change": ["बदलाव के लिए सेट","পরিবর্তনের সেট"],
+  "Change request": ["बदलाव का अनुरोध","পরিবর্তনের অনুরোধ"],
+  "Preview set change": ["सेट का बदलाव देखें","সেটের পরিবর্তন দেখুন"],
+  "Which edition?": ["कौन सा संस्करण?","কোন সংস্করণ?"],
+  "Restore": ["फिर जोड़ें","ফেরান"],
+  "after change": ["बदलाव के बाद","পরিবর্তনের পরে"],
+  "Revised": ["संशोधित","পরিবর্তিত"],
+  "Difference": ["अंतर","পার্থক্য"],
+  "Review by": ["इस समय तक जाँचें","যাচাইয়ের সময়সীমা"],
+  "You will still need to accept the updated quote.": ["नई राशि को अलग से स्वीकार करना होगा।","নতুন দাম আলাদাভাবে মেনে নিতে হবে।"],
+  "Release holds and request revised quote": ["आरक्षण छोड़कर नई राशि माँगें","সংরক্ষণ ছেড়ে নতুন দাম চান"],
+  "Apply to draft quote": ["मसौदे में लागू करें","খসড়ায় প্রয়োগ করুন"],
+  "Discard preview": ["पूर्वावलोकन हटाएँ","প্রাকদর্শন বাদ দিন"],
+  "Order changed. Reopen it before continuing.": ["ऑर्डर बदल गया। आगे बढ़ने से पहले फिर खोलें।","অর্ডার বদলেছে। এগোনোর আগে আবার খুলুন।"],
+  "An existing case needs review. Do not pay or collect again.": ["मामले की जाँच बाकी है। दोबारा भुगतान या संग्रह न करें।","আগের সমস্যার যাচাই বাকি। আবার টাকা দেবেন না বা সংগ্রহ করবেন না।"],
+  "Review the current quote before continuing.": ["आगे बढ़ने से पहले नई राशि जाँचें।","এগোনোর আগে বর্তমান দাম দেখুন।"],
+  "The order could not be updated. Check its status or ask the service counter.": ["ऑर्डर अपडेट नहीं हुआ। स्थिति जाँचें या सेवा काउंटर पर पूछें।","অর্ডার আপডেট করা যায়নি। অবস্থা দেখুন বা কাউন্টারে জিজ্ঞাসা করুন।"],
+  "Release this reservation and request a new quote?": ["आरक्षण छोड़कर नई राशि का अनुरोध करें?","সংরক্ষণ ছেড়ে নতুন দাম চাইবেন?"],
+  "Release all family reservations and request a new quote?": ["परिवार के सभी आरक्षण छोड़कर नई राशि का अनुरोध करें?","পরিবারের সব সংরক্ষণ ছেড়ে নতুন দাম চাইবেন?"],
+  "Pause pickup and request an independent check?": ["वितरण रोककर स्वतंत्र जाँच का अनुरोध करें?","সংগ্রহ স্থগিত করে আলাদা যাচাই চাইবেন?"],
+  "Pause pickup and request repayment for this child only. Enter a reason.": ["वितरण रोककर केवल इस बच्चे के लिए धनवापसी माँगें। कारण लिखें।","সংগ্রহ স্থগিত করে শুধু এই সন্তানের জন্য টাকা ফেরত চান। কারণ লিখুন।"],
+  "Pause pickup for review of the selected titles?": ["चुनी हुई किताबों की जाँच के लिए वितरण रोकें?","বাছাই করা বই যাচাইয়ের জন্য সংগ্রহ স্থগিত করবেন?"],
+  "Request cash back for all uncollected books? Pickup will pause. Enter the reason.": ["सभी न ली गई किताबों के पैसे वापस माँगें? वितरण रुक जाएगा। कारण लिखें।","না নেওয়া সব বইয়ের টাকা ফেরত চাইবেন? সংগ্রহ স্থগিত হবে। কারণ লিখুন।"],
+  "Why are you withdrawing?": ["ऑर्डर वापस लेने का कारण क्या है?","কেন অর্ডার বাতিল করছেন?"],
+  "Report a payment or pickup problem": ["भुगतान या वितरण की समस्या बताएँ","পেমেন্ট বা সংগ্রহের সমস্যা জানান"],
+  "Reporting a problem cancels your pickup code and pauses collection. Your payment and remaining items stay on record.": ["समस्या बताने पर वितरण कोड रद्द होगा और वितरण रुक जाएगा। भुगतान और शेष सामान का रिकॉर्ड रहेगा।","সমস্যা জানালে সংগ্রহ কোড বাতিল হবে ও সংগ্রহ স্থগিত থাকবে। পেমেন্ট ও বাকি সামগ্রীর হিসাব থাকবে।"],
+  "Problem type": ["समस्या का प्रकार","সমস্যার ধরন"],
+  "Payment or receipt": ["भुगतान या रसीद","পেমেন্ট বা রসিদ"],
+  "Pickup or collection": ["सामान लेना","সামগ্রী সংগ্রহ"],
+  "Missing or incorrect contents": ["गुम या गलत सामान","কম বা ভুল সামগ্রী"],
+  "Pause pickup for review": ["जाँच के लिए वितरण रोकें","যাচাইয়ের জন্য সংগ্রহ স্থগিত করুন"],
+  "Request a refund for selected titles": ["चुनी किताबों की धनवापसी माँगें","বাছাই করা বইয়ের টাকা ফেরত চান"],
+  "Reason for selected refund": ["धनवापसी का कारण","ফেরতের কারণ"],
+  "Submit selected titles": ["चुनी हुई किताबें भेजें","বাছাই করা বই জমা দিন"],
+  "Request refund of uncollected items": ["न लिए गए सामान की धनवापसी माँगें","না নেওয়া সামগ্রীর টাকা ফেরত চান"],
+  "Request refund for child": ["धनवापसी का अनुरोध, बच्चा","টাকা ফেরতের অনুরোধ, সন্তান"],
+  "Tick items to remove. Changing the order releases the whole hold and requires a new approval.": ["हटाने का सामान चुनें। बदलाव से पूरा आरक्षण हटेगा और नई मंज़ूरी लेनी होगी।","বাদ দেওয়ার সামগ্রী বাছুন। অর্ডার বদলালে পুরো সংরক্ষণ ছাড়া হবে ও নতুন অনুমোদন লাগবে।"],
+  "More than one list matches this selection. Confirm your booklist with the school before ordering.": ["एक से अधिक सूचियाँ मिलीं। ऑर्डर से पहले स्कूल से सही सूची की पुष्टि करें।","একাধিক তালিকা মিলেছে। অর্ডারের আগে স্কুল থেকে সঠিক তালিকা নিশ্চিত করুন।"],
+  "The published list has changed. Choose the current list and review a fresh quote.": ["प्रकाशित सूची बदल गई है। मौजूदा सूची चुनकर नई राशि जाँचें।","প্রকাশিত তালিকা বদলেছে। বর্তমান তালিকা বেছে নতুন দাম দেখুন।"],
+  "Save your order references and private restore secrets first. Clearing this device signs out all family orders in this browser.": ["पहले ऑर्डर संख्या और निजी कुंजियाँ सहेजें। इससे इस ब्राउज़र में परिवार के सभी ऑर्डर से साइन आउट होगा।","আগে অর্ডার নম্বর ও গোপন চাবি রাখুন। এই ব্রাউজার থেকে পরিবারের সব অর্ডার সাইন আউট হবে।"],
+  "Print cash refund (PDF)": ["नकद वापसी की रसीद छापें (PDF)","নগদ ফেরতের রসিদ ছাপুন (PDF)"],
+  "Change": ["छुट्टे","খুচরো"],
+  "Generate pickup code": ["वितरण कोड बनाएँ","সংগ্রহ কোড তৈরি করুন"],
+  "Replace pickup code": ["वितरण कोड बदलें","সংগ্রহ কোড বদলান"],
+  "Generate refund code": ["धनवापसी कोड बनाएँ","ফেরতের কোড তৈরি করুন"],
+  "Replace refund code": ["धनवापसी कोड बदलें","ফেরতের কোড বদলান"],
+  "Refund code": ["धनवापसी कोड","ফেরতের কোড"],
+  "At the cash counter, check the refund amount and show this code only to the cashier. It expires in five minutes. Replacing it cancels the previous code.": ["काउंटर पर धनवापसी की राशि जाँचें और कोड केवल कैशियर को दिखाएँ। यह पाँच मिनट में समाप्त होगा। नया कोड बनाते ही पुराना रद्द होगा।","কাউন্টারে ফেরতের টাকা মিলিয়ে শুধু ক্যাশিয়ারকে কোড দেখান। এটি পাঁচ মিনিটে শেষ হবে। নতুন কোড নিলে আগেরটি বাতিল হবে।"],
+  "Refund declined": ["धनवापसी अस्वीकृत","ফেরত প্রত্যাখ্যাত"],
+  "Payment under review. Do not pay again. Take your receipt or payment reference to the service counter.": ["भुगतान की जाँच चल रही है। दोबारा भुगतान न करें। रसीद या भुगतान संदर्भ सेवा काउंटर पर दिखाएँ।","পেমেন্ট যাচাই চলছে। আবার টাকা দেবেন না। রসিদ বা পেমেন্ট নম্বর পরিষেবা কাউন্টারে দেখান।"],
+  "Pickup paused for independent review. Take your receipt to the service counter.": ["स्वतंत्र जाँच के लिए वितरण रुका है। सेवा काउंटर पर रसीद दिखाएँ।","আলাদা যাচাইয়ের জন্য সংগ্রহ স্থগিত। পরিষেবা কাউন্টারে রসিদ দেখান।"],
+  "Pickup paused for access verification. Please visit the service counter.": ["पहचान की जाँच के लिए वितरण रुका है। सेवा काउंटर पर जाएँ।","পরিচয় যাচাইয়ের জন্য সংগ্রহ স্থগিত। পরিষেবা কাউন্টারে যান।"],
+  "Pickup paused during refund review.": ["धनवापसी की जाँच के दौरान वितरण रुका है।","টাকা ফেরত যাচাইয়ের সময় সংগ্রহ স্থগিত।"],
+  "Request revised family quote": ["परिवार की नई राशि माँगें","পরিবারের নতুন দাম চান"],
+  "Cash refunded": ["नकद वापस","নগদ ফেরত"],
+  "For returns, show this invoice ID and the original cash receipt at the counter.": ["वापसी के लिए काउंटर पर यह बिल संख्या और मूल नकद रसीद दिखाएँ।","ফেরতের জন্য কাউন্টারে এই বিল নম্বর ও মূল নগদ রসিদ দেখান।"],
+  "Collected": ["प्राप्त","সংগৃহীত"],
+  "Refunded": ["धनवापसी हुई","টাকা ফেরত হয়েছে"],
+  "Change items for child": ["बच्चे का सामान बदलें","সন্তানের সামগ্রী বদলান"],
+  "Remaining items": ["बाकी सामान","বাকি সামগ্রী"],
+  "Child": ["बच्चा","সন্তান"],
+  "Cash receipt": ["नकद रसीद","নগদ রসিদ"],
+  "Deadline": ["समय सीमा","সময়সীমা"],
+  "We could not reopen this order. Retry or recover it with your private restore secret.": ["ऑर्डर फिर नहीं खुला। दोबारा कोशिश करें या निजी कुंजी से ऑर्डर वापस पाएँ।","অর্ডার খোলা যায়নি। আবার চেষ্টা করুন বা গোপন চাবি দিয়ে অর্ডার ফেরান।"],
+  "Your family session ended. Reopen this page and use the order reference and restore secret.": ["सत्र समाप्त हो गया है। पन्ना फिर खोलें और ऑर्डर संख्या व गुप्त कुंजी भरें।","সেশন শেষ হয়েছে। পাতা আবার খুলে অর্ডার নম্বর ও গোপন চাবি দিন।"],
+  "Status unknown. Reconnect and check this order before trying again.": ["स्थिति अज्ञात है। दोबारा कोशिश से पहले जुड़कर ऑर्डर जाँचें।","অবস্থা অজানা। আবার চেষ্টা করার আগে সংযোগ করে অর্ডার দেখুন।"],
+  "No phone or printer? Copy the order reference and the following groups onto a private slip. Write once and keep it yourself. Never leave a copy at the desk.": ["ऑर्डर संख्या और नीचे के समूह निजी पर्ची पर लिखें। पर्ची अपने पास रखें। काउंटर पर कोई प्रति न छोड़ें।","অর্ডার নম্বর ও নীচের প্রতিটি অংশ গোপন চিরকুটে লিখুন। নিজের কাছে রাখুন। কাউন্টারে কপি রাখবেন না।"],
+  "Check my handwritten slip": ["लिखी हुई पर्ची जाँचें","হাতে লেখা চিরকুট যাচাই করুন"],
+  "Enter the details from your paper. This check stays on this device.": ["पर्ची का विवरण भरें। जाँच इसी उपकरण पर होगी।","চিরকুটের তথ্য দিন। যাচাই এই ডিভাইসেই হবে।"],
+  "Reference on slip": ["पर्ची पर ऑर्डर संख्या","চিরকুটের অর্ডার নম্বর"],
+  "Secret on slip": ["पर्ची पर गुप्त कुंजी","চিরকুটের গোপন চাবি"],
+  "Verify my slip": ["पर्ची सत्यापित करें","চিরকুট মিলিয়ে দেখুন"],
+  "The details did not match. Check the paper before leaving.": ["विवरण मेल नहीं खाता। जाने से पहले पर्ची जाँचें।","তথ্য মেলেনি। যাওয়ার আগে চিরকুট দেখুন।"],
+  "Slip verified. Use Recover an existing order to return. Replace this slip after each recovery. Clear the family session before leaving a shared device.": ["पर्ची सही है। लौटने पर पुराना ऑर्डर वापस पाएँ चुनें। हर बार नई पर्ची बनाएँ। साझा उपकरण छोड़ने से पहले परिवार का सत्र बंद करें।","চিরকুট মিলেছে। ফিরতে আগের অর্ডার ফেরান বাছুন। প্রতিবার ফেরানোর পরে চিরকুট বদলান। অন্যের ডিভাইস ছাড়ার আগে পরিবারের সেশন শেষ করুন।"],
+  "Show private slip again": ["निजी पर्ची फिर दिखाएँ","আবার চিরকুট দেখান"],
+  "Save the private restore secret before switching. It will disappear. Continue?": ["बदलने से पहले गुप्त कुंजी सहेजें। यह हट जाएगी। आगे बढ़ें?","বদলানোর আগে গোপন চাবি রাখুন। এটি আর দেখা যাবে না। এগোবেন?"],
+  "Save this restore secret before switching orders. Continue?": ["ऑर्डर बदलने से पहले गुप्त कुंजी सहेजें। आगे बढ़ें?","অর্ডার বদলানোর আগে গোপন চাবি রাখুন। এগোবেন?"],
+  "Recovery starts a new session. Save all other restore secrets first. Continue?": ["नया सत्र शुरू होगा। पहले बाकी गुप्त कुंजियाँ सहेजें। आगे बढ़ें?","নতুন সেশন শুরু হবে। অন্য সব গোপন চাবি আগে রাখুন। এগোবেন?"],
+  "Save your order reference and secret first. Clear this device?": ["पहले ऑर्डर संख्या और गुप्त कुंजी सहेजें। सत्र बंद करें?","আগে অর্ডার নম্বর ও গোপন চাবি রাখুন। সেশন শেষ করবেন?"],
+  "Include this set and choose another child": ["यह सेट जोड़कर अगला बच्चा चुनें","এই সেটটি যোগ করে আরেকজন সন্তান বাছুন"],
+  "The school changed a booklist. Choose every child's set again and review the new quote. Your order reference stays the same. The earlier quote below cannot be accepted.": ["स्कूल ने सूची बदली है। हर बच्चे का सेट दोबारा चुनकर नई राशि जाँचें। ऑर्डर संख्या वही रहेगी। पिछली राशि अब स्वीकार नहीं होगी।","স্কুল তালিকা বদলেছে। প্রত্যেক সন্তানের সেট আবার বেছে নতুন দাম দেখুন। অর্ডার নম্বর একই থাকবে। আগের দাম গ্রহণ করা যাবে না।"],
+  "School collection": ["स्कूल वितरण","স্কুলে সংগ্রহ"],
+  "Family bookshop": ["परिवार की पुस्तक दुकान","পরিবারের বইয়ের দোকান"],
+  "Order your school set": ["स्कूल का सेट मँगाएँ","স্কুলের সেট অর্ডার করুন"],
+  "Family orders": ["परिवार के ऑर्डर","পরিবারের অর্ডার"],
+  "Order": ["ऑर्डर","অর্ডার"],
+  "Each order has a separate quote, payment and pickup code. Save each restore secret before switching.": ["हर ऑर्डर का मूल्य, भुगतान और वितरण कोड अलग है। बदलने से पहले गुप्त कुंजी सहेजें।","প্রতিটি অর্ডারের দাম, পেমেন্ট ও সংগ্রহের কোড আলাদা। বদলানোর আগে গোপন চাবি রাখুন।"],
+  "Add another child": ["एक और बच्चा जोड़ें","আরেকজন সন্তান যোগ করুন"],
+  "Review items / Request changes": ["सामान जाँचें या बदलाव माँगें","বই দেখুন বা পরিবর্তন চান"],
+  "Status unknown. Reconnect and check this order.": ["स्थिति अज्ञात है। फिर से जुड़कर ऑर्डर जाँचें।","অবস্থা অজানা। আবার সংযোগ করে অর্ডার দেখুন।"],
+  "Retry saved order": ["सहेजा ऑर्डर फिर खोलें","সংরক্ষিত অর্ডার আবার খুলুন"],
+  "Check your selection and review the total. No stock has been reserved.": ["चयन और कुल राशि जाँचें। अभी किताबें आरक्षित नहीं हैं।","নির্বাচন ও মোট দাম দেখুন। এখনও বই সংরক্ষিত হয়নি।"],
+  "Select a school": ["स्कूल चुनें","স্কুল বাছুন"],
+  "Print bill (PDF)": ["बिल छापें (PDF)","বিল ছাপুন (PDF)"],
+  "Print original cash receipt (PDF)": ["मूल नकद रसीद छापें (PDF)","মূল নগদ রসিদ ছাপুন (PDF)"],
+  "Pickup code": ["वितरण कोड","সংগ্রহের কোড"],
+  "Loading…": ["लोड हो रहा है…","লোড হচ্ছে…"],
+  "Cash returned for uncollected items. No further pickup is due.": ["\u091c\u094b \u0938\u093e\u092e\u093e\u0928 \u0928\u0939\u0940\u0902 \u0932\u093f\u092f\u093e \u0917\u092f\u093e \u0909\u0938\u0915\u0947 \u092a\u0948\u0938\u0947 \u0935\u093e\u092a\u0938 \u0915\u0930 \u0926\u093f\u090f \u0917\u090f \u0939\u0948\u0902\u0964 \u0905\u092c \u0915\u0941\u091b \u0932\u0947\u0928\u093e \u092c\u093e\u0915\u0940 \u0928\u0939\u0940\u0902 \u0939\u0948\u0964","\u09af\u09c7 \u099c\u09bf\u09a8\u09bf\u09b8\u0997\u09c1\u09b2\u09bf \u09a8\u09c7\u09a8\u09a8\u09bf \u09a4\u09be\u09b0 \u099f\u09be\u0995\u09be \u09ab\u09c7\u09b0\u09a4 \u09a6\u09c7\u0993\u09af\u09bc\u09be \u09b9\u09af\u09bc\u09c7\u099b\u09c7\u0964 \u0986\u09b0 \u0995\u09bf\u099b\u09c1 \u09a8\u09c7\u0993\u09af\u09bc\u09be \u09ac\u09be\u0995\u09bf \u09a8\u09c7\u0987\u0964"],
+  "Payment under review. Do not pay again.": ["\u092d\u0941\u0917\u0924\u093e\u0928 \u0915\u0940 \u091c\u093e\u0901\u091a \u091a\u0932 \u0930\u0939\u0940 \u0939\u0948\u0964 \u0926\u094b\u092c\u093e\u0930\u093e \u092d\u0941\u0917\u0924\u093e\u0928 \u0928 \u0915\u0930\u0947\u0902\u0964","\u09aa\u09c7\u09ae\u09c7\u09a8\u09cd\u099f \u09af\u09be\u099a\u09be\u0987 \u0995\u09b0\u09be \u09b9\u099a\u09cd\u099b\u09c7\u0964 \u0986\u09ac\u09be\u09b0 \u099f\u09be\u0995\u09be \u09a6\u09c7\u09ac\u09c7\u09a8 \u09a8\u09be\u0964"],
+  "Pickup paused. Open collection details to check the case.": ["\u0938\u093e\u092e\u093e\u0928 \u0926\u0947\u0928\u0947 \u092a\u0930 \u0930\u094b\u0915 \u0939\u0948\u0964 \u0938\u094d\u0925\u093f\u0924\u093f \u0915\u0947 \u0932\u093f\u090f \u0935\u093f\u0924\u0930\u0923 \u0935\u093f\u0935\u0930\u0923 \u0926\u0947\u0916\u0947\u0902\u0964","\u09ac\u09bf\u09a4\u09b0\u09a3 \u09b8\u09cd\u09a5\u0997\u09bf\u09a4 \u0986\u099b\u09c7\u0964 \u0985\u09ac\u09b8\u09cd\u09a5\u09be \u099c\u09be\u09a8\u09a4\u09c7 \u09b8\u0982\u0997\u09cd\u09b0\u09b9\u09c7\u09b0 \u09ac\u09bf\u09ac\u09b0\u09a3 \u09a6\u09c7\u0996\u09c1\u09a8\u0964"],
+  "Collection complete. Some copies were refunded.": ["\u0935\u093f\u0924\u0930\u0923 \u092a\u0942\u0930\u093e \u0939\u0941\u0906\u0964 \u0915\u0941\u091b \u092a\u094d\u0930\u0924\u093f\u092f\u094b\u0902 \u0915\u0947 \u092a\u0948\u0938\u0947 \u0935\u093e\u092a\u0938 \u0915\u0930 \u0926\u093f\u090f \u0917\u090f \u0939\u0948\u0902\u0964","\u09b8\u0982\u0997\u09cd\u09b0\u09b9 \u09b8\u09ae\u09cd\u09aa\u09c2\u09b0\u09cd\u09a3\u0964 \u0995\u09bf\u099b\u09c1 \u0995\u09aa\u09bf\u09b0 \u099f\u09be\u0995\u09be \u09ab\u09c7\u09b0\u09a4 \u09a6\u09c7\u0993\u09af\u09bc\u09be \u09b9\u09af\u09bc\u09c7\u099b\u09c7\u0964"],
+  "Collection details, receipts and refunds": ["\u0935\u093f\u0924\u0930\u0923 \u0935\u093f\u0935\u0930\u0923, \u0930\u0938\u0940\u0926\u0947\u0902 \u0914\u0930 \u0927\u0928\u0935\u093e\u092a\u0938\u0940","\u09b8\u0982\u0997\u09cd\u09b0\u09b9\u09c7\u09b0 \u09ac\u09bf\u09ac\u09b0\u09a3, \u09b0\u09b8\u09bf\u09a6 \u0993 \u09ab\u09c7\u09b0\u09a4 \u099f\u09be\u0995\u09be"],
   Reservation: ["आरक्षण", "সংরক্ষণ"],
   "Undo removal of": ["वापस रखें", "ফেরান"],
   "s left to pay": ["s भुगतान का समय बचा है", "s বাকি আছে দাম দেওয়ার জন্য"],
@@ -307,10 +424,28 @@ const Locale = createContext({
   lang: "en" as Language,
   set: (_lang: Language) => {},
 });
+export function usePrintQuery(){
+  const {lang}=useContext(Locale);
+  return lang==="en"?"":"?lang="+lang;
+}
 export function useText() {
   const { lang } = useContext(Locale);
-  return (s: string) =>
-    lang === "en" ? s : (translations[s]?.[lang === "hi" ? 0 : 1] ?? s);
+  return (s:string)=>{
+    if(lang==="en")return s;
+    const offset=lang==="hi"?0:1;
+    if(Object.hasOwn(translations,s))return translations[s][offset];
+    // Preserve the support reference on errors, without translating identifiers.
+    const code=s.split(" · ")[0];
+    if(!/^[A-Z][A-Z_]{2,}$/.test(code))return s;
+    const label=code==="NO_ITEMS"?"Keep at least one item in each set."
+      :["STALE_VERSION","INVALID_STATE","ALREADY_RELEASED"].includes(code)?"Order changed. Reopen it before continuing."
+      :["CASE_OPEN","DISPUTE_OPEN","ACCESS_HOLD"].includes(code)?"An existing case needs review. Do not pay or collect again."
+      :["RECIPE_REPLACED","REPRICE_REQUIRED","REQUOTE_REQUIRED"].includes(code)?"Review the current quote before continuing."
+      :code==="UNAUTHENTICATED"?"Your family session ended. Reopen this page and use the order reference and restore secret."
+      :null;
+    if(!label)return s;
+    return translations[label][offset]+" · "+s;
+  };
 }
 export function Languages({ children }: { children: React.ReactNode }) {
   const [lang, change] = useState<Language>("en");

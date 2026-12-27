@@ -26,6 +26,25 @@ test("imports keep text codes and normalize Indian grouping, quotes and paise", 
   assert.throws(() => table("sku,title,title,mrp\n1,x,x,5"));
   assert.throws(() => decode(Uint8Array.of(255, 45)));
 });
+test("Indic catalogue headings and amounts preserve text codes, exact currency and titles",()=>{
+  for(const [headers,title,amount] of [
+    ["पुस्तक कोड;शीर्षक;मूल्य;प्रकाशक कोड","कक्षा ५","₹१,२३,४५६.०७"],
+    ["বইয়ের কোড;বইয়ের নাম;দাম;প্রকাশক কোড","শ্রেণি ৫","₹১,২৩,৪৫৬.০৭"]
+  ]){
+    const raw="\ufeffsep=;\r\n"+headers+"\r\n0007;"+title+";"+amount+";P09";
+    const data=table(decode(Buffer.from(raw,"utf16le").swap16()));
+    assert.equal(data.delimiter,";");
+    assert.equal(mapRows(data,suggest(data.header),"rupees").csv.split("\n")[1],
+      '0007,"'+title+'",12345607,P09');
+    assert.throws(()=>table(raw,","),/conflicts/);
+  }
+  for(const amount of ["১2","१২","১২.৩৪৫","-১২","=১২"]){
+    const data=table("SKU|title|MRP|publisher\n01|Title|"+amount+"|P2");
+    assert.equal(mapRows(data,suggest(data.header),"rupees").csv,"");
+  }
+  assert.equal(suggest(["Title","शीर्षक","MRP","SKU","Publisher"]).title,-1);
+});
+
 test("invalid prices, active formula prefixes, duplicate SKU and repeated assignments block copy", () => {
   const data = table(
     "SKU;title;price;publisher\nT;=2+2;99.999;P1\nT;Other;7;P1",
@@ -67,6 +86,17 @@ import {
 import { officeParts } from "../packages/office-source.ts";
 import { dbf, officeFixtures } from "./office-fixtures.mjs";
 import JSZip from "jszip";
+test("JSON Lines preserves precision, field order and leading codes without partial rows",()=>{
+  const a='{"SKU":"0001","Title":"পাঠ","MRP":23.40,"Publisher":"P1"}';
+  const b='{"Title":"हिन्दी","Publisher":"P2","MRP":25,"SKU":"0002"}';
+  const input=structured(Buffer.from(a+"\r\n\n"+b),decode);
+  assert.equal(input.format,"JSON Lines");
+  assert.deepEqual(input.sheets[0].rows.slice(1),[["0001","পাঠ","23.40","P1"],["0002","हिन्दी","25","P2"]]);
+  assert.equal(structured(Buffer.from(a),decode,true).sheets[0].rows.length,2);
+  for(const text of [a+","+b,a+"\n"+b.slice(1),a+"\n"+b.replace("MRP","cost"),a+"\n"+b.replace("25","2e2"),a+"\n"+b.replace("25",'25,"MRP":12'),(a+"\n").repeat(5001)])
+    assert.throws(()=>structured(Buffer.from(text),decode,true));
+});
+
 test("structured import preserves decimal text and rejects ambiguity and nested data", () => {
   const input =
     '{"items":[{"SKU":"0007","Title":"First","MRP":100.30,"Publisher":"P1"},{"Publisher":"P2","SKU":"0008","MRP":20,"Title":"Second"}]}';

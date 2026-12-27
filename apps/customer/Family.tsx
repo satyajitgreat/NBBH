@@ -5,7 +5,7 @@ import { stage } from "./selection";
 export function Steps({ state }: { state?: string }) {
   const t = useText();
   const index = stage(state);
-  if (state === "EXPIRED" || state === "CANCELLED") return null;
+  if (state === "EXPIRED" || state === "CANCELLED" || state === "REFUNDED") return null;
   return (
     <ol className="steps" aria-label="Order progress">
       {["Booklist", "School review", "Payment", "Collection"].map((s, i) => (

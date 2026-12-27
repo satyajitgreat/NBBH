@@ -1,0 +1,177 @@
+{
+  "milestone": "9.38",
+  "api": "9.37.0",
+  "migration": 124,
+  "decision": "HOLD",
+  "scope": "Local working tree. Suites overlap. No AWS, live payment, physical device or production acceptance.",
+  "contractDigest": "9e3b64c533f0438ff2031ed8f0cc8e80e790a700b5d7a3415b8b162c4cdb14a3",
+  "migrationDigest": "5c16b054ee8bc40e8bbe2fab29119db65327b72e0c93cffed2f03e2cbba84720",
+  "full": {
+    "command": "bash ops verify --env test",
+    "tests": 159,
+    "pass": 159,
+    "fail": 0,
+    "skipped": 0,
+    "checkpoints": 43,
+    "ordinaryReconciliation": {
+      "ok": true,
+      "bankReconciled": false,
+      "stockDrift": "0",
+      "fixture": "Deliberately open dock and school cases. Not a cutover report."
+    }
+  },
+  "targeted": {
+    "tests": 100,
+    "pass": 100,
+    "fail": 0,
+    "skipped": 0
+  },
+  "localStaging": {
+    "tests": 1,
+    "pass": 1,
+    "fail": 0,
+    "skipped": 0
+  },
+  "isolatedProductionProfileAndExternal": {
+    "tests": 6,
+    "pass": 6,
+    "fail": 0,
+    "skipped": 0
+  },
+  "strictFixtures": [
+    "PASS hosted report role verifies recovery controls without ledger or migration write grants",
+    "PASS hosted application role cannot change migration history",
+    "PASS strict cutoff and unsigned shift in isolated PostgreSQL"
+  ],
+  "staffBurst": [
+    {
+      "sessions": 4,
+      "p50ms": 58,
+      "p95ms": 79,
+      "errors": 0
+    },
+    {
+      "sessions": 25,
+      "p50ms": 408,
+      "p95ms": 657,
+      "errors": 0
+    },
+    {
+      "sessions": 50,
+      "p50ms": 1158,
+      "p95ms": 1514,
+      "errors": 0
+    },
+    {
+      "sessions": 100,
+      "p50ms": 1434,
+      "p95ms": 2306,
+      "errors": 0
+    }
+  ],
+  "smoke": "v9-queue-smoke-124.json",
+  "mixedRestart": {
+    "command": "bash scripts/v9-load.sh",
+    "identicalAfterRestart": true,
+    "jobs": 995,
+    "maxLagMs": 852,
+    "results": [
+      {
+        "sessions": 4,
+        "operation": "search",
+        "p50ms": 51,
+        "p95ms": 54,
+        "errors": 0
+      },
+      {
+        "sessions": 4,
+        "operation": "checkout",
+        "p50ms": 101,
+        "p95ms": 123,
+        "errors": 0
+      },
+      {
+        "sessions": 4,
+        "operation": "guest",
+        "p50ms": 273,
+        "p95ms": 273,
+        "errors": 0
+      },
+      {
+        "sessions": 25,
+        "operation": "search",
+        "p50ms": 110,
+        "p95ms": 144,
+        "errors": 0
+      },
+      {
+        "sessions": 25,
+        "operation": "checkout",
+        "p50ms": 463,
+        "p95ms": 629,
+        "errors": 0
+      },
+      {
+        "sessions": 25,
+        "operation": "guest",
+        "p50ms": 1064,
+        "p95ms": 1111,
+        "errors": 0
+      },
+      {
+        "sessions": 50,
+        "operation": "search",
+        "p50ms": 82,
+        "p95ms": 127,
+        "errors": 0
+      },
+      {
+        "sessions": 50,
+        "operation": "checkout",
+        "p50ms": 913,
+        "p95ms": 1344,
+        "errors": 0
+      },
+      {
+        "sessions": 50,
+        "operation": "guest",
+        "p50ms": 2182,
+        "p95ms": 2333,
+        "errors": 0
+      },
+      {
+        "sessions": 100,
+        "operation": "search",
+        "p50ms": 136,
+        "p95ms": 179,
+        "errors": 0
+      },
+      {
+        "sessions": 100,
+        "operation": "checkout",
+        "p50ms": 888,
+        "p95ms": 1347,
+        "errors": 0
+      },
+      {
+        "sessions": 100,
+        "operation": "guest",
+        "p50ms": 2964,
+        "p95ms": 3570,
+        "errors": 0
+      }
+    ]
+  },
+  "integration": {
+    "contractDigest": "bfd02c30fcac3bd3b799f84980c7bda1e4ee12b9efc72d3ee1dbe88f28396b7b",
+    "operations": 370,
+    "paths": 348,
+    "scope": "Merged 1d01f20 and 44f9f92. Earlier full and load runs above retain their pre-integration contract.",
+    "targetedPassed": 100,
+    "typescript": [
+      "api",
+      "admin",
+      "customer"
+    ]
+  }
+}
