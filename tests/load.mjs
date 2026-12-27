@@ -23,13 +23,27 @@ if (distinct) {
     }
   } finally { await db.end(); }
 }
+async function setupLogin(userId) {
+  const options = {
+    base,
+    body: { userId, password: users[userId] },
+  };
+  try {
+    return await call("login", options);
+  } catch (error) {
+    // The worker-outage scenario shares a server with earlier browser tests.
+    // Allow one fresh login window during setup only. Timed requests never retry.
+    if (!process.argv.includes("--staff") || error.status !== 429 ||
+        error.code !== "RATE_LIMIT" || !error.retryable) throw error;
+    console.log("Staff setup reached the login limit. Waiting one minute before retrying.");
+    await new Promise((resolve) => setTimeout(resolve, 61000));
+    return call("login", options);
+  }
+}
 for (let i = 0; i < (distinct ? 100 : 4); i++) {
   const locationId = "ABCD"[i%4];
   const userId = distinct ? "load" + i : "staff" + locationId;
-  const { token, deviceId } = await call("login", {
-    base,
-    body: { userId, password: users[userId] },
-  });
+  const { token, deviceId } = await setupLogin(userId);
   const { shiftId } = await call("openShift", {
     base,
     token,

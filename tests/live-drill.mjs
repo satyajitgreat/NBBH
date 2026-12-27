@@ -11,8 +11,26 @@ const run = promisify(execFile),
   verify = process.argv.includes("--verify");
 assert.equal(process.env.NBBH_DRILL, "disposable");
 assert.equal(process.env.APP_ENV, verify ? "recovery" : "test");
-const db = new pg.Client(target().config);
-await db.connect();
+async function connect() {
+  // pg_ctl can report a running server before the named restore point has
+  // been promoted. Hot standby is deliberately disabled for this replay.
+  const config = target().config;
+  const replay = process.argv.includes("--replay");
+  const deadline = Date.now() + 60000;
+  for (;;) {
+    const client = new pg.Client(config);
+    try {
+      await client.connect();
+      return client;
+    } catch (error) {
+      await client.end().catch(() => {});
+      if (!replay || error.code !== "57P03" || Date.now() >= deadline)
+        throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+}
+const db = await connect();
 const rows = async () =>
   (
     await db.query(
