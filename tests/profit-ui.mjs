@@ -282,25 +282,50 @@ try {
   await field("Adjustment evidence", "Verified amended transfer proof");
   await click(a, "Submit adjustment");
   await a.getByText(/PROOF-UI.*PENDING/).waitFor();
+  const recovery = (page) =>
+    page.getByRole("region", { name: "Recovery receipt BACK-UI", exact: true });
+  const correct = recovery(a).getByRole("button", {
+    name: "Correct receipt BACK-UI",
+    exact: true,
+  });
+  await recovery(a)
+    .getByText(/BACK-UI.*12\.00.*BACK-UTR.*Journal #/)
+    .waitFor();
+  await recovery(a)
+    .getByText("Awaiting review of the current adjustment.")
+    .waitFor();
+  assert.equal(await correct.isDisabled(), true);
   await approveChange("PROOF-UI");
   await c.getByText(/Net paid .*0.00.*FINAL-PROOF/).waitFor();
   console.log("PASS proof correction retains previously verified receipts");
   await click(a, "Refresh accounting");
   await a.getByText(/Net paid .*0.00.*FINAL-PROOF/).waitFor();
-  await a.getByText("Correct receipt BACK-UI", { exact: true }).click();
-  const receipt = a
-    .locator("form")
-    .filter({ hasText: "Correct receipt rupees" });
+  await recovery(a)
+    .getByText(/BACK-UI.*12\.00.*BACK-UTR.*Journal #/)
+    .waitFor();
+  await correct.click();
+  const receipt = recovery(a).locator("form");
+  assert.equal(
+    await receipt.getByLabel("Correct receipt proof").inputValue(),
+    "BACK-UTR",
+  );
   await receipt.getByLabel("Correction reference").fill("RECEIPT-UI");
   await receipt.getByLabel("Correct receipt rupees").fill("10");
   await receipt.getByLabel("Correct receipt proof").fill("INWARD-UI");
   await receipt
     .getByLabel("Reason for receipt correction")
     .fill("Verified bank credit amount");
-  await click(a, "Submit receipt correction");
+  await receipt
+    .getByRole("button", { name: "Submit receipt correction" })
+    .click();
   await a.getByText(/RECEIPT-UI.*PENDING/).waitFor();
   await approveChange("RECEIPT-UI");
-  await c.getByText(/Recovered .*10.00.*Net paid .*2.00/).waitFor();
+  await c
+    .getByText(/Recovered .*10\.00.*Net paid .*2\.00.*FINAL-PROOF/)
+    .waitFor();
+  await recovery(c)
+    .getByText(/BACK-UI.*10\.00.*INWARD-UI.*Journal #/)
+    .waitFor();
   console.log(
     "PASS recovery receipt correction preserves outgoing proof and reopens remaining recovery",
   );

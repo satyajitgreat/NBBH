@@ -4,6 +4,7 @@
 /Caddyfile text eol=lf
 /Dockerfile text eol=lf
 /scripts/client.txt text eol=lf
+/apps/api/build.ts text eol=lf
 /packages/api-client/index.ts text eol=lf
 /packages/contracts/openapi.yaml text eol=lf
 /docs/backend/operations.csv text eol=lf

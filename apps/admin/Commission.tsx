@@ -225,6 +225,7 @@ function Adjust({
     Math.max(0, -agreement.balancePaise),
   );
   const [kind, setKind] = React.useState("CORRECTION");
+  const [editing, setEditing] = React.useState<string | null>(null);
   const mode = recoverable ? kind : "CORRECTION";
   return (
     <>
@@ -238,71 +239,93 @@ function Adjust({
       {recoverable > 0 && (
         <strong>Recoverable against this voucher {money(recoverable)}</strong>
       )}
-      {receipts.map((r) => (
-        <section key={r.id}>
-          <p>
-            Receipt {r.reference} · {money(r.amountPaise)} ·{" "}
-            {r.proof ? r.proof + " · Journal #" + r.journalId : "Voided"}
-          </p>
-          {r.journalId && !p.pending && (
-            <details>
-              <summary>Correct receipt {r.reference}</summary>
-              <p>
-                Undo active bank matches first. Enter the correct amount
-                received and proof, or zero with blank proof to void this
-                receipt. The outgoing payment stays unchanged.
-              </p>
-              <form
-                className="row"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const f = new FormData(e.currentTarget);
-                  run(async () => {
-                    await call("changeCommission", {
-                      id: p.id,
-                      version: p.revision,
-                      body: {
-                        kind: "RECEIPT",
-                        recovery: r.id,
-                        amountPaise: paise(String(f.get("amount"))),
-                        reference: f.get("reference"),
-                        reason: f.get("reason"),
-                        proof: f.get("proof") || undefined,
-                      },
+      {receipts.map((r) => {
+        // The outgoing proof can be replaced without changing this receipt.
+        // Never carry an edit across revisions or a replaced incoming entry.
+        const editKey = r.id + ":" + r.journalId + ":" + p.revision;
+        const open = !p.pending && editing === editKey;
+        return (
+          <section key={r.id} aria-label={"Recovery receipt " + r.reference}>
+            <p>
+              Receipt {r.reference} · {money(r.amountPaise)} ·{" "}
+              {r.proof ? r.proof + " · Journal #" + r.journalId : "Voided"}
+            </p>
+            {r.journalId && (
+              <>
+                <button
+                  type="button"
+                  className="light"
+                  disabled={p.pending}
+                  aria-expanded={open}
+                  onClick={() => setEditing(open ? null : editKey)}
+                >
+                  Correct receipt {r.reference}
+                </button>
+                {p.pending && (
+                  <small>Awaiting review of the current adjustment.</small>
+                )}
+              </>
+            )}
+            {r.journalId && open && (
+              <div key={editKey}>
+                <p>
+                  Undo active bank matches first. Enter the correct amount
+                  received and proof, or zero with blank proof to void this
+                  receipt. The outgoing payment stays unchanged.
+                </p>
+                <form
+                  className="row"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const f = new FormData(e.currentTarget);
+                    run(async () => {
+                      await call("changeCommission", {
+                        id: p.id,
+                        version: p.revision,
+                        body: {
+                          kind: "RECEIPT",
+                          recovery: r.id,
+                          amountPaise: paise(String(f.get("amount"))),
+                          reference: f.get("reference"),
+                          reason: f.get("reason"),
+                          proof: f.get("proof") || undefined,
+                        },
+                      });
+                      setEditing(null);
+                      await load();
                     });
-                    await load();
-                  });
-                }}
-              >
-                <label>
-                  Correction reference
-                  <input name="reference" required />
-                </label>
-                <label>
-                  Correct receipt rupees
-                  <input
-                    type="number"
-                    name="amount"
-                    min="0"
-                    step="0.01"
-                    required
-                    defaultValue={r.amountPaise / 100}
-                  />
-                </label>
-                <label>
-                  Correct receipt proof
-                  <input name="proof" defaultValue={r.proof} />
-                </label>
-                <label>
-                  Reason for receipt correction
-                  <input name="reason" minLength={3} required />
-                </label>
-                <button>Submit receipt correction</button>
-              </form>
-            </details>
-          )}
-        </section>
-      ))}
+                  }}
+                >
+                  <label>
+                    Correction reference
+                    <input name="reference" required />
+                  </label>
+                  <label>
+                    Correct receipt rupees
+                    <input
+                      type="number"
+                      name="amount"
+                      min="0"
+                      step="0.01"
+                      required
+                      defaultValue={r.amountPaise / 100}
+                    />
+                  </label>
+                  <label>
+                    Correct receipt proof
+                    <input name="proof" defaultValue={r.proof} />
+                  </label>
+                  <label>
+                    Reason for receipt correction
+                    <input name="reason" minLength={3} required />
+                  </label>
+                  <button>Submit receipt correction</button>
+                </form>
+              </div>
+            )}
+          </section>
+        );
+      })}
       {p.activeEntry && !p.pending && (
         <details>
           <summary>Adjust voucher {p.reference}</summary>
