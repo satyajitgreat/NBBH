@@ -1,6 +1,6 @@
 # Navin Bharati Book House · Family shopping and release review
 
-**V9.37.0 · Deployment on hold**
+**V9.38.0 · Deployment on hold**
 
 ## Interrupted family sessions
 

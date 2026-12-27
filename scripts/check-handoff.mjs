@@ -32,14 +32,37 @@ files.forEach((file, index) =>
 const migration = files.at(-1).slice(0, 3);
 const evidence = "evidence/v9-verification-" + version + ".txt";
 const localSummary = "evidence/v9-local-summary-" + version + ".json";
+const current = JSON.parse(read(localSummary));
+assert.equal(current.candidate, version);
+assert.equal(current.contractSha256, hash);
+assert.equal(current.migration, Number(migration));
+assert.equal(current.operations, operations.length);
+assert.equal(current.paths, paths);
+assert.equal(current.decision, "HOLD");
+
+// Keep the recorded load, recovery and control results on the build that ran them.
+// Reuse them as a baseline only while the OpenAPI change is limited to info.version.
+const baselineVersion = "9.37.0";
+assert.equal(current.baseline, "evidence/v9-local-summary-" + baselineVersion + ".json");
+const baseline = JSON.parse(read(current.baseline));
+const baselineEvidence = read("evidence/v9-verification-" + baselineVersion + ".txt");
+const previous = { ...contract, info: { ...contract.info, version: baselineVersion } };
+const previousHash = createHash("sha256").update(JSON.stringify(previous, null, 2)).digest("hex");
+assert.equal(baseline.candidate, baselineVersion);
+assert.equal(baseline.contractSha256, previousHash, "Contract changed beyond the version bump");
+assert.equal(baseline.migration, current.migration);
+assert.ok(baselineEvidence.includes(previousHash));
+assert.ok(baselineEvidence.includes(current.baseline));
 assert.ok(read("docs/ops/external-validation.md").includes("apply through " + migration + "."), "External validation migration mismatch");
 const readiness = read("docs/V9_PRODUCTION_READINESS.md");
+assert.ok(readiness.includes("../" + evidence) && readiness.includes("../" + localSummary));
 const controlPath = "evidence/v9-38-local-controls.json";
 assert.ok(readiness.includes("../"+controlPath), "Missing controls report");
 const local = JSON.parse(read(controlPath));
-assert.equal(local.api,version);
+assert.equal(local.api,baselineVersion);
+assert.equal(version, local.milestone + ".0");
 assert.equal(local.migration,Number(migration));
-assert.equal(local.integration.contractDigest,hash);
+assert.equal(local.integration.contractDigest,previousHash);
 assert.equal(local.integration.operations,operations.length);
 assert.equal(local.integration.paths,paths);
 assert.match(local.contractDigest, /^[a-f0-9]{64}$/);
@@ -66,7 +89,7 @@ for (const [, label, href] of readiness.matchAll(/\[([^\]]+)\]\(([^)#]+)(?:#[^)]
     if (href.includes("queue-smoke-")) {
       const {setup,result,afterDrain,latency} = data;
       assert.ok(label.includes("smoke") && setup.rounds === 1 && setup.sessions === 25, "Smoke scope mismatch");
-      assert.equal(data.contract,version);
+      assert.equal(data.contract,baselineVersion);
       assert.equal(result.failures,0);
       assert.equal(result.sales,9);
       assert.equal(result.orders,8);
@@ -86,29 +109,24 @@ for (const [, label, href] of readiness.matchAll(/\[([^\]]+)\]\(([^)#]+)(?:#[^)]
 assert.ok(read(evidence).includes(localSummary), "Missing local evidence reference");
 // Check the consistency of a linked local report. It cannot grant deployment approval.
 {
-  const current = JSON.parse(read(localSummary));
-  assert.equal(current.candidate, version);
-  assert.equal(current.contractSha256, hash);
-  assert.equal(current.preIntegrationContract,local.contractDigest);
-  assert.ok(read(evidence).includes(local.contractDigest));
-  assert.equal(current.migration, Number(migration));
-  const report = current.preMerge ?? current;
-  if (current.preMerge) {
-    assert.equal(report.candidate,version);
-    assert.ok(report.migration < current.migration);
-    assert.ok(read(evidence).includes(report.contractSha256));
-    assert.deepEqual(current.upgradeFixtures,["school","erp","shop","merged","bookshop","local37"]);
-  }
+  assert.equal(baseline.preIntegrationContract,local.contractDigest);
+  assert.ok(baselineEvidence.includes(local.contractDigest));
+  const report = baseline.preMerge;
+  assert.ok(report, "Missing pre-merge results");
+  assert.equal(report.candidate,baselineVersion);
+  assert.ok(report.migration < baseline.migration);
+  assert.ok(baselineEvidence.includes(report.contractSha256));
+  assert.deepEqual(baseline.upgradeFixtures,["school","erp","shop","merged","bookshop","local37"]);
   const names = report.recovery.suites.map((s) => s.suite);
   assert.ok(names.length && new Set(names).size === names.length);
   assert.equal(report.groups.recovery.reconciliationReports, 2 * names.length);
   assert.ok(
     report.recovery.suites.every((s) => s.sourceAndRestoreMatch === true),
   );
-  if (current.preMerge && version === "9.37.0") {
-    const pairs = current.postMergeRecovery?.pairs;
+  {
+    const pairs = baseline.postMergeRecovery?.pairs;
     assert.ok(Array.isArray(pairs), "Missing post-merge restore evidence");
-    assert.equal(current.postMergeRecovery.migration, Number(migration));
+    assert.equal(baseline.postMergeRecovery.migration, Number(migration));
     assert.deepEqual(pairs.map(p => p.suite).sort(), [...names, "controls"].sort());
     for (const pair of pairs) {
       assert.match(pair.source, /^[a-f0-9]{64}$/);
@@ -128,7 +146,7 @@ assert.ok(read(evidence).includes(localSummary), "Missing local evidence referen
     for (const key of ["missed", "incorrect", "duplicates"])
       assert.equal(sweep[key], 0);
   }
-  console.log("PASS linked local evidence", current.postMergeRecovery?.pairs.length ?? names.length, "recovery pairs");
+  console.log("PASS linked local evidence", baselineVersion, baseline.postMergeRecovery.pairs.length, "recovery pairs");
 }
 for (const file of [
   "docs/backend/handoff.md",

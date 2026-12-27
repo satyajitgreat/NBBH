@@ -1,6 +1,6 @@
-# Current contract 9.37.0
+# Current contract 9.38.0
 
-SHA-256 076b3b7db9f31903807b7863dbe32395de6e959ca93e3e07bf3890cc54b309d5. There are 371 operations on 349 paths. Apply migrations through 124 before starting the matching services. See [operator guidance](../ops/service-9.37.md) for payment evidence, incident delivery, recovery, returns and treasury controls. Reconcile all open holds, offline allocations, posted refunds and pending batches before switching versions.
+SHA-256 20ff99de301db799b162fe8836a11f201b9fc0155bab7cb91425bd3212f3c4af. There are 371 operations on 349 paths. Apply migrations through 124 before starting the matching services. See [operator guidance](../ops/service-9.37.md) for payment evidence, incident delivery, recovery, returns and treasury controls. Reconcile all open holds, offline allocations, posted refunds and pending batches before switching versions.
 
 Only ADMIN can call `simulateQuotation`. It uses the standard staff authentication, request headers and access audit. The POST accepts assumptions in the body to keep financial terms out of URLs. Each request computes a fresh projection without creating a command, school agreement, reservation, sale or journal. See [quotation assumptions](../ops/quotation.md).
 

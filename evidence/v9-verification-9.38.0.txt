@@ -1,0 +1,16 @@
+NBBH 9.38.0 | API version alignment | HOLD
+Contract SHA-256 20ff99de301db799b162fe8836a11f201b9fc0155bab7cb91425bd3212f3c4af
+371 operations, 349 paths. Migrations 001–124.
+Current metadata in evidence/v9-local-summary-9.38.0.json
+
+Only info.version changed in OpenAPI. The generated client and server share the new fingerprint.
+The handoff check restores the previous version in memory and compares the entire contract with
+the 9.37.0 digest in evidence/v9-local-summary-9.37.0.json. See evidence/v9-verification-9.37.0.txt
+for the original local test scopes. The previous load and restore data retain their original versions.
+
+Local verification of 9.38.0 on Node 24.18.0
+* The generated artifacts passed scripts/generate.mjs --check and the API compiled with TypeScript.
+* The compiled API passed /readyz and returned version 9.38.0 at /version with the client fingerprint and migration 124.
+* All six tests in tests/quotation.mjs passed on disposable PostgreSQL, including role denials and the read-only admin projection.
+* The handoff, cutover, release and V9 test suites passed locally.
+No deployment, migration or production acceptance.

@@ -1,0 +1,10 @@
+{
+  "candidate": "9.38.0",
+  "migration": 124,
+  "contractSha256": "20ff99de301db799b162fe8836a11f201b9fc0155bab7cb91425bd3212f3c4af",
+  "operations": 371,
+  "paths": 349,
+  "decision": "HOLD",
+  "scope": "API version and generated metadata only. The linked recovery and load measurements belong to the previous contract.",
+  "baseline": "evidence/v9-local-summary-9.37.0.json"
+}

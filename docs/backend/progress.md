@@ -1,6 +1,6 @@
-## Current checkpoint · 9.37.0
+## Current checkpoint · 9.38.0
 
-See [handoff](handoff.md), [controls](../ops/service-9.37.md) and [verification](../../evidence/v9-verification-9.37.0.txt). Production stays on hold.
+See [handoff](handoff.md), [controls](../ops/service-9.37.md) and [verification](../../evidence/v9-verification-9.38.0.txt). Production stays on hold.
 
 ## Prior checkpoint · 9.36.0
 

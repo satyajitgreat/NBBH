@@ -8,6 +8,7 @@ import { routes } from "../packages/contracts/index.ts";
 import { z } from "zod";
 import fs from "node:fs";
 import { createHash } from "node:crypto";
+const version = "9.38.0";
 const paths = {},
   ops = {},
   rows = ["group,operationId,method,path,roles,revision,status"];
@@ -181,13 +182,13 @@ for (const [operationId, [group, path, roles, body, match]] of Object.entries(
     throw Error("Missing JSON response contract for "+operationId);
   ops[operationId] = [path, method.toUpperCase()];
   rows.push(
-    [group, operationId, method, path, roles, "9.37.0", "contract"].join(","),
+    [group, operationId, method, path, roles, version, "contract"].join(","),
   );
 }
 const api = JSON.stringify(
   {
     openapi: "3.1.0",
-    info: { title: "NBBH local ERP", version: "9.37.0" },
+    info: { title: "NBBH local ERP", version },
     servers: [{ url: "/api/v1" }],
     components: {
       schemas: {

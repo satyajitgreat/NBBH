@@ -2,7 +2,7 @@
 
 See [service workflows](../ops/service-9.37.md) for the current customer, administrator and mobile counter changes.
 
-Both Next.js clients and the Expo counter import the same generated API client. Contract 9.37.0 at SHA-256 `076b3b7db9f31903807b7863dbe32395de6e959ca93e3e07bf3890cc54b309d5`. See screens.csv for individual operation coverage. Two browser entry routes, with role-specific views, and one native cashier screen with online and leased offline cash. No third-party analytics or service worker.
+Both Next.js clients and the Expo counter import the same generated API client. Contract 9.38.0 at SHA-256 `20ff99de301db799b162fe8836a11f201b9fc0155bab7cb91425bd3212f3c4af`. See screens.csv for individual operation coverage. Two browser entry routes, with role-specific views, and one native cashier screen with online and leased offline cash. No third-party analytics or service worker.
 
 The admin-only [quotation simulator](../ops/quotation.md) is under Accounts. Results refresh when assumptions change and are discarded when the screen closes.
 

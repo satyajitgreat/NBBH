@@ -1,6 +1,6 @@
 # V9.38 production controls · HOLD
 
-This is an operations milestone on API 9.37.0 and SQL 001–124. It introduces no new business route or SQL migration. Keep existing device ledgers, browser sessions, pending commands and original evidence. No hosted environment has been accepted.
+The current contract is API 9.38.0 with SQL 001–124. The version bump changes the contract fingerprint. Rebuild the API and clients together. No business route or SQL migration changed in this update. Keep existing device ledgers, browser sessions, pending commands and original evidence. No hosted environment has been accepted.
 
 ## Release preparation
 

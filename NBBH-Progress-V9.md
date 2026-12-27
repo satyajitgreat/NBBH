@@ -1,6 +1,6 @@
 # Navin Bharati Book House · V9 work in progress
 
-The current local contract is 9.37.0 through migration 124. [V9.38 production controls](docs/ops/cutover-9.38.md) add a release-bound Lightsail profile, strict accounting close and evidence verification. See [payment and customer service](docs/ops/service-9.37.md), [local tests](evidence/v9-verification-9.37.0.txt) and [release gates](docs/V9_PRODUCTION_READINESS.md). Live payments and production remain on hold.
+The current local contract is 9.38.0 through migration 124. [V9.38 production controls](docs/ops/cutover-9.38.md) add a release-bound Lightsail profile, strict accounting close and evidence verification. See [payment and customer service](docs/ops/service-9.37.md), [contract verification](evidence/v9-verification-9.38.0.txt) and [release gates](docs/V9_PRODUCTION_READINESS.md). Live payments and production remain on hold.
 
 The current local implementation includes the digital payment review workbook, split settlement decisions, printable family cash receipts, private handwritten recovery, partial pickup balances, exchange cash evidence, Hindi and Bengali guide phrases, service restrictions with independent reopening and private rolling health checks. Startup verifies the migration ledger. See [incident controls](docs/ops/incidents.md) and [performance limits](docs/V9_PERFORMANCE_REPORT.md).
 
