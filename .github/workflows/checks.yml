@@ -104,15 +104,10 @@ jobs:
           APP_ENV: test
           SUITE: ${{ matrix.suite }}
         run: |
+          set -euo pipefail
           npm ci
           if [[ "$SUITE" = archive-restore || "$SUITE" = routing ]]; then
-            missing=()
-            [[ -x /usr/lib/postgresql/17/bin/pg_dump ]] || missing+=(postgresql-client-17)
-            command -v age >/dev/null || missing+=(age)
-            if (( ${#missing[@]} )); then
-              sudo apt-get update
-              sudo apt-get install -y "${missing[@]}"
-            fi
+            bash scripts/ci-recovery-tools.sh
             export PATH="/usr/lib/postgresql/17/bin:$PATH"
             export NBBH_DRILL=disposable
           fi

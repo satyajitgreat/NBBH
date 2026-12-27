@@ -67,12 +67,27 @@ revoke create on schema public from public;
 grant usage on schema public to nbbh_production_app,nbbh_production_report;
 grant select,insert,update,delete on all tables in schema public to nbbh_production_app;
 grant usage,select on all sequences in schema public to nbbh_production_app;
-revoke all on migrations from nbbh_production_app;
+-- API and worker validate the migration ledger on startup. Only the migrator writes it.
+revoke all on table public.migrations from nbbh_production_app;
+grant select on table public.migrations to nbbh_production_app;
+do $check$
+begin
+  if not has_table_privilege('nbbh_production_app','public.migrations','SELECT')
+    or has_table_privilege('nbbh_production_app','public.migrations','INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') then
+    raise exception 'Application must have read-only access to the migration ledger';
+  end if;
+end
+$check$;
 grant select on all tables in schema public to nbbh_production_report;
 revoke all on sessions,staff_identity,staff_invites,staff_sessions from nbbh_production_report;
 alter role nbbh_production_report set default_transaction_read_only=on;
 SQL
     dc run --rm --no-deps report scripts/reconcile.mjs
+    # Require the first scheduled reconciliation before starting the web tier.
+    if ! dc up -d --wait --wait-timeout 180 report; then
+      dc logs --tail 10 report >&2
+      exit 1
+    fi
     dc up -d --wait --wait-timeout 180 api worker customer admin report
     dc exec -T api node -e 'fetch("http://127.0.0.1:4100/readyz").then(r=>{if(!r.ok)process.exit(1)})'
     echo "$NBBH_RELEASE" >"$SECRET_DIR/ready"

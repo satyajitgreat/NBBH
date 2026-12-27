@@ -9,6 +9,9 @@ const c = new pg.Client(target().config);
 await c.connect();
 try {
   await c.query("begin isolation level repeatable read read only");
+  // This wide control query runs once per snapshot. Avoid compiling hundreds
+  // of expressions on each cold start, even on an empty database.
+  await c.query("set local jit = off");
   const q = async (s) => (await c.query(s)).rows;
   const [r] = await q(`with cases as (
  select t.id,t.origin,t.destination,t.bag,d.kind,d.expected_recipe,d.created rejected,
