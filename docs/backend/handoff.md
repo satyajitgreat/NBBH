@@ -1,6 +1,8 @@
 # Current contract 9.37.0
 
-SHA-256 5b7307af3a95829fc5f52e7380fe1f9367622210fea4879491eab466077765fb. There are 360 operations on 339 paths. Apply migrations through 122 before starting the matching services. See [operator guidance](../ops/service-9.37.md) for payment evidence, incident delivery, recovery, returns and treasury controls. Reconcile all open holds, offline allocations, posted refunds and pending batches before switching versions.
+SHA-256 5ac6978ca6b1d496d44f4ecf1644d78621155832e0baff14ecf6216d54b4d26a. There are 361 operations on 340 paths. Apply migrations through 122 before starting the matching services. See [operator guidance](../ops/service-9.37.md) for payment evidence, incident delivery, recovery, returns and treasury controls. Reconcile all open holds, offline allocations, posted refunds and pending batches before switching versions.
+
+For a family code, the school packer calls `inspectFamilyPickup` with the code in the POST body. The response lists outstanding items and required seal counts. Use its order ID and version with `handover` to verify and release. Counter invoices continue to use `inspectPickup` and `issuePickup`.
 
 # Earlier contract 9.36.0
 

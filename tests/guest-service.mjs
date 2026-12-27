@@ -91,6 +91,10 @@ test("combined school quote requires both inspected seals, exact scans and one h
   await assert.rejects(guest("draft",{eventId:"A"}),{code:"SERVICE_PAUSED"});
   const o = await guest("proof", {}, await packer("pack", pack, paid));
   const body = { skuIds: o.items.map((i) => i.skuId), proof: o.proof, bagIds };
+  const ticket = await packer("inspectFamilyPickup", { proof: o.proof });
+  assert.equal(ticket.id, o.id);
+  assert.equal(ticket.version, o.version);
+  for (const bagId of bagIds) assert(!JSON.stringify(ticket).includes(bagId));
   await assert.rejects(
     packer("handover", { ...body, bagIds: [...bagIds].reverse() }, o),
     { code: "SCAN_ALL_SEALS" },
@@ -540,6 +544,9 @@ test("mixed sibling pickup uses selected child's sealed stock and refunds only l
   await verifyPacked(admin, bagId);
   const paid = await fund(await claim(true), { childBags: [bagId, null] });
   const op = await guest("proof", {}, await packer("pack", pack, paid));
+  const checked = await packer("inspectFamilyPickup", { proof: op.proof });
+  assert.deepEqual(checked.groups.map((g) => [g.childNumber, g.sealCount]), [[1, 1], [2, 0]]);
+  assert(!JSON.stringify(checked).includes(bagId));
   const body = {
     proof: op.proof,
     skuIds: op.items.map((i) => i.skuId),
@@ -552,6 +559,8 @@ test("mixed sibling pickup uses selected child's sealed stock and refunds only l
   assert.deepEqual(first.collectedChildren, [1]);
   assert.ok(first.items.every((i) => i.issuedQuantity === 1 && !i.released));
   const next = await guest("proof", {}, first);
+  const remaining = await packer("inspectFamilyPickup", { proof: next.proof });
+  assert.deepEqual(remaining.groups.map((g) => g.childNumber), [2]);
   await assert.rejects(
     packer("handover", { ...body, bagIds: [bagId], proof: next.proof }, next),
     { code: "ALREADY_RELEASED" },

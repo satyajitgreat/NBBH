@@ -337,6 +337,7 @@ A18,tender,post,guest/orders/{id}/tender,GUEST,9.37.0,Guest,browser-exercised,re
 A18,cash,post,orders/{id}/cash,CASHIER,9.37.0,Queue,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
 A18,pack,post,orders/{id}/pack,PACKER,9.37.0,Queue,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
 A18,proof,post,guest/orders/{id}/proof,GUEST,9.37.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
+A18,inspectFamilyPickup,post,fulfilments/check,PACKER,9.37.0,Paid counter handover,browser-exercised,school packer only,check the latest family code,school.mjs
 A18,handover,post,fulfilments/{id}/handover,PACKER,9.37.0,Queue,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
 A03,stage,post,imports,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.37.0,Catalogue review,implemented,owner or admin,retain draft on conflict,erp.mjs
 A03,imports,get,imports,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.37.0,Catalogue review,implemented,owner or admin,retain draft on conflict,erp.mjs

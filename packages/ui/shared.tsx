@@ -118,6 +118,11 @@ function StatusNotice({online,mode}:{online?:boolean;mode?:string}){
 }
 
 const guidance: Record<string, string> = {
+  FAMILY_PICKUP_UNAVAILABLE: "No single open order matches this code at this school. Check the order and ask the family for their latest code.",
+  FAMILY_PICKUP_PAUSED: "Pickup is paused. Check the order with the reviewer before handing out any items.",
+  PACK_REQUIRED: "Confirm packing in Orders before checking this code again.",
+  PROOF_INVALID: "Check the order and ask the family for the latest pickup code.",
+  SCAN_ALL_SEALS: "Check the bag labels and scan every required seal in order.",
   RESOLVE_CARTONS_FIRST: "Check every carton and resolve outstanding discrepancies before cancelling this order.",
   ORDER_CANCELLED: "This order was cancelled. Refresh the dock and check the purchase reference.",
   REQUISITION_PRICE_CHANGED: "Publisher terms changed. Supersede this request and submit a new one at the current price.",

@@ -763,6 +763,12 @@ export const routes: Record<
     true,
   ],
   proof: ["A18", "guest/orders/{id}/proof", guest, z.strictObject({}), true],
+  inspectFamilyPickup: [
+    "A18",
+    "fulfilments/check",
+    "PACKER",
+    z.strictObject({ proof: z.string().trim().toLowerCase().regex(/^[a-f0-9]{10}$/) }),
+  ],
   handover: [
     "A18",
     "fulfilments/{id}/handover",

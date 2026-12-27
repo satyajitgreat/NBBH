@@ -524,6 +524,19 @@ export const responses: Record<string, z.ZodType> = {
     cancelledAt: date,
   }),
   replacePickup: z.object({ id, version, proof: id.optional() }),
+  inspectFamilyPickup: z.object({
+    id, version, totalPaise: qty,
+    groups: z.array(z.object({
+      childNumber: version.optional(),
+      classLabel: id,
+      language2: id.nullable().optional(),
+      language3: id.nullable().optional(),
+      sealCount: qty,
+      items: z.array(z.object({
+        skuId: id, title: id, edition: id.optional(), quantity: version,
+      })).min(1),
+    })).min(1),
+  }),
   inspectPickup: pickupTicket,
   issuePickup: pickupTicket,
   stockDesk: z.object({

@@ -82,14 +82,45 @@ row = await packer(
   { books: true, notebooks: true, stationery: true },
   row,
 );
-const first = await family("proof", {}, row);
+const inspect = (proof) => packer("inspectFamilyPickup", { proof });
+const replaced = await family("proof", {}, row);
+const oldTicket = await inspect(replaced.proof);
+const first = await family("proof", {}, replaced);
+await assert.rejects(inspect(replaced.proof), { status: 404 });
+await assert.rejects(
+  packer("handover", { proof: replaced.proof, skuIds: ["BK2"] }, oldTicket),
+  { status: 412 },
+);
+const warehouse = await login("bags");
+for (const other of [warehouse, cashier, reviewer, family]) {
+  await assert.rejects(other("inspectFamilyPickup", { proof: first.proof }), {
+    status: 403,
+  });
+}
+await assert.rejects(inspect("0123456789abcdef"), { status: 422 });
+const ticket = await inspect(" " + first.proof.toUpperCase() + " ");
+assert.equal(ticket.id, first.id);
+assert.equal(ticket.version, first.version);
+assert.equal(ticket.totalPaise, 120000);
+assert.equal(ticket.groups.length, 1);
+assert.equal(ticket.groups[0].classLabel, "6");
+assert.equal(
+  ticket.groups[0].items.reduce((n, i) => n + i.quantity, 0),
+  5,
+);
+assert(!JSON.stringify(ticket).includes(first.proof));
+assert.doesNotMatch(
+  JSON.stringify(ticket),
+  /"(secret|owner|proof|cashier|seals|childBags)"\s*:/,
+);
 const safe = JSON.stringify(await report());
 assert(!safe.includes(first.proof));
 assert.doesNotMatch(
   safe,
   /"(secret|owner|actor|claimant|password|proof|digest|device|cashier|consent|previous)"\s*:/,
 );
-row = await packer("handover", { proof: first.proof, skuIds: ["BK2"] }, first);
+row = await packer("handover", { proof: first.proof, skuIds: ["BK2"] }, ticket);
+await assert.rejects(inspect(first.proof), { status: 404 });
 const partial = await report();
 assert.equal(partial.result, "Pending");
 assert.equal(partial.order.state, "PART_RELEASED");
@@ -100,12 +131,22 @@ assert.equal(
   4,
 );
 const second = await family("proof", {}, row);
-const rest = second.items.filter((x) => !x.released).map((i) => i.skuId);
+const nextTicket = await inspect(second.proof);
+const rest = nextTicket.groups[0].items.map((i) => i.skuId);
+assert.deepEqual(
+  rest,
+  second.items.filter((x) => !x.released).map((i) => i.skuId),
+);
 await assert.rejects(
   packer("handover", { proof: first.proof, skuIds: rest }, second),
   { status: 403 },
 );
-row = await packer("handover", { proof: second.proof, skuIds: rest }, second);
+row = await packer(
+  "handover",
+  { proof: second.proof, skuIds: rest },
+  nextTicket,
+);
+await assert.rejects(inspect(second.proof), { status: 404 });
 assert.equal(row.state, "CLOSED");
 assert.equal((await report()).result, "Pending");
 await cashier(
@@ -128,7 +169,7 @@ await admin(
 const final = await report();
 assert.equal(final.result, "Reconciled");
 assert.equal(final.history.filter((e) => e.op === "handover").length, 2);
-assert.equal(final.history.filter((e) => e.op === "proof").length, 2);
+assert.equal(final.history.filter((e) => e.op === "proof").length, 3);
 assert.equal(final.drawer.variance, 0);
 assert.equal(final.invoice.total, 120000);
 assert.equal(final.ledger.advances, 0);

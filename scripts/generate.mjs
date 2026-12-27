@@ -210,6 +210,7 @@ const screens=[register[0],...rows.slice(1).map(row=>{
   if(["resolveOffline","offlineReview"].includes(columns[1]))return [...columns,"Offline conflicts","browser-exercised","admin only","reconcile receipts then refresh","recovery-ui.mjs"].join(",");
   if(["guestReceipt","stationReceipt"].includes(columns[1]))return [...columns,"School cash receipt","browser-exercised","owner or authorized counter","original payment only","service-ui.mjs"].join(",");
   if(columns[1]==="guestBill")return [...columns,"Order bill","browser-exercised","current owner only","check invoice after first release","school.mjs"].join(",");
+  if(columns[1]==="inspectFamilyPickup")return [...columns,"Paid counter handover","browser-exercised","school packer only","check the latest family code","school.mjs"].join(",");
   if(["invoice","recovery","availability"].includes(columns[1]))return [...columns,"Counter lookup","browser-exercised","location and sale ownership","verify reference and retry","e2e.mjs"].join(",");
   if(["previewGuestChange","confirmGuestChange"].includes(columns[1]))return [...columns,"Guest set changes","API-tested","order owner","short expiry and fresh review","guest-service.mjs"].join(",");
   if(columns[1]==="serviceBacklog")return [...columns,"Open service cases","API-tested","admin only","refresh case list","guest-service.mjs"].join(",");

@@ -337,6 +337,7 @@ A18,tender,post,guest/orders/{id}/tender,GUEST,9.37.0,contract
 A18,cash,post,orders/{id}/cash,CASHIER,9.37.0,contract
 A18,pack,post,orders/{id}/pack,PACKER,9.37.0,contract
 A18,proof,post,guest/orders/{id}/proof,GUEST,9.37.0,contract
+A18,inspectFamilyPickup,post,fulfilments/check,PACKER,9.37.0,contract
 A18,handover,post,fulfilments/{id}/handover,PACKER,9.37.0,contract
 A03,stage,post,imports,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.37.0,contract
 A03,imports,get,imports,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.37.0,contract

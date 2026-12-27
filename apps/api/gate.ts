@@ -5,6 +5,7 @@ const pickup = new Set([
   "proof",
   "handover",
   "inspectPickup",
+  "inspectFamilyPickup",
   "issuePickup",
   "replacePickup",
 ]);

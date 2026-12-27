@@ -3,6 +3,7 @@ import {familyQuote,guestException,reserveGuestBags} from "./guestService.js";
 import { z } from "zod";
 import { findBooklists, publishCollection, shopSchools } from "./bookshop.js";
 import { familyRegister, familyReport } from "./family-report.js";
+import { familyGroups } from "../../packages/family-pickup.js";
 import {publicCatalogue} from "../../packages/contracts/bookshop.js";
 import {recordCosts} from "./costing.js";
 import {commission} from "./accounting.js";
@@ -48,6 +49,26 @@ export async function orders(
     createdAt: o.created,
     ...(o.replaced && { listReplaced: true }),
   });
+  if (op === "inspectFamilyPickup") {
+    check(a.role === "PACKER", "FORBIDDEN", 403);
+    // Family proofs are bound to the order ID. Check only active codes at
+    // this school and fail closed if two orders have the same short code.
+    const matches = await all(
+      `select id, version, detail, cashier from orders
+        where event=$1 and state in ('FUNDED','PART_RELEASED')
+          and proof is not null
+          and proof=encode(sha256(convert_to(id::text || $2::text,'UTF8')),'hex')
+        limit 2`,
+      a.loc, b.proof,
+    );
+    check(matches.length === 1 && matches[0].cashier !== a.uid, "FAMILY_PICKUP_UNAVAILABLE", 404);
+    const { id, version, detail } = matches[0];
+    check(!detail.dispute && !detail.accessHold && !detail.exception, "FAMILY_PICKUP_PAUSED");
+    check(detail.packed, "PACK_REQUIRED");
+    // Inspection cannot consume the proof. Handover rechecks the version,
+    // proof, quantities and scanned seals under the existing order lock.
+    return { id, version, totalPaise: detail.totalPaise, groups: familyGroups(detail) };
+  }
   if (op === "familyOrders") {
     check(a.role === "GUEST", "FORBIDDEN", 403);
     // Include all pending collections and the latest twenty finished orders.

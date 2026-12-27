@@ -30,6 +30,8 @@ import { Aliases } from "../Aliases";
 import { Imports } from "../Imports";
 import { Enrollment, StaffAccess } from "../Access";
 import { PaidPickups, PickupWatch, Handover } from "../Pickup";
+import { FamilyRelease } from "../FamilyRelease";
+import { familyGroups, remainingItems } from "../../../packages/family-pickup";
 import { StockDesk } from "../StockDesk";
 import { Dock } from "../Dock";
 import { Fulfilment } from "../Fulfilment";
@@ -347,7 +349,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       {(view === "Packing & dispatch" || view === "School receiving") && (
         <Fulfilment key={view} user={u} receiving={view === "School receiving"} onProblem={reportDelivery} />
       )}
-      {view === "Hand over" && <Handover />}
+      {view === "Hand over" && <Handover familyAllowed={u.role === "PACKER"} />}
       {view === "Paid pickups" && <PaidPickups />}
       {view === "Pickup review" && admin && <PickupWatch />}
       {view==="Administration" && admin && <Controls/>}
@@ -1254,8 +1256,10 @@ function Queue({ u }: { u: User }) {
                       }).join(", ")}
                     </p>
                   )}
-                  {o.childGroups?.map((x:any,i:number)=><p key={i}>Child {i+1} · {x.classLabel} · {x.recipeId} · {money(x.totalPaise)}</p>)}
-                  <Lines items={o.items?.filter((i:any)=>!i.released).map((i:any)=>({...i,quantity:i.quantity-(i.issuedQuantity??0)-(i.refundedQuantity??0)})).filter((i:any)=>i.quantity>0)} />
+                  {o.childGroups?.map((x:any,i:number)=><p key={i}>Child {i+1} · {x.classLabel} · {x.recipeId} · {money(x.totalPaise)}
+                    {o.refundedChildren?.includes(i+1) ? " · Refunded" : o.collectedChildren?.includes(i+1) ? " · Collected" : ""}
+                  </p>)}
+                  <Lines items={o.items ? remainingItems(o) : []} />
                   {o.exception && <div className="stack">
                     <strong>Pickup paused · {o.exception.state} · {money(o.exception.amountPaise)}</strong>
                     <p>{o.exception.childNumber?"Child "+o.exception.childNumber:o.exception.skuIds?.join(", ")??"All outstanding items"}</p>
@@ -1417,56 +1421,12 @@ function Queue({ u }: { u: User }) {
                         ))}
                         <button>Confirm packing</button>
                       </form>
-                    ) : o.childGroups&&(!o.seals||o.childBags)&&(!o.items.some((i:any)=>i.released)||o.collectedChildren) ? (
-                      <div className="stack">
-                        {o.childGroups.map((child:any,k:number)=>o.refundedChildren?.includes(k+1)?<p key={k}>Child {k+1} refunded</p>:o.collectedChildren?.includes(k+1)?
-                          <p key={k}>Child {k+1} collected</p>:
-                          <form key={k+"-"+o.version} onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);
-                            act("handover",{childNumber:k+1,skuIds:child.items.map((i:any)=>i.skuId),proof:f.get("proof"),...(o.childBags?.[k]?{bagIds:[f.get("seal")]}:{})})}}>
-                            <h3>Child {k+1} · {child.classLabel}</h3>
-                            <Lines items={child.items}/>
-                            {o.childBags?.[k]&&<label>Scan bag for child {k+1}<input required name="seal" autoComplete="off"/></label>}
-                            <label>Pickup code for child {k+1}<input required name="proof" autoComplete="off"/></label>
-                            <button>Release child {k+1}</button>
-                          </form>)}
-                        <p>Ask for a fresh pickup code after each release.</p>
-                      </div>
                     ) : (
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          const f = new FormData(e.currentTarget);
-                          if (!f.getAll("sku").length) {
-                            done("Select at least one title to release.");
-                            return;
-                          }
-                          act("handover", {
-                            proof: String(f.get("proof")).trim(),
-                            skuIds: f.getAll("sku"),
-                            ...(o.seals?{bagIds:f.getAll("seal")}:{}) ,
-                          });
-                        }}
-                      >
-                        {o.seals?.map((_:string,i:number)=><label key={i}>Scan sealed bag for child {i+1}<input name="seal" required autoComplete="off"/></label>)}
-                        <b>{o.seals?"Confirm every item in the sealed sets":"Select items being released now"}</b>
-                        {o.items
-                          .filter((i: any) => !i.released && i.quantity>(i.refundedQuantity??0))
-                          .map((i: any) => (
-                            <label className="actions" key={i.skuId}>
-                              <input
-                                type="checkbox"
-                                name="sku"
-                                value={i.skuId}
-                              />
-                              {i.quantity} × {i.title}{i.edition && " · " + i.edition}
-                            </label>
-                          ))}
-                        <label>
-                          Pickup code
-                          <input name="proof" autoComplete="off" minLength={6} maxLength={64} required />
-                        </label>
-                        <button>Verify and release</button>
-                      </form>
+                      <FamilyRelease
+                        groups={familyGroups(o)}
+                        release={(body) => act("handover", body)}
+                        warn={done}
+                      />
                     ))}
                 </div>
               );

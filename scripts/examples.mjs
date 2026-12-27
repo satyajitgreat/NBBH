@@ -41,6 +41,7 @@ export const examples = {
   cancelPickup: { requestId:"00000000-0000-4000-8000-000000000002",countConfirmed:true },
   replacePickup: { reason },
   inspectPickup: { proof: "0123456789abcdef" },
+  inspectFamilyPickup: { proof: "0123456789" },
   issuePickup: { proof: "0123456789abcdef", confirmed: true },
   revise: { remove: ["BK3"], reason: "Unavailable edition" },
   amend: { remove: ["BK3"] },

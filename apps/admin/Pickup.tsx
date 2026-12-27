@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { call } from "../../packages/api-client";
 import { Lines, useTask, stamp, money } from "../../packages/ui/shared";
+import { FamilyRelease } from "./FamilyRelease";
 
 export function PaidPickups() {
   const { run, busy, alert } = useTask();
@@ -135,23 +136,43 @@ export function PaidPickups() {
     </fieldset>
   );
 }
-export function Handover() {
-  const { run, busy, alert } = useTask();
+export function Handover({ familyAllowed }: { familyAllowed: boolean }) {
+  const { run, busy, alert, setError } = useTask();
   const [code, enter] = useState(""),
-    [ticket, display] = useState<any>();
+    [ticket, display] = useState<any>(),
+    [completion, setCompletion] = useState("");
+  function clearPickup() {
+    enter("");
+    display(null);
+    setError("");
+    setCompletion("");
+  }
   return (
     <fieldset disabled={busy} className="stack">
       <h2>Paid counter handover</h2>
+      <p>
+        {familyAllowed
+          ? "Check a 10-character family code or a 16-character counter code. Review the items before release."
+          : "Enter the 16-character counter code. For family orders, ask the school packer."}
+      </p>
       <form
         className="box stack"
         onSubmit={(e) => {
           e.preventDefault();
           display(null);
-          run(async () =>
-            display(
-              await call("inspectPickup", { body: { proof: code.trim() } }),
-            ),
-          );
+          setCompletion("");
+          run(async () => {
+            const proof = code.trim().toLowerCase();
+            if (/^[a-f0-9]{10}$/.test(proof)) {
+              if (!familyAllowed) throw Error("Ask the school packer to check this family code.");
+              const order = await call("inspectFamilyPickup", { body: { proof } });
+              display({ ...order, family: true });
+            } else if (/^[a-f0-9]{16}$/.test(proof)) {
+              display(await call("inspectPickup", { body: { proof } }));
+            } else {
+              throw Error("Check the code length and use only digits and letters A to F.");
+            }
+          });
         }}
       >
         <label>
@@ -164,13 +185,44 @@ export function Handover() {
             onChange={(e) => {
               enter(e.target.value);
               display(null);
+              setCompletion("");
+              setError("");
             }}
           />
         </label>
         <button>Check pickup</button>
       </form>
       {alert}
-      {ticket && (
+      {completion && <p className="note" role="status">{completion}</p>}
+      {ticket?.family ? (
+        <section className="box stack" key={ticket.id + ":" + ticket.version}>
+          <h3>Family order · {money(ticket.totalPaise)}</h3>
+          <small>{ticket.id}</small>
+          <p>Paid and packed. No payment due.</p>
+          <FamilyRelease
+            groups={ticket.groups}
+            scannedCode={code.trim().toLowerCase()}
+            warn={setError}
+            release={(body) => run(async () => {
+              try {
+                const result = await call("handover", {
+                  id: ticket.id, version: ticket.version, body,
+                });
+                setCompletion(
+                  "Invoice #" + result.invoiceNumber + " · " +
+                  (result.state === "CLOSED"
+                    ? "All items collected. Do not issue again."
+                    : "Partial handover recorded. Ask the family for a new code for the remaining items."),
+                );
+              } finally {
+                display(null);
+                enter("");
+              }
+            })}
+          />
+          <button className="light" onClick={clearPickup}>Clear pickup</button>
+        </section>
+      ) : ticket && (
         <section className="box stack" key={ticket.id}>
           <h3>
             Invoice {ticket.invoiceNumber} · Paid {money(ticket.totalPaise)}
@@ -347,10 +399,7 @@ export function Handover() {
           )}
           <button
             className="light"
-            onClick={() => {
-              enter("");
-              display(null);
-            }}
+            onClick={clearPickup}
           >
             Clear pickup
           </button>

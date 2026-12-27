@@ -1,7 +1,14 @@
 {
   "candidate": "9.37.0",
   "migration": 122,
-  "contractSha256": "5b7307af3a95829fc5f52e7380fe1f9367622210fea4879491eab466077765fb",
+  "contractSha256": "5ac6978ca6b1d496d44f4ecf1644d78621155832e0baff14ecf6216d54b4d26a",
+  "familyPickup": {
+    "priorContractSha256": "5b7307af3a95829fc5f52e7380fe1f9367622210fea4879491eab466077765fb",
+    "unitTestsPassed": 19,
+    "splitPickupReconciled": true,
+    "cashDifferencePaise": 0,
+    "pendingEvents": 0
+  },
   "decision": "HOLD",
   "sourceCommits": [
     "6578faf",

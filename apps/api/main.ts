@@ -78,7 +78,7 @@ server.disable("x-powered-by");
 import {claims} from "./claims.js";
 import { admission } from "./admission.js";
 const newGuest = admission(hosted ? 4 : 8, 200, 8000);
-const sensitiveOps=new Set(["restoreToFamily","replaceRestoreSecret","proof","refundProof","payGuestRefund","handover","recover","inspectPickup","issuePickup","replacePickup","cancelPickup"]);
+const sensitiveOps=new Set(["restoreToFamily","replaceRestoreSecret","proof","refundProof","payGuestRefund","handover","recover","inspectPickup","inspectFamilyPickup","issuePickup","replacePickup","cancelPickup"]);
 const limits = new Map<string, number>();
 setInterval(() => limits.clear(), 60000).unref();
 const paths = Object.entries(routes).map(

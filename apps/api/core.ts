@@ -1,4 +1,6 @@
 import pg from "pg";
+import { remainingItems, outstandingChildren } from "../../packages/family-pickup.js";
+export { remainingItems, outstandingChildren };
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { target } from "../../database/target.mjs";
 const settings = target();
@@ -78,12 +80,6 @@ export const total = (items: any[], price = "pricePaise") =>
   items.reduce((s, i) => s + i[price] * i.quantity, 0);
 export const sort = (a: any, b: any) => a.skuId.localeCompare(b.skuId);
 export type DB = ReturnType<typeof sql>;
-export function remainingItems(d:any){
-  return d.items.filter((x:any)=>!x.released).map((x:any)=>({...x,quantity:x.quantity-(x.issuedQuantity??0)-(x.refundedQuantity??0)})).filter((x:any)=>x.quantity>0);
-}
-export function outstandingChildren(d:any):number[]{
-  return (d.childGroups??[]).map((_:any,i:number)=>i+1).filter((n:number)=>!d.collectedChildren?.includes(n)&&!d.refundedChildren?.includes(n));
-}
 export function looseChildren(d:any,children:number[]){
   const lines=new Map<string,any>();
   for(const n of children){

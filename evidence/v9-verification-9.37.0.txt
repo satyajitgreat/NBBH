@@ -1,3 +1,9 @@
+NBBH 9.37.0 | family pickup at the paid counter | HOLD
+Contract SHA-256 5ac6978ca6b1d496d44f4ecf1644d78621155832e0baff14ecf6216d54b4d26a
+361 operations, 340 paths. Migrations 001–122. No hosted deployment or live transactions.
+Local checks | 19 unit tests passed. The isolated family report test verified restricted inspection, replacement and reuse of codes, split collection and the INR 300 change on the receipt. The worker drained the queue. Reconciliation matched inventory and ledgers with one invoice and no cash difference.
+
+Earlier verification for the merged contract follows.
 NBBH 9.37.0 | local development verification | HOLD
 Contract SHA-256 5b7307af3a95829fc5f52e7380fe1f9367622210fea4879491eab466077765fb
 360 operations, 339 paths. Migrations 001–122. No hosted deployment or live transactions.

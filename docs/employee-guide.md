@@ -1,5 +1,12 @@
 # Employee guide for the isolated rehearsal
 
+## Checking a pickup at the counter
+
+1. Open **Hand over** and scan or enter the customer's code. Select **Check pickup**. This step does not release stock.
+2. A school packer can check a 10-character family code at the assigned school. If packing is incomplete, check the contents and confirm packing in **Orders** first. A 16-character counter code opens the paid invoice and its remaining quantities.
+3. For a family order, match the reference, class, language and editions. Select only the items leaving now, or release one child's complete set. Scan any required bag labels. Confirm the release once and check the invoice number. Never collect payment again.
+4. For a partial family pickup, ask the family to generate a new code for the next collection. If a code fails or the connection drops, check the order and collection history before giving out books. Refer paused orders to the reviewer.
+
 ## Counter checks before a new sale or return
 
 - Check the service notice and your assigned location before taking cash. If transactions are paused, keep the pending queue and original paper receipts. During pickup-only service use the normal checks for previously paid orders. Never use a payment receipt as a pickup code.

@@ -66,6 +66,12 @@ try {
     (await g.getByText(/^Pickup code ·/).innerText()).split(" · ")[1];
   const first = await code();
   const packer = await sign("packer");
+  const familyCode = packer.getByLabel("Scan or enter customer code");
+  await click(packer, "Hand over");
+  await familyCode.fill(first);
+  await click(packer, "Check pickup");
+  await packer.getByText(/Confirm packing in Orders/).waitFor();
+  await click(packer, "Orders");
   await packer.getByRole("checkbox").first().waitFor();
   for (const check of await packer.getByRole("checkbox").all())
     await check.check();
@@ -80,21 +86,31 @@ try {
   await click(g, "Generate pickup code");
   const second = await code();
   assert.notEqual(first, second);
-  await Promise.all([
-    packer.waitForResponse(
-      (r) => new URL(r.url()).pathname.endsWith("/events/A/orders") && r.ok(),
-    ),
-    click(packer,"Refresh queue"),
-  ]);
-  await release(second);
+  await click(packer, "Hand over");
+  await familyCode.fill(first);
+  await click(packer, "Check pickup");
+  await packer.getByText(/FAMILY_PICKUP_UNAVAILABLE/).waitFor();
+  await familyCode.fill(" " + second.toUpperCase() + " ");
+  await click(packer, "Check pickup");
+  await packer.getByText("Paid and packed. No payment due.").waitFor();
+  const pending = packer.locator("input[name=sku]");
+  assert.equal(await pending.count(), 1);
+  await click(packer, "Verify and release");
+  await packer.getByText("Select at least one title to release.").waitFor();
+  await pending.check();
+  await click(packer, "Verify and release");
+  await packer.getByText(/All items collected\. Do not issue again/).waitFor();
+  assert.equal(await familyCode.inputValue(), "");
+  assert.equal(await pending.count(), 0);
   await g.getByText("CLOSED", { exact: true }).waitFor();
+  await click(packer, "Orders");
   const url=await g.getByRole("link",{name:"Print bill (PDF)"}).getAttribute("href");
   const bill=await g.request.get(new URL(url,guest).href);
   assert.equal(bill.status(),200);
   assert.match(bill.headers()["cache-control"],/no-store/);
   assert.equal((await bill.body()).subarray(0,5).toString(),"%PDF-");
   console.log(
-    "PASS browser guest class switch, reviewer proposal, fresh consent, claim, approval, cash, packing, partial and final release",
+    "PASS browser guest class switch, reviewer proposal, fresh consent, claim, approval, cash, packing, partial and final release via the paid counter",
   );
   if (env === "test") {
     for (const role of ["admin", "controller"]) {
