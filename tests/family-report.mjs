@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { inflateSync } from "node:zlib";
+import { checkFamilyReceipt } from "./family-receipt.mjs";
 import assert from "node:assert/strict";
 import { call } from "../packages/api-client/index.ts";
 
@@ -140,20 +140,16 @@ assert.equal(
   order,
 );
 const pdf = await admin("pdf", {}, { id: final.receipt.id });
-const raw = Buffer.from(await pdf.arrayBuffer()).toString("latin1");
-let text = "";
-for (const m of raw.matchAll(/\nstream\r?\n([\s\S]+?)\r?\nendstream/g)) {
-  const ops = inflateSync(Buffer.from(m[1], "latin1")).toString();
-  text += Array.from(ops.matchAll(/<([a-f0-9]+)>/gi), (x) =>
-    Buffer.from(x[1], "hex").toString(),
-  ).join("");
+checkFamilyReceipt(Buffer.from(await pdf.arrayBuffer()), final.receipt.id);
+// Inline and attachment requests must have identical access controls.
+for (const query of [{}, { download: "1" }]) {
+  await assert.rejects(reviewer("pdf", {}, { id: final.receipt.id }, query), {
+    status: 404,
+  });
+  await assert.rejects(call("pdf", { base, id: final.receipt.id, query }), {
+    status: 401,
+  });
 }
-for (const line of [
-  "Tendered CASH INR 1500.00",
-  "Total INR 1200.00",
-  "Change returned INR 300.00",
-])
-  assert(text.includes(line), line);
 
 // Multiple re-approvals of the same SKU must not collide with earlier releases.
 let changed = await approve(await start());

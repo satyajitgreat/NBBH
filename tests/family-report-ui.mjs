@@ -2,6 +2,7 @@
 import { chromium } from "playwright-core";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
+import { checkFamilyReceipt } from "./family-receipt.mjs";
 assert.equal(process.env.APP_ENV, "test");
 assert.equal(process.env.NBBH_DRILL, "disposable");
 const users = JSON.parse(readFileSync(".local/test/users.json"));
@@ -47,7 +48,11 @@ try {
   await click("Final report");
   await page.getByText("Training reconciliation", { exact: true }).waitFor();
   await fits();
-  assert.equal(await button("Download receipt PDF").count(), 0);
+  const link = (name) => page.getByRole("link", { name, exact: true });
+  const save = link("Download receipt PDF");
+  const open = link("Open receipt PDF");
+  assert.equal(await save.count(), 0);
+  assert.equal(await open.count(), 0);
   assert.equal(JSON.parse(await download("Download report")).mode, "Training");
   await click("Family bookshop");
   await page.getByLabel("School for bookshop").selectOption("A");
@@ -65,10 +70,38 @@ try {
   assert.equal(summary.result, "Reconciled");
   assert.equal(summary.receipt.change, 30000);
   assert.equal(summary.history.filter((s) => s.op === "handover").length, 2);
-  assert.equal(
-    (await download("Download receipt PDF")).subarray(0, 5).toString(),
-    "%PDF-",
+  const url = new URL(
+    "/api/v1/receipts/" + summary.receipt.id + "/pdf",
+    page.url(),
   );
+  const filename = "receipt-" + summary.invoice.number + ".pdf";
+  assert.equal(await open.getAttribute("href"), url.pathname);
+  assert.equal(await open.getAttribute("target"), "_blank");
+  assert.equal(await save.getAttribute("href"), url.pathname + "?download=1");
+  for (const mode of ["inline", "attachment"]) {
+    if (mode === "attachment") url.searchParams.set("download", "1");
+    const response = await page.request.get(url.href, { timeout: 8000 });
+    assert.equal(response.status(), 200);
+    const headers = response.headers();
+    const bytes = await response.body();
+    assert.equal(
+      headers["content-disposition"],
+      mode + '; filename="' + filename + '"',
+    );
+    assert.match(headers["content-type"], /^application\/pdf/);
+    assert.match(headers["cache-control"], /no-store/);
+    assert.equal(Number(headers["content-length"]), bytes.length);
+    checkFamilyReceipt(bytes, summary.receipt.id);
+  }
+  const [downloaded] = await Promise.all([
+    page.waitForEvent("download", { timeout: 8000 }),
+    save.click(),
+  ]);
+  assert.equal(downloaded.url(), url.href);
+  assert.equal(downloaded.suggestedFilename(), filename);
+  assert.equal(await downloaded.failure(), null);
+  checkFamilyReceipt(readFileSync(await downloaded.path()), summary.receipt.id);
+  await page.getByText("Order reconciliation", { exact: true }).waitFor();
   await click("Replay from start");
   await click("Pause");
   await click("Final report");

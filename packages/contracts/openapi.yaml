@@ -89164,6 +89164,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "download",
+            "in": "query",
+            "required": false,
+            "description": "Use 1 for a file attachment. Omit for inline viewing.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
           }
         ],
         "security": [
@@ -89177,6 +89189,21 @@
         "responses": {
           "200": {
             "description": "Success",
+            "headers": {
+              "Content-Disposition": {
+                "description": "Inline or attachment with the receipt filename",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "description": "PDF length in bytes",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/pdf": {
                 "schema": {

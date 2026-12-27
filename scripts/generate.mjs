@@ -30,6 +30,13 @@ for (const [operationId, [group, path, roles, body, match]] of Object.entries(
       required: true,
       schema: { type: "string" },
     });
+  if (operationId === "pdf") {
+    parameters.push({
+      name: "download", in: "query", required: false,
+      description: "Use 1 for a file attachment. Omit for inline viewing.",
+      schema: { type: "string", enum: ["1"] },
+    });
+  }
   if (["findBooklists","shopLists"].includes(operationId)) {
     for (const [name, schema] of Object.entries(z.toJSONSchema(findListsQuery).properties))
       parameters.push({name, in:"query", required:false, schema});
@@ -92,6 +99,12 @@ for (const [operationId, [group, path, roles, body, match]] of Object.entries(
     responses: {
       200: {
         description: "Success",
+        ...(operationId === "pdf" && {
+          headers: {
+            "Content-Disposition": { description: "Inline or attachment with the receipt filename", schema: {type: "string"} },
+            "Content-Length": { description: "PDF length in bytes", schema: {type: "integer", minimum: 1} },
+          },
+        }),
         ...(["pdf", "excel","profitExcel","schoolExcel","financialExcel","settlementExcel","creditPickExcel","challanExcel","creditQuoteExcel","packingSlipExcel","requisitionPdf","requisitionExcel","purchasePdf","purchaseExcel"].includes(operationId)
           ? {
               content: {

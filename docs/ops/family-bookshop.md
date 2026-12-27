@@ -10,6 +10,8 @@ For a real order, the family selects the published list, reviews the quote, subm
 
 Administrators can select **Family bookshop → Orders & reconciliation** even after school intake closes. Search by class, language, reference or receipt. Select **View order** to see the latest report and replay recorded events. **Follow order** refreshes an active order every ten seconds while visible. The order list shows the latest selection, with historical accepted totals and cumulative stock movements during playback. The PDF is available after the first pickup creates an invoice. Download the JSON report for the complete event and check history in paise.
 
+Choose **Download receipt PDF** to save the original invoice receipt directly. **Open receipt PDF** opens the same authenticated document in another tab for viewing, printing or saving from the PDF viewer. Browsers configured to always save PDFs may download it instead. For the ₹1,200 order paid with ₹1,500, the last line reads “Change returned INR 300.00”. The training replay has no receipt links.
+
 **Reconciled** requires a complete pickup, verified order and receipt totals, matching stock, cost and journal entries, and a balanced signed shift. Pending work stays visible. Investigate **Review** results and subsequent adjustments in Finance or Cash custody. The drawer is shift-wide. This order report does not certify a bank deposit or replace the full ERP reconciliation.
 
 The portal suite exercises the API and a phone-sized staff screen with disposable orders. Run `bash scripts/test-v934.sh portal` in the isolated Linux test workspace.

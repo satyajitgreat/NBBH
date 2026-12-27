@@ -8,6 +8,7 @@ import { type DB, digest, uuid, check } from "./core.js";
 import { assess, parseTitles, publishTitles } from "./catalogue.js";
 import Excel from "exceljs";
 import PDFDocument from "pdfkit";
+import { buffer } from "node:stream/consumers";
 import type { Response } from "express";
 export async function office(
   db: DB,
@@ -343,8 +344,9 @@ export async function sendFile(op: string, result: any, res: Response) {
   }
   if (op === "pdf") {
     const doc = new PDFDocument();
-    res.type("application/pdf");
-    doc.pipe(res);
+    // Complete the small receipt before sending headers, so the browser gets
+    // the exact byte count and generation errors cannot look like a partial PDF.
+    const bytes = buffer(doc);
     doc
       .fontSize(18)
       .text("NAVIN BHARATI BOOK HOUSE")
@@ -407,6 +409,10 @@ export async function sendFile(op: string, result: any, res: Response) {
     if (result.tenders?.some((t: any) => t.kind === "CASH") || result.changePaise > 0)
       doc.text("Change returned INR " + (result.changePaise / 100).toFixed(2));
     doc.end();
+    const disposition = res.req.query.download === "1" ? "attachment" : "inline";
+    res.type("application/pdf")
+      .set("Content-Disposition", disposition + '; filename="receipt-' + result.invoiceNumber + '.pdf"')
+      .send(await bytes);
   } else {
     const wb = new Excel.Workbook(),
       sheet = wb.addWorksheet("Invoices");
