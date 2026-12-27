@@ -2,7 +2,14 @@ body:has(.receiptPreview[open]) {
   overflow: hidden;
 }
 .receiptPreview {
+  /* Fit the cropped page in both dimensions. On a long invoice preserve a
+     readable column and let the sheet scroll instead of shrinking the type. */
+  --receipt-space: 196px;
   width: min(558px, 100% - 20px);
+  width: min(
+    100% - 20px,
+    clamp(340px, (100dvh - var(--receipt-space)) * var(--receipt-ratio), 558px)
+  );
   max-width: none;
   max-height: calc(100vh - 20px);
   max-height: calc(100dvh - 20px);
@@ -119,7 +126,7 @@ body:has(.receiptPreview[open]) {
    inside the sheet so the zoom and file controls remain available. */
 @media (max-height: 730px) {
   .receiptPreview {
-    width: min(100% - 20px, clamp(430px, 100dvh - 166px, 558px));
+    --receipt-space: 176px;
   }
   .receiptTitle,
   .receiptControls,

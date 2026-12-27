@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 
@@ -34,11 +40,13 @@ function ReceiptPage({
   number,
   zoom,
   textOnly,
+  onAspect,
 }: {
   pdf: PDFDocumentProxy;
   number: number;
   zoom: number;
   textOnly: boolean;
+  onAspect: (ratio: number) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [text, setText] = useState<string>();
@@ -64,7 +72,9 @@ function ReceiptPage({
         page.getTextContent(),
       ]);
       if (cancelled) return;
-      fitReceipt(source, canvas.current!);
+      const sheet = canvas.current!;
+      fitReceipt(source, sheet);
+      onAspect(sheet.width / sheet.height);
       setText(
         content.items
           .map((item) =>
@@ -80,7 +90,7 @@ function ReceiptPage({
       cancelled = true;
       render?.cancel();
     };
-  }, [pdf, number]);
+  }, [pdf, number, onAspect]);
   if (failed)
     return (
       <p role="alert">
@@ -111,6 +121,7 @@ function Preview({ href, dismiss }: { href: string; dismiss: () => void }) {
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
   const [page, go] = useState(1);
+  const [aspect, setAspect] = useState(1);
   const [zoom, setZoom] = useState(100);
   const [textOnly, setTextOnly] = useState(false);
   useEffect(() => {
@@ -169,6 +180,7 @@ function Preview({ href, dismiss }: { href: string; dismiss: () => void }) {
   return (
     <dialog
       className="receiptPreview"
+      style={{ "--receipt-ratio": aspect } as CSSProperties}
       ref={dialog}
       aria-label="Receipt preview"
       onCancel={(event) => {
@@ -259,6 +271,7 @@ function Preview({ href, dismiss }: { href: string; dismiss: () => void }) {
             number={page}
             zoom={zoom}
             textOnly={textOnly}
+            onAspect={setAspect}
           />
         ) : (
           <p role="status">Opening receipt…</p>

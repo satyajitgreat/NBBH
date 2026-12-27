@@ -115,15 +115,17 @@ try {
   ]) {
     await page.setViewportSize({ width, height });
     const box = await canvas.boundingBox();
+    const ratio = await canvas.evaluate((el) => el.width / el.height);
     assert(
-      box.width >= Math.min(width - 56, height - 180, 490),
-      "receipt should fill the available width",
+      box.width >=
+        Math.min(width - 56, Math.max(340, (height - 210) * ratio), 490),
+      `receipt should fill the available space at ${width} × ${height}`,
     );
     assert(
       await canvas.evaluate(
         (el) => el.clientHeight <= el.parentElement.clientHeight + 1,
       ),
-      "the family receipt total should be visible without scrolling",
+      `the receipt total should be visible without scrolling at ${width} × ${height} (sheet ${box.width} × ${box.height})`,
     );
     assert(
       await preview.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
