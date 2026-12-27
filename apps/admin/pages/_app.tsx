@@ -6,6 +6,7 @@ import "../workflow.css";
 import "../desk.css";
 import "../bookshop.css";
 import "../receipt.css";
+import "../quotation.css";
 export default function App({ Component, pageProps }: AppProps) {
   return (
     <>

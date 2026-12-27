@@ -15,6 +15,7 @@ import {tradeLinks} from "./tradeLinks.js";
 import {commissionControl} from "./commissionControl.js";
 import {schoolProfit} from "./profit.js";
 import {schoolRegister} from "./schoolRegister.js";
+import { simulateQuotation } from "./quotation.js";
 import {shiftControl} from "./shiftControl.js";
 import {custody} from "./custody.js";
 import {costOps,costing} from "./costing.js";
@@ -339,7 +340,11 @@ async function handler(req: Request, res: Response) {
             )
           )?.id;
       }
-      if(op==="staffGuide"||op==="guestGuide"){
+      if(op==="simulateQuotation"){
+        // An authenticated calculation, not an ERP command. Audit the access
+        // without persisting the proposed terms, result or an outbox event.
+        result=await simulateQuotation(db,b);
+      }else if(op==="staffGuide"||op==="guestGuide"){
         ref="guide";
         result=await taskGuide(b.phrase,op==="guestGuide",me().permissions,a.loc);
         ref=result.intent;

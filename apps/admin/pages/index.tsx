@@ -24,6 +24,7 @@ import { SchoolSetup } from "../SchoolSetup";
 import { FamilyShop } from "../FamilyShop";
 import { FamilyReplay } from "../FamilyJourney";
 import { ReceiptLink } from "../ReceiptPreview";
+import { QuotationSimulator } from "../QuotationSimulator";
 import { Suppliers } from "../Suppliers";
 import { BankReconciliation } from "../BankReconciliation";
 import { Finance } from "../Finance";
@@ -258,6 +259,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
           "Family bookshop",
           "Booklists",
           "Economics",
+          "Quotation simulator",
           "Approvals",
           "Audit",
           "Imports",
@@ -324,6 +326,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       {view === "Orders" && queue && <Queue u={u} />}
       {view==="Packing bench"&&warehouse&&<Packing location={loc(u)} user={u}/>}
       {view === "School setup" && admin && <SchoolSetup user={u.userId} navigate={tab}/>}
+      {view === "Quotation simulator" && admin && <QuotationSimulator key={u.userId}/>}
       {view === "Family bookshop" && admin && <FamilyShop navigate={tab}/>}
       {view === "Family pickup replay" && (admin||queue) && <FamilyReplay navigate={tab}/>}
       {view === "Booklists" && admin && <Curriculum user={u.userId}/>}

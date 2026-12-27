@@ -163,6 +163,12 @@
     ]
   },
   "integration": {
+    "contractDigest": "076b3b7db9f31903807b7863dbe32395de6e959ca93e3e07bf3890cc54b309d5",
+    "operations": 371,
+    "paths": 349,
+    "scope": "School quotation simulator from 455c5de on e0ffff0. Prior local runs refer to the source builds."
+  },
+  "priorIntegration": {
     "contractDigest": "bfd02c30fcac3bd3b799f84980c7bda1e4ee12b9efc72d3ee1dbe88f28396b7b",
     "operations": 370,
     "paths": 348,

@@ -8,6 +8,7 @@ import { trainingResponse } from "./training.ts";
 import { bookshopResults, publicCatalogue, schoolDirectory, shopDesk } from "./bookshop.ts";
 import {partyStatement,archiveResult,snapshotId} from "./partyStatement.ts";
 import { familyRegister, familyReport } from "./family-report.ts";
+import { quotationResult } from "./quotation.ts";
 const id = z.string(),
   qty = z.int().nonnegative(),
   date = z.iso.datetime({ offset: true }),
@@ -303,6 +304,7 @@ export const responses: Record<string, z.ZodType> = {
   partyStatement,
   familyRegister,
   familyReport,
+  simulateQuotation: quotationResult,
   publishNotice: z.object({id, version}),
   catalogue: publicCatalogue,
   events: schoolDirectory,

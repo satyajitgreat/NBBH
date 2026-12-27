@@ -31,6 +31,10 @@ jobs:
           set -euo pipefail
           npm ci
           if [[ $SUITE == portal ]]; then export CHROMIUM="$(command -v google-chrome)"; fi
+          if [[ $SUITE == supply ]] && ! command -v pdftotext >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y poppler-utils
+          fi
           bash scripts/test-v934.sh "$SUITE"
   verify:
     runs-on: ubuntu-24.04

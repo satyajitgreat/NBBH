@@ -172,6 +172,7 @@ export const staffTasks: Entry[] = [
   ["supplierDesk", "Supplier ledger", "supplier payments|purchase economics"],
   ["curriculum", "Booklists", "curriculum|school booklists"],
   ["economics", "Economics", "event costs"],
+  ["simulateQuotation", "Quotation simulator", "school quotation|commission simulator|simulate school profit"],
   ["requests", "Approvals", "approve returns|review refunds|approval preview"],
   ["audit", "Audit", "audit log"],
   ["importHistory", "Imports", "catalogue import"],

@@ -5,9 +5,9 @@ umask 077
 export APP_ENV=test NBBH_DRILL=disposable NEXT_TELEMETRY_DISABLED=1
 export PATH="$PWD/node_modules/.bin:$PATH"
 case "${1:-}" in
-  finance) cases=(accounting bank-changes costing attribution profit cash-custody shift-control exchange-bank) ;;
+  finance) cases=(accounting bank-changes costing attribution profit quotation cash-custody shift-control exchange-bank) ;;
   supply) cases=(cartons credit customer-actions fulfilment receivables requisitions routing work-orders) ;;
-  portal) cases=(training-replay family-report accounting-ui attribution-ui finance-ui custody-ui profit-ui routing-ui school-register shift-control-ui) ;;
+  portal) cases=(training-replay family-report accounting-ui attribution-ui finance-ui custody-ui profit-ui quotation-ui routing-ui school-register shift-control-ui) ;;
   *) exit 2 ;;
 esac
 mkdir -p .local

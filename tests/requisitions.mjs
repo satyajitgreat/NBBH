@@ -120,7 +120,8 @@ test("review, reject, supersede stale requests and convert only once with partia
     const ref={...active,query:{lang}};
     const input=Buffer.from(await(await admin("requisitionPdf",{},ref)).arrayBuffer());
     const extract=spawnSync("pdftotext",["-","-"],{input,encoding:"utf8"});
-    assert.equal(extract.status,0);
+    if (extract.error) throw extract.error;
+    assert.equal(extract.status,0,extract.stderr);
     assert.ok(extract.stdout.includes(title),extract.stdout);
     assert.ok(extract.stdout.includes(one.reference));
     assert.doesNotMatch(extract.stdout,/See Excel/);

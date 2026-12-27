@@ -21,6 +21,7 @@ const groups = [
       "Bank reconciliation",
       "Trade",
       "Economics",
+      "Quotation simulator",
       "Approvals",
       "Pickup review",
     ],

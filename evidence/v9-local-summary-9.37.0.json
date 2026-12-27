@@ -1,7 +1,15 @@
 {
   "candidate": "9.37.0",
   "migration": 124,
-  "contractSha256": "bfd02c30fcac3bd3b799f84980c7bda1e4ee12b9efc72d3ee1dbe88f28396b7b",
+  "contractSha256": "076b3b7db9f31903807b7863dbe32395de6e959ca93e3e07bf3890cc54b309d5",
+  "quotationSimulator": {
+    "sourceContract": "6f02cf6710ec717d329797c2f38d562286bff9b557f03213579b4fa623022224",
+    "priorContractSha256": "5ac6978ca6b1d496d44f4ecf1644d78621155832e0baff14ecf6216d54b4d26a",
+    "suite": "tests/quotation.mjs",
+    "testsPassed": 6,
+    "isolatedTestDatabase": true,
+    "deployment": "HOLD"
+  },
   "familyPickup": {
     "priorContractSha256": "5b7307af3a95829fc5f52e7380fe1f9367622210fea4879491eab466077765fb",
     "unitTestsPassed": 19,

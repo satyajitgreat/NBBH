@@ -2,7 +2,9 @@
 
 See [service workflows](../ops/service-9.37.md) for the current customer, administrator and mobile counter changes.
 
-Both Next.js clients and the Expo counter import the same generated API client. Contract 9.37.0 at SHA-256 `bfd02c30fcac3bd3b799f84980c7bda1e4ee12b9efc72d3ee1dbe88f28396b7b`. See screens.csv for individual operation coverage. Two browser entry routes, with role-specific views, and one native cashier screen with online and leased offline cash. No third-party analytics or service worker.
+Both Next.js clients and the Expo counter import the same generated API client. Contract 9.37.0 at SHA-256 `076b3b7db9f31903807b7863dbe32395de6e959ca93e3e07bf3890cc54b309d5`. See screens.csv for individual operation coverage. Two browser entry routes, with role-specific views, and one native cashier screen with online and leased offline cash. No third-party analytics or service worker.
+
+The admin-only [quotation simulator](../ops/quotation.md) is under Accounts. Results refresh when assumptions change and are discarded when the screen closes.
 
 School packers can scan family codes directly in **Hand over**. Both **Orders** and **Hand over** use the same family release form. See the [employee guide](../employee-guide.md) for partial collections and sealed sets.
 

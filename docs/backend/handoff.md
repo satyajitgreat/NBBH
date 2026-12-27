@@ -1,6 +1,8 @@
 # Current contract 9.37.0
 
-SHA-256 bfd02c30fcac3bd3b799f84980c7bda1e4ee12b9efc72d3ee1dbe88f28396b7b. There are 370 operations on 348 paths. Apply migrations through 124 before starting the matching services. See [operator guidance](../ops/service-9.37.md) for payment evidence, incident delivery, recovery, returns and treasury controls. Reconcile all open holds, offline allocations, posted refunds and pending batches before switching versions.
+SHA-256 076b3b7db9f31903807b7863dbe32395de6e959ca93e3e07bf3890cc54b309d5. There are 371 operations on 349 paths. Apply migrations through 124 before starting the matching services. See [operator guidance](../ops/service-9.37.md) for payment evidence, incident delivery, recovery, returns and treasury controls. Reconcile all open holds, offline allocations, posted refunds and pending batches before switching versions.
+
+Only ADMIN can call `simulateQuotation`. It uses the standard staff authentication, request headers and access audit. The POST accepts assumptions in the body to keep financial terms out of URLs. Each request computes a fresh projection without creating a command, school agreement, reservation, sale or journal. See [quotation assumptions](../ops/quotation.md).
 
 For a family code, the school packer calls `inspectFamilyPickup` with the code in the POST body. The response lists outstanding items and required seal counts. Use its order ID and version with `handover` to verify and release. Counter invoices continue to use `inspectPickup` and `issuePickup`.
 

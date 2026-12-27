@@ -117,6 +117,7 @@ A20,schoolDirectory,get,reports/school-directory,ADMIN,9.37.0,contract
 A20,linkSchool,post,reports/events/{id}/school,ADMIN,9.37.0,contract
 A20,decideSchoolLink,post,reports/school-links/{id}/review,ADMIN,9.37.0,contract
 A20,schoolProfit,get,reports/school-profit,ADMIN,9.37.0,contract
+A20,simulateQuotation,post,admin/quotation-simulator,ADMIN,9.37.0,contract
 A20,profitExcel,get,reports/school-profit.xlsx,ADMIN,9.37.0,contract
 A11,requestCommissionPayment,post,accounting/commission-vouchers,ADMIN,9.37.0,contract
 A11,reviewCommissionPayment,post,accounting/commission-vouchers/{id}/review,ADMIN,9.37.0,contract

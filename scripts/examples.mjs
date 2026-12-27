@@ -14,6 +14,11 @@ const skuId = "BK1",
 export const examples = {
   freezeStatement:{kind:"CUSTOMER",code:"School-A",end:"2025-03-31",opening:0,closing:100},
   verifyStatement:{snapshot:"00000000-0000-4000-8000-000000000001",opening:0,closing:100,evidence:"Control register 31",approve:true},
+  simulateQuotation: {
+    source: {kind:"manual",sets:100,pricePaise:120000,costPaise:89000,booksPaise:80000},
+    basis:"books",commissionBps:1000,compareBps:1500,discountBps:0,targetBps:1000,
+    capPaise:null,perSetPaise:2000,fixedPaise:200000
+  },
   changeGate:{action:"STOP",reason,evidence:"INCIDENT-41"},
   requestSweep:{reason},
   staffGuide:{phrase:"Open stock control"},guestGuide:{phrase:"Track my order"},

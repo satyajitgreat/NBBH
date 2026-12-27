@@ -3,6 +3,7 @@ import {proposeBatch} from "./control.ts";
 import { z } from "zod";
 import { issue } from "./deliveries.ts";
 import { publishNotice } from "./bookshop.ts";
+import { quotationInput } from "./quotation.ts";
 import {condition} from "./returns.ts";
 const deliveryCounts=z.array(z.strictObject({skuId:z.string().min(1).max(100),quantity:z.int().min(0).max(100000)})).max(200);
 const payeeAddress=z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{1,99}@[a-zA-Z0-9][a-zA-Z0-9.-]{1,63}$/);
@@ -322,6 +323,7 @@ export const routes: Record<
   linkSchool:["A20","reports/events/{id}/school",admin,z.strictObject({reference,reason,schoolCode:id.optional(),name:z.string().trim().min(2).max(150).optional(),year:z.int().min(1900).max(2199).optional(),unlink:z.boolean().optional()}),true],
   decideSchoolLink:["A20","reports/school-links/{id}/review",admin,z.strictObject({reason,approve:z.boolean()}),true],
   schoolProfit:["A20","reports/school-profit",admin],
+  simulateQuotation:["A20","admin/quotation-simulator",admin,quotationInput],
   profitExcel:["A20","reports/school-profit.xlsx",admin],
   requestCommissionPayment:["A11","accounting/commission-vouchers",admin,z.strictObject({reference,agreement:z.uuid(),legacyPayee:z.string().trim().min(2).max(100).optional(),amountPaise:amount.positive(),reason})],
   reviewCommissionPayment:["A11","accounting/commission-vouchers/{id}/review",admin,z.strictObject({approve:z.boolean(),reason}),true],
