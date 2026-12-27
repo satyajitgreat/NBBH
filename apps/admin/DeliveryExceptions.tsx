@@ -1,3 +1,5 @@
+import {PrintLanguage} from "./PrintLanguage";
+import {schoolPrint} from "./schoolPrint";
 import React, { useEffect, useRef, useState } from "react";
 import { call } from "../../packages/api-client";
 import type {
@@ -394,7 +396,8 @@ function History({ c }: { c: DeliveryCase }) {
     </div>
   );
 }
-function exportCases(data: DeliveryDesk) {
+function exportCases(data: DeliveryDesk,lang:string) {
+  const tr=schoolPrint(lang);
   const rows = [
     [
       "Original dispatch",
@@ -425,7 +428,7 @@ function exportCases(data: DeliveryDesk) {
       "Status",
       "Copies still missing",
       "Copies awaiting warehouse action or review",
-    ],
+    ].map(tr),
   ];
   const tally = (counts: DeliveryCase["counted"]) =>
     counts?.map((l) => l.skuId + " × " + l.quantity).join(" | ") ?? "";
@@ -439,7 +442,7 @@ function exportCases(data: DeliveryDesk) {
         want.school,
         orig.description,
         want.description,
-        names[c.kind],
+        tr(names[c.kind]),
         c.reported,
         c.rejected,
         c.reason,
@@ -459,7 +462,7 @@ function exportCases(data: DeliveryDesk) {
         c.receipt,
         c.receiver,
         c.received,
-        status(c),
+        tr(status(c)),
         String(c.missingNow),
         String(c.inventoryOpen),
       ].map((v) => v ?? ""),
@@ -659,6 +662,7 @@ export function DeliveryExceptions({
   initial: string;
   onInspect: (id:string)=>void;
 }) {
+  const [lang,setLang]=useState("en");
   const [data, set] = useState<{ desk: DeliveryDesk; snapshot: Fulfilment }>();
   const [scan, enter] = useState(initial),
     [selected, pick] = useState(""),
@@ -757,9 +761,10 @@ export function DeliveryExceptions({
           Refresh cases
         </button>
         {desk && cases.length > 0 && (
-          <button className="light" onClick={() => exportCases(desk)}>
+          <><PrintLanguage value={lang} onChange={setLang}/>
+          <button className="light" onClick={() => exportCases(desk,lang)}>
             Export cases
-          </button>
+          </button></>
         )}
       </div>
       {alert}

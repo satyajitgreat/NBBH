@@ -1,3 +1,4 @@
+import {schoolPrint} from "./schoolPrint";
 import React, { useMemo, useState } from "react";
 import type { WorkflowPlan } from "../../packages/contracts/workflow";
 import type {
@@ -8,9 +9,9 @@ import type {
 import { stamp } from "../../packages/ui/shared";
 const QRCode = require("./qr/index.js");
 
-export const classNameFor = (p: WorkflowPlan) =>
+export const classNameFor = (p: WorkflowPlan, lang="en") =>
   [
-    "Class " + p.classLabel,
+    schoolPrint(lang)("Class")+" " + p.classLabel,
     p.section,
     p.languages,
     p.year,
@@ -96,7 +97,9 @@ export function exportRegister(
   waiting: Waiting[],
   receiving: boolean,
   now: number,
+  lang="en",
 ) {
+  const tr=schoolPrint(lang);
   const byId = new Map(plans.map((p) => [p.id, p]));
   const common = (id: string) => {
     const p = byId.get(id)!;
@@ -140,13 +143,13 @@ export function exportRegister(
       "Receipt",
       "Receiver",
       "Received IST",
-    ],
+    ].map(tr),
   ];
   for (const b of waiting)
     rows.push([
       ...common(b.recipeId),
       b.id,
-      bagStatus(b),
+      tr(bagStatus(b)),
       stamp(b.packed ?? ""),
       stamp(b.reviewed ?? ""),
       b.site,
@@ -157,7 +160,7 @@ export function exportRegister(
     rows.push([
       ...common(s.recipeId),
       s.bagId,
-      deliveryStatus(s, now),
+      tr(deliveryStatus(s, now)),
       stamp(s.packed ?? ""),
       stamp(s.reviewed ?? ""),
       s.origin,
@@ -166,7 +169,7 @@ export function exportRegister(
       stamp(s.sent),
       stamp(s.expectedAt),
       s.sender,
-      sealStatus(s),
+      tr(sealStatus(s)),
       s.seal,
       s.receipt,
       s.receiver,
@@ -194,26 +197,29 @@ function Label({
   id,
   reference: ref,
   showQR = true,
+  lang="en",
 }: {
   plan: Plan;
   id: string;
   reference?: string;
   showQR?: boolean;
+  lang?:string;
 }) {
   return (
-    <div className="sf-label">
+    <div className="sf-label" lang={lang}>
       {showQR && <BagQR id={id} />}
       <div>
         <strong>{plan.school}</strong>
-        <p>{classNameFor(plan)}</p>
+        <p>{classNameFor(plan,lang)}</p>
         <small>{contents(plan)}</small>
-        {ref && <p>Dispatch {ref}</p>}
+        {ref && <p>{schoolPrint(lang)("Dispatch")} {ref}</p>}
         <code>{id}</code>
       </div>
     </div>
   );
 }
 export function ClassRecords({
+  lang="en",
   plan,
   rows,
   waiting,
@@ -221,11 +227,13 @@ export function ClassRecords({
   now,
 }: {
   plan: Plan;
+  lang?:string;
   rows: Shipment[];
   waiting: Waiting[];
   receiving: boolean;
   now: number;
 }) {
+  const tr=schoolPrint(lang);
   const [ref, select] = useState(""),
     [printing, print] = useState<"labels" | "register" | null>(null);
   const labels = [
@@ -269,7 +277,7 @@ export function ClassRecords({
         </h3>
         <button
           className="light"
-          onClick={() => exportRegister([plan], rows, waiting, receiving, now)}
+          onClick={() => exportRegister([plan], rows, waiting, receiving, now,lang)}
         >
           Class CSV
         </button>
@@ -296,6 +304,7 @@ export function ClassRecords({
       </label>
       <div className="sf-pair">
         <Label
+          lang={lang}
           id={item.id}
           plan={plan}
           reference={item.ref}
@@ -333,33 +342,33 @@ export function ClassRecords({
         </div>
       </div>
       {printing && (
-        <div className="sf-print">
+        <div className="sf-print" lang={lang}>
           {printing === "labels" ? (
             <div className="sf-labels">
               {waiting.map((x) => (
-                <Label key={x.id} plan={plan} id={x.id} />
+                <Label lang={lang} key={x.id} plan={plan} id={x.id} />
               ))}
             </div>
           ) : (
             <>
               <h2>
-                NBBH · {receiving ? "School receipts" : "Dispatch manifest"}
+                NBBH · {tr(receiving ? "School receipts" : "Dispatch manifest")}
               </h2>
               <h3>
-                {plan.school} · {classNameFor(plan)}
+                {plan.school} · {classNameFor(plan,lang)}
               </h3>
               <p>{contents(plan)}</p>
               <p>
-                {printRows.length} transfers · {received.length} received ·
-                Printed {stamp(new Date().toISOString())}
+                {printRows.length} {tr("transfers")} · {received.length} {tr("Received")} ·
+                {tr("Printed")} {stamp(new Date().toISOString())}
               </p>
               <table>
                 <thead>
                   <tr>
-                    <th>Dispatch / Bag</th>
-                    <th>Route / Sent</th>
-                    <th>Arrival seal</th>
-                    <th>Receipt / Receiver</th>
+                    <th>{tr("Dispatch / Bag")}</th>
+                    <th>{tr("Route / Sent")}</th>
+                    <th>{tr("Arrival seal")}</th>
+                    <th>{tr("Receipt / Receiver")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -375,7 +384,7 @@ export function ClassRecords({
                         <br />
                         {stamp(r.sent)}
                       </td>
-                      <td>{r.seal || sealStatus(r)}</td>
+                      <td>{r.seal || tr(sealStatus(r))}</td>
                       <td>
                         {r.received ? (
                           <>
@@ -384,7 +393,7 @@ export function ClassRecords({
                             {stamp(r.received)}
                           </>
                         ) : (
-                          deliveryStatus(r, now)
+                          tr(deliveryStatus(r, now))
                         )}
                       </td>
                     </tr>

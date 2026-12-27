@@ -1,12 +1,13 @@
 {
   "candidate": "9.37.0",
-  "migration": 122,
-  "contractSha256": "5b7307af3a95829fc5f52e7380fe1f9367622210fea4879491eab466077765fb",
+  "migration": 124,
+  "contractSha256": "9e3b64c533f0438ff2031ed8f0cc8e80e790a700b5d7a3415b8b162c4cdb14a3",
   "decision": "HOLD",
   "sourceCommits": [
     "6578faf",
     "0262d0f",
-    "0909dfd"
+    "0909dfd",
+    "a76eb82"
   ],
   "upgradeFixtures": [
     "school",
@@ -16,7 +17,7 @@
     "bookshop",
     "local37"
   ],
-  "scope": "Merged schema upgraded twice from each fixture. Performance and recovery measurements below were taken at migration 105 before the merge.",
+  "scope": "All six legacy schemas upgraded to migration 123 twice. preMerge records migration 105. postMergeRecovery records local control digests at migration 123.",
   "preMerge": {
     "candidate": "9.37.0",
     "migration": 105,
@@ -249,5 +250,157 @@
         }
       ]
     }
+  },
+  "postMergeRecovery": {
+    "migration": 124,
+    "scope": "Local cold copies after evidence and escalation migration. Each pair compares the stopped fixture and its independently reopened copy.",
+    "pairs": [
+      {
+        "suite": "guest-service",
+        "source": "e38ca541ae102ecede8a0e5698aacb2dd911aa327742aa1b0d6176c2d9f06293",
+        "restored": "e38ca541ae102ecede8a0e5698aacb2dd911aa327742aa1b0d6176c2d9f06293"
+      },
+      {
+        "suite": "fulfilment",
+        "source": "c0c3502de4e274aaa7ccd6a2da189c94208d93252ce94f82879da9a9eeebc72f",
+        "restored": "c0c3502de4e274aaa7ccd6a2da189c94208d93252ce94f82879da9a9eeebc72f"
+      },
+      {
+        "suite": "customer-actions",
+        "source": "23e1428555ae5ab004332ad9ee2ea583bbaed4a2de80b34554d883ffd4ae4816",
+        "restored": "23e1428555ae5ab004332ad9ee2ea583bbaed4a2de80b34554d883ffd4ae4816"
+      },
+      {
+        "suite": "receivables",
+        "source": "8f2a1a6126d87a3d80f4b0d9822b97672d167bbf64512bedbd4c1784cf4a11fe",
+        "restored": "8f2a1a6126d87a3d80f4b0d9822b97672d167bbf64512bedbd4c1784cf4a11fe"
+      },
+      {
+        "suite": "routing",
+        "source": "17a230118329d73c1232aff9165450307262c9f7b91fb89912231a276041ec4b",
+        "restored": "17a230118329d73c1232aff9165450307262c9f7b91fb89912231a276041ec4b"
+      },
+      {
+        "suite": "accounting",
+        "source": "1a11fe25879c35516efb98788247c89194c6d382fdf3b1b0690c924a277e0ea5",
+        "restored": "1a11fe25879c35516efb98788247c89194c6d382fdf3b1b0690c924a277e0ea5"
+      },
+      {
+        "suite": "bank-changes",
+        "source": "d2ab7e5f6dcfd62c4c224bffb0cb701c32214b1eadc2c356146c6436f560dfe4",
+        "restored": "d2ab7e5f6dcfd62c4c224bffb0cb701c32214b1eadc2c356146c6436f560dfe4"
+      },
+      {
+        "suite": "costing",
+        "source": "ba13b24e594e65752a99c63d89e58538315ba779e7607e2f3fafa227f9b19f8f",
+        "restored": "ba13b24e594e65752a99c63d89e58538315ba779e7607e2f3fafa227f9b19f8f"
+      },
+      {
+        "suite": "attribution",
+        "source": "92bd645ba8414b892fd5d4fe70b01c57e86ebfd9a00d13e1fd47760ef01484e9",
+        "restored": "92bd645ba8414b892fd5d4fe70b01c57e86ebfd9a00d13e1fd47760ef01484e9"
+      },
+      {
+        "suite": "profit",
+        "source": "b2fb9ad3597525b3e97e02e15480d55a7a2c952ef1f2bd73b0e24af14b6e090b",
+        "restored": "b2fb9ad3597525b3e97e02e15480d55a7a2c952ef1f2bd73b0e24af14b6e090b"
+      },
+      {
+        "suite": "custody",
+        "source": "0aac33c2bc5d102c64ebb023aef023639a5ab476e4a2031a40493d002fe44b2e",
+        "restored": "0aac33c2bc5d102c64ebb023aef023639a5ab476e4a2031a40493d002fe44b2e"
+      },
+      {
+        "suite": "shift-control",
+        "source": "d125040fb7aa15e81520d2935a645c23e7c5ecaf7c8e1bbc9b7eea0b80673402",
+        "restored": "d125040fb7aa15e81520d2935a645c23e7c5ecaf7c8e1bbc9b7eea0b80673402"
+      },
+      {
+        "suite": "exchange",
+        "source": "1f785bc3fea6bab1d8327697e1c30b44f17b6cd5c3ceca5389edc2ab3c19efc9",
+        "restored": "1f785bc3fea6bab1d8327697e1c30b44f17b6cd5c3ceca5389edc2ab3c19efc9"
+      },
+      {
+        "suite": "controls",
+        "source": "12366385caca8830445e46e040987c0dd60c30c4d87d73484914f691543055a1",
+        "restored": "12366385caca8830445e46e040987c0dd60c30c4d87d73484914f691543055a1"
+      }
+    ]
+  },
+  "recoveryAt123": {
+    "migration": 123,
+    "scope": "Local disposable PostgreSQL cold copies during financial follow-up on a76eb82. No hosted restore.",
+    "pairs": [
+      {
+        "suite": "guest-service",
+        "source": "75df5a7dfc34fee7f6b167be426e27bf0cd96d09ef3356a45bb94d8aa87a7982",
+        "restored": "75df5a7dfc34fee7f6b167be426e27bf0cd96d09ef3356a45bb94d8aa87a7982"
+      },
+      {
+        "suite": "fulfilment",
+        "source": "05b5403133b3c18129dc0ec0e2a9ff3ae04e4b16ab288c343e1fb29626ff5a40",
+        "restored": "05b5403133b3c18129dc0ec0e2a9ff3ae04e4b16ab288c343e1fb29626ff5a40"
+      },
+      {
+        "suite": "customer-actions",
+        "source": "9480bd72b04f2187d0864b6cc2a1c16e47f5c09071ef35456e097b5d23fc869e",
+        "restored": "9480bd72b04f2187d0864b6cc2a1c16e47f5c09071ef35456e097b5d23fc869e"
+      },
+      {
+        "suite": "receivables",
+        "source": "b4891ef08ce674ce36aa78641796110b8ea6e72925084a5ce10df3e790adf5ec",
+        "restored": "b4891ef08ce674ce36aa78641796110b8ea6e72925084a5ce10df3e790adf5ec"
+      },
+      {
+        "suite": "routing",
+        "source": "849ba7e18d0d28e0d0a93630f2dbbb59ed1b23c255d620c0d3894a05b3e11f32",
+        "restored": "849ba7e18d0d28e0d0a93630f2dbbb59ed1b23c255d620c0d3894a05b3e11f32"
+      },
+      {
+        "suite": "accounting",
+        "source": "cc848768aa7f8ccd53017086a9b371e3072fa02a68164e977d172a5e3a1323e4",
+        "restored": "cc848768aa7f8ccd53017086a9b371e3072fa02a68164e977d172a5e3a1323e4"
+      },
+      {
+        "suite": "bank-changes",
+        "source": "0551913967c70627b8809defcca0a4652bc8fbb4079b6bc50e91ee71c073dfbc",
+        "restored": "0551913967c70627b8809defcca0a4652bc8fbb4079b6bc50e91ee71c073dfbc"
+      },
+      {
+        "suite": "costing",
+        "source": "d9a1bd1239ce0646a86549390dacb27d1fb2f520dabeb7a5d36026a7438eadd4",
+        "restored": "d9a1bd1239ce0646a86549390dacb27d1fb2f520dabeb7a5d36026a7438eadd4"
+      },
+      {
+        "suite": "attribution",
+        "source": "30fbf55686fb661c35552b8fb36b75ce6ab9ee23dae19ad7a7c2b21f7c565d5b",
+        "restored": "30fbf55686fb661c35552b8fb36b75ce6ab9ee23dae19ad7a7c2b21f7c565d5b"
+      },
+      {
+        "suite": "profit",
+        "source": "a0af16bcf49ea8b77b2d4e5ee8b453c1368a9fbd4c9818dffac065612ddb434b",
+        "restored": "a0af16bcf49ea8b77b2d4e5ee8b453c1368a9fbd4c9818dffac065612ddb434b"
+      },
+      {
+        "suite": "custody",
+        "source": "b8b6069d52bb35bbfb1448b154da23f07150440e33dca8be2600b6f0c1539640",
+        "restored": "b8b6069d52bb35bbfb1448b154da23f07150440e33dca8be2600b6f0c1539640"
+      },
+      {
+        "suite": "shift-control",
+        "source": "06211233a1f4cffef60f743176dd189f9940d94f3d12a270d58dd9cbcc374326",
+        "restored": "06211233a1f4cffef60f743176dd189f9940d94f3d12a270d58dd9cbcc374326"
+      },
+      {
+        "suite": "exchange",
+        "source": "fbfee872a139144bba8dde63e116f84992666d78f412269a091ab8726003348f",
+        "restored": "fbfee872a139144bba8dde63e116f84992666d78f412269a091ab8726003348f"
+      },
+      {
+        "suite": "controls",
+        "source": "60a1ec1d42159fc1fdec421ed50c6ce71b1bfa7134b4a394db49cbb90b919979",
+        "restored": "60a1ec1d42159fc1fdec421ed50c6ce71b1bfa7134b4a394db49cbb90b919979"
+      }
+    ]
   }
 }

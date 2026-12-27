@@ -1,3 +1,4 @@
+import {PrintLink} from "./PrintLanguage";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
 import { money, useTask } from "../../packages/ui/shared";
@@ -194,7 +195,7 @@ export function Profit({ directory }: { directory: any[] }) {
               expenses and fees stay separate in single-channel reports. Cost
               evidence is checked through the cutoff. Estimates need review.
             </p>
-            <a
+            <PrintLink
               className="button"
               href={
                 "/api/v1/reports/school-profit.xlsx?" +
@@ -202,7 +203,7 @@ export function Profit({ directory }: { directory: any[] }) {
               }
             >
               Download profitability workbook
-            </a>
+            </PrintLink>
             {!!result.unlinked.length && (
               <p>
                 Events without school links remain in event totals only ·{" "}

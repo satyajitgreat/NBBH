@@ -164,3 +164,51 @@ assert(stopped.items.every((i) => i.held === 0 && i.out === 0));
 console.log(
   "PASS family register, permissions, split pickup, shift sign-off, PDF change and repeated amendments",
 );
+
+const reason = "Verified collection desk and cash records";
+async function closeAndSign(drawer, proof, quantity) {
+  await cashier("closeShift", {countPaise:quantity*20000, pieces:[{quantity,valuePaise:20000}]},drawer);
+  const counted = (await admin("cashDesk")).counts.find(c=>c.id===drawer.id);
+  await admin("signShift",{verified:true,proof,reason,variancePaise:0},counted);
+}
+const newDrawer = openingCashPaise=>cashier("openShift",{locationId:"A",deviceId,openingCashPaise});
+const collecting = await newDrawer(0);
+const tender = await family("tender",{},await approve(await start()));
+const sale = await cashier("cash",{amountPaise:120000},tender);
+await closeAndSign(collecting,"COLLECT-01",6);
+const returning = await newDrawer(140000);
+const request = await family("guestRefund",{reason},sale);
+const authorized = await reviewer("decideGuestRefund",{approve:true,reason},request);
+const code = await family("refundProof",{},authorized);
+await cashier("payGuestRefund",{verified:true,amountPaise:120000,reference:"PAID-02",recipientCode:code.proof},code);
+const payoutReport = ()=>admin("familyReport",{},school,{order:sale.id});
+const unpaidCount = await payoutReport();
+assert.equal(unpaidCount.drawer.status,"SIGNED");
+assert.equal(unpaidCount.ledger.advances,0);
+assert.equal(unpaidCount.ledger.refunded,120000);
+assert.equal(unpaidCount.result,"Pending",JSON.stringify(unpaidCount.checks));
+assert.equal(unpaidCount.checks.find(c=>c.label==="Refund shift counts and sign-off").status,"Pending");
+await closeAndSign(returning,"RETURN-02",1);
+assert.equal((await payoutReport()).result,"Reconciled");
+console.log("PASS refund reconciliation waits for both selling and payout shift sign-offs");
+
+const merchandiseDrawer=await newDrawer(70000);
+const refund=await cashier("refund",{receiptId:final.receipt.id,invoiceId:row.invoiceId,skuId:"BK2",quantity:1,reason});
+await admin("authorize",{},refund);
+assert.equal((await report()).result,"Review");
+await cashier("confirmReturnPayment",{reference:"CASH-RETURN-03",verified:true,amountPaise:50000},refund);
+const stock=await login("bags");
+const inspection=await stock("isolateStock",{skuId:"BK2",quantity:1,returnId:refund.id,condition:"GOOD",
+  origin:"CUSTOMER_RETURN",reference:"RETURN-BK2-03",reason});
+await closeAndSign(merchandiseDrawer,"RETURN-03",1);
+const pendingInspection=await report();
+assert.equal(pendingInspection.result,"Pending");
+assert.equal(pendingInspection.returns[0].pendingInspection,1);
+await admin("decideInspection",{outcome:"RESTOCK",reason},inspection);
+const settled=await report();
+assert.equal(settled.result,"Reconciled",JSON.stringify(settled.checks));
+assert.equal(settled.returns[0].cashPaise,-50000);
+assert.equal(settled.returns[0].reconciliation,"Match");
+assert.deepEqual(settled.ledger,final.ledger);
+assert.deepEqual(settled.adjusted,{merchandiseCredits:50000,replacementSales:0,netCash:70000,netSales:70000});
+console.log("PASS post-handover return needs payment evidence, signed payout shift and completed inspection");

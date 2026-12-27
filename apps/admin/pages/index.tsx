@@ -1,3 +1,4 @@
+import {PrintLink} from "../PrintLanguage";
 import {RouteAgreements,SettlementForm} from "../RouteAgreements";
 import {RouteChecks} from "../RouteChecks";
 import {CollectionHistory} from "../CollectionHistory";
@@ -351,7 +352,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       {view === "Paid pickups" && <PaidPickups />}
       {view === "Pickup review" && admin && <PickupWatch />}
       {view==="Administration" && admin && <Controls/>}
-      {view === "Staff access" && admin && <StaffAccess />}
+      {view === "Staff access" && admin && <StaffAccess userId={u.userId}/>}
       {["Imports","Import old records"].includes(view) && <Imports admin={admin} user={u.userId}/>}
       {view==="Search names"&&admin&&<Aliases location={loc(u)}/>}
       {(Object.hasOwn(lists,view) || Object.hasOwn(forms,view)) && <Tools key={view} view={view} u={u} navigate={tab}/>}
@@ -457,7 +458,7 @@ function CounterLookup({locationId}:{locationId:string}){
         <strong>Invoice {result.invoiceNumber} · {money(result.totalPaise)}</strong>
         <p>{result.paymentStatus} · {result.fulfilmentStatus} · {stamp(result.postedAt)}</p>
         <p>Pending {money(result.pendingPaise)} · Refunded {money(result.refundPaise)}</p>
-        <a href={"/api/v1/receipts/"+encodeURIComponent(result.receiptId)+"/pdf"}>Reprint receipt</a>
+        <PrintLink href={"/api/v1/receipts/"+encodeURIComponent(result.receiptId)+"/pdf"}>Reprint receipt</PrintLink>
       </> : <p>{result.code} · {result.available} free · {result.committed} reserved · {result.usable} usable · {stamp(result.asOf)}</p>}
     </div>}
   </details>
@@ -636,14 +637,14 @@ function Counter({ u }: { u: User }) {
             ))}
           </div>
         )}
-        <a
+        <PrintLink
           className="button"
           href={
             "/api/v1/receipts/" + encodeURIComponent(receipt.receiptId) + "/pdf"
           }
         >
           Receipt PDF
-        </a>
+        </PrintLink>
         <button className="light" onClick={() => issue(null)}>
           Next sale
         </button>
@@ -1112,8 +1113,10 @@ function Queue({ u }: { u: User }) {
   const items = board?.items;
   const { run, busy, alert, lock } = useTask();
   const seq = useRef(0);
+  const inFlight=useRef(0);
   const load = async () => {
     const n = ++seq.current;
+    inFlight.current=n;
     try {
       const data = await call("queue", {
         id: loc(u), query: { scope, grade, q, page: String(page) },
@@ -1125,20 +1128,27 @@ function Queue({ u }: { u: User }) {
       }
     } catch (e) {
       if (n === seq.current) fail(explain(e));
+    } finally {
+      if(inFlight.current===n)inFlight.current=0;
     }
   };
   useEffect(() => {
     set(undefined);
     const pending = setTimeout(load, q ? 250 : 0);
-    const t = setInterval(() => {
-      if (!lock.current && !document.hidden) load();
-    }, 4000);
+    // The reviewer queue has a three-second visibility target. Keep slower
+    // browsing intervals for history and skip overlapping background reads.
+    const refresh=()=>{
+      if(!inFlight.current && !lock.current && !document.hidden)void load();
+    };
+    const t=setInterval(refresh,u.role==="REVIEWER" && scope==="ready"?2000:4000);
+    document.addEventListener("visibilitychange",refresh);
     return () => {
+      document.removeEventListener("visibilitychange",refresh);
       seq.current++;
       clearTimeout(pending);
       clearInterval(t);
     };
-  }, [scope, grade, q, page]);
+  }, [scope, grade, q, page, u.role]);
   return (
     <fieldset disabled={busy}>
       <div className="row">
@@ -1603,9 +1613,9 @@ function Tools({ view,u,navigate }: { view: string;u:User;navigate:(name:string)
           Refresh
         </button>
         {view === "Finance" && (
-          <a className="button" href="/api/v1/reports/shift-control.xlsx">
+          <PrintLink className="button" href="/api/v1/reports/shift-control.xlsx">
             Download Excel
-          </a>
+          </PrintLink>
         )}
       </div>
       {alert}

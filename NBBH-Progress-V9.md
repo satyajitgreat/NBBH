@@ -1,8 +1,24 @@
 # Navin Bharati Book House · V9 work in progress
 
-The current local contract is 9.37.0 through migration 122. See [payment and customer service](docs/ops/service-9.37.md), [local tests](evidence/v9-verification-9.37.0.txt) and [release gates](docs/V9_PRODUCTION_READINESS.md). Live payments and production remain on hold.
+The current local contract is 9.37.0 through migration 124. [V9.38 production controls](docs/ops/cutover-9.38.md) add a release-bound Lightsail profile, strict accounting close and evidence verification. See [payment and customer service](docs/ops/service-9.37.md), [local tests](evidence/v9-verification-9.37.0.txt) and [release gates](docs/V9_PRODUCTION_READINESS.md). Live payments and production remain on hold.
 
 The current local implementation includes the digital payment review workbook, split settlement decisions, printable family cash receipts, private handwritten recovery, partial pickup balances, exchange cash evidence, Hindi and Bengali guide phrases, service restrictions with independent reopening and private rolling health checks. Startup verifies the migration ledger. See [incident controls](docs/ops/incidents.md) and [performance limits](docs/V9_PERFORMANCE_REPORT.md).
+
+## Printing and catalogue review
+
+See [printing and exceptions](docs/ops/printing.md) for the supported document types, language choices, published edition lookup and offline conflict filters. The [performance report](docs/V9_PERFORMANCE_REPORT.md) distinguishes timed rehearsals from short bursts.
+
+## Historical statements and family recovery
+
+Migration 123 adds saved statements and decisions. A second administrator compares the completed period with a separate register. Verified copies remain available after later corrections. Hindi and Bengali recovery checks cover interrupted order loading and status updates. See [statement procedures](docs/ops/party-statements.md) and [local test evidence](evidence/v9-verification-9.37.0.txt).
+
+## Financial follow-up
+
+Administrators can now review [customer statements and supplier history](docs/ops/party-statements.md) under Trade. The family report checks the settlement of returned merchandise, including later refunds of replacement goods. See [pickup reconciliation](docs/ops/family-bookshop.md).
+
+## Post-merge review
+
+See the [gap assessment](docs/V9_POST_MERGE_GAPS.md) for completed fixes, unfinished local work and external release gates. [Burst measurements](docs/V9_PERFORMANCE_REPORT.md) now include the merged migration 122 build.
 
 ## GitHub integration
 

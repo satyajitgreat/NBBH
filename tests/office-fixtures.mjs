@@ -50,6 +50,18 @@ export async function officeFixtures() {
   const result = [
     ["XLSX", Buffer.from(await file.xlsx.writeBuffer())],
     [
+      "JSON Lines",
+      Buffer.from(rows.slice(1).concat([["0009","Second","77","P2"]]).map(row=>
+        JSON.stringify(Object.fromEntries(rows[0].map((k,i)=>[k,row[i]])))).join("\n")),
+    ],
+    [
+      "Excel XML",
+      Buffer.from('<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">'+
+        '<Worksheet ss:Name="Books"><Table>'+rows.map(row=>'<Row>'+row.map((v,i)=>
+          '<Cell ss:Index="'+(i+1)+'"><Data ss:Type="'+(v==="145.20"?"Number":"String")+'">'+v+'</Data></Cell>').join("")+'</Row>').join("")+
+        '</Table></Worksheet></Workbook>'),
+    ],
+    [
       "JSON",
       Buffer.from(
         JSON.stringify({

@@ -184,7 +184,8 @@ test("upgrade requests fresh consent only for unreserved requests and preserves 
     await migrate(67);
     await migrate(68);
     assert.equal((await db.query("select * from offline_conflicts")).rowCount,0);
-    for(let n=69;n<=122;n++) await migrate(n);
+    for(let n=69;n<=123;n++) await migrate(n);
+    assert.equal((await db.query("select * from statement_snapshots")).rowCount,0);
     assert.equal((await db.query('select * from dock_issue_lines')).rowCount,0);
     assert.equal((await db.query("select * from catalogue_entries")).rowCount,0);
     assert.equal((await db.query("select * from publisher_profiles")).rowCount,0);

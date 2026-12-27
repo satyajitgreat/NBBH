@@ -1,5 +1,5 @@
 import { SchoolNotice } from "../../../packages/ui/shared";
-import { useText } from "../Language";
+import { useText, usePrintQuery } from "../Language";
 import React, { useState, useEffect, useRef } from "react";
 import {
   Lines,
@@ -45,12 +45,14 @@ const next: Record<string, string> = {
   FUNDED: "Cash received. Collect your items from the packing desk.",
   PART_RELEASED:
     "Some items remain. Generate a fresh code at your next pickup.",
+  REFUNDED: "Cash returned for uncollected items. No further pickup is due.",
   CLOSED: "All items collected. Check your invoice before leaving.",
   CANCELLED: "Order cancelled.",
   EXPIRED: "Hold expired. Contact the school desk.",
 };
 export default function Guest() {
   const t = useText();
+  const printQuery=usePrintQuery();
   const [events, list] = useState<School[]>([]),
     [event, choose] = useState(""),
     [order, setOrder] = useState<any>(),
@@ -76,7 +78,7 @@ export default function Guest() {
     [error, fail] = useState(""),
     [uncertain, pause] = useState(false),
     [ready, start] = useState(false);
-  const { run, alert, busy, lock } = useTask();
+  const { run, alert, busy, lock } = useTask(t);
   const seq = useRef(0);
   const requested = useRef<string | null>(null);
   const [notice, inform] = useState("");
@@ -291,7 +293,7 @@ export default function Guest() {
     };
   }, [event, reload]);
   useEffect(() => {
-    if (!order || ["CLOSED", "CANCELLED", "EXPIRED"].includes(order.state))
+    if (!order || ["CLOSED", "CANCELLED", "EXPIRED", "REFUNDED"].includes(order.state))
       return;
     let live = true,
       checking = false,
@@ -320,6 +322,7 @@ export default function Guest() {
           lastRead = Date.now();
           if (
             x.version > order.version ||
+            Boolean(x.paymentReview) !== Boolean(order.paymentReview) ||
             (x.version === order.version &&
               x.listReplaced &&
               !order.listReplaced)
@@ -351,7 +354,7 @@ export default function Guest() {
         lastRead = 0;
         pause(true);
         show("");
-        fail("Status unknown. Reconnect and check this order. " + explain(e));
+        fail("Status unknown. Reconnect and check this order.");
       } finally {
         checking = false;
       }
@@ -451,7 +454,7 @@ export default function Guest() {
     ["DRAFT", "SUBMITTED", "IN_REVIEW", "REVISION_REQUIRED"].includes(
       order.state,
     );
-  const draft = !order || order.state === "DRAFT" || (needsRefresh && editing);
+  const draft = !order || (!order.childGroups && (order.state === "DRAFT" || (needsRefresh && editing)));
   const hasQuote = !!order?.quoteId && !!order?.items?.length;
   const reviewing = !!order && draft && hasQuote && !editing;
   const validQuote =
@@ -503,6 +506,8 @@ export default function Guest() {
   const selectedSchool = events.find((e) => e.id === event);
   const school = selectedSchool?.name;
   const pickup = selectedSchool?.collection;
+  const paused = order && order.state !== "REFUNDED" &&
+    (order.dispute || order.accessHold || order.exception || order.paymentReview);
   const familyPanel = (
     <div className="familyOrders stack no-print">
       {siblings === null ? (
@@ -657,13 +662,12 @@ export default function Guest() {
           {alert}
           {restoring && (
             <p className="note">
-              This browser cannot remember orders. Save your reference and
-              private restore secret before leaving.
+              {t("This browser cannot remember orders. Save your reference and private restore secret before leaving.")}
             </p>
           )}
           {error && (
             <p role="alert" className="error">
-              {error}{" "}
+              {t(error)}{" "}
               {!order && (
                 <>
                   <button className="light" onClick={() => location.reload()}>
@@ -803,14 +807,23 @@ export default function Guest() {
                   <strong>{t("Your school has changed the booklist.")}</strong>
                   Choose your class again and check the new items. Your order
                   reference stays the same. You will need to accept a new quote.
-                  {!editing && (
+                  {!editing && !order.childGroups && (
                     <button onClick={refreshBooklist}>
                       {t("Choose updated booklist")}{" "}
                     </button>
                   )}
                 </div>
               ) : (
-                <p>{t(next[order.state] ?? order.state)}</p>
+                <p role="status">{paused ? (order.paymentReview
+                  ? t("Payment under review. Do not pay again.")
+                  : t("Pickup paused. Open collection details to check the case."))
+                  : order.state==="CLOSED" && order.refundHistory?.length
+                    ? t("Collection complete. Some copies were refunded.")
+                    : t(next[order.state] ?? order.state)}</p>
+              )}
+              {order.childGroups && <p>Use collection details to review each child’s set separately.</p>}
+              {(order.childGroups || order.receiptId || paused) && (
+                <a className="no-print" href="/collection">{t("Collection details, receipts and refunds")}</a>
               )}
               {order.listReplaced && order.state === "APPROVED" && (
                 <p className="note">
@@ -856,8 +869,7 @@ export default function Guest() {
                   )}
                   {ambiguous && (
                     <p role="alert">
-                      More than one list matches this selection. Confirm your
-                      booklist with the school before ordering.
+                      {t("More than one list matches this selection. Confirm your booklist with the school before ordering.")}
                     </p>
                   )}
                   {picker("Class", classChoices(recipes), grade, (s) => {
@@ -975,7 +987,7 @@ export default function Guest() {
               <div className="total row">
                 {t("Order total")} <b>{money(order.totalPaise)}</b>
               </div>
-              {!needsRefresh &&
+              {!order.childGroups && !needsRefresh &&
                 order.state === "REVISION_REQUIRED" &&
                 order.previous && (
                   <section className="stack">
@@ -985,7 +997,7 @@ export default function Guest() {
                       const n = order.items.find(
                         (x: any) => x.skuId === i.skuId,
                       );
-                      if (n?.pricePaise === i.pricePaise) return null;
+                      if (n?.pricePaise === i.pricePaise && n?.quantity === i.quantity) return null;
                       return (
                         <p key={i.skuId}>
                           {i.title} · {money(i.pricePaise)} →{" "}
@@ -1005,7 +1017,7 @@ export default function Guest() {
                     </button>
                   </section>
                 )}
-              {!order.listReplaced &&
+              {!paused && !order.childGroups && !order.listReplaced &&
                 order.state === "APPROVED" &&
                 order.items.length > 1 && (
                   <details>
@@ -1019,15 +1031,14 @@ export default function Guest() {
                         if (
                           remove.length &&
                           confirm(
-                            "Release this reservation and request a new quote?",
+                            t("Release this reservation and request a new quote?"),
                           )
                         )
                           act("amend", { remove });
                       }}
                     >
                       <p>
-                        Tick items to remove. Changing the order releases the
-                        whole hold and requires a new approval.
+                        {t("Tick items to remove. Changing the order releases the whole hold and requires a new approval.")}
                       </p>
                       {order.items.map((i: any) => (
                         <label key={i.skuId}>
@@ -1045,8 +1056,16 @@ export default function Guest() {
                 )}
               {order.receiptId && (
                 <p>
-                  {t("Cash receipt ·")} {order.receiptId} · Change{" "}
+                  {t("Cash receipt ·")} {order.receiptId} · {t("Change")}{" "}
                   {money(order.changePaise)}
+                  <br/><a className="no-print" target="_blank" rel="noopener noreferrer"
+                    href={"/api/v1/guest/orders/"+encodeURIComponent(order.id)+"/receipt"+printQuery}>{t("Print original cash receipt (PDF)")}</a>
+                  {(order.invoiceNumber||order.refundHistory?.length>0||order.state==="REFUNDED") && <>
+                    <br/><a className="no-print" target="_blank" rel="noopener noreferrer"
+                      href={"/api/v1/guest/orders/"+encodeURIComponent(order.id)+"/bill"+printQuery}>
+                      {t(order.refundHistory?.length||order.state==="REFUNDED"?"Print cash refund (PDF)":"Print bill (PDF)")}
+                    </a>
+                  </>}
                 </p>
               )}
               {order.invoiceNumber && (
@@ -1067,8 +1086,7 @@ export default function Guest() {
                 <>
                   {catalogue === "ready" && !validQuote && (
                     <p role="alert">
-                      The published list has changed. Choose the current list
-                      and review a fresh quote.
+                      {t("The published list has changed. Choose the current list and review a fresh quote.")}
                     </p>
                   )}
                   <button
@@ -1100,7 +1118,7 @@ export default function Guest() {
                   </button>
                 </>
               )}
-              {order.state === "APPROVED" &&
+              {!paused && order.state === "APPROVED" &&
                 (order.cashDue ? (
                   <p className="note">{t("Cash still due")}</p>
                 ) : (
@@ -1108,11 +1126,13 @@ export default function Guest() {
                     {t("Pay cash at pickup")}{" "}
                   </button>
                 ))}
-              {["FUNDED", "PART_RELEASED"].includes(order.state) && (
+              {!paused && ["FUNDED", "PART_RELEASED"].includes(order.state) && (
                 <>
                   <p>{order.packed ? t("Packed") : t("Waiting for packing")}</p>
                   <h3>{t("Still to collect")}</h3>
-                  <Lines items={order.items.filter((i: any) => !i.released)} />
+                  <Lines items={order.items.filter((i: any) => !i.released)
+                    .map((i: any) => ({ ...i, quantity: i.quantity - (i.issuedQuantity ?? 0) - (i.refundedQuantity ?? 0) }))
+                    .filter((i: any) => i.quantity > 0)} />
                   {proof && (
                     <div className="bill no-print">
                       {t("Pickup code ·")} {proof}
@@ -1127,7 +1147,7 @@ export default function Guest() {
           )}
           {order && (
             <div className="actions">
-              {[
+              {!paused && [
                 "DRAFT",
                 "SUBMITTED",
                 "IN_REVIEW",
@@ -1155,7 +1175,7 @@ export default function Guest() {
               </button>
             </div>
           )}
-          {withdrawal &&
+          {!paused && withdrawal &&
             [
               "DRAFT",
               "SUBMITTED",
@@ -1203,9 +1223,7 @@ export default function Guest() {
           {clearing && (
             <div className="box stack">
               <p>
-                Save your order references and private restore secrets first.
-                Clearing this device signs out all family orders in this
-                browser.
+                {t("Save your order references and private restore secrets first. Clearing this device signs out all family orders in this browser.")}
               </p>
               <div className="actions">
                 <button

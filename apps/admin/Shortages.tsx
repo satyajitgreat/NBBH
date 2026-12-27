@@ -1,3 +1,5 @@
+import {PrintLanguage} from "./PrintLanguage";
+import {schoolPrint} from "./schoolPrint";
 import React, { useState } from "react";
 import {
   allocate,
@@ -129,6 +131,8 @@ export function Shortages({
   today: string;
   submit?: Submit;
 }) {
+  const [lang,setLang]=useState("en");
+  const tr=schoolPrint(lang);
   const [page, change] = useState<"class" | "publisher">("class");
   const [school, setSchool] = useState("");
   const [risk, setRisk] = useState(false);
@@ -159,7 +163,7 @@ export function Shortages({
     groups.get(row.publisher)!.push(row);
   }
   return (
-    <section className="shortages stack">
+    <section lang={lang} className="shortages stack">
       <style>{`
       .shortages .meter {height:8px;background:#ffead3;border-radius:8px;display:flex;overflow:hidden}
       .shortages .meter span {background:#19705d}
@@ -190,18 +194,19 @@ export function Shortages({
         >
           By publisher
         </button>
+        <PrintLanguage value={lang} onChange={setLang}/>
         <button className="light" onClick={() => window.print()}>
           Print report
         </button>
       </div>
       <div>
         <h2>
-          {page === "class" ? "Class coverage" : "Publisher requirements"}
+          {page === "class" ? tr("Class coverage") : tr("Publisher requirements")}
         </h2>
         <small>
           {location} · {today} IST ·{" "}
-          {page === "class" && school ? school : "All schools"}
-          {page === "class" && risk ? " · At risk only" : ""}
+          {page === "class" && school ? school : tr("All schools")}
+          {page === "class" && risk ? " · "+tr("At risk only") : ""}
         </small>
       </div>
       {page === "class" ? (
@@ -230,24 +235,22 @@ export function Shortages({
           </div>
           <div className="metrics">
             <div>
-              <b>{sets}</b>Target sets
+              <b>{sets}</b>{tr("Target sets")}
             </div>
             <div>
-              <b>{available}</b>Covered today
+              <b>{available}</b>{tr("Covered today")}
             </div>
             <div>
-              <b>{forecast - available}</b>Rely on arrivals
+              <b>{forecast - available}</b>{tr("Rely on arrivals")}
             </div>
             <div className="attention">
-              <b>{sets - forecast}</b>Sets at risk
+              <b>{sets - forecast}</b>{tr("Sets at risk")}
             </div>
           </div>
           <small>
-            Coverage uses copies already assigned or sent, then dock and shelf
-            stock, then confirmed arrivals by the packing date. Each set counts
-            once. Check Packing and dispatch for sealed sets.
+            {tr("Coverage uses copies already assigned or sent, then dock and shelf stock, then confirmed arrivals by the packing date. Each set counts once. Check Packing and dispatch for sealed sets.")}
           </small>
-          {!rows.length && <p>No matching bins.</p>}
+          {!rows.length && <p>{tr("No matching bins.")}</p>}
           {rows.map((bin) => (
             <article key={bin.id} className="box stack">
               <div className="row">
@@ -256,16 +259,16 @@ export function Shortages({
                 </h3>
                 <b className={bin.forecast < bin.sets ? "attention" : "status"}>
                   {bin.forecast < bin.sets
-                    ? bin.sets - bin.forecast + " at risk"
-                    : "Covered"}
+                    ? bin.sets - bin.forecast + " "+tr("at risk")
+                    : tr("Covered")}
                 </b>
               </div>
               <p>
-                {bin.variant} · Pack by {bin.due}
+                {bin.variant} · {tr("Pack by")} {bin.due}
               </p>
               {bin.due < today && bin.assigned < bin.sets && (
                 <b className="attention">
-                  Packing date passed. Follow up with the school.
+                  {tr("Packing date passed. Follow up with the school.")}
                 </b>
               )}
               <div aria-hidden="true" className="meter">
@@ -280,8 +283,8 @@ export function Shortages({
                 />
               </div>
               <small>
-                Target {bin.sets} · {bin.assigned} assigned · {bin.available}{" "}
-                covered today · {bin.forecast} with arrivals
+                {tr("Target")} {bin.sets} · {bin.assigned} {tr("assigned")} · {bin.available}{" "}
+                {tr("covered today")} · {bin.forecast} {tr("with arrivals")}
               </small>
               {bin.lines
                 .filter((x) => x.gap || x.timely || x.loose || x.dock)
@@ -292,13 +295,13 @@ export function Shortages({
                         {titles.get(line.skuId)} · {line.skuId}
                       </b>
                       {line.gap > 0 && (
-                        <strong className="attention">{line.gap} short</strong>
+                        <strong className="attention">{line.gap} {tr("short")}</strong>
                       )}
                     </div>
                     <small>
-                      {line.assigned} assigned of {line.quantity * bin.sets} ·{" "}
-                      {line.dock} at dock · {line.loose} on shelf ·{" "}
-                      {line.timely} due on time
+                      {line.assigned} {tr("assigned of")} {line.quantity * bin.sets} ·{" "}
+                      {line.dock} {tr("at dock")} · {line.loose} {tr("on shelf")} ·{" "}
+                      {line.timely} {tr("due on time")}
                     </small>
                   </div>
                 ))}
@@ -308,8 +311,7 @@ export function Shortages({
       ) : (
         <>
           <p>
-            Buy for the entire receiving site. Check late or excess shipments
-            and pending drafts with the buyer before requesting more copies.
+            {tr("Buy for the entire receiving site. Check late or excess shipments and pending drafts with the buyer before requesting more copies.")}
           </p>
           {[...groups].map(([publisher, items]) => {
             const eligible = items.filter(
@@ -319,7 +321,7 @@ export function Shortages({
             );
             return (
               <article key={publisher} className="box stack">
-                <h3>{publisher || "Publisher missing"}</h3>
+                <h3>{publisher || tr("Publisher missing")}</h3>
                 {items.map((n) => (
                   <div key={n.skuId} className="line">
                     <div className="row">
@@ -327,15 +329,15 @@ export function Shortages({
                         {titles.get(n.skuId)} · {n.skuId}
                       </b>
                       <strong className={n.gap ? "attention" : "status"}>
-                        {n.gap} uncovered
+                        {n.gap} {tr("uncovered")}
                       </strong>
                     </div>
                     <p>
-                      {n.required} required · {n.dock} at dock · {n.loose} loose
-                      · {n.timely} due on time
+                      {n.required} {tr("required")} · {n.dock} {tr("at dock")} · {n.loose} {tr("loose")}
+                      · {n.timely} {tr("due on time")}
                     </p>
                     <small>
-                      {n.review} other inbound · {n.pending} awaiting approval
+                      {n.review} {tr("other inbound")} · {n.pending} {tr("awaiting approval")}
                     </small>
                     {n.gap > 0 &&
                       coverage.map((bin) => {
@@ -345,7 +347,7 @@ export function Shortages({
                         return missing ? (
                           <p key={bin.id}>
                             {bin.label} · {bin.school} · {bin.variant} ·{" "}
-                            {missing} by {bin.due}
+                            {missing} {tr("by")} {bin.due}
                           </p>
                         ) : null;
                       })}

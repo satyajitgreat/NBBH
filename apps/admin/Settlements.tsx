@@ -1,3 +1,4 @@
+import {PrintLink} from "./PrintLanguage";
 import React, { useState, useEffect } from "react";
 import { call } from "../../packages/api-client";
 import { money, paise, stamp, useTask } from "../../packages/ui/shared";
@@ -286,14 +287,14 @@ export function Settlements({
                 {d.kind !== "APPLY" && (
                   <strong>Unused {money(d.remainingPaise)}</strong>
                 )}
-                <a
+                <PrintLink
                   className="button"
                   href={
                     "/api/v1/customer-settlements/" + d.id + "/document.xlsx"
                   }
                 >
                   Download {d.reference}
-                </a>
+                </PrintLink>
               </>
             )}
             {d.reviewer && (

@@ -17,7 +17,7 @@ async function session(userId) {
     body: { userId, password: users[userId] },
   });
   return (op, body = {}, row = {}, key = randomUUID()) =>
-    call(op, { base, token, body, id: row.id, version: row.version, key });
+    call(op, { base, token, body, id: row.id, version: row.version, key, query:row.query });
 }
 const [admin, controller, manager, buyer, warehouse] = await Promise.all(
   ["admin", "controller", "manager", "buyer", "warehouse"].map(session),
@@ -110,11 +110,23 @@ test("prompt example: five and three lakh invoices, two lakh payment, fifty thou
   assert.deepEqual(await read("select count(*) n from moves"), before);
   const doc = await cells(await admin("settlementExcel", {}, n));
   assert.equal(doc.find((r) => r[1] === "Amount INR")[2], 50000);
+  for(const [lang,heading,label] of [["hi","ग्राहक क्रेडिट नोट","राशि INR"],["bn","গ্রাহকের ক্রেডিট নোট","পরিমাণ INR"]]){
+    const rows=await cells(await admin("settlementExcel",{},{...n,query:{lang}}));
+    assert.equal(rows[0][2],heading);
+    assert.equal(rows.find(r=>r[1]===label)[2],50000);
+    assert.ok(!rows.flat().includes(reason)&&!rows.flat().includes("ADJ-ALLOWANCE"));
+  }
   assert.ok(
     !doc.flat().includes(reason) && !doc.flat().includes("ADJ-ALLOWANCE"),
   );
   c = await invoice("THIRD", 10000000);
   assert.equal(await debt(), 65000000);
+  const statement=await admin("partyStatement",{}, {query:{kind:"CUSTOMER",code:debtor}});
+  assert.equal(statement.closing,65000000);
+  assert.equal(statement.expected,statement.closing);
+  assert.equal(statement.entries.at(-1).balance,65000000);
+  assert.equal(statement.entries.filter(e=>e.reference==="MULTI").reduce((s,e)=>s+e.change,0),-20000000);
+  assert.equal(statement.increases-statement.decreases,statement.closing);
 });
 test("duplicate references across payment paths, cross-party invoices and duplicate splits fail", async () => {
   other = await invoice("OTHER", 10000, "Bookseller-A");

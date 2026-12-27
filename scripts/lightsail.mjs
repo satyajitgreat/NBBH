@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {healthSignals} from "./health-signals.mjs";
 import {checkIngress,certificateSignals} from "./check-ingress.mjs";
 import {checkShopHosts} from "./shop-hosts.mjs";
+import { applyClose } from "./cutover.mjs";
 import { jobs, validate } from "./release.mjs";
 
 const [, , action, stage, release] = process.argv;
@@ -25,7 +26,7 @@ else assert(m.purpose === action);
 const compose = "compose." + stage + ".yml";
 const env = {
   PATH: "/usr/local/bin:/usr/bin:/bin", HOME: process.env.HOME,
-  COMPOSE_DISABLE_ENV_FILE: "1", SECRET_DIR: root,
+  COMPOSE_DISABLE_ENV_FILE: "1", SECRET_DIR: root, NBBH_RELEASE_ID: release,
   STAFF_HOST: t.staffHost, GUEST_HOST: t.guestHost, DB_HOST: t.dbHost,
   CADDY_IMAGE: t.caddy,
 };
@@ -46,12 +47,24 @@ assert(process.env.NBBH_APPROVED_MANIFEST === hash(readFileSync(file)), "Approva
 if (action !== "health") validate(m,t,dirname(file));
 assert(m.planDigest === digests.planDigest && m.configDigest === digests.configDigest);
 if (action !== "health") {
-  assert(stage === "staging", "Production identity approval pending");
+  if (stage === "production") {
+    const approved = readFileSync(resolve(dirname(file),"approved"),"utf8").trim();
+    assert.equal(approved, ["lightsail",t.guestHost,t.dbHost,release,m.revision].join(" "));
+  }
   run("--profile","ops","pull");
   for (const job of jobs)
     execFileSync("cosign",["verify","--key",root+"/image.pub",m.artifacts[job]],{env,stdio:"ignore"});
   validate(m,t,dirname(file));
-  if (action === "deploy") run("run","--rm","--no-deps","migrate");
+  if (stage === "production") {
+    const evidence = m.checks.find(c => c.id === "cutover");
+    const signed = read(resolve(dirname(file),evidence.path));
+    applyClose({
+      manifest:m, target:t, signed,
+      report:()=>JSON.parse(run("run","--rm","--no-deps","-T","report","scripts/reconcile.mjs","--cutover")),
+      migrate:()=>run("run","--rm","--no-deps","migrate"),
+      revalidate:()=>validate(m,t,dirname(file)),
+    });
+  } else if (action === "deploy") run("run","--rm","--no-deps","migrate");
   run("up","-d","--no-build","--wait","--wait-timeout","150");
 }
 for (const service of [...jobs.filter(x=>x!=="migrate"),"caddy"]) {

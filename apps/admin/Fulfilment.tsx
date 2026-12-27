@@ -1,3 +1,4 @@
+import {PrintLanguage} from "./PrintLanguage";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { call } from "../../packages/api-client";
 import type {
@@ -315,6 +316,7 @@ export function Fulfilment({
   mobile?: boolean;
   onProblem?: (bag:string)=>void;
 }) {
+  const [lang,setLang]=useState("en");
   const [receiving, direction] = useState(initialDirection);
   const [last, recorded] = useState("");
   const admin = user.role === "ADMIN",
@@ -712,11 +714,12 @@ export function Fulfilment({
                   Replay transfers
                 </button>
               )}
+              <PrintLanguage value={lang} onChange={setLang}/>
               {!!(waiting.length + rows.length) && (
                 <button
                   className="light"
                   onClick={() =>
-                    exportRegister(plans, rows, waiting, receiving, now)
+                    exportRegister(plans, rows, waiting, receiving, now,lang)
                   }
                 >
                   Export CSV
@@ -759,7 +762,7 @@ export function Fulfilment({
               </fieldset>
             )}
             {current ? (
-              <ClassRecords
+              <ClassRecords lang={lang}
                 key={current.plan.id}
                 plan={current.plan}
                 rows={rows}

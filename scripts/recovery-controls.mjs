@@ -25,6 +25,13 @@ const tables = {
   invoices: "id",
   moves: "id",
   journal: "id",
+  statement_snapshots: "id",
+  statement_verifications: "id",
+  offline_escalations: "conflict",
+  offline_resolutions: "conflict",
+  offline_conflicts: "id",
+  edition_observations: "id",
+  edition_decisions: "observation",
   orders: "id",
   payment_evidence: 'event_id collate "C"',
   payment_conflicts: 'event_id collate "C",body_hash collate "C"',
@@ -41,6 +48,7 @@ const tables = {
   refund_results: "action_id",
   exchange_postings: "action_id",
 };
+export const recoveryTableCount = Object.keys(tables).length;
 export async function recoveryDigest(client, controls) {
   const digest = createHash("sha256").update("nbbh-recovery-v1\n");
   const volatile = new Set([

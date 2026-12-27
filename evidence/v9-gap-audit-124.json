@@ -1,0 +1,64 @@
+{
+  "base": "a76eb82",
+  "workingTree": true,
+  "migration": 124,
+  "paths": 347,
+  "operations": 369,
+  "screenRows": 369,
+  "distinctScreenIds": 369,
+  "missingScreenIds": [],
+  "methodPathDifferences": [],
+  "labels": {
+    "implemented": 216,
+    "browser-exercised": 95,
+    "local pilot": 14,
+    "API-tested": 37,
+    "mobile-unverified": 5,
+    "connected": 2
+  },
+  "mobileUnverified": [
+    "allocateOffline",
+    "offlineStatus",
+    "deviceCheck",
+    "syncOffline",
+    "returnOffline"
+  ],
+  "readinessMissingLocalLinks": [
+    "../evidence/v9-queue-pilots-124.json"
+  ],
+  "recoveryTableCount": 44,
+  "priorDisposableFixture": {
+    "ok": true,
+    "bank_reconciled": false,
+    "open_carton_exceptions": "1",
+    "unchecked_cartons": "1",
+    "awaiting_sort": "2",
+    "physical": {
+      "attempts": 15,
+      "originals": 11,
+      "rejections": 5,
+      "inTransit": 0,
+      "acknowledged": 10,
+      "verified": 10,
+      "replacementsReceived": 4,
+      "awaitingReturn": 0,
+      "awaitingReplacement": 1,
+      "quarantined": 8,
+      "missing": 1,
+      "inspecting": 0,
+      "publisherCases": 0,
+      "cartons": 4,
+      "unchecked": 1,
+      "openCartons": 1,
+      "openCopies": 2,
+      "toPlace": 2,
+      "consistentCounts": true,
+      "handoverComplete": false,
+      "returnsClear": false,
+      "dockClear": false
+    },
+    "stock_drift": "0",
+    "edition_drift": "0",
+    "escalation_drift": "0"
+  }
+}

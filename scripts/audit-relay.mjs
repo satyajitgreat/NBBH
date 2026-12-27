@@ -32,6 +32,17 @@ export function receiver(config, send = fetch) {
       throw Error("Missing durable acknowledgement");
   };
 }
+export function auditSinks(config, env) {
+  const {alert, archive} = config;
+  if (!["staging","production"].includes(env.APP_ENV) || env.DB_ROLE !== "app" ||
+      (env.APP_ENV === "production" && (env.DB_PROVIDER !== "lightsail" ||
+       config.environment !== env.APP_ENV || config.releaseId !== env.NBBH_RELEASE_ID ||
+       !config.releaseId)) ||
+      (config.environment && config.environment !== env.APP_ENV) ||
+      new URL(alert.url).origin === new URL(archive.url).origin || alert.token === archive.token)
+    throw Error("Invalid audit destinations");
+  return { alert: receiver(alert), archive: receiver(archive) };
+}
 export async function relay(client, env, sinks) {
   const counts = { alert: 0, archive: 0, failed: 0 };
   if (
@@ -71,6 +82,9 @@ export async function relay(client, env, sinks) {
             [row.id, channel],
           )
         ).rows[0].payload;
+        const saved = JSON.parse(body);
+        if (saved.environment !== env || saved.channel !== channel)
+          throw Error("Audit envelope scope mismatch");
         const digest = createHash("sha256").update(body).digest("hex");
         try {
           await sinks[channel](body, digest);
@@ -95,17 +109,9 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   try {
-    if (process.env.APP_ENV !== "staging" || process.env.DB_ROLE !== "app")
-      throw Error();
-    const { alert, archive } = JSON.parse(
+    const sinks = auditSinks(JSON.parse(
       readFileSync("/run/secrets/audit_receivers", "utf8"),
-    );
-    if (
-      new URL(alert.url).origin === new URL(archive.url).origin ||
-      alert.token === archive.token
-    )
-      throw Error();
-    const sinks = { alert: receiver(alert), archive: receiver(archive) };
+    ), process.env);
     const c = new pg.Client({
       ...target().config,
       connectionTimeoutMillis: 5000,
@@ -113,7 +119,7 @@ if (
     });
     await c.connect();
     try {
-      const result = await relay(c, "staging", sinks);
+      const result = await relay(c, process.env.APP_ENV, sinks);
       console.log(JSON.stringify(result));
       if (result.failed) process.exitCode = 1;
     } finally {

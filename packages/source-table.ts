@@ -158,6 +158,21 @@ export function jsonRows(raw: string) {
   if (pos !== raw.length) throw fail();
   return flat(records, "JSON");
 }
+// Parse each physical line independently. Wrapping the whole file in brackets
+// could accidentally accept two records on one line or a partial final object.
+export function jsonLines(raw: string): SourceBook {
+  ensure(raw.length <= 4000000, "File exceeds 4 MB");
+  const rows: RecordData[] = [];
+  for (const line of raw.split(/\r\n?|\n/)) {
+    if (!line.trim()) continue;
+    ensure(rows.length < 5000, "Split JSON Lines at 5,000 records");
+    const [keys, ...records] = jsonRows("[" + line + "]").sheets[0].rows;
+    ensure(records.length === 1, "Use one object per line");
+    rows.push(new Map(keys.map((key, i) => [key, records[0][i]])));
+  }
+  return flat(rows, "JSON Lines");
+}
+
 export function xmlDocument(raw: string) {
   ensure(
     raw.length <= 6000000 &&
@@ -172,8 +187,139 @@ export function xmlDocument(raw: string) {
   );
   return doc;
 }
+const spreadsheetNS = "urn:schemas-microsoft-com:office:spreadsheet";
+// Only literal rectangular data. Unsupported row or column positions must
+// never silently move a price into the neighbouring field.
+function spreadsheetXml(root: Element): SourceBook {
+  const children = (node: Element, name: string) =>
+    [...node.children].filter(
+      (x) => x.namespaceURI === spreadsheetNS && x.localName === name,
+    );
+  const sheets = children(root, "Worksheet");
+  ensure(
+    sheets.length > 0 && sheets.length <= 30,
+    "Choose a workbook with 1 to 30 worksheets",
+  );
+  let count = 0;
+  const names = new Set<string>();
+  const attr = (el: Element, key: string) =>
+    el.getAttributeNS(spreadsheetNS, key);
+  for (const el of root.getElementsByTagName("*")) {
+    ensure(
+      ![...el.attributes].some(
+        (a) =>
+          [
+            "Formula",
+            "ArrayRange",
+            "MergeAcross",
+            "MergeDown",
+            "HRef",
+            "Hidden",
+          ].includes(a.localName) ||
+          (["Index", "Type", "StyleID"].includes(a.localName) &&
+            a.namespaceURI !== spreadsheetNS),
+      ) &&
+        ![
+          "Visible",
+          "NamedRange",
+          "QueryTable",
+          "ProtectContents",
+          "ExternalData",
+        ].includes(el.localName),
+      "Export formulas, hidden, linked, protected or merged cells as a literal table",
+    );
+  }
+  return {
+    format: "Excel XML",
+    sheets: sheets.map((sheet) => {
+      const name = attr(sheet, "Name")?.trim();
+      ensure(
+        name && name.length <= 100 && !names.has(name),
+        "Provide distinct worksheet names",
+      );
+      names.add(name);
+      const tables = children(sheet, "Table");
+      ensure(tables.length === 1, "Expected one table per worksheet");
+      const table = tables[0];
+      ensure(
+        !attr(table, "LeftCell") && !attr(table, "TopCell"),
+        "Remove table offsets",
+      );
+      ensure(
+        [...table.children].every(
+          (x) =>
+            x.namespaceURI === spreadsheetNS &&
+            ["Row", "Column"].includes(x.localName),
+        ),
+        "Unexpected element in spreadsheet table",
+      );
+      const rows = children(table, "Row");
+      ensure(
+        rows.length >= 2 && rows.length <= 5001,
+        "Select a header and up to 5,000 records",
+      );
+      return {
+        name,
+        warnings: [],
+        rows: rows.map((row, i) => {
+          const index = attr(row, "Index");
+          ensure(
+            index === null || index === String(i + 1),
+            "Remove skipped rows from the export",
+          );
+          const result: string[] = [];
+          const cells = children(row, "Cell");
+          ensure(
+            cells.length === row.children.length && cells.length > 0,
+            "Expected literal cells in every row",
+          );
+          for (const cell of cells) {
+            const raw = attr(cell, "Index");
+            const column = raw === null ? result.length + 1 : Number(raw);
+            ensure(
+              Number.isInteger(column) &&
+                column > result.length &&
+                column <= 100,
+              "Invalid or repeated cell position",
+            );
+            while (result.length < column - 1) result.push("");
+            const data = children(cell, "Data")[0];
+            ensure(
+              !cell.children.length ||
+                (cell.children.length === 1 && data && !data.children.length),
+              "Export simple cells without embedded content",
+            );
+            const value = data?.textContent ?? "";
+            const type = data && attr(data, "Type");
+            ensure(
+              !data ||
+                type === "String" ||
+                (type === "Number" &&
+                  /^-?\d+(?:\.\d+)?$/.test(value) &&
+                  !attr(cell, "StyleID")),
+              "Export formatted numbers, dates and percentages as literal text",
+            );
+            ensure(value.length <= 500, "Oversized field");
+            result.push(value);
+          }
+          count += result.length;
+          ensure(count <= 100000, "Reduce the workbook to 100,000 cells");
+          return result;
+        }),
+      };
+    }),
+  };
+}
 export function xmlRows(raw: string) {
-  const root = xmlDocument(raw).documentElement;
+  // Excel 2003 optionally declares its opening application. Discard only
+  // this exact inert marker and still reject other processing instructions.
+  const source = raw.replace(
+    /^(\s*(?:<\?xml\s+[^?]*\?>\s*)?)<\?mso-application\s+progid="Excel\.Sheet"\s*\?>/,
+    "$1",
+  );
+  const root = xmlDocument(source).documentElement;
+  if (root.namespaceURI === spreadsheetNS && root.localName === "Workbook")
+    return spreadsheetXml(root);
   function container(element: Element) {
     ensure(
       !element.namespaceURI &&
@@ -292,9 +438,13 @@ export function dbfRows(bytes: Uint8Array): SourceBook {
 export function structured(
   bytes: Uint8Array,
   decode: (bytes: Uint8Array) => string,
+  lines = false,
 ): SourceBook | null {
+  if (lines) return jsonLines(decode(bytes));
   if (bytes[0] === 3) return dbfRows(bytes);
   const raw = decode(bytes);
+  if (/^\s*\{/.test(raw) && /\}[^\S\r\n]*[\r\n]+\s*\{/.test(raw))
+    return jsonLines(raw);
   if (/^\s*[\[{]/.test(raw)) return jsonRows(raw);
   if (/^\s*</.test(raw)) return xmlRows(raw);
   return null;

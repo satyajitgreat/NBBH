@@ -1,24 +1,26 @@
 import {WorkOrders} from "./WorkOrders";
 import {Scanner} from "./Scanner";
+import {PrintLanguage} from "./PrintLanguage";
 import React,{useEffect,useState,useRef} from "react";
 import {call} from "../../packages/api-client";
 import {stamp,useTask} from "../../packages/ui/shared";
 const QRCode=require("./qr/index.js");
-function Label({bag}:{bag:any}){
+function Label({bag,lang}:{bag:any;lang:string}){
   const qr=new QRCode(-1,0);
   qr.addData(bag.id);qr.make();
   const size=qr.getModuleCount();
   let path="";
   for(let y=0;y<size;y++)for(let x=0;x<size;x++)if(qr.isDark(y,x))path+="M"+x+" "+y+"h1v1h-1z";
-  return <div className="bag-label">
+  return <div className="bag-label" lang={lang}>
     <svg aria-label={"Bag "+bag.id} role="img" width="150" height="150" viewBox={[-4,-4,size+8,size+8].join(" ")} shapeRendering="crispEdges">
       <rect x="-4" y="-4" width={size+8} height={size+8} fill="white"/><path d={path} fill="black"/>
     </svg>
-    <b>{bag.id}</b><small>Recipe {bag.recipeId}</small>
+    <b>{bag.id}</b><small>{lang==="hi"?"सामग्री सूची":lang==="bn"?"উপকরণ তালিকা":"Recipe"} {bag.recipeId}</small>
     {bag.items.map((x:any)=><span key={x.skuId}>{x.quantity} × {x.skuId} · {x.title} {x.edition}</span>)}
   </div>
 }
 export function Packing({location,user}:{location:string;user:any}){
+  const [lang,setLang]=useState("en");
   const [lookup,enter]=useState(""),[incoming,arrivals]=useState<Record<string,string>>({});
   const [desk,set]=useState<any>(),[plan,update]=useState<Record<string,number>>({});
   const [labels,show]=useState<any[]>([]),[bag,inspect]=useState<any>(),[route,setRoute]=useState("");
@@ -91,8 +93,8 @@ export function Packing({location,user}:{location:string;user:any}){
       .label-sheet{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:8px}
       @media print{body:has(.label-sheet) *{visibility:hidden}body:has(.label-sheet) .label-sheet,body:has(.label-sheet) .label-sheet *{visibility:visible} .label-sheet{position:absolute;left:0;top:0;width:100%;grid-template-columns:1fr 1fr}}
     `}</style>
-    {!!labels.length&&<><button onClick={()=>window.print()}>Print bag labels</button>
-      <div className="label-sheet">{labels.map(x=><Label key={x.id} bag={x}/>)}</div></>}
+    {!!labels.length&&<><PrintLanguage value={lang} onChange={setLang}/><button onClick={()=>window.print()}>Print bag labels</button>
+      <div className="label-sheet">{labels.map(x=><Label key={x.id} bag={x} lang={lang}/>)}</div></>}
     <form className="box stack" onSubmit={e=>{
       e.preventDefault();const id=String(new FormData(e.currentTarget).get("bag")).trim();
       inspect(undefined);show([]);setRoute("");

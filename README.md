@@ -15,8 +15,8 @@ ERP solution for NBBH
 
 **[Live workflow and replay](docs/ops/live-workflow.md)** · Follow carton arrivals, bin placements, packing checks, dispatches and school acknowledgements. Replay the saved history by school and class, search the activity log and export receipts.
 
-> **V9 continuation · contract 9.36.0 · production HOLD**
-> [Family billing, opening balances and controls](docs/ops/controls-9.36.md) · [Offline conflicts, family orders and receipt lookups](docs/ops/reconciliation-9.35.md) · [Progress and evidence](NBBH-Progress-V9.md) · [Booklists and packing](docs/ops/booklists-and-packing.md) · [Purchasing and counts](docs/ops/purchasing-and-counts.md) · [Lightsail staging](docs/V9_DEPLOYMENT_GUIDE.md) · [Release gates](docs/V9_PRODUCTION_READINESS.md) · [Android and staging tests](docs/ops/staging-and-android-tests.md). The original V8 notes below remain applicable to local use. Existing ECS deployment steps refer to the optional profile.
+> **V9 continuation · contract 9.37.0 · production HOLD**
+> [Post-merge gap assessment](docs/V9_POST_MERGE_GAPS.md) · [Family billing, opening balances and controls](docs/ops/controls-9.36.md) · [Offline conflicts, family orders and receipt lookups](docs/ops/reconciliation-9.35.md) · [Progress and evidence](NBBH-Progress-V9.md) · [Booklists and packing](docs/ops/booklists-and-packing.md) · [Purchasing and counts](docs/ops/purchasing-and-counts.md) · [Lightsail staging](docs/V9_DEPLOYMENT_GUIDE.md) · [Release gates](docs/V9_PRODUCTION_READINESS.md) · [Android and staging tests](docs/ops/staging-and-android-tests.md). The original V8 notes below remain applicable to local use. Existing ECS deployment steps refer to the optional profile.
 
 # NAVIN BHARATI BOOK HOUSE ERP V8
 

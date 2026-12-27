@@ -219,11 +219,47 @@ try {
   await g.getByRole("button",{name:/^Order 2/}).waitFor();
   g.once("dialog",d=>d.accept());
   await click(g,firstChild);
-  await g.getByRole("button",{name:firstChild,disabled:true}).waitFor();
+  // A busy fieldset temporarily disables every sibling. Wait for the selected
+  // button's own attribute before inspecting the switched order.
+  await g.locator("fieldset:not([disabled]) button[disabled]").filter({hasText:firstChild}).waitFor();
   assert.equal(await g.getByText("Save your private restore secret").count(),0);
   await g.reload();
   await g.getByRole("button",{name:/^Order 2/}).click();
-  await g.getByRole("button",{name:/^Order 2/,disabled:true}).waitFor();
+  await g.locator("fieldset:not([disabled]) button[disabled]").filter({hasText:/^Order 2/}).waitFor();
+  const languagePicker=g.getByRole("combobox",{name:/^Language/});
+  const savedId=await g.evaluate(()=>sessionStorage.getItem("nbbh:order"));
+  assert.ok(savedId);
+  for(const [lang,consent,unknown,retry] of [
+    ["hi","राशि स्वीकार कर भेजें","स्थिति अज्ञात है","सहेजा ऑर्डर फिर खोलें"],
+    ["bn","দাম মেনে পাঠান","অবস্থা অজানা","সংরক্ষিত অর্ডার আবার খুলুন"]
+  ]){
+    await languagePicker.selectOption(lang);
+    const action=g.getByRole("button",{name:consent});
+    await action.waitFor();
+    const updates="**/api/v1/guest/updates*";
+    await g.route(updates,r=>r.abort());
+    await g.getByText(unknown,{exact:false}).waitFor();
+    assert.ok(await action.isDisabled());
+    await g.unroute(updates);
+    await g.getByText(unknown,{exact:false}).waitFor({state:"hidden"});
+    assert.ok(await action.isEnabled());
+    const track="**/api/v1/guest/orders/"+savedId;
+    await g.route(track,r=>r.abort());
+    await g.reload();
+    const reconnect=g.getByRole("button",{name:retry});
+    await reconnect.waitFor();
+    assert.equal(await g.locator("html").getAttribute("lang"),lang);
+    assert.equal(await action.count(),0);
+    assert.ok(await g.evaluate(()=>document.body.scrollWidth<=innerWidth));
+    await g.unroute(track);
+    await reconnect.click();
+    await action.waitFor();
+    assert.ok(await action.isEnabled());
+    assert.equal(await g.evaluate(()=>sessionStorage.getItem("nbbh:order")),savedId);
+    assert.ok(await g.evaluate(()=>document.body.scrollWidth<=innerWidth));
+    console.log("PASS "+lang+" interrupted updates and offline reload recover the same family order");
+  }
+  await languagePicker.selectOption("en");
   console.log("PASS sibling quotes, switching and reload with separate private secrets");
   console.log("PASS guest event, language choice, estimate, reload and interrupted feed recovery");
     await g.close();

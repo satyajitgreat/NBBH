@@ -26,6 +26,7 @@ FROM runtime AS backend
 ARG NBBH_RELEASE
 ENV NBBH_RELEASE=$NBBH_RELEASE
 COPY --from=toolchain /app/dist ./dist
+COPY packages/print/fonts/ ./packages/print/fonts/
 COPY scripts/compose-env.mjs ./scripts/compose-env.mjs
 ENTRYPOINT ["node","--import","./scripts/compose-env.mjs"]
 FROM backend AS migrate
@@ -42,7 +43,7 @@ FROM backend AS report
 COPY database/target.mjs ./database/target.mjs
 COPY database/shop-hosts.mjs ./database/shop-hosts.mjs
 COPY scripts/maintenance.mjs ./scripts/maintenance.mjs
-COPY scripts/reconcile.mjs scripts/recovery-controls.mjs scripts/family-control.mjs ./scripts/
+COPY scripts/reconcile.mjs scripts/cutover.mjs scripts/recovery-controls.mjs scripts/family-control.mjs ./scripts/
 CMD ["scripts/reconcile.mjs"]
 FROM backend AS invites
 COPY database/target.mjs database/shop-hosts.mjs ./database/

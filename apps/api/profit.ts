@@ -1,3 +1,5 @@
+import {heading} from "./reportLanguage.js";
+import type {PrintLanguage} from "./printSale.js";
 import Excel from "exceljs";
 import { z } from "zod";
 import { type DB, check } from "./core.js";
@@ -12,7 +14,7 @@ const range = z.strictObject({
   start: z.iso.date().optional(),
   end: z.iso.date().optional(),
 });
-export async function schoolProfit(db: DB, query: unknown, excel: boolean) {
+export async function schoolProfit(db: DB, query: unknown, excel: boolean, lang:PrintLanguage="en") {
   const {
     channel,
     completeness,
@@ -392,30 +394,31 @@ export async function schoolProfit(db: DB, query: unknown, excel: boolean) {
   );
   const scope = book.addWorksheet("Scope");
   scope.getColumn(1).width = 100;
+  const tr=(s:string)=>heading(s,lang);
   for (const s of [
-    location ?? "All school events",
-    (channel ?? "All channels") +
+    location ?? tr("All school events"),
+    (channel ?? tr("All channels")) +
       " · " +
-      (completeness ?? "All cost evidence") +
+      (completeness ?? tr("All cost evidence")) +
       " · " +
       excluded +
-      " postings excluded",
-    "Common expenses and fees are separate. Evidence compares signed recorded costs with posted cost through cutoff. Estimates require review.",
-    schoolCode ?? "All school codes",
-    year ? "Academic year beginning " + year : "All academic years",
-    (start ?? "First record") + " through " + (end ?? "Latest record") + " IST",
-    "Journal watermark " + watermark,
-    "Unassigned across events in range, common review scope (paise) " +
+      " "+tr("postings excluded"),
+    tr("Common expenses and fees are separate. Evidence compares signed recorded costs with posted cost through cutoff. Estimates require review."),
+    schoolCode ?? tr("All school codes"),
+    year ? tr("Academic year beginning")+" " + year : tr("All academic years"),
+    (start ?? tr("First record")) + " "+tr("through")+" " + (end ?? tr("Latest record")) + " IST",
+    tr("Journal watermark")+" " + watermark,
+    tr("Unassigned across events in range, common review scope (paise)")+" " +
       unassigned,
     asOf
-      ? "As of " +
+      ? tr("As of")+" " +
         asOf +
-        ". School supplies uses invoice dates and balances at this cutoff."
-      : "School supplies uses invoice posting dates with current exposure. Verified collections uses receipt and remittance posting dates.",
-    "BASIS adjusts management cost only. Blank deltas indicate suspended links. Cost adjustments uses change dates. Supplier basis shows the selected sale and return lines at cutoff.",
-    "Amounts in paise. Margin columns are percentages. Blank means nonpositive sales.",
-    "Fixed charges belong to first eligible handover. Actual assignments use expense dates.",
-    "Provisional. Historical costs show recorded lines only. No inferred links to trade accounts.",
+        tr(". School supplies uses invoice dates and balances at this cutoff.")
+      : tr("School supplies uses invoice posting dates with current exposure. Verified collections uses receipt and remittance posting dates."),
+    tr("BASIS adjusts management cost only. Blank deltas indicate suspended links. Cost adjustments uses change dates. Supplier basis shows the selected sale and return lines at cutoff."),
+    tr("Amounts in paise. Margin columns are percentages. Blank means nonpositive sales."),
+    tr("Fixed charges belong to first eligible handover. Actual assignments use expense dates."),
+    tr("Provisional. Historical costs show recorded lines only. No inferred links to trade accounts."),
   ])
     scope.addRow([s]);
   return book;

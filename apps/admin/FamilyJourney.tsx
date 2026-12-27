@@ -1,3 +1,5 @@
+import {schoolPrint} from "./schoolPrint";
+import {PrintLanguage} from "./PrintLanguage";
 import React, { useEffect, useState } from "react";
 import { call } from "../../packages/api-client";
 import type {
@@ -8,6 +10,11 @@ import type {
 import { money, stamp, explain } from "../../packages/ui/shared";
 
 const labels: Record<string, [string, string, string]> = {
+  guestDispute: ["Family", "Pickup paused", "Payment or collection needs an independent check."],
+  resumeGuestOrder: ["Reviewer", "Pickup resumed", "The reviewer resolved the dispute."],
+  guestRefund: ["Family", "Refund requested", "Collection is paused during review."],
+  decideGuestRefund: ["Reviewer", "Refund decision", "The reviewer recorded a decision. This step does not pay cash."],
+  payGuestRefund: ["Cashier", "Refund paid", "The cashier returned the advance for uncollected copies."],
   draft: [
     "Family",
     "Booklist",
@@ -98,7 +105,10 @@ const describe = (o: Order) =>
     .filter(Boolean)
     .join(" · ");
 function next(o: Order) {
+  if (o.paused) return "Pickup paused for review";
   switch (o.state) {
+    case "REFUNDED":
+      return "Remaining copies refunded";
     case "SUBMITTED":
       return "Reviewer to claim";
     case "IN_REVIEW":
@@ -112,7 +122,7 @@ function next(o: Order) {
     case "PART_RELEASED":
       return "More copies to collect";
     case "CLOSED":
-      return "Collected";
+      return o.hasRefund ? "Collected and refunded" : "Collected";
     default:
       return o.state;
   }
@@ -127,11 +137,11 @@ function downloadReport(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-function Metric({ label, value }: { label: string; value: number | null }) {
+function Metric({ label, value,lang }: {lang:string; label: string; value: number | null }) {
   return (
     <div className="familyMetric">
-      <span>{label}</span>
-      <strong>{value === null ? "Pending" : money(value)}</strong>
+      <span>{schoolPrint(lang)(label)}</span>
+      <strong>{value === null ? schoolPrint(lang)("Pending") : money(value)}</strong>
     </div>
   );
 }
@@ -146,6 +156,8 @@ function Report({
   navigate: (name: string) => void;
 }) {
   const { drawer, receipt, invoice, ledger } = x;
+  const [printLang,setPrintLang]=useState("en");
+  const tr=schoolPrint(printLang);
   // A native link keeps the save action on the user's click. Only the
   // locally generated report needs a temporary object URL.
   const pdf =
@@ -153,48 +165,48 @@ function Report({
       ? "/api/v1/receipts/" + encodeURIComponent(receipt.id) + "/pdf"
       : null;
   return (
-    <section className="stack familyFinal" aria-label="Final reconciliation">
+    <section lang={printLang} className="stack familyFinal" aria-label="Final reconciliation">
       <div className="row">
-        <h3>{training ? "Training reconciliation" : "Order reconciliation"}</h3>
-        <b className={"familyVerdict " + x.result}>{x.result}</b>
+        <h3>{tr(training ? "Training reconciliation" : "Order reconciliation")}</h3>
+        <b className={"familyVerdict " + x.result}>{tr(x.result)}</b>
       </div>
       <div className="familySplit">
         <div className="box stack">
-          <h3>Receipt and invoice</h3>
+          <h3>{tr("Receipt and invoice")}</h3>
           {receipt ? (
             <>
-              <Metric label="Cash tendered" value={receipt.tender} />
-              <Metric label="Change returned" value={receipt.change} />
-              <Metric label="Net receipt" value={receipt.amount} />
+              <Metric lang={printLang} label="Cash tendered" value={receipt.tender} />
+              <Metric lang={printLang} label="Change returned" value={receipt.change} />
+              <Metric lang={printLang} label="Net receipt" value={receipt.amount} />
             </>
           ) : (
-            <p>No cash receipt recorded.</p>
+            <p>{tr("No cash receipt recorded.")}</p>
           )}
           {invoice && (
-            <Metric
-              label={"Invoice #" + invoice.number}
+            <Metric lang={printLang}
+              label={tr("Invoice")+" #" + invoice.number}
               value={invoice.total}
             />
           )}
-          <Metric label="Cash journal" value={ledger.cash} />
-          <Metric label="Sales recognised" value={ledger.sales} />
-          <Metric label="Outstanding advance" value={ledger.advances} />
-          <Metric label="Inventory cost released" value={ledger.cost} />
-          {!training && receipt && <small>Receipt {receipt.id}</small>}
+          <Metric lang={printLang} label="Cash journal" value={ledger.cash} />
+          {ledger.refunded != null && <Metric lang={printLang} label="Cash refunds" value={ledger.refunded} />}
+          <Metric lang={printLang} label="Sales recognised" value={ledger.sales} />
+          <Metric lang={printLang} label="Outstanding advance" value={ledger.advances} />
+          <Metric lang={printLang} label="Inventory cost released" value={ledger.cost} />
+          {!training && receipt && <small>{tr("Receipt")} {receipt.id}</small>}
         </div>
         <div className="box stack">
-          <h3>School drawer</h3>
+          <h3>{tr("School drawer")}</h3>
           {drawer ? (
             <>
               <b>{drawer.status}</b>
-              <small>{training ? "Sample shift" : drawer.id}</small>
-              <Metric label="Opening cash" value={drawer.opening} />
-              <Metric label="Expected" value={drawer.expected} />
-              <Metric label="Counted" value={drawer.counted} />
-              <Metric label="Variance" value={drawer.variance} />
+              <small>{training ? tr("Sample shift") : drawer.id}</small>
+              <Metric lang={printLang} label="Opening cash" value={drawer.opening} />
+              <Metric lang={printLang} label="Expected" value={drawer.expected} />
+              <Metric lang={printLang} label="Counted" value={drawer.counted} />
+              <Metric lang={printLang} label="Variance" value={drawer.variance} />
               <small>
-                These amounts cover the whole shift, including other
-                transactions.
+                {tr("These amounts cover the whole shift, including other transactions.")}
               </small>
               {!training && drawer.status !== "SIGNED" && (
                 <button
@@ -206,36 +218,55 @@ function Report({
               )}
             </>
           ) : (
-            <p>No linked cashier shift yet.</p>
+            <p>{tr("No linked cashier shift yet.")}</p>
           )}
         </div>
       </div>
+      {!!x.returns?.length && <section className="box stack">
+        <h3>{tr("Returns after collection")}</h3>
+        <p>{tr("These requests concern goods already collected. Check Finance for settlement. The original pickup totals above stay unchanged.")}</p>
+        {x.adjusted && <div>
+          <Metric lang={printLang} label="Merchandise credits posted" value={x.adjusted.merchandiseCredits}/>
+          <Metric lang={printLang} label="Replacement sales" value={x.adjusted.replacementSales}/>
+          <Metric lang={printLang} label="Net sales after returns" value={x.adjusted.netSales}/>
+          <Metric lang={printLang} label="Net cash posted including advances" value={x.adjusted.netCash}/>
+        </div>}
+        {x.returns.map(r=><article className="stack" key={r.id}>
+          <strong>{r.quantity} × {r.sku} · {r.state}</strong>
+          <small>{tr("Invoice")} #{r.originalNumber} · {tr("Request")} {r.id}</small>
+          <b>{tr("Reconciliation")} · {tr(r.reconciliation)}</b>
+          <Metric lang={printLang} label="Return value" value={r.returnPaise}/>
+          {r.replacement && <p>{tr("Replacement")} {r.replacement}{r.replacementNumber && " · "+tr("Invoice")+" #"+r.replacementNumber}</p>}
+          {r.posted && <Metric lang={printLang} label={r.cashPaise < 0 ? "Cash outflow posted" : "Additional cash received"} value={Math.abs(r.cashPaise)}/>}
+          {r.pendingInspection != null && <p>{tr("Awaiting inspection")} · {r.pendingInspection}</p>}
+        </article>)}
+      </section>}
       <div className="box stack">
-        <h3>Order checks</h3>
+        <h3>{tr("Order checks")}</h3>
         {x.checks.map((c) => (
-          <div key={c.label} className="familyMetric">
+          <div key={tr(c.label)} className="familyMetric">
             <span>{c.label}</span>
-            <b className={"familyVerdict " + c.status}>{c.status}</b>
+            <b className={"familyVerdict " + c.status}>{tr(c.status)}</b>
           </div>
         ))}
         <small>
-          Original order and shift only. Bank settlement and other orders are
-          outside this report.
+          {tr("Bank settlement and other orders are outside this report.")}
         </small>
       </div>
       <div className="actions familyTools">
+        <PrintLanguage value={printLang} onChange={setPrintLang}/>
         {pdf && invoice && (
           <>
             <a
               className="button"
-              href={pdf + "?download=1"}
+              href={pdf + "?download=1"+(printLang==="en"?"":"&lang="+printLang)}
               download={"receipt-" + invoice.number + ".pdf"}
             >
               Download receipt PDF
             </a>
             <a
               className="button light"
-              href={pdf}
+              href={pdf+(printLang==="en"?"":"?lang="+printLang)}
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -450,6 +481,7 @@ function Journey({
               </div>
               <small>
                 {held} held · {out} collected
+                {final && !!i.refunded && <> · {i.refunded} refunded</>}
               </small>
               <b>{money(i.pricePaise * i.quantity)}</b>
             </div>
@@ -725,6 +757,7 @@ export function FamilyOrders({
                 <option value="all">All orders</option>
                 <option value="open">Open</option>
                 <option value="collected">Collected</option>
+                <option value="refunded">Any refund</option>
                 <option value="stopped">Cancelled or expired</option>
               </select>
             </label>

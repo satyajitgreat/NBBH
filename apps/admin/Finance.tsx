@@ -1,5 +1,6 @@
 import { BankRequest, BankChanges } from "./BankChanges";
 import { BankMapping, Costing } from "./Costing";
+import {PartyStatements} from "./PartyStatement";
 import { Books } from "./Books";
 import { Accounting, Settlement } from "./Accounting";
 import React, { useState } from "react";
@@ -17,6 +18,7 @@ export function Finance({ user }: { user: string }) {
       <Bank user={user} />
       <Accounting user={user} />
       <Books />
+      <PartyStatements />
       <Costing user={user} />
     </>
   );

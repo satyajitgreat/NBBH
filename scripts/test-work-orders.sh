@@ -16,6 +16,7 @@ source scripts/db.sh
 source scripts/start.sh
 case "${1:-work}" in
   ""|work) node tests/work-ui.mjs; node tests/receivables-ui.mjs ;;
+  collection) node tests/collection-retry.mjs ;;
   service) node tests/service-ui.mjs ;;
   access) node tests/access-ui.mjs ;;
   finance) node tests/finance-ui.mjs ;;

@@ -1,8 +1,10 @@
+import {PrintLanguage} from "./PrintLanguage";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
 import { money, useTask } from "../../packages/ui/shared";
 export function Books() {
   const { run, busy, alert } = useTask();
+  const [lang,setLang]=useState("en");
   const [data, set] = useState<any>();
   const [view, select] = useState("Trial balance");
   const [account, focus] = useState("");
@@ -68,11 +70,12 @@ export function Books() {
         </form>
         {data && (
           <>
+            <PrintLanguage value={lang} onChange={setLang}/>
             <button
               className="light"
               onClick={() =>
                 run(async () => {
-                  const file = await call("financialExcel", { query });
+                  const file = await call("financialExcel", { query: {...query,lang} });
                   const link = document.createElement("a");
                   link.href = URL.createObjectURL(file);
                   link.download = "financial-books.xlsx";

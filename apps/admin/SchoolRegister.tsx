@@ -1,3 +1,4 @@
+import {PrintLink} from "./PrintLanguage";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
 import { money, useTask } from "../../packages/ui/shared";
@@ -63,7 +64,7 @@ export function SchoolRegister() {
             Sunday activity is separate from weekly totals. UPI is excluded
             until verified school tenders are available. The Remaining pickups sheet shows current balances for receipts paid during the selected dates.
           </p>
-          <a
+          <PrintLink
             className="button"
             href={
               "/api/v1/reports/school-register.xlsx?" +
@@ -71,7 +72,7 @@ export function SchoolRegister() {
             }
           >
             Download school register
-          </a>
+          </PrintLink>
           {!report.days.length ? (
             <p>No activity for these filters.</p>
           ) : (

@@ -276,6 +276,52 @@ try {
   await click(admin,"Check stock history");
   await admin.getByText("GR:GR-UI95",{exact:true}).waitFor();
   await admin.getByText(/Balance agrees with movements/).first().waitFor();
+  await admin.getByLabel("Exact SKU").fill("BK3");
+  await click(admin,"Check stock history");
+  await click(admin,"Check published editions");
+  await admin.getByText(/Edition not recorded/).first().waitFor();
+  await admin.getByText(/A-5-Hindi · Publication date not recorded/).first().waitFor();
+  const record=admin.locator("article").filter({hasText:/A-5-Hindi · Publication date not recorded/}).first();
+  await record.getByText("Compare original list and physical copy").click();
+  for(const [field,value] of [["Original list reference and page","List A-5 page 2"],["Title on original list","Different historical title"],
+    ["Edition on original list","Print 2025"],["Listed copies","1"],["Listed unit price in paise","30000"],
+    ["Physical copy reference","COPY-0042"],["Edition printed on copy","Print 2026"]])
+    await record.getByLabel(field).fill(value);
+  const submitComparison=record.getByRole("button",{name:"Record comparison"});
+  let firstKey;
+  await admin.route("**/admin/inventory/BK3/observations",async route=>{
+    firstKey=route.request().headers()["idempotency-key"];
+    assert.equal((await route.fetch()).ok(),true);
+    await route.abort();
+  },{times:1});
+  await submitComparison.click();
+  await record.getByRole("alert").waitFor();
+  const retried=admin.waitForRequest(r=>r.url().endsWith("/admin/inventory/BK3/observations"));
+  await submitComparison.click();
+  assert.ok(firstKey);
+  assert.equal((await retried).headers()["idempotency-key"],firstKey);
+  await record.getByText(/Recorded for independent review · MISMATCH/).waitFor();
+  await admin.getByText("Review catalogue evidence",{exact:true}).click();
+  await admin.getByLabel("Filter evidence by SKU").fill("BK3");
+  await click(admin,"Load comparisons");
+  await admin.getByText(/Copy COPY-0042/).waitFor();
+  const copyCase=p=>p.locator("article").filter({hasText:"Copy COPY-0042"});
+  assert.equal(await copyCase(admin).count(),1);
+  await copyCase(admin).getByText("Another administrator must review this comparison.").waitFor();
+  await controller.getByText("Review catalogue evidence",{exact:true}).click();
+  await controller.getByLabel("Filter evidence by SKU").fill("BK3");
+  await click(controller,"Load comparisons");
+  const evidence=copyCase(controller);
+  await evidence.getByText(/No edition in published record/).waitFor();
+  assert.equal(await evidence.locator('option[value="verify"]').count(),0);
+  await evidence.getByLabel("Evidence decision").selectOption("decline");
+  await evidence.getByLabel("Independent evidence and follow-up").fill("Check the original class five page");
+  await evidence.getByRole("button",{name:"Save evidence decision"}).click();
+  await evidence.waitFor({state:"detached"});
+  await controller.getByRole("combobox",{name:"Review status",exact:true}).selectOption("all");
+  await click(controller,"Load comparisons");
+  await evidence.getByText(/Declined .*controller.*Check the original class five page/).waitFor();
+  console.log("PASS SKU history distinguishes older published lists and records conflicting physical copy evidence");
   await click(admin,"Supplier ledger");
   await admin.getByLabel("Publisher ID").fill("P41");
   await admin.getByLabel("Bank transaction reference").fill("DEPOSIT-UI95");

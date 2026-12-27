@@ -12,7 +12,8 @@ const db=new pg.Client(config);
 await db.connect();
 try {
   const handoff=hosted && process.env.DB_PROVIDER==="gce-socket";
-  assert(process.env.APP_ENV!=="production" || handoff);
+  const lightsail=hosted && process.env.APP_ENV==="production" && process.env.DB_PROVIDER==="lightsail";
+  assert(process.env.APP_ENV!=="production" || handoff || lightsail);
   if(action==="bootstrap" || action==="retry-bootstrap") {
     await db.query("begin");
     if(action==="retry-bootstrap"){
@@ -48,7 +49,8 @@ try {
   } else if(action==="bounce") {
     await bounce(db,id,email);
   } else {
-    assert(action==="send" && hosted && process.env.APP_ENV==="staging");
+    assert(action==="send" && hosted && (process.env.APP_ENV==="staging" || lightsail));
+    if(lightsail) assert(/^[\w.+-]+@nbbh\.shop$/.test(process.env.SES_SENDER ?? ""));
     assert(id && process.env.APPROVED_INVITE===id);
     const delivery=await deliver(db,id,{sender:process.env.SES_SENDER,host:process.env.STAFF_HOST},
       sendSes);

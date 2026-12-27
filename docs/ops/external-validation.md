@@ -1,6 +1,6 @@
 # External acceptance after migration 069
 
-For 9.37.0 apply through 122. The receiver must handle high priority payment conflicts and sign mismatches. Refer to [current procedures](service-9.37.md).
+For 9.37.0 apply through 124. The receiver must handle high priority payment conflicts and sign mismatches. Refer to [current procedures](service-9.37.md).
 
 Release remains on HOLD. The current API contract is 9.37.0. Keep business data and credentials outside Git. See [prior controls](controls-9.36.md) for the opening templates and review workflow.
 

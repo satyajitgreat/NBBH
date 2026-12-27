@@ -17,7 +17,7 @@ async function session(userId) {
     body: { userId, password: users[userId] },
   });
   return (op, body = {}, row = {}, key = randomUUID()) =>
-    call(op, { base, token, body, id: row.id, version: row.version, key });
+    call(op, { base, token, body, id: row.id, version: row.version, key, query:row.query });
 }
 const [admin, controller, manager, buyer, warehouse] = await Promise.all(
   ["admin", "controller", "manager", "buyer", "warehouse"].map(session),
@@ -69,6 +69,11 @@ test("packing request explodes only uncovered demand and preserves independent i
   await assert.rejects(warehouse("packingSlipExcel", {}, req), { status: 404 });
   const sheet = await cells(await bags("packingSlipExcel", {}, req));
   assert.equal(sheet.find((row) => row[1] === "Target")[6], 2);
+  for(const [lang,heading] of [["hi","पैकिंग पर्ची"],["bn","প্যাকিং স্লিপ"]]){
+    const translated=await cells(await bags("packingSlipExcel",{},{...req,query:{lang}}));
+    assert.equal(translated[0][2],heading);
+    for(const bag of a.items)assert.ok(translated.some(row=>row[1]===bag.id));
+  }
   for (const bag of a.items) assert.ok(sheet.some((row) => row[1] === bag.id));
   assert.equal((await bags("packingRequests")).items[0].bags.length, 2);
 });
@@ -218,6 +223,12 @@ test("quotation, independent review, customer PO and proof create one unposted i
   const approved = await controller("quoteDecision", approve, req);
   const sheet = await cells(await admin("creditQuoteExcel", {}, req));
   assert.equal(sheet.find((row) => row[1] === "Total INR")[2], 400);
+  for(const [lang,heading] of [["hi","मूल्य प्रस्ताव"],["bn","দরপত্র"]]){
+    const translated=await cells(await admin("creditQuoteExcel",{},{...req,query:{lang}}));
+    assert.equal(translated[0][2],heading);
+    assert.deepEqual(translated.find(r=>r[1]==="BK2"),sheet.find(r=>r[1]==="BK2"));
+    assert.ok(!translated.flat().includes(70)&&!translated.flat().includes("NONE"));
+  }
   assert.deepEqual(sheet.find((row) => row[1] === "BK2").slice(1, 5), [
     "BK2",
     2,

@@ -18,7 +18,7 @@ const login = async (userId) => {
     body: { userId, password: users[userId] },
   });
   return (op, body = {}, row = {}, key = uuid()) =>
-    call(op, { base, token, body, id: row.id, version: row.version, key });
+    call(op, { base, token, body, id: row.id, version: row.version, key, query:row.query });
 };
 const [admin, controller, buyer, warehouse, bags, cashier, manager, guest] =
   await Promise.all(
@@ -117,6 +117,18 @@ test("Invoice dispute, separate correction approval, protected history and role-
   assert.equal(pick.getWorksheet("Invoice reviews"),undefined);
   assert.doesNotMatch(JSON.stringify(pick.getWorksheet("Order").getSheetValues()),/INR|INV-CORRECT|9900|7000/);
   assert.equal((await sheet(admin,done)).getWorksheet("Invoice reviews").rowCount,3);
+  for(const [lang,title,tab] of [["hi","गोदाम प्राप्ति सूची","आदेश"],["bn","গুদামে গ্রহণের তালিকা","অর্ডার"]]){
+    const row={...done,query:{lang}};
+    const input=Buffer.from(await(await warehouse("purchasePdf",{},row)).arrayBuffer());
+    const text=spawnSync("pdftotext",["-","-"],{input,encoding:"utf8"});
+    assert.equal(text.status,0);
+    assert.ok(text.stdout.includes(title),text.stdout);
+    assert.doesNotMatch(text.stdout,/INR|INV-CORRECT|9900|7000/);
+    const file=await sheet(warehouse,row);
+    assert.equal(file.getWorksheet(tab).getCell("A1").value,title);
+    assert.equal(file.worksheets.length,2);
+  }
+  await assert.rejects(warehouse("purchasePdf",{},{...done,query:{lang:"fr"}}),{status:422});
   const pdf=await warehouse("purchasePdf",{},done);
   assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0,4).toString(),"%PDF");
   await assert.rejects(buyer("purchaseExcel",{},done),{status:403});
@@ -366,6 +378,13 @@ test("Independent whole and split reversals retain receipts and support replacem
   const extra=await admin("negotiateCredit",{...claim,reference:"PREM97",quantity:1,creditPaise:7100},{...sent,version:4});
   await controller("reviewChange",approve,extra);
   assert.equal((await balance()).returnPending,false);assert.equal((await balance()).balancePaise,2400);
+  const history=await admin("partyStatement",{}, {query:{kind:"SUPPLIER",code:"P31"}});
+  assert.equal(history.expected,history.closing);
+  assert.deepEqual(history.entries.filter(e=>e.activity==="Purchase invoice" && e.reference.startsWith("WHOLE97"))
+    .map(e=>e.reference),["WHOLE97","WHOLE97B"]);
+  for(const activity of ["ADVANCE","ALLOCATE","PAYMENT","Split invoice","Invoice reversal","Supplier credit"])
+    assert.ok(history.entries.some(e=>e.activity===activity),activity);
+  assert.equal(history.entries.filter(e=>e.reference==="PREM97").reduce((n,e)=>n+e.change,0),-7100);
   let result=report();
   for(let i=0;i<20&&result.pending!=="0";i++){
     await new Promise(resolve=>setTimeout(resolve,200));result=report();

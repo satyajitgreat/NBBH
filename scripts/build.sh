@@ -25,6 +25,6 @@ if ! docker info >/dev/null 2>&1;then
  echo "Local bundles created. Docker Engine missing. Image build and promotion blocked." >&2;exit 1
 fi
 for image in api worker migrate report admin customer;do
- docker build --target "$image" --tag "nbbh-$image:$id" .
+ docker build --build-arg "NBBH_RELEASE=$(git rev-parse --verify HEAD)" --target "$image" --tag "nbbh-$image:$id" .
  docker image inspect --format '{{.Id}}' "nbbh-$image:$id" >>"$out/images.txt"
 done

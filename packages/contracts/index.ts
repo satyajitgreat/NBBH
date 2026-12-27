@@ -1,3 +1,4 @@
+import {freezeQuery,verifyQuery} from "./partyStatement.ts";
 import {proposeBatch} from "./control.ts";
 import { z } from "zod";
 import { issue } from "./deliveries.ts";
@@ -207,6 +208,14 @@ export const routes: Record<
     z.strictObject({...supplierFields,kind:z.literal("ALLOCATE"),purchaseReference:id,advanceReference:id})
   ])],
   supplierDecision:["A11","admin/supplier-ledger/{id}/decision",admin,z.strictObject({approve:z.boolean(),verified:z.boolean(),reason}),true],
+  observeEdition:["A02","admin/inventory/{id}/observations",admin,z.strictObject({
+    recipe:id,listRef:z.string().trim().min(3).max(120),copyRef:z.string().trim().min(3).max(120),
+    title:z.string().trim().min(1).max(200),edition:z.string().trim().min(1).max(100),
+    copyEdition:z.string().trim().min(1).max(100),quantity,pricePaise:amount
+  })],
+  reviewEdition:["A02","admin/edition-checks/{id}/review",admin,z.strictObject({accepted:z.boolean(),reason:z.string().trim().min(8).max(150)})],
+  editionChecks:["A02","admin/edition-checks",admin],
+  editionHistory:["A02","admin/inventory/{id}/editions",admin],
   stockHistory:["A04","admin/inventory/{id}/history",admin],
   inspectionCases:["A04","inventory/inspections","ADMIN WAREHOUSE"],
   isolateStock:["A04","inventory/inspections","WAREHOUSE",z.strictObject({reference,skuId,quantity,origin:z.enum(["LOOSE","CUSTOMER_RETURN"]),returnId:z.uuid().optional(),condition:z.enum(["GOOD","DAMAGED"]).optional(),reason})],
@@ -292,6 +301,10 @@ export const routes: Record<
   reviewReturnPolicy:["A09","return-policies/{id}/review",admin,z.strictObject({approve:z.boolean(),reason}),true],
   correctExpense:["A11","accounting/corrections",admin,z.strictObject({reference,reason,journalId:z.string().regex(/^[1-9][0-9]{0,18}$/),replacementPaise:amount})],
   seasonalReport:["A14","reports/seasonal",admin],
+  statementArchive:["A12","reports/statement-archive",admin],
+  freezeStatement:["A12","reports/statement-archive",admin,freezeQuery],
+  verifyStatement:["A12","reports/statement-verification",admin,verifyQuery],
+  partyStatement:["A12","reports/party-statement",admin],
   financialBooks:["A12","reports/financial-books",admin],
   schoolRegister:["A12","reports/school-register",admin],
   schoolExcel:["A12","reports/school-register.xlsx",admin],
@@ -409,6 +422,7 @@ export const routes: Record<
     cashPaise:amount,pieces,deviceSecured:z.boolean(),verified:z.literal(true),reason
   })],
   decideRecovery:["A08","admin/recovery/{id}/decision",admin,z.strictObject({approve:z.boolean(),reason})],
+  escalateOffline:["A08","admin/offline/conflicts/{id}/escalate",admin,z.strictObject({reason:z.string().trim().min(8).max(150)})],
   resolveOffline:["A08","admin/offline/conflicts/{id}/resolve",admin,z.strictObject({reason})],
   payeeDesk:["A13","admin/payees",admin],
   proposePayee:["A13","admin/payees/proposals",admin,z.strictObject({locationId:id,address:payeeAddress,label:z.string().trim().min(2).max(100),previous:z.uuid().nullable(),reference:id,reason})],

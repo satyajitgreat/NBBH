@@ -304,6 +304,17 @@ async function browserDispatch(page, bag, admin) {
   await click(page, "Dispatch bag");
   await page.getByText("Dispatched · " + ref, { exact: true }).waitFor();
   await page.getByRole("button", { name: "Print manifest" }).waitFor();
+  const language=page.getByLabel("Print language",{exact:true});
+  for (const [lang,heading,column] of [["hi","प्रेषण सूची","विद्यालय स्थल"],["bn","প্রেরণ তালিকা","বিদ্যালয়ের স্থান"]]){
+    await language.selectOption(lang);
+    const preview=await printPreview(page,"Print manifest");
+    assert.ok(preview.text.includes(heading)&&preview.text.includes(bag.id));
+    assert.ok(!preview.text.includes(checked.seal));
+    const output=await csv(page);
+    assert.ok(output.includes(column)&&output.includes(bag.id));
+    assert.ok(!output.includes(checked.seal));
+  }
+  await language.selectOption("en");
   const manifest = await printPreview(page, "Print manifest");
   assert.ok(
     manifest.text.includes(bag.id) && !manifest.text.includes(checked.seal),

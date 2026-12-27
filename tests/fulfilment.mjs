@@ -17,7 +17,7 @@ async function session(userId) {
     body: { userId, password: users[userId] },
   });
   return (op, body = {}, row = {}, key = randomUUID()) =>
-    call(op, { base, token, body, id: row.id, version: row.version, key });
+    call(op, { base, token, body, id: row.id, version: row.version, key, query:row.query });
 }
 const [admin, controller, manager, buyer, warehouse] = await Promise.all(
   ["admin", "controller", "manager", "buyer", "warehouse"].map(session),
@@ -228,6 +228,14 @@ test("credit and stock remain protected through partial posting and unused balan
     await admin("challanExcel", {}, { id: one.invoiceId }),
   );
   assert.equal(slip.find((r) => r[1] === "Total units")[3], 1);
+  for(const [lang,list,challan] of [["hi","माल निकालने की सूची","डिलीवरी चालान"],["bn","পণ্য তোলার তালিকা","ডেলিভারি চালান"]]){
+    const translated=await cells(await admin("creditPickExcel",{},{...one,query:{lang}}));
+    const delivery=await cells(await admin("challanExcel",{},{id:one.invoiceId,query:{lang}}));
+    assert.equal(translated[0][2],list);
+    assert.equal(delivery[0][2],challan);
+    assert.equal(translated.find(r=>r[1]==="BK1")[3],1);
+    assert.ok(!delivery.flat().includes("BK5")&&!delivery.flat().includes(100));
+  }
   assert.ok(!slip.flat().includes("BK5") && !slip.flat().includes(100));
   const closed = await admin("releaseCredit", { reason }, one);
   assert.equal((await lookup(one)).reservedPaise, 0);

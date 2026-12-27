@@ -8,6 +8,7 @@ import { randomBytes, randomUUID, createHmac } from "node:crypto";
 import pg from "pg";
 import { target } from "../database/target.mjs";
 import { inbox } from "../scripts/payment-inbox.mjs";
+import { spawnSync } from "node:child_process";
 import { relay, receiver } from "../scripts/audit-relay.mjs";
 if (process.env.APP_ENV !== "test") throw Error("Test only");
 const c = new pg.Client(target().config);
@@ -94,6 +95,11 @@ try {
         "5",
       );
       await assert.rejects(c.query("delete from payment_evidence"));
+      const cutoff = spawnSync(process.execPath,["scripts/reconcile.mjs","--cutover"],{encoding:"utf8"});
+      assert.equal(cutoff.status,1,cutoff.stderr);
+      const report = JSON.parse(cutoff.stdout);
+      assert.ok(report.blocked.includes("open_payment_reviews"));
+      assert.equal(report.cleared,false);
     } finally {
       server.close();
     }
@@ -148,7 +154,7 @@ try {
     });
   });
   await test(
-    "database relay writes both durable receivers and safely retries a lost acknowledgement",
+    "disposable production-labelled relay writes both durable receivers and safely retries a lost acknowledgement",
     { skip: process.platform === "win32" },
     async () => {
       const servers = [],
@@ -162,7 +168,7 @@ try {
           const server = await auditInbox({
             channel,
             directory,
-            environment: "test",
+            environment: "production",
             token,
           });
           servers.push(server);
@@ -189,14 +195,14 @@ try {
         await c.query(
           "insert into audit(op,outcome) values('payeeMismatch','INCIDENT')",
         );
-        assert.equal((await relay(c, "test", sinks)).failed, 2);
-        assert.deepEqual(await relay(c, "test", sinks), {
+        assert.equal((await relay(c, "production", sinks)).failed, 2);
+        assert.deepEqual(await relay(c, "production", sinks), {
           failed: 0,
           alert: 1,
           archive: 1,
         });
         for (const [i, channel] of ["alert", "archive"].entries()) {
-          assert.deepEqual(await inspectInbox(dirs[i], channel, "test"), {
+          assert.deepEqual(await inspectInbox(dirs[i], channel, "production"), {
             channel,
             accepted: 1,
             high: i === 0 ? 1 : 0,

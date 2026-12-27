@@ -1,3 +1,4 @@
+import {PrintLink} from "./PrintLanguage";
 import React, { useEffect, useState } from "react";
 import { call, Operation } from "../../packages/api-client";
 import { money, stamp, useTask } from "../../packages/ui/shared";
@@ -270,7 +271,7 @@ export function WorkOrders({
                     "DELIVERED",
                   ]
               ).includes(x.state) && (
-                <a
+                <PrintLink
                   className="button"
                   href={
                     "/api/v1/" +
@@ -282,7 +283,7 @@ export function WorkOrders({
                   {pack
                     ? "Download packing slip"
                     : "Download customer quotation"}
-                </a>
+                </PrintLink>
               )}
               {x.history.map((h: any, i: number) => (
                 <small key={i}>
@@ -362,14 +363,14 @@ export function WorkOrders({
                             .join(", ")}
                         </small>
                       ))}
-                      <a
+                      <PrintLink
                         className="button"
                         href={
                           "/api/v1/credit-deliveries/" + y.id + "/challan.xlsx"
                         }
                       >
                         Download challan {y.reference}
-                      </a>
+                      </PrintLink>
                     </div>
                   ))}
                   {x.credit && (
@@ -558,12 +559,12 @@ export function WorkOrders({
                   {(held || unheld || x.state === "CREDIT_REVIEW") && (
                     <>
                       {held && (d.channel !== "ROUTED"||d.stockFrom) && (
-                        <a
+                        <PrintLink
                           className="button"
                           href={"/api/v1/credit-quotes/" + x.id + "/pick.xlsx"}
                         >
                           Download remaining pick list
-                        </a>
+                        </PrintLink>
                       )}
                       <button
                         type="button"

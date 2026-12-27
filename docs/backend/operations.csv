@@ -62,6 +62,10 @@ A11,importSupplierStatement,post,admin/supplier-bank/statements,ADMIN,9.37.0,con
 A11,reviewBankDebit,post,admin/supplier-bank/{id}/decision,ADMIN,9.37.0,contract
 A11,supplierEntry,post,admin/supplier-ledger,ADMIN,9.37.0,contract
 A11,supplierDecision,post,admin/supplier-ledger/{id}/decision,ADMIN,9.37.0,contract
+A02,observeEdition,post,admin/inventory/{id}/observations,ADMIN,9.37.0,contract
+A02,reviewEdition,post,admin/edition-checks/{id}/review,ADMIN,9.37.0,contract
+A02,editionChecks,get,admin/edition-checks,ADMIN,9.37.0,contract
+A02,editionHistory,get,admin/inventory/{id}/editions,ADMIN,9.37.0,contract
 A04,stockHistory,get,admin/inventory/{id}/history,ADMIN,9.37.0,contract
 A04,inspectionCases,get,inventory/inspections,ADMIN WAREHOUSE,9.37.0,contract
 A04,isolateStock,post,inventory/inspections,WAREHOUSE,9.37.0,contract
@@ -92,6 +96,10 @@ A09,proposeReturnPolicy,post,return-policies,ADMIN,9.37.0,contract
 A09,reviewReturnPolicy,post,return-policies/{id}/review,ADMIN,9.37.0,contract
 A11,correctExpense,post,accounting/corrections,ADMIN,9.37.0,contract
 A14,seasonalReport,get,reports/seasonal,ADMIN,9.37.0,contract
+A12,statementArchive,get,reports/statement-archive,ADMIN,9.37.0,contract
+A12,freezeStatement,post,reports/statement-archive,ADMIN,9.37.0,contract
+A12,verifyStatement,post,reports/statement-verification,ADMIN,9.37.0,contract
+A12,partyStatement,get,reports/party-statement,ADMIN,9.37.0,contract
 A12,financialBooks,get,reports/financial-books,ADMIN,9.37.0,contract
 A12,schoolRegister,get,reports/school-register,ADMIN,9.37.0,contract
 A12,schoolExcel,get,reports/school-register.xlsx,ADMIN,9.37.0,contract
@@ -176,6 +184,7 @@ A08,deviceCheck,post,offline/check,PUBLIC,9.37.0,contract
 A01,stepUp,post,sessions/verify,ADMIN,9.37.0,contract
 A08,requestRecovery,post,admin/offline/{id}/recovery,ADMIN,9.37.0,contract
 A08,decideRecovery,post,admin/recovery/{id}/decision,ADMIN,9.37.0,contract
+A08,escalateOffline,post,admin/offline/conflicts/{id}/escalate,ADMIN,9.37.0,contract
 A08,resolveOffline,post,admin/offline/conflicts/{id}/resolve,ADMIN,9.37.0,contract
 A13,payeeDesk,get,admin/payees,ADMIN,9.37.0,contract
 A13,proposePayee,post,admin/payees/proposals,ADMIN,9.37.0,contract

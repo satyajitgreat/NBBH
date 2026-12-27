@@ -67,7 +67,7 @@ test("hosted database requires TLS and scoped role", () => {
 });
 test("Hosted startup and release targets agree before reading a database password",()=>{
   const prod={...e,APP_ENV:"production",STAFF_HOST:"staff.nbbh.shop",GUEST_HOST:"nbbh.shop"};
-  assert.equal(target(prod,read).config.database,"nbbh_production");
+  assert.throws(() => target(prod,read), /Invalid hosted target/);
   const fixture={...e,DB_HOST:"fixture.ap-south-1.rds.amazonaws.com",GUEST_HOST:"guest.example.invalid",STAFF_HOST:"staff.example.invalid"};
   assert.equal(target(fixture,read).config.database,"nbbh_staging");
   for(const bad of [
@@ -96,7 +96,11 @@ test("local target stays isolated", () => {
 });
 test("staging mirrors production limits and routing", () => {
   const file = s => readFileSync("compose."+s+".yml","utf8");
-  assert.equal(file("production").replaceAll("production","staging"),file("staging"));
+  const production = file("production");
+  assert.equal(production.match(/- production_approval/g)?.length, 4);
+  assert.match(production, /DB_PROVIDER: lightsail/);
+  assert.equal(production.replace(/^ +(DB_PROVIDER: lightsail|NBBH_RELEASE_ID: .+|- production_approval|production_approval: .+)\r?\n/gm,"")
+    .replaceAll("production","staging"),file("staging"));
 });
 
 import { assistant } from "./ollama.mjs";

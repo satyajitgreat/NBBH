@@ -90,6 +90,72 @@ try {
     { approve: true, reason: "Confirmed receipt" },
     payment,
   );
+  const section=a.locator("details").filter({has:a.getByText("Customer statements and supplier history",{exact:true})}).last();
+  await a.getByText("Customer statements and supplier history",{exact:true}).click();
+  const code=section.getByLabel("Customer or supplier code");
+  await code.fill("School-A");
+  await click(a,"Load party statement");
+  await section.getByText(/ORIG-UI/).waitFor();
+  const [file]=await Promise.all([a.waitForEvent("download"),click(a,"Download printable statement")]);
+  const html=fs.readFileSync(await file.path(),"utf8");
+  assert.ok(html.includes("ORIG-UI") && html.includes("UTR-UI"));
+  assert.doesNotMatch(html,/BANK-UI|<script|Confirmed receipt/i);
+  for(const [lang,label,activity] of [["hi","अंतिम शेष","बिल"],["bn","সমাপনী জের","বিল"]]){
+    await section.getByLabel("Print language").selectOption(lang);
+    const [copy]=await Promise.all([a.waitForEvent("download"),click(a,"Download printable statement")]);
+    const printed=fs.readFileSync(await copy.path(),"utf8");
+    assert.ok(printed.includes('lang="'+lang+'"') && printed.includes(label) && printed.includes(">"+activity+"<"));
+    assert.ok(printed.includes("ORIG-UI") && printed.includes("UTR-UI"));
+    assert.doesNotMatch(printed,/BANK-UI|<script|Confirmed receipt/i);
+  }
+  await section.getByLabel("Print language").selectOption("en");
+  const through=section.getByLabel("Statement through");
+  await through.fill(new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Kolkata"}).format(new Date()));
+  await click(a,"Load party statement");
+  await section.getByText(/Matches current documents/).waitFor();
+  await a.route("**/reports/party-statement?*",async route=>{
+    const response=await route.fetch();
+    const json=await response.json();
+    json.expected=json.closing+1;
+    await route.fulfill({response,json});
+  },{times:1});
+  await click(a,"Load party statement");
+  await section.getByText(/Review required. Open documents/).waitFor();
+  assert.ok(await section.getByRole("button",{name:"Download printable statement"}).isDisabled());
+  await through.fill("2000-01-01");
+  await click(a,"Load party statement");
+  await click(a,"Save historical snapshot");
+  await section.getByText(/Waiting for another administrator/).waitFor();
+  assert.ok(await section.getByRole("button",{name:"Download printable statement"}).isDisabled());
+  await c.getByText("Customer statements and supplier history",{exact:true}).click();
+  await c.getByLabel("Customer or supplier code",{exact:true}).fill("School-A");
+  await click(c,"View saved statements for all dates");
+  await c.getByRole("button",{name:/2000-01-01.*Pending/}).click();
+  await c.getByLabel("Independent opening (paise)").fill("0");
+  await c.getByLabel("Independent closing (paise)").fill("0");
+  await c.getByLabel("Register reference",{exact:true}).fill("PRIVATE-CHECK-40");
+  await click(c,"Verify cutoff");
+  await c.getByText(/Cutoff verified/).waitFor();
+  const [verified]=await Promise.all([c.waitForEvent("download"),click(c,"Download printable statement")]);
+  const snapshot=fs.readFileSync(await verified.path(),"utf8");
+  assert.match(snapshot,/Verified snapshot/);
+  assert.doesNotMatch(snapshot,/PRIVATE-CHECK-40|ORIG-UI/);
+  await c.getByText("Customer statements and supplier history",{exact:true}).click();
+  console.log("PASS historical snapshot, independent cutoff and private register reference");
+  await through.fill("");
+  await section.getByLabel("Account type").selectOption("SUPPLIER");
+  assert.equal(await section.getByText(/ORIG-UI/).count(),0);
+  await code.fill("P2");
+  await click(a,"Load party statement");
+  await section.getByText(/Closing balance/).waitFor();
+  await section.getByText(/Supplier activity/).click();
+  await section.getByText(/Goods received.*RC-UI/).waitFor();
+  const [supplierFile]=await Promise.all([a.waitForEvent("download"),click(a,"Download printable statement")]);
+  const supplierHtml=fs.readFileSync(await supplierFile.path(),"utf8");
+  assert.match(supplierHtml,/approved publisher mappings/);
+  assert.doesNotMatch(supplierHtml,/RC-UI|ORIG-UI|UTR-UI|<script/i);
+  await a.getByText("Customer statements and supplier history",{exact:true}).click();
+  console.log("PASS customer statement, printable export and supplier switch");
   for (const p of [a, c]) {
     await p
       .getByText("Customer receipts and credit notes", { exact: true })

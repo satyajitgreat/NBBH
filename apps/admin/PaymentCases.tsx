@@ -1,3 +1,4 @@
+import {PrintLink} from "./PrintLanguage";
 import { bucket, inRange, queues } from "../../packages/payment-queue";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
@@ -122,13 +123,13 @@ export function PaymentCases() {
             ) : filter.trim() ? (
               <p>Clear the text search to export this queue and date range.</p>
             ) : (
-              <a
+              <PrintLink
                 href={
                   "/api/v1/admin/payment-register.xlsx?" + parameters.toString()
                 }
               >
                 Download payment review register
-              </a>
+              </PrintLink>
             )}
             <small>
               The export refreshes the selected queue and date range. A

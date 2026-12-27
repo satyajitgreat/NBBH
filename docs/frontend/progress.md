@@ -2,7 +2,7 @@
 
 See [service workflows](../ops/service-9.37.md) for the current customer, administrator and mobile counter changes.
 
-Both Next.js clients and the Expo counter import the same generated API client. Contract 9.37.0 at SHA-256 `5b7307af3a95829fc5f52e7380fe1f9367622210fea4879491eab466077765fb`. See screens.csv for individual operation coverage. Two browser entry routes, with role-specific views, and one native cashier screen with online and leased offline cash. No third-party analytics or service worker.
+Both Next.js clients and the Expo counter import the same generated API client. Contract 9.37.0 at SHA-256 `9e3b64c533f0438ff2031ed8f0cc8e80e790a700b5d7a3415b8b162c4cdb14a3`. See screens.csv for individual operation coverage. Two browser entry routes, with role-specific views, and one native cashier screen with online and leased offline cash. No third-party analytics or service worker.
 
 ## 9.37.0 keyboard and narrow displays
 

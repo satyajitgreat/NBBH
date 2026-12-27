@@ -68,6 +68,22 @@ try {
   const summary = JSON.parse(await download("Download report"));
   assert.equal(summary.mode, "ERP");
   assert.equal(summary.result, "Reconciled");
+  assert.equal(summary.returns[0].reconciliation,"Match");
+  assert.equal(summary.returns[0].cashPaise,-50000);
+  await page.getByText("Returns after collection",{exact:true}).waitFor();
+  const final=page.locator(".familyFinal");
+  for(const [lang,title,credit] of [["hi","आदेश मिलान","माल वापसी जमा"],["bn","অর্ডার মিল","পণ্য ফেরত ক্রেডিট"]]){
+    await final.getByLabel("Print language").selectOption(lang);
+    await final.getByText(title,{exact:true}).waitFor();
+    await final.getByText(credit,{exact:true}).waitFor();
+    assert.ok((await save.getAttribute("href")).endsWith("&lang="+lang));
+    await fits();
+    await page.emulateMedia({media:"print"});
+    assert.ok(await final.getByText(title,{exact:true}).isVisible());
+    assert.ok(await final.getByText(credit,{exact:true}).isVisible());
+    await page.emulateMedia({media:"screen"});
+  }
+  await final.getByLabel("Print language").selectOption("en");
   assert.equal(summary.receipt.change, 30000);
   assert.equal(summary.history.filter((s) => s.op === "handover").length, 2);
   const url = new URL(

@@ -6,6 +6,7 @@ import { fulfilmentResponse } from "./fulfilment.ts";
 import { workflowResponse } from "./workflow.ts";
 import { trainingResponse } from "./training.ts";
 import { bookshopResults, publicCatalogue, schoolDirectory, shopDesk } from "./bookshop.ts";
+import {partyStatement,archiveResult,snapshotId} from "./partyStatement.ts";
 import { familyRegister, familyReport } from "./family-report.ts";
 const id = z.string(),
   qty = z.int().nonnegative(),
@@ -298,6 +299,8 @@ export const responses: Record<string, z.ZodType> = {
   findBooklists: bookshopResults,
   shopLists: bookshopResults,
   shopDesk,
+  statementArchive:archiveResult,freezeStatement:snapshotId,verifyStatement:snapshotId,
+  partyStatement,
   familyRegister,
   familyReport,
   publishNotice: z.object({id, version}),
@@ -467,10 +470,12 @@ export const responses: Record<string, z.ZodType> = {
   seasonalReport:z.object({location:id,cutoff:z.iso.date(),items:z.array(z.object({sku:id,units:z.array(qty).length(104),lagWeeks:z.union([z.literal(1),z.literal(52)]),validationMAE:z.number(),baselineMAE:z.number(),reason:z.enum(["SPARSE","WORSE_THAN_BASELINE"]).nullable(),nextWeek:qty.nullable()})),nextCursor:id.nullable()}),
   requestSweep:workRef,
   controlDesk:controlResult,proposeBatch:workRef,reviewBatch:workRef,reviewAlert:workRef,
+  escalateOffline:status,
   resolveOffline:status,
   offlineReview:z.object({conflicts:z.array(z.object({
     id,shiftId:id,grantId:id,sequence:version,intent:id.nullable(),operation:id,code:id,observed:date,
     userId:id,locationId:id,state:id,nextSequence:version,invoiceId:id.nullable(),
+    escalation:z.object({maker:id,raised:date,reason:id}).nullable(),
     reviewer:id.nullable(),reason:id.nullable(),resolved:date.nullable(),
   })),items:z.array(grant.extend({userId:id,recovery:z.object({id,proposer:id,evidence:z.record(id,z.unknown())}).nullable()}))}),
   returnOffline:status,
@@ -640,6 +645,19 @@ export const responses: Record<string, z.ZodType> = {
     advances:z.array(z.object({reference:id,publisher:id,amountPaise:qty,balancePaise:qty})),
     entries:z.array(supplierEntry)
   }),
+  observeEdition:status,reviewEdition:status,
+  editionChecks:z.object({...page,items:z.array(z.object({
+    id,recipe:id,sku:id,maker:id,recorded:date,outcome:z.enum(["MATCH","MISMATCH","INCOMPLETE"]),
+    differences:z.array(id),snapshot:z.object({title:id,edition:id.nullable(),quantity:qty,pricePaise:qty}),
+    evidence:z.object({listRef:id,copyRef:id,title:id,edition:id,copyEdition:id,quantity:qty,pricePaise:qty}),
+    reviewer:id.nullable(),accepted:z.boolean().nullable(),reason:id.nullable(),decided:date.nullable()
+  }))}),
+  editionHistory:z.object({skuId:id,nextCursor:id.nullable(),items:z.array(z.object({
+    recipe:id,event:id,version:z.int(),year:id.nullable(),grade:id,section:id.nullable(),
+    language2:id.nullable(),language3:id.nullable(),published:date.nullable(),replaced:date.nullable(),
+    title:id,edition:id.nullable(),pricePaise:z.int(),quantity:z.int(),successor:id.nullable(),
+    nextEdition:id.nullable(),nextPricePaise:z.int().nullable(),nextQuantity:z.int().nullable()
+  }))}),
   stockHistory:z.object({skuId:id,title:id,nextCursor:id.nullable(),
     balances:z.array(z.object({loc:id,condition:id,units:qty,held:qty,free:qty,rebuilt:z.int(),rebuiltHeld:z.int()})),
     movements:z.array(z.object({position:id,loc:id,units:z.int(),held:z.int(),source:id,at:date}))}),

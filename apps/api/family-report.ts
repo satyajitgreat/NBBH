@@ -1,3 +1,4 @@
+import { familyReturns } from "./familyReturns.js";
 import { type DB, check } from "./core.js";
 import {
   reportQuery,
@@ -11,7 +12,10 @@ const fields = `o.id,o.created,o.state,coalesce(o.detail->>'classLabel','') grad
   array_remove(array[o.detail->>'language2',o.detail->>'language3'],null) languages,
   (o.detail->>'totalPaise')::float8 total,
   coalesce((o.detail->>'packed')::boolean,false) packed,
-  coalesce((o.detail->>'cashDue')::boolean,false) "cashDue"`;
+  coalesce((o.detail->>'cashDue')::boolean,false) "cashDue",
+  (o.state='REFUNDED' or o.detail ? 'refundHistory') "hasRefund",
+  ((o.state <> 'REFUNDED' and o.detail ?| array['exception','dispute','accessHold'])
+    or case when o.state='APPROVED' then outstanding_payment(o.id) else false end) paused`;
 const available = "o.state <> 'DRAFT' and o.detail ? 'quoteId'";
 
 export async function familyRegister(
@@ -28,12 +32,16 @@ export async function familyRegister(
   const size = 20;
   const rows = await all(
     `select ${fields} from orders o
-  where o.event=$1 and ${available} and ($2='' or o.detail->>'classLabel'=$2)
+  where o.event=$1 and ${available} and ($2='' or o.detail->>'classLabel'=$2 or exists(
+      select from jsonb_array_elements(o.detail->'childGroups') child where child->>'classLabel'=$2))
     and ($3='' or strpos(lower(concat_ws(' ',o.id::text,o.detail->>'language2',o.detail->>'language3',
-        o.detail->>'section',o.detail->>'academicYear',o.detail->>'receiptId',o.detail->>'invoiceNumber')),lower($3))>0)
+        o.detail->>'section',o.detail->>'academicYear',o.detail->>'receiptId',o.detail->>'invoiceNumber')),lower($3))>0
+      or exists(select from jsonb_array_elements(o.detail->'childGroups') child
+        where strpos(lower(concat_ws(' ',child->>'language2',child->>'language3',child->>'section',child->>'academicYear')),lower($3))>0))
     and ($4='all' or ($4='collected' and o.state='CLOSED')
+      or ($4='refunded' and (o.state='REFUNDED' or o.detail ? 'refundHistory'))
       or ($4='stopped' and o.state in ('CANCELLED','EXPIRED'))
-      or ($4='open' and o.state not in ('CLOSED','CANCELLED','EXPIRED')))
+      or ($4='open' and o.state not in ('CLOSED','CANCELLED','EXPIRED','REFUNDED')))
     order by o.created desc,o.id desc limit $5 offset $6`,
     school,
     grade,
@@ -49,13 +57,14 @@ export async function familyRegister(
   };
 }
 
-// Reconcile original pickup facts only. Never infer an order's stock movements
+// Reconcile pickup and subsequent return postings separately. Never infer stock
 // from today's shelf counts or the cash collected across the entire shift.
 export async function familyReport(
-  { one, all }: DB,
+  db: DB,
   schoolId: string,
   query: unknown,
 ) {
+  const {one,all}=db;
   const { order: id } = reportQuery.parse(query);
   const o = await one(
     `select ${fields},e.name school,now() as checked,o.detail d,o.shift,o.cashier,
@@ -64,7 +73,6 @@ export async function familyReport(
     s.started,s.closed,s.opening,s.uid cashier_id,s.loc drawer_loc, sc.latest,sc.expected,sc.status,
     (select recorded from shift_reviews where shift=o.shift and action='SIGN' order by revision desc limit 1) signed,
     (select sum(amount) from receipt_tenders where receipt=r.id and kind='CASH') tendered,
-    exists(select from refunds where invoice=i.id and (approved is not null or expires>now())) has_refund,
     exists(select from customer_actions where invoice_id=i.id) has_action
    from orders o join events e on e.id=o.event
    left join quote_consents c on c.order_id=o.id and c.quote::text=o.detail->>'quoteId'
@@ -78,7 +86,9 @@ export async function familyReport(
   const d = o.d;
   const moves = await all(
     `select at,extract(epoch from at)::text moment,sku,units,held
-   from moves where loc=$2 and ((split_part(source,':',1)=$1 and split_part(source,':',2) ~ '^[0-9]+$')
+   from moves where (loc=$2 or starts_with(loc,$2||'#')) and (
+   source in (select f.case_id::text from guest_refunds f join guest_cases c on c.id=f.case_id where c.order_id=$1::text::uuid)
+   or (split_part(source,':',1)=$1 and split_part(source,':',2) ~ '^[0-9]+$')
    or (split_part(source,':',1)='release' and split_part(source,':',2)=$1
        and (source='release:'||$1 or source ~ '^release:[^:]+:[0-9]+$'))) order by at,id`,
     id,
@@ -96,12 +106,24 @@ export async function familyReport(
    where invoice=$1 and basis='GUEST' group by sku`,
     o.invoice,
   );
+  // Refunds post to the case ID, separately from the original cash receipt.
+  const payouts = await all(
+    `select f.amount::float8 amount, c.amount::float8 requested, f.receipt, c.receipt original,
+       d.approved, payout.closed, sc.status, sc.expected, sc.latest,
+       (payout.uid=f.cashier and payout.loc=$2) drawer_ok,
+       (select coalesce(sum(j.amount),0)::float8 from journal j
+       where j.source=c.id::text and j.loc=$2 and j.debit='Advances' and j.credit='Cash') posted
+     from guest_cases c join guest_refunds f on f.case_id=c.id
+     join guest_decisions d on d.case_id=c.id
+     join shifts payout on payout.id=f.shift
+     left join shift_control sc on sc.id=f.shift where c.order_id=$1`,id,schoolId);
+  const refunded = payouts.reduce((n,r)=>n+r.amount,0);
   const booked = (dr: string, cr: string): number =>
     entries.find((x) => x.debit === dr && x.credit === cr)?.amount ?? 0;
   const cash = booked("Cash", "Advances"),
     sales = booked("Advances", "Sales"),
     cost = booked("COGS", "Inventory");
-  const ledger = { cash, sales, cost, advances: cash - sales };
+  const ledger = { cash, sales, cost, advances: cash - sales - refunded, ...(refunded > 0 && { refunded }) };
   const receipt = o.receipt
     ? {
         id: o.receipt,
@@ -126,20 +148,24 @@ export async function familyReport(
             : Number(o.latest) - Number(o.expected),
       }
     : null;
-  const items: FamilyReport["items"] = d.items.map((i: any) => {
+  const items: (FamilyReport["items"][number] & {refunded:number})[] = d.items.map((i: any) => {
     const own = moves.filter((m) => m.sku === i.skuId);
     return {
       ...i,
       released: !!i.released,
+      refunded: o.state === "REFUNDED"
+        ? i.quantity - (i.issuedQuantity ?? (i.released ? i.quantity : 0))
+        : (i.refundedQuantity ?? 0),
       held: own.reduce((n, m) => n + m.held, 0),
       out: own.reduce((n, m) => n - m.units, 0),
     };
   });
   const sum = (xs: typeof items) =>
     xs.reduce((n, x) => n + x.quantity * x.pricePaise, 0);
-  const released = items.filter((i) => i.released);
-  const paid = ["CLOSED", "PART_RELEASED", "FUNDED"].includes(o.state),
-    closed = o.state === "CLOSED";
+  const issued = (i: any) => i.issuedQuantity ?? (i.released ? i.quantity : 0);
+  const released = items.map(i => ({...i, quantity: issued(i)})).filter(i => i.quantity > 0);
+  const paid = ["CLOSED", "PART_RELEASED", "FUNDED", "REFUNDED"].includes(o.state),
+    closed = o.state === "CLOSED" || o.state === "REFUNDED";
   const stopped = ["CANCELLED", "EXPIRED"].includes(o.state);
   const checks: FamilyReport["checks"] = [];
   function verify(label: string, matches: boolean, ready = true) {
@@ -211,11 +237,13 @@ export async function familyReport(
     "Copies held and collected",
     items.every(
       (i) =>
-        i.out === (i.released ? i.quantity : 0) &&
+        i.out === issued(i) && i.refunded >= 0 && i.out >= 0 &&
+        i.out + i.refunded <= i.quantity &&
+        (!closed || i.out + i.refunded === i.quantity) &&
         i.held ===
-          ((paid || o.state === "APPROVED") && !i.released ? i.quantity : 0),
+          ((paid || o.state === "APPROVED") ? i.quantity - i.out - i.refunded : 0),
     ) &&
-      (!closed || (o.packed && released.length === items.length)) &&
+      (!released.length || o.packed) &&
       (!released.length || paid) &&
       moves.every(
         (m) =>
@@ -227,6 +255,11 @@ export async function familyReport(
       ),
     closed,
   );
+  if (payouts.length || o.hasRefund || items.some(i => i.refunded))
+    verify("Refunds and uncollected copies",
+      refunded > 0 && refunded === items.reduce((n,i)=>n+i.refunded*i.pricePaise,0) &&
+      payouts.every(p=>p.approved && p.amount===p.requested && p.amount===p.posted &&
+        p.receipt===o.receipt && p.original===o.receipt));
   verify(
     "Cash, advances and sales",
     cash === (paid ? o.total : 0) &&
@@ -256,8 +289,31 @@ export async function familyReport(
       : !drawer,
     drawer?.status === "SIGNED",
   );
-  if (o.has_action || o.has_refund)
-    verify("Check post-sale adjustments in Finance", false);
+  // A later cashier can refund an earlier sale. Signing the selling drawer
+  // alone cannot certify a payout from another shift.
+  if (payouts.length)
+    verify("Refund shift counts and sign-off",
+      payouts.every(p=>p.drawer_ok && (!p.closed ||
+        (p.latest != null && p.latest===p.expected && ["READY","SIGNED"].includes(p.status)))),
+      payouts.every(p=>p.closed && p.status==="SIGNED"));
+  // Preserve the original handover and advance balances. Return credits and
+  // exchange differences are separate movements against the issued invoice.
+  const returns = o.invoice ? await familyReturns(db,o.invoice,schoolId) : [];
+  const merchandiseCredits=returns.reduce((n,r)=>n+(r.posted?r.returnPaise:0),0);
+  const replacementSales=returns.reduce((n,r)=>n+(r.posted?(r.replacementPaise??0):0),0);
+  const adjusted={
+    merchandiseCredits,replacementSales,
+    netSales:sales-merchandiseCredits+replacementSales,
+    netCash:cash-refunded+returns.reduce((n,r)=>n+r.cashPaise,0),
+  };
+  check(Object.values(adjusted).every(Number.isSafeInteger),"REPORT_VALUE_LIMIT");
+  if (returns.length) {
+    verify("Merchandise returns and exchanges",
+      adjusted.netSales>=0 && adjusted.netCash-adjusted.netSales===ledger.advances &&
+        !returns.some(r=>r.reconciliation==="Review"),
+      !returns.some(r=>r.reconciliation==="Pending"));
+  }
+  if (o.has_action) verify("Check customer adjustments in Finance", false);
   const result = checks.some((c) => c.status === "Review")
     ? "Review"
     : stopped
@@ -274,7 +330,7 @@ export async function familyReport(
     (q.detail->>'totalPaise')::float8 amount from audit a
     left join quote_consents q on a.op='submit' and q.order_id=$1::uuid and q.accepted_at=a.at
     where a.ref=$1::text and a.outcome='OK' and a.op in
-    ('draft','estimate','submit','claim','approve','revise','amend','withdraw','reject','tender','cash','pack','proof','handover')
+    ('draft','estimate','submit','claim','approve','revise','amend','withdraw','reject','tender','cash','pack','proof','handover','guestDispute','resumeGuestOrder','guestRefund','decideGuestRefund','payGuestRefund')
     order by a.at,a.id`,
     id,
   );
@@ -313,6 +369,8 @@ export async function familyReport(
     drawer,
     ledger,
     history,
+    returns,
+    adjusted,
     checks,
     result,
   };

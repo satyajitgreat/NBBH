@@ -13,7 +13,7 @@ after(()=>db.end());
 const users=JSON.parse(fs.readFileSync(".local/test/users.json"));
 async function login(userId){
   const {token}=await call("login",{base,body:{userId,password:users[userId]}});
-  return (op,body={},row={},key=uuid())=>call(op,{base,token,body,id:row.id,version:row.version,key});
+  return (op,body={},row={},key=uuid())=>call(op,{base,token,body,id:row.id,version:row.version,key,query:row.query});
 }
 const [admin,controller,warehouse,bags]=await Promise.all(["admin","controller","warehouse","bags"].map(login));
 const expectedAt=new Date(Date.now()+86400000).toISOString();
@@ -269,4 +269,16 @@ test("Publisher exchanges require checked parcels, independent release and exact
   assert.equal(m.rows[0].units,0);
   const evidence=await db.query("select count(*)::int n from journal where source like '%EXCHANGE:%'");
   assert.equal(evidence.rows[0].n,0);
+  const statement=await admin("partyStatement",{}, {query:{kind:"SUPPLIER",code:"P31"}});
+  const desk=await admin("supplierDesk");
+  const total=rows=>rows.filter(o=>o.publisher==="P31").reduce((n,o)=>n+o.balancePaise,0);
+  assert.equal(statement.expected,statement.closing);
+  assert.equal(statement.closing,total(desk.orders)-total(desk.advances));
+  assert.ok(statement.entries.some(e=>e.activity==="Supplier credit"));
+  const rates=statement.history.filter(e=>e.event==="RATE approved" && e.source==="PO98");
+  assert.deepEqual(rates.map(r=>[r.previousPaise,r.unitPaise]),[[6500,7200],[7000,6500]]);
+  assert.ok(statement.history.some(e=>e.reference==="AMEND98" && e.event==="RATE declined"));
+  assert.equal(statement.history.filter(e=>e.event==="Goods received" && e.source==="PO98")
+    .reduce((s,e)=>s+e.quantity,0),4);
+  assert.equal(statement.entries.at(-1).balance,statement.closing);
 });

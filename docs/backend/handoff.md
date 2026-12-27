@@ -1,6 +1,6 @@
 # Current contract 9.37.0
 
-SHA-256 5b7307af3a95829fc5f52e7380fe1f9367622210fea4879491eab466077765fb. There are 360 operations on 339 paths. Apply migrations through 122 before starting the matching services. See [operator guidance](../ops/service-9.37.md) for payment evidence, incident delivery, recovery, returns and treasury controls. Reconcile all open holds, offline allocations, posted refunds and pending batches before switching versions.
+SHA-256 9e3b64c533f0438ff2031ed8f0cc8e80e790a700b5d7a3415b8b162c4cdb14a3. There are 369 operations on 347 paths. Apply migrations through 124 before starting the matching services. See [operator guidance](../ops/service-9.37.md) for payment evidence, incident delivery, recovery, returns and treasury controls. Reconcile all open holds, offline allocations, posted refunds and pending batches before switching versions.
 
 # Earlier contract 9.36.0
 

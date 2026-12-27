@@ -19,7 +19,7 @@ const login = async (userId) => {
     body: { userId, password: users[userId] },
   });
   return (op, body = {}, row = {}, key = uuid()) =>
-    call(op, { base, token, body, id: row.id, version: row.version, key });
+    call(op, { base, token, body, id: row.id, version: row.version, key, query:row.query });
 };
 const [admin, controller, buyer, warehouse, bags, cashier, manager, guest] =
   await Promise.all(
@@ -83,6 +83,58 @@ test("Curriculum rejects duplicate items, unapproved publication, bad variants a
   const fresh=await guest("estimate",{recipeId:published.id,exclude:[]},estimate);
   assert.equal(fresh.totalPaise,30000);
   assert.equal(fresh.items[0].edition,"Revised 2026");
+  const trace=(id,actor=admin,query={})=>actor("editionHistory",{},{id,query});
+  const versions=(await trace("BK3")).items;
+  const old=versions.find(x=>x.recipe===first.id),current=versions.find(x=>x.recipe===published.id);
+  assert.equal(old.edition,"2026");
+  const facts={recipe:old.recipe,title:old.title,edition:old.edition,copyEdition:"2026",
+    quantity:old.quantity,pricePaise:old.pricePaise,listRef:"ARCHIVE-001",copyRef:"STAMP-12"};
+  const observe=(values,key)=>admin("observeEdition",values,{id:"BK3"},key);
+  const approveCopy={accepted:true,reason:"Checked original page and copy marking"};
+  await assert.rejects(warehouse("observeEdition",facts,{id:"BK3"}),{status:403});
+  await assert.rejects(observe({...facts,recipe:stale.id}),{status:404});
+  const retry=uuid(),match=await observe(facts,retry);
+  const replay=await observe(facts,retry);
+  assert.equal(replay.id,match.id);
+  assert.equal(replay.status,match.status);
+  assert.equal((await db.query("select count(*)::int n from edition_observations where sku='BK3' and evidence->>'copyRef'='STAMP-12'")).rows[0].n,1);
+  assert.equal(match.status,"MATCH");
+  await assert.rejects(admin("reviewEdition",approveCopy,match),{code:"INDEPENDENT_REVIEW"});
+  assert.equal((await controller("reviewEdition",approveCopy,match)).status,"VERIFIED");
+  await assert.rejects(controller("reviewEdition",approveCopy,match),{code:"ALREADY_REVIEWED"});
+  const mismatch=await observe({...facts,copyEdition:"2027",pricePaise:old.pricePaise+1,copyRef:"STAMP-13"});
+  assert.equal(mismatch.status,"MISMATCH");
+  await assert.rejects(controller("reviewEdition",approveCopy,mismatch),{code:"EDITION_NOT_MATCHED"});
+  const pending=await controller("editionChecks",{},{query:{skuId:"BK3"}});
+  assert.deepEqual(pending.items.find(r=>r.id===mismatch.id).differences,["pricePaise","copyEdition"]);
+  assert.ok(!pending.items.some(r=>r.id===match.id));
+  await controller("reviewEdition",{accepted:false,reason:"Recheck supplier print run"},mismatch);
+  const legacy=versions.find(x=>x.recipe==="A-5-Hindi");
+  const missing=await observe({...facts,recipe:legacy.recipe,title:legacy.title,quantity:legacy.quantity,pricePaise:legacy.pricePaise});
+  assert.equal(missing.status,"INCOMPLETE");
+  await assert.rejects(controller("reviewEdition",approveCopy,missing),{code:"EDITION_NOT_MATCHED"});
+  const checkHistory=await admin("editionChecks",{},{query:{scope:"all",skuId:"BK3"}});
+  assert.equal(checkHistory.items.find(r=>r.id===match.id).accepted,true);
+  assert.equal(checkHistory.items.find(r=>r.id===mismatch.id).accepted,false);
+  await assert.rejects(db.query("delete from edition_observations where id=$1",[missing.id]));
+  await assert.rejects(db.query("delete from edition_decisions where observation=$1",[match.id]));
+  assert.deepEqual((await trace("BK3")).items,versions);
+  assert.equal(old.successor,published.id);
+  assert.equal(old.nextQuantity,1);
+  assert.equal(old.nextEdition,"Revised 2026");
+  assert.equal(old.replaced,current.published);
+  assert.equal(current.pricePaise,30000);
+  assert.equal(current.successor,null);
+  assert.equal(versions.some(x=>x.recipe===stale.id),false);
+  assert.equal(versions.find(x=>x.recipe==="A-5-Hindi").edition,null);
+  const removed=(await trace("BK4")).items.find(x=>x.recipe===first.id);
+  assert.equal(removed.successor,published.id);
+  assert.equal(removed.nextQuantity,null);
+  const following=await trace("BK3",admin,{cursor:versions[0].recipe});
+  assert.deepEqual(following.items,versions.slice(1));
+  await assert.rejects(trace("BK3",warehouse),{status:403});
+  await assert.rejects(trace("BK3",admin,{cursor:""}),{status:422});
+  await assert.rejects(trace("BAD-NO-SKU"),{status:404});
   await assert.rejects(bags("seal",{recipeId:first.id,bagId:"INVALID96"}),{status:409});
   assert.equal((await bags("bag",{},{id:"C96BAG"})).items[0].quantity,2);
   const history=await admin("curriculum");
@@ -144,6 +196,16 @@ test("Publishing a new edition stops pending approvals, preserves holds and allo
   const held = await reviewer("approve", {}, await reviewer("claim", {}, await submit(sibling)));
   const submitted = await submit(guest);
   const review = await reviewer("claim", {}, await submit(guest));
+  const stable = await admin("proposeRecipe",{...proposal,classLabel:"Unchanged sibling",language2:"Bengali"});
+  await controller("decideRecipe",approve,stable);
+  const combined = await sibling("estimate",{recipeId:stable.id,exclude:[],siblings:[request]},
+    await sibling("draft",{eventId:"A"}));
+  const pair = await reviewer("claim",{},await sibling("submit",{quoteId:combined.quoteId},combined));
+  const query = {grade:proposal.classLabel,q:"Hindi"};
+  const bySibling = await reviewer("queue",{}, {id:"A",query});
+  assert.ok(bySibling.grades.includes(proposal.classLabel));
+  assert.ok(bySibling.items.some(x=>x.id===pair.id && x.action==="REVIEW"));
+  assert.ok((await admin("familyRegister",{}, {id:"A",query})).rows.some(x=>x.id===pair.id));
   const correction = {remove:["BK4"], reason:"Optional copies unavailable"};
   const revised = await reviewer("revise", correction, await reviewer("claim", {}, await submit(guest)));
   assert.equal(revised.omittedItems[0].quantity, 3);
@@ -154,6 +216,28 @@ test("Publishing a new edition stops pending approvals, preserves holds and allo
   });
   await controller("decideRecipe", approve, next);
   const conflict = {code:"RECIPE_REPLACED",status:412};
+  await assert.rejects(reviewer("approve",{},pair),conflict);
+  assert.equal((await sibling("track",{},pair)).listReplaced,true);
+  const stale = (await reviewer("queue",{},{id:"A",query})).items.find(x=>x.id===pair.id);
+  assert.equal(stale.action,"WAIT");
+  assert.equal(stale.listReplaced,true);
+  const refreshed = await sibling("estimate",{recipeId:stable.id,exclude:[],siblings:[{recipeId:next.id,exclude:["BK3"]}]},pair);
+  assert.equal(refreshed.childGroups[1].recipeId,next.id);
+  // The other child's edition can change while the parent edits the refreshed basket.
+  const replacedFirst=await admin("proposeRecipe",{...proposal,previous:stable.id,
+    classLabel:"Unchanged sibling",language2:"Bengali",
+    items:[{...input.items[0],edition:"Second printing"},input.items[1]]});
+  await controller("decideRecipe",approve,replacedFirst);
+  await assert.rejects(sibling("submit",{quoteId:refreshed.quoteId},refreshed),conflict);
+  const updated=await sibling("estimate",{recipeId:replacedFirst.id,exclude:["BK4"],
+    siblings:[{recipeId:next.id,exclude:["BK3"]}]},refreshed);
+  assert.deepEqual(updated.childGroups.map(g=>g.items.map(i=>i.skuId)),[["BK3"],["BK4"]]);
+  assert.equal(updated.childGroups[0].items[0].edition,"Second printing");
+  assert.equal(updated.childGroups[1].items[0].quantity,3);
+  await assert.rejects(sibling("submit",{quoteId:refreshed.quoteId},refreshed),{status:412});
+  const current=await reviewer("claim",{},await sibling("submit",{quoteId:updated.quoteId},updated));
+  assert.equal(current.id,pair.id);
+  await sibling("withdraw",{reason:"Combined revision checked"},current);
   await assert.rejects(reviewer("claim", {}, submitted), conflict);
   await assert.rejects(reviewer("approve", {}, review), conflict);
   await assert.rejects(reviewer("revise", correction, review), conflict);

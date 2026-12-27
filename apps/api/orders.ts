@@ -35,9 +35,12 @@ export async function orders(
   query: unknown = {},
 ) {
   const { one, all, move, post } = db;
-  const readOrder = `select o.*, exists(
+  // A combined order is actionable only while every child's list is current.
+  const staleList = `exists (
     select from recipe_replacements r where r.previous=o.detail->>'recipeId'
-  ) as replaced from orders o`;
+    or r.previous in (select child->>'recipeId' from jsonb_array_elements(o.detail->'childGroups') child)
+  )`;
+  const readOrder = `select o.*, ${staleList} as replaced from orders o`;
   const view = (o: any) => ({
     ...o.detail,
     id: o.id,
@@ -57,7 +60,7 @@ export async function orders(
          select o.id, o.event "eventId", e.name school, o.state,
                 o.detail->>'classLabel' "classLabel", o.detail->>'language2' "language2",
                 o.detail->>'language3' "language3", o.created "createdAt",
-                o.state in ('CLOSED','CANCELLED','EXPIRED') finished
+                o.state in ('CLOSED','CANCELLED','EXPIRED','REFUNDED') finished
            from orders o join events e on e.id=o.event where o.owner=$1
        ), recent as (
          select * from mine where finished order by "createdAt" desc, id limit 20
@@ -143,8 +146,11 @@ export async function orders(
                 o.detail->>'packed' packed, o.proof is not null as has_code,
                 o.detail->>'language2' second_language, o.detail->>'language3' third_language,
                 o.detail->>'section' section, o.detail->>'academicYear' school_year,
-                r.previous is not null as replaced
-           from orders o left join recipe_replacements r on r.previous=o.detail->>'recipeId'
+                array(select child->>'classLabel' from jsonb_array_elements(o.detail->'childGroups') child) child_grades,
+                (select string_agg(concat_ws(' ',child->>'language2',child->>'language3',child->>'section',
+                    child->>'academicYear'),' ') from jsonb_array_elements(o.detail->'childGroups') child) child_terms,
+                ${staleList} as replaced
+           from orders o
           where o.event=$1 and o.state in ('SUBMITTED','IN_REVIEW','REVISION_REQUIRED',
                                             'APPROVED','FUNDED','PART_RELEASED')
        ), matches as (
@@ -159,17 +165,17 @@ export async function orders(
              when $2='REVIEWER' and not replaced and state='IN_REVIEW'
                and claimant=$3 and deadline>now() then 'REVIEW'
              when $2='CASHIER' and state='APPROVED' and cash_due='true'
-               and deadline>now() then 'CASH'
+               and deadline>now() and not outstanding_payment(id) then 'CASH'
              when $2='PACKER' and state='FUNDED' and packed='false' then 'PACK'
              when $2='PACKER' and state in ('FUNDED','PART_RELEASED')
                and packed='true' and has_code then 'RELEASE'
              else 'WAIT' end as action
-           from open_orders where ($4='' or grade=$4)
-             and ($5='' or strpos(lower(concat_ws(' ',id,second_language,third_language,section,school_year)),
+           from open_orders where ($4='' or grade=$4 or $4=any(child_grades))
+             and ($5='' or strpos(lower(concat_ws(' ',id,second_language,third_language,section,school_year,child_terms)),
                                   lower($5))>0)
        ), totals as (
          select count(*)::int as matched, (count(*) filter(where action<>'WAIT'))::int as ready,
-                array(select distinct grade from open_orders where grade is not null order by grade) as grades
+                array(select distinct g from open_orders cross join lateral unnest(array_prepend(grade,child_grades)) g where g is not null order by g) as grades
            from matches
        ), current_page as (
          select * from matches where $6='all' or action<>'WAIT'
@@ -301,13 +307,17 @@ export async function orders(
   if(d.exception) check(["decideGuestRefund","payGuestRefund","refundProof"].includes(op),"CASE_OPEN");
   // Publication takes the matching event lock exclusively. Check in a fresh
   // statement after acquiring the shared lock, even for an unchanged price.
+  const recipeIds = [...new Set<string>((d.childGroups ?? [d]).map((child:any)=>child.recipeId))];
   const replaced = async () => !!(await one(
-    "select 1 from recipe_replacements where previous=$1",
-    d.recipeId,
+    "select 1 from recipe_replacements where previous=any($1::text[])",
+    recipeIds,
   ));
   if (["submit", "claim", "approve", "revise", "amend"].includes(op))
     check(
-      await one("select 1 from published_recipes where id=$1 and event=$2", d.recipeId, l),
+      recipeIds.length > 0 && (await one(
+        "select count(*)::int n from published_recipes where id=any($1::text[]) and event=$2",
+        recipeIds, l,
+      )).n === recipeIds.length,
       "RECIPE_REPLACED",
       412,
     );
@@ -448,8 +458,6 @@ export async function orders(
     }
     case "submit":
       state("DRAFT", "REVISION_REQUIRED");
-      if(o.state==="DRAFT")for(const child of d.childGroups??[d])
-        check(await one("select 1 from published_recipes where id=$1 and event=$2",child.recipeId,l),"RECIPE_REPLACED",412);
       check(d.quoteId === b.quoteId, "REPRICE_REQUIRED");
       await all(
         "insert into quote_consents(order_id,quote,owner,version,digest,detail) values($1,$2,$3,$4,$5,$6)",
