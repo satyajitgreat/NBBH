@@ -16,5 +16,5 @@ module.exports = {
   updates: { enabled: false },
   android: { package: id, allowBackup: false, permissions: ["android.permission.USE_BIOMETRIC","android.permission.USE_FINGERPRINT"] },
   ios: { bundleIdentifier: id },
-  plugins: [["expo-secure-store",{faceIDPermission:"Unlock your assigned offline billing allocation."}], ["expo-sqlite", { useSQLCipher: true }]],
+  plugins: [["expo-camera",{recordAudioAndroid:false,barcodeScannerEnabled:true}], ["expo-secure-store",{faceIDPermission:"Unlock your assigned offline billing allocation."}], ["expo-sqlite", { useSQLCipher: true }]],
 };

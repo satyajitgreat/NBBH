@@ -79,7 +79,8 @@ export async function familyReport(
   const moves = await all(
     `select at,extract(epoch from at)::text moment,sku,units,held
    from moves where loc=$2 and ((split_part(source,':',1)=$1 and split_part(source,':',2) ~ '^[0-9]+$')
-   or (split_part(source,':',1)='release' and source='release:'||$1)) order by at,id`,
+   or (split_part(source,':',1)='release' and split_part(source,':',2)=$1
+       and (source='release:'||$1 or source ~ '^release:[^:]+:[0-9]+$'))) order by at,id`,
     id,
     schoolId,
   );

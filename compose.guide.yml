@@ -1,0 +1,13 @@
+# Optional private socket overlay. No model service or TCP port is published.
+services:
+  api:
+    environment:
+      NBBH_LOCAL_GUIDE_MODEL: ${NBBH_LOCAL_GUIDE_MODEL:?}
+      NBBH_GUIDE_SOCKET: "1"
+    volumes:
+      - type: bind
+        source: /run/nbbh-guide
+        target: /run/nbbh-guide
+        read_only: true
+        bind:
+          create_host_path: false

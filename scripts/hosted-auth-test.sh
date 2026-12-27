@@ -24,7 +24,7 @@ import fs from "node:fs";
 const db=new pg.Client({host:"127.0.0.1",database:"postgres",user:"fixture",password:fs.readFileSync(".local/auth/master","utf8").trim()});
 await db.connect();
 const pass=fs.readFileSync("/run/secrets/db_password","utf8").trim();
-for(const role of ["migrate","app"])await db.query("create role nbbh_staging_"+role+" login password '"+pass+"'");
+for(const role of ["migrate","app","report"])await db.query("create role nbbh_staging_"+role+" login password '"+pass+"'");
 await db.query("create database nbbh_staging owner nbbh_staging_migrate");
 await db.end();
 JS
@@ -35,10 +35,40 @@ import pg from "pg";
 import {target} from "./database/target.mjs";
 const db=new pg.Client(target().config);
 await db.connect();
-await db.query("grant select,insert,update,delete on all tables in schema public to nbbh_staging_app;grant usage on all sequences in schema public to nbbh_staging_app");
+await db.query("grant select,insert,update,delete on all tables in schema public to nbbh_staging_app;grant usage on all sequences in schema public to nbbh_staging_app;revoke insert,update,delete,truncate on migrations from nbbh_staging_app;grant select on all tables in schema public to nbbh_staging_report");
 await db.end();
 JS
+export DB_ROLE=report
+NBBH_RECOVERY_CONTROLS=1 node scripts/reconcile.mjs >"$d/report.json"
+node --input-type=module <<'JS'
+import pg from "pg";
+import {target} from "./database/target.mjs";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+const result=JSON.parse(readFileSync(".local/auth/report.json"));
+assert.equal(result.ok,true);
+assert.match(result.controlDigest,/^[a-f0-9]{64}$/);
+const db=new pg.Client(target().config);
+await db.connect();
+for(const table of ["receipts","payment_evidence","guest_refunds","journal","migrations"]){
+  await assert.rejects(db.query("delete from "+table+" where false"),{code:"42501"});
+}
+await db.end();
+console.log("PASS staging report role verifies recovery controls without ledger or migration write grants");
+JS
 export DB_ROLE=app
+if NBBH_RECOVERY_CONTROLS=1 node scripts/reconcile.mjs 2>"$d/denied"; then exit 1; fi
+grep -q 'Invalid report role' "$d/denied"
+node --input-type=module <<'JS'
+import pg from "pg";
+import {target} from "./database/target.mjs";
+import assert from "node:assert/strict";
+const db=new pg.Client(target().config);
+await db.connect();
+await assert.rejects(db.query("update migrations set hash=hash where false"),{code:"42501"});
+await db.end();
+console.log("PASS staging application role cannot change migration history");
+JS
 node scripts/staff-invites.mjs bootstrap hostedadmin hosted@example.invalid shop >"$d/id"
 node dist/apps/api/main.js & api=$!
 for i in {1..40};do curl -sf http://127.0.0.1:4100/readyz >/dev/null && break; sleep 1;done

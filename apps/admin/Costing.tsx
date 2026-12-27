@@ -203,7 +203,7 @@ export function Costing({ user }: { user: string }) {
         if (e.target === e.currentTarget && e.currentTarget.open) run(load);
       }}
     >
-      <summary>Publisher terms and cost history</summary>
+      <summary data-guide="costDesk">Publisher terms and cost history</summary>
       <fieldset className="stack" disabled={busy}>
         <button className="light" onClick={() => run(load)}>
           Refresh costs

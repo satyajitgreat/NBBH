@@ -1,0 +1,253 @@
+{
+  "candidate": "9.37.0",
+  "migration": 122,
+  "contractSha256": "5b7307af3a95829fc5f52e7380fe1f9367622210fea4879491eab466077765fb",
+  "decision": "HOLD",
+  "sourceCommits": [
+    "6578faf",
+    "0262d0f",
+    "0909dfd"
+  ],
+  "upgradeFixtures": [
+    "school",
+    "erp",
+    "shop",
+    "merged",
+    "bookshop",
+    "local37"
+  ],
+  "scope": "Merged schema upgraded twice from each fixture. Performance and recovery measurements below were taken at migration 105 before the merge.",
+  "preMerge": {
+    "candidate": "9.37.0",
+    "migration": 105,
+    "decision": "HOLD",
+    "contractSha256": "37906e204cb01b57965268a250f99621d5c0019e72e191c035ccaaae827168a6",
+    "scope": "Local synthetic fixtures across development builds. Groups overlap. Checkpoints are log markers, not distinct test cases. No deployment, production approval, physical device or live payment.",
+    "groups": {
+      "webAndBusiness": {
+        "nodePassed": 107,
+        "browserCheckpoints": 111,
+        "reconciliationReports": 15
+      },
+      "recovery": {
+        "nodePassed": 153,
+        "browserCheckpoints": 0,
+        "reconciliationReports": 26
+      },
+      "identityAndControls": {
+        "nodePassed": 51,
+        "browserCheckpoints": 0,
+        "reconciliationReports": 3
+      },
+      "additionalBusiness": {
+        "nodePassed": 88,
+        "browserCheckpoints": 0,
+        "reconciliationReports": 9
+      },
+      "toolingAndRecoveryUI": {
+        "nodePassed": 79,
+        "browserCheckpoints": 3,
+        "reconciliationReports": 1
+      },
+      "linuxNative": {
+        "nodePassed": 3,
+        "browserCheckpoints": 0,
+        "reconciliationReports": 0
+      },
+      "localTLS": {
+        "nodePassed": 1,
+        "browserCheckpoints": 0,
+        "reconciliationReports": 0
+      }
+    },
+    "recovery": {
+      "comparedTables": 37,
+      "stableControls": true,
+      "suites": [
+        {
+          "suite": "guest-service",
+          "receipts": 23,
+          "sourceAndRestoreMatch": true
+        },
+        {
+          "suite": "routing",
+          "receipts": 0,
+          "sourceAndRestoreMatch": true
+        },
+        {
+          "suite": "fulfilment",
+          "receipts": 0,
+          "sourceAndRestoreMatch": true
+        },
+        {
+          "suite": "customer-actions",
+          "receipts": 0,
+          "sourceAndRestoreMatch": true
+        },
+        {
+          "suite": "receivables",
+          "receipts": 0,
+          "sourceAndRestoreMatch": true
+        },
+        {
+          "suite": "costing",
+          "receipts": 2,
+          "sourceAndRestoreMatch": true
+        },
+        {
+          "suite": "exchange",
+          "receipts": 0,
+          "sourceAndRestoreMatch": true
+        },
+        {
+          "suite": "accounting",
+          "receipts": 7,
+          "sourceAndRestoreMatch": true
+        },
+        {
+          "suite": "bank-changes",
+          "receipts": 0,
+          "sourceAndRestoreMatch": true
+        },
+        {
+          "suite": "attribution",
+          "receipts": 0,
+          "sourceAndRestoreMatch": true
+        },
+        {
+          "suite": "profit",
+          "receipts": 10,
+          "sourceAndRestoreMatch": true
+        },
+        {
+          "suite": "shift-control",
+          "receipts": 0,
+          "sourceAndRestoreMatch": true
+        },
+        {
+          "suite": "custody",
+          "receipts": 0,
+          "sourceAndRestoreMatch": true
+        }
+      ],
+      "encryptedOperatorRestoreMs": [
+        2677,
+        2719
+      ],
+      "storage": "Local fixture. The first includes document verification."
+    },
+    "pilot": {
+      "elapsed": 900000,
+      "failures": 0,
+      "orders": 240,
+      "sales": 270,
+      "latency": [
+        {
+          "operation": "checkout",
+          "count": 270,
+          "p50": 66,
+          "p95": 124,
+          "targetMs": 2000,
+          "underTarget": true,
+          "max": 197
+        },
+        {
+          "operation": "approval",
+          "count": 240,
+          "p50": 79,
+          "p95": 152,
+          "targetMs": 2000,
+          "underTarget": true,
+          "max": 470
+        },
+        {
+          "operation": "queue",
+          "count": 240,
+          "p50": 1803,
+          "p95": 2313,
+          "targetMs": 3000,
+          "underTarget": true,
+          "max": 2334
+        },
+        {
+          "operation": "guest",
+          "count": 240,
+          "p50": 11,
+          "p95": 26,
+          "targetMs": null,
+          "underTarget": null,
+          "max": 72
+        }
+      ],
+      "resources": {
+        "samples": 3595,
+        "peakConnections": 12,
+        "peakActive": 5,
+        "maxOutstanding": 30,
+        "peakMiB": 1263,
+        "jobs": 2949,
+        "pending": 0,
+        "max_lag_ms": "697",
+        "meanCpuPercentOneCore": 21,
+        "cpuLimit": "200000 100000",
+        "memoryLimit": "4294967296"
+      }
+    },
+    "planning": {
+      "products": 5000,
+      "schools": 10,
+      "tills": 4,
+      "checkoutMs": [
+        43,
+        43,
+        41,
+        45,
+        48,
+        47,
+        68,
+        65
+      ],
+      "sweeps": [
+        {
+          "label": "worker restart after four checkouts",
+          "elapsed": 3957,
+          "eligible": 49976,
+          "generated": 49976,
+          "missed": 0,
+          "incorrect": 0,
+          "duplicates": 0,
+          "revisions": 49976,
+          "worstEventMs": 4305,
+          "worstCheckoutEventMs": 3884,
+          "sales": 4
+        },
+        {
+          "label": "four active tills",
+          "elapsed": 1728,
+          "eligible": 49980,
+          "generated": 49980,
+          "missed": 0,
+          "incorrect": 0,
+          "duplicates": 0,
+          "revisions": 49980,
+          "worstEventMs": 1647,
+          "worstCheckoutEventMs": 1600,
+          "sales": 4
+        },
+        {
+          "label": "unchanged demand",
+          "elapsed": 1727,
+          "eligible": 49980,
+          "generated": 49980,
+          "missed": 0,
+          "incorrect": 0,
+          "duplicates": 0,
+          "revisions": 49980,
+          "worstEventMs": 1642,
+          "worstCheckoutEventMs": null,
+          "sales": 0
+        }
+      ]
+    }
+  }
+}

@@ -48,8 +48,14 @@ if [[ $2 == portal ]]; then
 else
   node --test "tests/$1.mjs"
 fi
+if [[ "$1" == routing ]]; then
+  node scripts/document-check.mjs .local/test/route-files >.local/test/route-summary.json
+fi
 node scripts/wait-test-outbox.mjs
-node scripts/reconcile.mjs
+kill -TERM "${pids[@]}"
+wait
+pids=()
+NBBH_RECOVERY_CONTROLS=1 node scripts/reconcile.mjs | tee .local/test/ledger-control.json
 RUN
   ); then
     failed+=("$suite")

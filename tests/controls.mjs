@@ -1,0 +1,888 @@
+import Excel from "exceljs";
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import pg from "pg";
+import { call } from "../packages/api-client/index.ts";
+assert.equal(process.env.APP_ENV, "test");
+const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await db.connect();
+after(() => db.end());
+const users = JSON.parse(readFileSync(".local/test/users.json")),
+  base = "http://127.0.0.1:4100";
+async function sign(userId) {
+  const { token } = await call("login", {
+    base,
+    body: { userId, password: users[userId] },
+  });
+  return (op, body, id, key) => call(op, { base, token, id, body, key });
+}
+const a = await sign("admin"),
+  b = await sign("controller"),
+  staff = await sign("cashier");
+const customer = {
+  kind: "CUSTOMER",
+  code: "NEW1",
+  segment: "WHOLESALE",
+  label: "New Market",
+  contact: "",
+  limitPaise: 20000,
+  revision: 0,
+};
+const supplier = {
+  kind: "SUPPLIER",
+  code: "BOOKHOUSE",
+  label: "Book House",
+  contact: "",
+  revision: 0,
+};
+const reason = "Reconciled with signed legacy statement";
+async function stage(rows) {
+  const { id } = await a("proposeBatch", {
+    reference: randomUUID(),
+    reason,
+    rows,
+  });
+  const batch = (await b("controlDesk")).batches.find((r) => r.id === id);
+  return (who = b, approve = true, key) =>
+    who(
+      "reviewBatch",
+      { fingerprint: batch.fingerprint, approve, reason },
+      id,
+      key,
+    );
+}
+test("directory changes require independent approval, reject stale revisions and hide data from cashiers", async () => {
+  await assert.rejects(staff("seasonalReport"), { status: 403 });
+  await assert.rejects(
+    call("seasonalReport", {
+      base,
+      token: (
+        await call("login", {
+          base,
+          body: { userId: "admin", password: users.admin },
+        })
+      ).token,
+      query: { location: "shop", cutoff: "2099-01-01" },
+    }),
+    { code: "INVALID_PERIOD" },
+  );
+  await assert.rejects(staff("controlDesk"), { status: 403 });
+  const publish = await stage([supplier, customer]);
+  await assert.rejects(publish(a), { status: 403 });
+  await publish();
+  await assert.rejects(publish(), { status: 409 });
+  const stale = await stage([customer]);
+  await assert.rejects(stale(), { code: "STALE_PARTY" });
+  await stale(b, false);
+  await (
+    await stage([{ ...customer, label: "Revised Market", revision: 1 }])
+  )();
+  const desk = await a("controlDesk");
+  assert.deepEqual(desk.forecast, []);
+  assert.equal(
+    desk.parties.find((r) => r.code === "NEW1").label,
+    "Revised Market",
+  );
+  const alert = desk.alerts.find((r) => r.op === "controlDesk");
+  assert.ok(alert);
+  await a("reviewAlert", { reason }, alert.id);
+  await assert.rejects(b("reviewAlert", { reason }, alert.id), { status: 409 });
+});
+test("controlled openings post once, reserve credit, reconcile stock and cap bank settlements", async () => {
+  const ar = {
+    kind: "AR",
+    code: "NEW1",
+    reference: "OLD01",
+    amountPaise: 15000,
+    location: "shop",
+  };
+  const ap = {
+    kind: "AP",
+    code: "BOOKHOUSE",
+    reference: "OLD02",
+    amountPaise: 21000,
+    location: "shop",
+  };
+  const stock = {
+    kind: "STOCK",
+    code: "BK6",
+    reference: "OLD03",
+    amountPaise: 14000,
+    quantity: 2,
+    location: "shop",
+  };
+  const invalid = await stage([ar, { ...stock, amountPaise: 1 }]);
+  await assert.rejects(invalid(), { code: "OPENING_COST_MISMATCH" });
+  assert.equal((await db.query("select from opening_items")).rowCount, 0);
+  const approve = await stage([ar, ap, stock]);
+  const key = randomUUID();
+  await Promise.all([approve(b, true, key), approve(b, true, key)]);
+  assert.equal((await db.query("select from opening_items")).rowCount, 3);
+  await assert.rejects((await stage([{ ...ar, reference: "OVER" }]))(), {
+    code: "CREDIT_LIMIT",
+  });
+  const part = {
+    kind: "PAYMENT",
+    item: "OLD01",
+    reference: "BANK01",
+    amountPaise: 9000,
+  };
+  await (
+    await stage([part, { ...part, reference: "BANK02", item: "OLD02" }])
+  )();
+  await assert.rejects((await stage([{ ...part, reference: "BANK03" }]))(), {
+    code: "OVER_SETTLEMENT",
+  });
+  assert.deepEqual(
+    (await a("controlDesk")).balances.map((x) => Number(x.balance)),
+    [6000, 12000],
+  );
+  assert.equal((await db.query("select from invoices")).rowCount, 0);
+  await assert.rejects(
+    db.query("delete from opening_items where reference='OLD03'"),
+  );
+});
+
+test("cash and bank opening revisions adjust only the difference, preserve review and do not create statement movements", async () => {
+  const bank = {
+    kind: "BANK",
+    location: "shop",
+    code: "Current",
+    reference: "BANKPROOF",
+    revision: 0,
+    amountPaise: 400000,
+  };
+  const cash = {
+    ...bank,
+    kind: "CASH",
+    code: "Reserve",
+    amountPaise: 100000,
+    reference: "VAULT01",
+  };
+  await assert.rejects(
+    stage([bank, { ...bank, code: "CURRENT", reference: "ALIAS" }]),
+    { code: "DUPLICATE_ACCOUNT" },
+  );
+  const seed = await stage([bank, cash]);
+  await assert.rejects(seed(a), { code: "INDEPENDENT_REVIEW" });
+  await seed();
+  const revised = {
+    ...bank,
+    reference: "CORRECT01",
+    amountPaise: 320000,
+    revision: 1,
+  };
+  const stale = await stage([{ ...revised, reference: "STALE01" }]);
+  await (
+    await stage([revised])
+  )();
+  await assert.rejects(stale(), { code: "STALE_FUND" });
+  const row = (await a("controlDesk")).funds.find((x) => x.kind === "BANK");
+  assert.deepEqual(
+    [row.amount, row.delta, row.revision],
+    ["320000", "-80000", 2],
+  );
+  assert.equal(
+    (await db.query("select from bank_book where source like 'OPENFUND:%'"))
+      .rowCount,
+    0,
+  );
+  assert.equal(
+    (await db.query("select from journal where source like 'OPENFUND:%'"))
+      .rowCount,
+    3,
+  );
+  await assert.rejects(
+    db.query("delete from treasury_openings where kind='CASH'"),
+  );
+  await assert.rejects(
+    (
+      await stage([
+        { ...cash, reference: "NEW01", revision: 1, amountPaise: 0 },
+        {
+          ...revised,
+          reference: "WRONG02",
+          revision: 2,
+          location: "A",
+          amountPaise: 500,
+        },
+      ])
+    )(),
+    { code: "STALE_FUND" },
+  );
+  assert.equal(
+    (await a("controlDesk")).funds.find((x) => x.kind === "CASH").revision,
+    1,
+  );
+});
+
+test("role-filtered help records no phrase or transaction and resolves only full requests", async () => {
+  const counts = async () =>
+    (
+      await db.query(
+        "select (select count(*) from commands) commands,(select count(*) from outbox) jobs,(select count(*) from journal) postings",
+      )
+    ).rows[0];
+  const before = await counts();
+  const health = (await a("controlDesk")).guide;
+  if (process.env.NBBH_GUIDE_SOCKET === "1") {
+    assert.equal(health.transport, "PRIVATE_SOCKET");
+    if (process.env.NBBH_LOCAL_GUIDE_MODEL === "fixture-unavailable") {
+      for (let i = 0; i < 3; i++)
+        assert.equal(
+          (await staff("staffGuide", { phrase: "Exchange" })).target,
+          "Return",
+        );
+      const paused = (await a("controlDesk")).guide;
+      assert.equal(paused.state, "PAUSED");
+      assert.ok(paused.retry);
+    }
+  } else if (!process.env.NBBH_LOCAL_GUIDE_MODEL)
+    assert.equal(health.state, "DISABLED");
+  const guide = (phrase) => call("guestGuide", { base, body: { phrase } });
+  assert.equal((await guide("मेरा ऑर्डर")).intent, "TRACK_OWN_ORDER");
+  await assert.rejects(guide("show my bill and school profit"), {
+    code: "OUT_OF_SCOPE",
+  });
+  assert.equal(
+    (await staff("staffGuide", { phrase: "Exchange" })).target,
+    "Return",
+  );
+  await assert.rejects(staff("staffGuide", { phrase: "sales report" }), {
+    code: "FORBIDDEN",
+  });
+  assert.equal(
+    (await a("staffGuide", { phrase: "school profit" })).intent,
+    "schoolProfit",
+  );
+  const rows = (
+    await db.query(
+      "select * from audit where op in ('staffGuide','guestGuide')",
+    )
+  ).rows;
+  assert.ok(rows.some((x) => x.ref === "schoolProfit"));
+  assert.ok(!JSON.stringify(rows).includes("show my bill"));
+  assert.deepEqual(await counts(), before);
+});
+
+test("worker rolls back failed job, reports the event and retries without duplicating it", async () => {
+  await assert.rejects(staff("requestSweep", { reason }), { status: 403 });
+  await db.query(`create sequence transient_attempt;
+ create function fail_first_test_sweep() returns trigger language plpgsql as $$
+ begin
+ if new.op='requestSweep' and new.done is not null and nextval('transient_attempt')=1 then
+ raise exception 'test only' using errcode='P9998';
+ end if;
+ return new;
+ end $$;
+ create trigger transient_sweep before update on outbox for each row execute function fail_first_test_sweep()`);
+  const key = randomUUID();
+  const result = await a("requestSweep", { reason }, undefined, key);
+  await a("requestSweep", { reason }, undefined, key);
+  let worker;
+  for (let i = 0; i < 60; i++) {
+    worker = (await a("controlDesk")).worker;
+    if (
+      worker.history.some((x) => x.code === "P9998") &&
+      !worker.failures &&
+      worker.pending === 0
+    )
+      break;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  assert.ok(!worker.stale && worker.completed);
+  assert.equal(worker.failures, 0);
+  assert.equal(worker.pending, 0);
+  assert.ok(worker.history.some((x) => x.code === "P9998" && x.backlog >= 1));
+  assert.equal(
+    (
+      await db.query(
+        "select from outbox where resource=$1 and done is not null",
+        [result.id],
+      )
+    ).rowCount,
+    1,
+  );
+});
+
+test("approved category and SKU windows limit replenishment and retire back to the base plan", async () => {
+  const date = (n) =>
+    new Date(Date.now() + 86400000 * n).toISOString().slice(0, 10);
+  const baseRule = {
+    kind: "CATEGORY",
+    code: "books",
+    location: "shop",
+    reference: "CAT-1",
+    starts: date(-1),
+    ends: date(20),
+    neededBy: date(12),
+    threshold: 2,
+    target: 10,
+    pack: 4,
+    minimum: 0,
+    protected: 1,
+    source: "PURCHASE",
+    leadDays: 2,
+    ceilingPaise: 1000000,
+    preferred: "",
+  };
+  async function draft(units) {
+    for (let i = 0; i < 70; i++) {
+      const item = (await a("restock")).items.find((x) => x.skuId === "BK1");
+      if (item?.purchase === units) return item;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    assert.fail("Expected purchase proposal " + units);
+  }
+  await assert.rejects(
+    (
+      await stage([{ ...baseRule, reference: "LATE-START", starts: date(11) }])
+    )(),
+    { code: "CHECK_RULE" },
+  );
+  const submit = await stage([baseRule]);
+  await assert.rejects(submit(a), { code: "INDEPENDENT_REVIEW" });
+  await submit();
+  await draft(8);
+  await assert.rejects((await stage([{ ...baseRule, reference: "CAT-2" }]))(), {
+    code: "RULE_OVERLAP",
+  });
+  const sku = {
+    ...baseRule,
+    kind: "PLAN",
+    code: "BK1",
+    target: 15,
+    pack: 6,
+    reference: "SKU-1",
+    ceilingPaise: 1,
+    preferred: "P2",
+  };
+  await (
+    await stage([sku])
+  )();
+  const next = await draft(18);
+  const plan = await a("supplyPlan", undefined, next.id);
+  assert.equal(plan.seasonal, sku.reference);
+  const token = (
+    await call("login", {
+      base,
+      body: { userId: "admin", password: users.admin },
+    })
+  ).token;
+  await assert.rejects(
+    call("submitRequisition", {
+      base,
+      token,
+      id: next.id,
+      version: next.revision,
+      body: {
+        quantity: 18,
+        kind: "PURCHASE",
+        planVersion: plan.version,
+        expectedAt: new Date(Date.now() + 4 * 86400000).toISOString(),
+        reason,
+      },
+    }),
+    { code: "PURCHASE_LIMIT" },
+  );
+  await (
+    await stage([{ kind: "END_PLAN", item: "SKU-1", reference: "END-1" }])
+  )();
+  await draft(8);
+  const rules = (await a("controlDesk")).rules;
+  assert.equal(rules.find((x) => x.reference === "SKU-1").state, "RETIRED");
+  assert.ok(!(await a("restock")).items.some((x) => x.skuId === "BK4999"));
+});
+
+test("counter windows preserve earlier sales, use Kolkata midnight and reject overlapping start dates", async () => {
+  const today = (
+    await db.query(
+      "select (now() at time zone 'Asia/Kolkata')::date::text today",
+    )
+  ).rows[0].today;
+  const row = {
+    kind: "WINDOW",
+    reference: "BRANCH-TERMS",
+    location: "shop",
+    starts: today,
+    days: 1,
+    late: "BLOCK",
+  };
+  const approve = await stage([row]);
+  await assert.rejects(approve(a), { code: "INDEPENDENT_REVIEW" });
+  await approve();
+  assert.ok(
+    (await a("controlDesk")).windows.find((x) => x.reference === row.reference),
+  );
+  await assert.rejects((await stage([{ ...row, reference: "AGAIN" }]))(), {
+    code: "CHECK_WINDOW",
+  });
+  await assert.rejects(
+    (await stage([{ ...row, reference: "OLD", starts: "2000-01-01" }]))(),
+    { code: "CHECK_WINDOW" },
+  );
+  const before = await db.query(
+    "select * from counter_window_at('shop',now()-interval '1 day',now())",
+  );
+  assert.equal(before.rowCount, 0);
+  const terms = (
+    await db.query(
+      `select w.* from (values (interval '47 hours 59 minutes'),(interval '48 hours')) t(age)
+ cross join lateral counter_window_at('shop',($1::date+1)::timestamp at time zone 'Asia/Kolkata', (($1::date+1)::timestamp+t.age) at time zone 'Asia/Kolkata') w order by age`,
+      [today],
+    )
+  ).rows;
+  assert.deepEqual(
+    terms.map((t) => t.late),
+    [false, true],
+  );
+  assert.equal(terms[1].mode, "BLOCK");
+});
+
+test("corrections preserve both opening ledgers and void erroneous payments without inventing bank transactions", async () => {
+  const revision = {
+    kind: "REVISE_DUE",
+    item: "OLD01",
+    amountPaise: 11000,
+    revision: 0,
+    reference: "FIX-AR",
+  };
+  const adjust = await stage([revision]);
+  await assert.rejects(adjust(a), { code: "INDEPENDENT_REVIEW" });
+  await assert.rejects(
+    (await stage([{ ...revision, reference: "TOO-LOW", amountPaise: 8999 }]))(),
+    { code: "CHECK_REVISED_BALANCE" },
+  );
+  await adjust();
+  await assert.rejects((await stage([{ ...revision, reference: "STALE" }]))(), {
+    code: "STALE_OPENING",
+  });
+  await assert.rejects(
+    (
+      await stage([
+        { ...revision, reference: "LIMIT", amountPaise: 50000, revision: 1 },
+      ])
+    )(),
+    { code: "CREDIT_LIMIT" },
+  );
+  const ap = {
+    ...revision,
+    item: "OLD02",
+    reference: "FIX-AP",
+    amountPaise: 22000,
+  };
+  await (
+    await stage([ap])
+  )();
+  const desk = await b("controlDesk");
+  assert.deepEqual(
+    desk.balances.map((x) => [
+      x.revision,
+      Number(x.initial),
+      Number(x.balance),
+    ]),
+    [
+      [1, 15000, 2000],
+      [1, 21000, 13000],
+    ],
+  );
+  const voidEntry = {
+    kind: "VOID_PAYMENT",
+    item: "BANK01",
+    reference: "STOP01",
+    amountPaise: 9000,
+  };
+  await assert.rejects((await stage([{ ...voidEntry, amountPaise: 1 }]))(), {
+    code: "CHECK_OPENING_PAYMENT",
+  });
+  await (
+    await stage([
+      voidEntry,
+      { ...voidEntry, item: "BANK02", reference: "STOP02" },
+    ])
+  )();
+  await assert.rejects(
+    (await stage([{ ...voidEntry, reference: "STOP03" }]))(),
+    { code: "CHECK_OPENING_PAYMENT" },
+  );
+  const final = await b("controlDesk");
+  assert.deepEqual(
+    final.balances.map((x) => Number(x.balance)),
+    [11000, 22000],
+  );
+  assert.deepEqual(
+    final.settlements.map((x) => x.cancellation),
+    ["STOP01", "STOP02"],
+  );
+  assert.equal(
+    (
+      await db.query(
+        "select from mapped_book where source like 'OPENPAY:%' or source like 'OPENVOID:%'",
+      )
+    ).rowCount,
+    0,
+  );
+  assert.equal(
+    (
+      await db.query(
+        "select from journal where source like 'OPENPAY:%' or source like 'OPENVOID:%'",
+      )
+    ).rowCount,
+    4,
+  );
+  await assert.rejects(
+    db.query("delete from opening_revisions where item='OLD01'"),
+  );
+});
+
+test("bank-matched opening payment must be unmatched before voiding", async () => {
+  const reference = "OPENMT01";
+  await (
+    await stage([
+      { kind: "PAYMENT", reference, item: "OLD02", amountPaise: 4000 },
+    ])
+  )();
+  const operator = async (userId) => {
+    const { token } = await call("login", {
+      base,
+      body: { userId, password: users[userId] },
+    });
+    return (op, body, row = {}) =>
+      call(op, { base, body, token, id: row.id, version: row.version });
+  };
+  const first = await operator("admin"),
+    second = await operator("controller");
+  const entry = (await a("bankDesk")).unmatched.find(
+    (x) => x.reference === reference,
+  );
+  assert.equal(entry.direction, "OUT");
+  const mapping = await first("mapBankEntries", {
+    reason,
+    account: "Shop",
+    rail: "BANK",
+    journalIds: [entry.journalId],
+  });
+  await second("reviewBankMap", { approve: true, reason }, mapping);
+  await first("importBankStatement", {
+    reference: "STMT-O",
+    account: "Shop",
+    rows: [
+      {
+        date: entry.date,
+        reference,
+        direction: "OUT",
+        rail: "BANK",
+        amountPaise: 4000,
+      },
+    ],
+  });
+  const row = (await a("bankDesk")).items.find(
+    (x) => x.reference === reference,
+  );
+  await second(
+    "reviewBankRow",
+    { approve: true, reason, journalId: entry.journalId },
+    row,
+  );
+  assert.equal(
+    (await a("controlDesk")).settlements.find((x) => x.reference === reference)
+      .matched,
+    true,
+  );
+  const request = await stage([
+    {
+      kind: "VOID_PAYMENT",
+      reference: "CANCEL-MATCHED",
+      item: reference,
+      amountPaise: 4000,
+    },
+  ]);
+  await assert.rejects(request(), { code: "UNMATCH_FIRST" });
+});
+
+test("opening deposits apply only to matching balances, preserve cash and reverse under separate approval", async () => {
+  const post = async (...rows) => (await stage(rows))();
+  const before = async () =>
+    Number(
+      (
+        await db.query(
+          "select count(*) n from journal where debit in ('Cash','Bank') or credit in ('Cash','Bank')",
+        )
+      ).rows[0].n,
+    );
+  const n = await before();
+  const due = (kind, code, reference, amountPaise) => ({
+    kind,
+    code,
+    reference,
+    amountPaise,
+    location: "shop",
+  });
+  const use = (reference, advance, item, amountPaise) => ({
+    kind: "APPLY_ADVANCE",
+    reference,
+    advance,
+    item,
+    amountPaise,
+  });
+  const undo = (reference, item, amountPaise) => ({
+    kind: "VOID_ADVANCE",
+    reference,
+    item,
+    amountPaise,
+  });
+  await post(
+    { ...customer, code: "CARRY" },
+    { ...supplier, code: "BOOK-CARRY" },
+    due("AR", "CARRY", "OWE-C", 6000),
+    due("AP", "BOOK-CARRY", "OWE-S", 9000),
+    due("CUSTOMER_ADVANCE", "CARRY", "PRE-C", 4000),
+    due("SUPPLIER_ADVANCE", "BOOK-CARRY", "PRE-S", 11000),
+  );
+  await assert.rejects(post(due("CUSTOMER_ADVANCE", "CARRY", "owe-c", 1)), {
+    code: "PROOF_USED",
+  });
+  await assert.rejects(
+    post(use("A1", "PRE-C", "OWE-C", 100), use("BAD", "PRE-C", "OWE-S", 100)),
+    { code: "ADVANCE_MISMATCH" },
+  );
+  const balance = async (ref) => {
+    const d = await a("controlDesk");
+    return Number(
+      [...d.balances, ...d.advances].find((x) => x.reference === ref).balance,
+    );
+  };
+  assert.equal(await balance("PRE-C"), 4000);
+  await post(
+    use("A1", "PRE-C", "OWE-C", 2500),
+    use("A2", "PRE-S", "OWE-S", 9000),
+  );
+  assert.equal(await balance("PRE-C"), 1500);
+  assert.equal(await balance("OWE-C"), 3500);
+  assert.equal(await balance("PRE-S"), 2000);
+  const books = await a("financialBooks");
+  assert.equal(
+    books.accounts.find(
+      (x) => x.name === "CustomerDeposit" && x.kind === "Liability",
+    ).closing,
+    -1500,
+  );
+  assert.equal(
+    books.accounts.find(
+      (x) => x.name === "SupplierPrepayment" && x.kind === "Asset",
+    ).closing,
+    2000,
+  );
+  assert.equal(books.assets, books.liabilities + books.equity);
+  assert.equal(await balance("OWE-S"), 0);
+  await assert.rejects(post(use("OVER", "PRE-S", "OWE-S", 1)), {
+    code: "OVER_SETTLEMENT",
+  });
+  await assert.rejects(post(undo("ERR", "PRE-C", 4000)), {
+    code: "CHECK_ADVANCE",
+  });
+  await post(undo("VOID-A1", "A1", 2500), undo("VOID-C", "PRE-C", 4000));
+  await assert.rejects(post(undo("TWICE", "A1", 2500)), {
+    code: "CHECK_ADVANCE",
+  });
+  assert.equal(await balance("OWE-C"), 6000);
+  assert.equal(await balance("PRE-C"), 0);
+  assert.equal(await before(), n);
+});
+
+test("opening advances settle current invoices once, respect party and location, and reverse without bank entries", async () => {
+  const actor = async (userId) => {
+    const { token } = await call("login", {
+      base,
+      body: { userId, password: users[userId] },
+    });
+    return (op, body, row = {}) =>
+      call(op, { base, token, body, id: row.id, version: row.version });
+  };
+  const admin = await actor("admin"),
+    controller = await actor("controller"),
+    warehouse = await actor("warehouse");
+  const post = async (...rows) => (await stage(rows))();
+  const lines = [
+    { skuId: "BK30", quantity: 2 },
+    { skuId: "BK135", quantity: 1 },
+  ];
+  const po = await admin("purchase", {
+    reference: "CURRENT-PO",
+    publisher: "P31",
+    destination: "shop",
+    expectedAt: new Date(Date.now() + 86400000).toISOString(),
+    lines,
+  });
+  const signed = await controller("signPurchase", {}, po);
+  const bill = await admin(
+    "matchInvoice",
+    {
+      reference: "BILL-CURRENT",
+      invoiceDate: "2026-12-01",
+      lines: lines.map((x) => ({ ...x, unitPaise: 7000 })),
+    },
+    signed,
+  );
+  const due = (kind, code, reference, amountPaise, location = "shop") => ({
+    kind,
+    code,
+    reference,
+    amountPaise,
+    location,
+  });
+  await post(
+    { ...customer, code: "CURRENT", limitPaise: 50000 },
+    due("CUSTOMER_ADVANCE", "CURRENT", "DEPOSIT", 15000),
+    due("SUPPLIER_ADVANCE", "P31", "PREPAY", 40000),
+    due("SUPPLIER_ADVANCE", "P31", "OTHER-LOC", 4000, "warehouse"),
+  );
+  const apply = (reference, advance, item, amountPaise) => ({
+    kind: "APPLY_INVOICE",
+    reference,
+    advance,
+    item,
+    amountPaise,
+  });
+  const usePo = apply("TO-PO", "PREPAY", "CURRENT-PO", 14000);
+  await assert.rejects(post(usePo), { code: "MATCHED_PURCHASE_REQUIRED" });
+  const matched = await warehouse(
+    "acceptGoods",
+    { reference: "CURRENT-GRN", lines },
+    bill,
+  );
+  assert.equal(matched.state, "MATCHED");
+  const draft = await admin("tradeDraft", {
+    debtor: "CURRENT",
+    channel: "WHOLESALE",
+    authority: "NONE",
+    dueDate: "2026-12-01",
+    reference: "CURRENT-SALE",
+    proof: "CURRENT-PROOF",
+    lines: [{ skuId: "BK30", quantity: 1, unitPaise: 10000, costPaise: 7000 }],
+  });
+  const sale = await controller("tradeConfirm", {}, draft);
+  const useSale = apply("TO-SALE", "DEPOSIT", "CURRENT-SALE", 9000);
+  const outstanding = async () =>
+    Number(
+      (
+        await db.query("select outstanding from exposure where id=$1", [
+          sale.id,
+        ])
+      ).rows[0].outstanding,
+    );
+  const payable = async () =>
+    Number(
+      (
+        await db.query("select balance from purchase_balances where id=$1", [
+          po.id,
+        ])
+      ).rows[0].balance,
+    );
+  const liquid = async () =>
+    (
+      await db.query(
+        "select from journal where debit in ('Cash','Bank') or credit in ('Cash','Bank')",
+      )
+    ).rowCount;
+  const before = await liquid();
+  await assert.rejects(
+    post(useSale, { ...usePo, advance: "OTHER-LOC", amountPaise: 100 }),
+    { code: "ADVANCE_MISMATCH" },
+  );
+  assert.equal(await outstanding(), 10000);
+  await assert.rejects(post({ ...useSale, advance: "PREPAY" }), {
+    code: "ADVANCE_MISMATCH",
+  });
+  await post(usePo, useSale);
+  assert.equal(await outstanding(), 1000);
+  assert.equal(await payable(), 7000);
+  await assert.rejects(
+    admin("reverseInvoice", { splitId: null, reason }, matched),
+    { code: "RESOLVE_PAYMENTS_FIRST" },
+  );
+  await assert.rejects(
+    post({ ...useSale, reference: "OVER-CURRENT", amountPaise: 1001 }),
+    { code: "OVER_SETTLEMENT" },
+  );
+  await assert.rejects(
+    post({ ...usePo, reference: "OVER-PO", amountPaise: 7001 }),
+    { code: "OVER_SETTLEMENT" },
+  );
+  const reverse = (x) => ({
+    kind: "VOID_ADVANCE",
+    reference: "VOID-" + x.reference,
+    item: x.reference,
+    amountPaise: x.amountPaise,
+  });
+  await post(reverse(usePo), reverse(useSale));
+  assert.equal(await payable(), 21000);
+  assert.equal(await outstanding(), 10000);
+  const contenders = await Promise.all(
+    ["ONE", "TWO"].map((reference) => stage([{ ...useSale, reference }])),
+  );
+  const outcomes = await Promise.allSettled(
+    contenders.map((approve) => approve()),
+  );
+  assert.equal(outcomes.filter((x) => x.status === "fulfilled").length, 1);
+  assert.equal(
+    outcomes.find((x) => x.status === "rejected").reason.code,
+    "OVER_SETTLEMENT",
+  );
+  assert.equal(await outstanding(), 1000);
+  assert.equal(before, await liquid());
+  await post({ ...usePo, reference: "FINAL-PO" });
+  const entries = (await a("controlDesk")).advances;
+  assert.equal(
+    Number(entries.find((x) => x.reference === "DEPOSIT").balance),
+    6000,
+  );
+  assert.equal(
+    Number(entries.find((x) => x.reference === "PREPAY").balance),
+    26000,
+  );
+  assert.equal(
+    entries.find((x) => x.reference === "TO-PO").cancellation,
+    "VOID-TO-PO",
+  );
+  assert.equal(await liquid(), before);
+  const wb = new Excel.Workbook();
+  await wb.xlsx.load(await a("excel").then((x) => x.arrayBuffer()));
+  const register = wb.getWorksheet("Carried advances").getSheetValues();
+  const applied = register.find((x) => x?.[1] === "TO-PO");
+  assert.equal(applied[8], "CURRENT-PO");
+  assert.equal(applied[14], "VOID-TO-PO");
+  assert.equal(applied[17], "controller");
+  assert.equal(register.find((x) => x?.[1] === "PREPAY")[6], 260);
+});
+
+test("incident stop fences approvals, requires evidence and independent reopening",async()=>{
+ const actor=async(userId)=>{
+ const {token}=await call("login",{base,body:{userId,password:users[userId]}});
+ return (action,row,extra={},key)=>call("changeGate",{base,token,id:row.id,version:row.version,key,body:{action,evidence:randomUUID(),reason,...extra}});
+ };
+ const submit=await actor("admin"),review=await actor("controller");
+ const first=await a("gateStatus"),key=randomUUID(),proof={evidence:"INC-STOP"};
+ await assert.rejects(staff("gateStatus"),{status:403});
+ const approve=await stage([{...customer,code:"RESUMED"}]);
+ const hold=await submit("STOP",first,proof,key);
+ assert.equal(hold.mode,"HOLD");
+ await assert.rejects(approve(),{code:"SERVICE_PAUSED"});
+ await assert.rejects(submit("REQUEST_OPEN",first),{code:"STALE_VERSION"});
+ await assert.rejects(submit("REQUEST_OPEN",hold,{evidence:"inc-stop"}),{code:"PROOF_USED"});
+ const pending=await submit("REQUEST_PICKUP",hold);
+ await assert.rejects(submit("ACCEPT",pending,{reconciled:true}),{code:"INDEPENDENT_REVIEW"});
+ await assert.rejects(review("ACCEPT",pending),{code:"INTEGRITY_REVIEW_REQUIRED"});
+ const rejected=await review("DECLINE",pending);
+ assert.equal(rejected.mode,"HOLD");
+ const reopened=await review("ACCEPT",await submit("REQUEST_OPEN",rejected),{reconciled:true});
+ assert.equal(reopened.mode,"OPEN");
+ await submit("STOP",first,proof,key);
+ const current=await a("gateStatus");
+ assert.equal(current.version,reopened.version);
+ assert.equal(current.history[0].reconciled,true);
+ await approve();
+ await assert.rejects(db.query("delete from service_gate_log"));
+});

@@ -1,3 +1,14 @@
+import { permit,gate } from "./gate.js";
+import { build } from "./build.js";
+import { compatible } from "./readiness.js";
+import { directProbe,recorder,resources } from "./telemetry.js";
+const traffic=recorder();
+import {serviceBacklog} from "./backlog.js";
+import {guestChanges} from "./guestChanges.js";
+import {guestAccess} from "./guestAccess.js";
+import {payee} from "./payee.js";
+import {paymentScope} from "./paymentRegister.js";
+import { paymentCases } from "./paymentCases.js";
 import {attribution} from "./attribution.js";
 import {saleCosts} from "./saleCosts.js";
 import {tradeLinks} from "./tradeLinks.js";
@@ -23,6 +34,8 @@ import { inspection,inspectionOps } from "./inspection.js";
 import { stockDesk, deskOps } from "./stock.js";
 import { requisition } from "./requisition.js";
 import { workOrders,workOps } from "./workOrders.js";
+import {taskGuide} from "./taskGuide.js";
+import {seasonalReport} from "./seasonal.js";
 import {financialBooks} from "./books.js";
 import {accountingOps,accounting} from "./accounting.js";
 import {financeOps,finance} from "./finance.js";
@@ -46,9 +59,10 @@ import type { Request, Response } from "express";
 import { scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { routes } from "../../packages/contracts/index.js";
-import { hosted, pool, sql, uuid, secret, digest, check } from "./core.js";
+import { hosted, pool, releaseConnection, sql, uuid, secret, digest, check } from "./core.js";
 import { sales } from "./sales.js";
 import { orders } from "./orders.js";
+import {controls} from "./control.js";
 import { bank, bankOps } from "./bank.js";
 import { office, sendFile } from "./office.js";
 @Module({})
@@ -61,6 +75,10 @@ if (hosted) {
   server.set("trust proxy", 1);
 }
 server.disable("x-powered-by");
+import {claims} from "./claims.js";
+import { admission } from "./admission.js";
+const newGuest = admission(hosted ? 4 : 8, 200, 8000);
+const sensitiveOps=new Set(["restoreToFamily","replaceRestoreSecret","proof","refundProof","payGuestRefund","handover","recover","inspectPickup","issuePickup","replacePickup","cancelPickup"]);
 const limits = new Map<string, number>();
 setInterval(() => limits.clear(), 60000).unref();
 const paths = Object.entries(routes).map(
@@ -84,10 +102,15 @@ async function handler(req: Request, res: Response) {
     "X-Content-Type-Options": "nosniff",
     "X-Request-ID": rid,
   });
+  if(req.path==="/metrics" || req.path==="/version"){
+    if(!directProbe(req))return res.sendStatus(404);
+    if(req.path==="/version")return res.json(build);
+    return res.type("text/plain").send(traffic.report()+await resources(pool));
+  }
   if (req.path === "/livez") return res.json({ live: true });
   if (req.path === "/readyz") {
     try {
-      await pool.query("select uid from users limit 0");
+      if(!await compatible(pool,hosted))return res.sendStatus(503);
       return res.json({ ready: true });
     } catch {
       return res.sendStatus(503);
@@ -105,6 +128,7 @@ async function handler(req: Request, res: Response) {
       retryable: false,
     });
   const { op, group, roles, schema, versioned, pattern } = match;
+  traffic.watch(op,res);
   const guest =
     ["A16", "A17", "A18"].includes(group) &&
     !["A17"].includes(group) &&
@@ -116,6 +140,7 @@ async function handler(req: Request, res: Response) {
   let a: any = {},
     c,
     ref = id || key;
+  let leaveQueue: undefined | (() => void);
   const audit = () => [a.uid, a.role, a.loc, a.device, a.shift, op, ref, rid];
   try {
     const origin = req.get("Origin");
@@ -144,17 +169,7 @@ async function handler(req: Request, res: Response) {
     limits.set(limiter, n);
     check(
       n <=
-        ([
-          "proof",
-          "handover",
-          "recover",
-          "restoreToFamily",
-          "replaceRestoreSecret",
-          "inspectPickup",
-          "issuePickup",
-          "replacePickup",
-          "cancelPickup",
-        ].includes(op)
+        (sensitiveOps.has(op)
           ? 15
           : op === "login"
             ? 150
@@ -173,28 +188,27 @@ async function handler(req: Request, res: Response) {
     const b: any = schema ? schema.parse(req.body) : {};
     if (versioned)
       check(Number.isSafeInteger(v) && v > 0, "STALE_VERSION", 412);
+    if(op==="guestSession")leaveQueue=await newGuest();
     c = await pool.connect();
     const db = sql(c),
       { one, all } = db;
+    // Persist sensitive operation limits independently of the business transaction.
+    // Recoveries follow the order across session changes and service restarts.
+    if(sensitiveOps.has(op)){
+      const scope=op==="recover"?String(b.id).toLowerCase():digest(token);
+      await throttle(db,"sensitive:"+op+":"+scope,15,60);
+    }
     if(op==='stepUp')await throttle(db,'step:'+digest(token));
     if (op === "activate" || (op==="login" && (hosted || b.otp || b.deviceSecret))) {
       await throttle(db,op==="login" ? "account:"+b.userId : "activate:"+req.ip);
     }
     await all(
-      [
-        "tradeList", "customerActions", "financialBooks", "bankDesk", "costDesk",
-        "settlementDesk", "cashDesk", "requisitions", "report", "excel",
-        "purchasePdf", "purchaseExcel", "supplierDesk", "supplierBank", "stockHistory",
-        "packingDesk", "supplyPlan", "dockDesk", "schoolFulfilment", "schoolRoutes",
-        "schoolSetup", "checkImport", "publisherDirectory", "schoolWorkflow", "deliveryDesk",
-        "returnInventory", "routeChecks", "routeAgreements", "collectionDesk", "saleCosts",
-        "tradeSchools", "schoolDirectory", "schoolProfit", "profitExcel", "accountingDesk",
-        "attributionDesk", "schoolRegister", "schoolExcel", "financialExcel", "settlementExcel",
-        "creditPickExcel", "challanExcel", "creditQuoteExcel", "packingSlipExcel", "requisitionPdf",
-        "requisitionExcel", "familyRegister", "familyReport",
-      ].includes(op) ? "begin isolation level repeatable read" : "begin",
+      // Product reads use the same snapshot for staff authorization and stock.
+      // No queued row lock or mutable business data on a cashier lookup.
+      ["products","paymentExcel","gateStatus","controlDesk","dockDesk","schoolFulfilment","schoolWorkflow","deliveryDesk","returnInventory","routeChecks","routeAgreements","collectionDesk","saleCosts","tradeSchools","schoolDirectory","schoolProfit","profitExcel","accountingDesk","attributionDesk","schoolRegister","schoolExcel","excel","financialExcel","settlementExcel","creditPickExcel","challanExcel","creditQuoteExcel","packingSlipExcel","requisitionPdf","requisitionExcel","purchasePdf","purchaseExcel","supplierDesk","stockHistory","packingDesk","supplyPlan","supplierBank","dockDesk","schoolFulfilment","schoolRoutes","schoolSetup","checkImport","publisherDirectory","schoolWorkflow","deliveryDesk","returnInventory","routeChecks","routeAgreements","collectionDesk","saleCosts","tradeSchools","schoolDirectory","schoolProfit","accountingDesk","attributionDesk","familyRegister","familyReport"].includes(op) ? "begin isolation level repeatable read" : "begin",
     );
     let result: any;
+    let sessionCookie: string | undefined;
     const session = async (uid: string) => {
       const raw = secret();
       await all(
@@ -203,13 +217,7 @@ async function handler(req: Request, res: Response) {
         uid,
       );
       if(a.verified) await all("insert into staff_sessions(hash,binding) values($1,$2)",digest(raw),a.binding);
-      res.cookie(cookie, raw, {
-        sameSite: "strict",
-        httpOnly: true,
-        secure: hosted,
-        path: "/api/v1",
-        maxAge: 28800000,
-      });
+      sessionCookie=raw;
       return raw;
     };
     const me = () => ({
@@ -222,16 +230,29 @@ async function handler(req: Request, res: Response) {
         .filter((x) => x.roles.split(" ").includes(a.role))
         .map((x) => x.op),
     });
+    if(op==="activate"||op==="recover")await permit(db,op,b);
+    // Retire the previous family session only if replacement succeeds.
+    if(token&&(op==="guestSession"||op==="recover"))
+      await all("delete from sessions s using users u where s.hash=$1 and s.uid=u.uid and u.role='GUEST'",digest(token));
     if(op==="deviceCheck"){
       const row=await one(`select 1 from offline_grants g join staff_identity i using(uid) join users u using(uid)
         join shifts s on s.id=g.shift where g.id=$1 and g.state='OPEN' and g.expires>now()
-        and s.closed is null and i.binding=$2 and i.revoked_at is null and u.active`,b.grantId,digest(b.deviceSecret));
+        and s.closed is null and i.binding=$2 and i.revoked_at is null and u.active and exists(select from service_gate where singleton and mode='OPEN')`,b.grantId,digest(b.deviceSecret));
       result={active:!!row};
     } else if (op==="activate") {
       a=await activate(db,b);
       ref=a.uid;
       result={activated:true,userId:a.uid};
-    } else if (op === "login" || op === "guestSession" || op === "recover") {
+    } else if (op==="guestSession") {
+      sessionCookie=secret();
+      a=await one(`with visitor as (
+        insert into users(uid,role,loc,device,password) values($1,'GUEST','guest','browser','')
+        returning uid,role,loc,device
+      ), issued as (
+        insert into sessions(hash,uid,expires) select $2,uid,now()+interval '8 hours' from visitor returning uid
+      ) select * from visitor join issued using(uid)`,uuid(),digest(sessionCookie));
+      result={...me(),...(!origin?{token:sessionCookie}:{})};
+    } else if (op === "login" || op === "recover") {
       if (op === "login") {
         const identity=await authenticate(db,b);
         if(identity) a=identity;
@@ -261,11 +282,29 @@ async function handler(req: Request, res: Response) {
           uid,
         );
         if (op === "recover") {
-          result = await orders(db, "restoreToFamily", a, b, "", 0);
-          ref = result.id;
+          const o = await one(
+            "update orders set owner=$1,secret=$2,proof=null,version=version+1,assisted_until=null where id=$3 and secret=$4 and not (detail ? 'accessHold') and (assisted_until is null or assisted_until>clock_timestamp()) returning *",
+            uid,
+            digest(key + uid),
+            b.id,
+            digest(b.secret),
+          );
+          check(o, "INVALID_RECOVERY", 403);
+          if(o.assisted_request)await all("insert into guest_access_redemptions(request) values($1)",o.assisted_request);
+          await all("insert into outbox(loc,op,resource,actor) values($1,'recover',$2,$3)",o.event,b.id,uid);
+          const rotated = secret();
+          await all(
+            "update orders set secret=$2,assisted_request=null where id=$1",
+            b.id,
+            digest(rotated),
+          );
+          result = {
+            ...(await orders(db, "track", a, {}, b.id, 0)),
+            secret: rotated,
+          };
         }
       }
-      a.shift = (
+      if(a.role!=="GUEST")a.shift = (
         await one(
           "select id from shifts where uid=$1 and closed is null",
           a.uid,
@@ -277,17 +316,17 @@ async function handler(req: Request, res: Response) {
       if (roles !== "PUBLIC") {
         a =
           (await one(
-            "select u.uid,u.role,u.device,u.loc,ss.authenticated,ss.binding is not null and ss.binding=i.binding as paired from users u join sessions s using(uid) left join staff_sessions ss on ss.hash=s.hash left join staff_identity i on i.uid=u.uid where s.hash=$1 and s.expires>now() and active and (i.uid is null or (ss.hash is not null and i.revoked_at is null)) for share of u",
+            "select u.uid,u.role,u.device,u.loc,ss.authenticated,ss.binding is not null and ss.binding=i.binding as paired from users u join sessions s using(uid) left join staff_sessions ss on ss.hash=s.hash left join staff_identity i on i.uid=u.uid where s.hash=$1 and s.expires>now() and active and (i.uid is null or (ss.hash is not null and i.revoked_at is null))" + (op==="products"?"":" for share of u"),
             digest(token),
           )) ?? {};
         check(a.uid, "UNAUTHENTICATED", 401);
         if(hosted && !guest) check(a.authenticated,"INVITATION_REQUIRED",401);
-        if(a.role==="ADMIN" && schema && op!=="logout" && op!=="stepUp" && (hosted || a.authenticated))
+        if(a.role==="ADMIN" && schema && op!=="staffGuide" && op!=="logout" && op!=="stepUp" && (hosted || a.authenticated))
           check(a.authenticated && Date.now()-a.authenticated.getTime()<300000,"FRESH_MFA_REQUIRED",403);
         if(["allocateOffline","offlineStatus","syncOffline","returnOffline"].includes(op))
           check(a.paired,"PAIRED_DEVICE_REQUIRED",403);
         check(roles.split(" ").includes(a.role), "FORBIDDEN", 403);
-        if (a.role === "CASHIER" && (schema || op === "cashDesk" || op === "heldCarts" || op === "me" || op === "offlineStatus"))
+        if (a.role === "CASHIER" && (schema || op==="payeeStatus" || op === "cashDesk" || op === "heldCarts" || op === "me" || op === "offlineStatus"))
           a.shift = (
             await one(
               "select id from shifts where uid=$1 and closed is null" +
@@ -296,6 +335,11 @@ async function handler(req: Request, res: Response) {
             )
           )?.id;
       }
+      if(op==="staffGuide"||op==="guestGuide"){
+        ref="guide";
+        result=await taskGuide(b.phrase,op==="guestGuide",me().permissions,a.loc);
+        ref=result.intent;
+      }else{
       const fingerprint = digest(JSON.stringify([op, id, v, op==='stepUp'?digest(token):b]));
       if (schema) {
         await all("select pg_advisory_xact_lock(hashtextextended($1,0))", key);
@@ -321,7 +365,24 @@ async function handler(req: Request, res: Response) {
         }
       }
       if (!result) {
-        if(op==="stepUp") result=await verifySession(db,a.uid,digest(token),b.otp);
+        if(schema)await permit(db,op,b);
+        if(op==="counterMode"||op==="schoolMode"){
+          result=await one("select mode from service_gate where singleton");
+          check(result,"GATE_UNAVAILABLE",503);
+          res.set("Cache-Control","no-store");
+        }else if(op==="gateStatus"||op==="changeGate")result=await gate(db,op,a.uid,id,v,b);
+        else if(op==="stepUp") result=await verifySession(db,a.uid,digest(token),b.otp);
+        else if(op==="serviceBacklog")result=await serviceBacklog(db);
+        else if (["guestAccessDesk","holdGuestAccess","reviewGuestAccess"].includes(op))result=await guestAccess(db,op,a.uid,id,b);
+        else if (["payeeDesk","proposePayee","decidePayee","clearPayeeHold","verifyPayee","payeeStatus"].includes(op))result=await payee(db,op,a,id,b);
+        else if(["claimDesk","recordClaim","proposeClaim","decideClaim"].includes(op)) result=await claims(db,op,a,id,b,v,key);
+        else if(op==="paymentExcel"){
+          const range=paymentScope(req.query);
+          const data=await paymentCases(db,"paymentDesk",a.uid,id,b);
+          result={...data,range,stamp:(await one("select transaction_timestamp() as stamp")).stamp};
+        }
+        else if (["paymentDesk","openPaymentCase","decidePaymentCase"].includes(op))result=await paymentCases(db,op,a.uid,id,b);
+        else if (["controlDesk","requestSweep","proposeBatch","reviewBatch","reviewAlert"].includes(op))result=await controls(db,op,a.uid,b,id);
         else if (op === "me") result = me();
         else if (op === "logout" || op === "guestLogout") {
           await all("delete from sessions where hash=$1", digest(token));
@@ -329,10 +390,11 @@ async function handler(req: Request, res: Response) {
           result = { signedOut: true };
         } else if (["inviteStaff","staffAccess","manageStaff"].includes(op)) {
           result=await staff(db,op,a,b,id);
-        } else if (["allocateOffline","offlineStatus","syncOffline","returnOffline","offlineReview","requestRecovery","decideRecovery"].includes(op)) {
+        } else if (["allocateOffline","offlineStatus","syncOffline","returnOffline","resolveOffline","offlineReview","requestRecovery","decideRecovery"].includes(op)) {
           result=await offline(db,op,a,b,id,key);
         } else if (["correctDeposit","decideDepositCorrection","requestPayout","reviewPayout","finishPayout","investigateShift","signShift"].includes(op)) result=await shiftControl(db,op,a,b,id,v);
         else if (["depositCash","reviewDeposit","cashDesk","offerCash","signCash","recountCash"].includes(op)) result=await custody(db,op,a,b,id,v);
+        else if (op==="previewGuestChange"||op==="confirmGuestChange")result=await guestChanges(db,op,a,b,id,v,key);
         else if (op==="guestUpdates") result=await sales(db,op,a,b,id,v,key,req.query);
         else if (["A16", "A17", "A18"].includes(group))
           result = await orders(db, op, a, b, id, v, req.query);
@@ -360,6 +422,7 @@ async function handler(req: Request, res: Response) {
         else if(["changeCommission","decideCommissionChange","schoolDirectory","linkSchool","decideSchoolLink"].includes(op))result=await commissionControl(db,op,a.uid,b,id,v);
         else if(op==="schoolProfit"||op==="profitExcel")result=await schoolProfit(db,req.query,op==="profitExcel");
         else if(op==="schoolRegister"||op==="schoolExcel")result=await schoolRegister(db,req.query,op==="schoolExcel");
+        else if(op==="seasonalReport")result=await seasonalReport(db,req.query);
         else if(op==="financialBooks"||op==="financialExcel")result=await financialBooks(db,req.query);
         else if(["attributionDesk","addCostBill","reviewCostBill","proposeCostPlan","reviewCostPlan"].includes(op))result=await attribution(db,op,a,b,id,v);
         else if(costOps.has(op))result=await costing(db,op,a,b,id,v);
@@ -383,7 +446,7 @@ async function handler(req: Request, res: Response) {
             "stage", "reviseImport", "importHistory", "checkImport", "publisherDirectory",
             "imports",
             "publish",
-            "refund",
+            "lookupReturn","proposePayoutProof","decidePayoutProof","returnHistory","returnVoucher","confirmReturnPayment","returnEligibility","refund","withdrawReturn","myExchanges","completeExchange","declineReturn",
             "requests",
             "authorize",
           ].includes(op)
@@ -394,45 +457,52 @@ async function handler(req: Request, res: Response) {
           ref = id || result.invoiceId || result.id || key;
           const { secret: omit, proof: omit2, ...safe } = result;
           await all(
-            "insert into commands values($1,$2,$3,$4,$5,$6)",
-            key,
-            a.uid,
-            a.role,
-            a.loc,
-            fingerprint,
-            safe,
-          );
-          await all(
-            "insert into outbox(loc,op,resource,actor) values($1,$2,$3,$4)",
-            result.eventId || a.loc,
-            op,
-            ref,
-            a.uid,
+            `with recorded as (
+              insert into commands values($1,$2,$3,$4,$5,$6) returning uid
+            ) insert into outbox(loc,op,resource,actor) select $7,$8,$9,uid from recorded`,
+            key,a.uid,a.role,a.loc,fingerprint,safe,result.eventId || a.loc,op,ref,
           );
         }
       }
+    }
     }
     if (responses[op]) {
       const parsed = responses[op].safeParse(
         JSON.parse(JSON.stringify(result)),
       );
+      if (!parsed.success && process.env.APP_ENV==="test")
+        console.error("Contract mismatch",op,parsed.error.issues.slice(0,3).map(i=>[i.path,i.code]));
       check(parsed.success, "RESPONSE_CONTRACT", 500);
       result = parsed.data;
     }
-    if (schema || a.role === "ADMIN" || ["packingSlipExcel","purchasePdf","purchaseExcel"].includes(op))
+    if (schema || a.role === "ADMIN" || ["guestReceipt","stationReceipt","packingSlipExcel","purchasePdf","purchaseExcel"].includes(op))
       await all(
         "insert into audit(actor,role,loc,device,shift,op,ref,rid,outcome,reason) values($1,$2,$3,$4,$5,$6,$7,$8,'OK',$9)",
         ...audit(),
         b.reason,
       );
     await all("commit");
-    if (["pdf", "excel","profitExcel","schoolExcel","financialExcel","settlementExcel","creditPickExcel","challanExcel","creditQuoteExcel","packingSlipExcel","requisitionPdf","requisitionExcel","purchasePdf","purchaseExcel"].includes(op)) return await sendFile(op, result, res);
-    if (schema || a.role==="ADMIN" || op==="schoolFulfilment" || op==="schoolWorkflow" || op==="deliveryDesk" || op==="returnInventory" || result.proof || result.secret || pickupOps.has(op))
+    if(sessionCookie)res.cookie(cookie,sessionCookie,{
+      sameSite:"strict",httpOnly:true,secure:hosted,path:"/api/v1",maxAge:28800000,
+    });
+    if (["paymentExcel","guestReceipt","stationReceipt","returnVoucher","guestBill","pdf", "excel","profitExcel","schoolExcel","financialExcel","settlementExcel","creditPickExcel","challanExcel","creditQuoteExcel","packingSlipExcel","requisitionPdf","requisitionExcel","purchasePdf","purchaseExcel"].includes(op)) return await sendFile(op, result, res);
+    if (schema || a.role==="ADMIN" || op==="guestCashHistory" || op==="returnHistory" || op==="lookupReturn" || op==="schoolFulfilment" || op==="schoolWorkflow" || op==="deliveryDesk" || op==="returnInventory" || result.proof || result.secret || pickupOps.has(op))
       res.set("Cache-Control", "no-store");
     return res.json({ ...result, requestId: rid, serverTime: new Date() });
   } catch (e: any) {
     if (c) {
       await c.query("rollback").catch(() => {});
+      // Only validated, authenticated allocation failures reach this allowlist.
+      // Never store the device secret, cash payload or raw exception.
+      if (a.paired && ["syncOffline","returnOffline"].includes(op) &&
+          ["GRANT_BLOCKED","SEQUENCE_MISMATCH","COUNT_MISMATCH","CLOCK_OR_LEASE_INVALID",
+           "ALLOCATION_EXCEEDED","INVALID_LINES","CASH_MISMATCH","BAG_CONFLICT"].includes(e.code)) {
+        await c.query(`insert into offline_conflicts(grant_id,seq,intent,operation,code)
+          select id,$5,$6,$7,$8 from offline_grants where id=$1 and uid=$2 and device=$3 and shift=$4 and state<>'CLOSED'
+          for share on conflict do nothing`,[id,a.uid,a.device,a.shift,req.body.sequence,
+          op==="syncOffline"?req.body.saleIntentId:null,op,e.code])
+          .catch(()=>console.error({rid,op,code:"CONFLICT_RECORD_FAILED"}));
+      }
       await c
         .query(
           "insert into audit(actor,role,loc,device,shift,op,ref,rid,outcome,reason) values($1,$2,$3,$4,$5,$6,$7,$8,'DENIED',$9)",
@@ -460,13 +530,14 @@ async function handler(req: Request, res: Response) {
     if (!res.headersSent)
       res.status(status).json({
         code,
-        message: code,
+        message: code==="OUT_OF_SCOPE"?"I can only help with NAVIN BHARATI BOOK HOUSE orders and services.":code,
         fieldErrors: [],
         requestId: rid,
         retryable: status >= 500 || status === 429,
       });
   } finally {
-    c?.release();
+    if(c)releaseConnection(c);
+    leaveQueue?.();
   }
 }
 import { json } from "express";
@@ -474,6 +545,7 @@ import { json } from "express";
 app.use("/api/v1/seal-counts/:id/reading", json({ limit: "2200kb" }));
 app.use(json({ limit: "1500kb" }));
 app.use(handler);
+if(!await compatible(pool,hosted))throw Error("API schema or role mismatch");
 await app.listen(
   Number(process.env.PORT || 4100),
   process.env.CONTAINER === "yes" ? "0.0.0.0" : "127.0.0.1",

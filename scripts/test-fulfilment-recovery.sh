@@ -4,13 +4,13 @@ set -euo pipefail
 umask 077
 [[ "$APP_ENV" == test ]]
 suite=${1:-fulfilment}
-[[ "$suite" == routing || "$suite" == fulfilment || "$suite" == receivables || "$suite" == customer-actions || "$suite" == profit || "$suite" == attribution || "$suite" == shift-control || "$suite" == custody || "$suite" == bank-changes || "$suite" == costing || "$suite" == accounting || "$suite" == exchange ]]
+[[ "$suite" == guest-service || "$suite" == routing || "$suite" == fulfilment || "$suite" == receivables || "$suite" == customer-actions || "$suite" == profit || "$suite" == attribution || "$suite" == shift-control || "$suite" == custody || "$suite" == bank-changes || "$suite" == costing || "$suite" == accounting || "$suite" == exchange ]]
 if [[ ${2:-} == --restore-only ]]; then
   # Reuse only the stopped, private fixture from the same CI case.
   [[ "$PWD" == */.local/v934-* && -e .local/test/data/PG_VERSION ]]
 else
   [[ $# -le 1 && ! -e .local/test ]]
-  bash scripts/identity-test.sh "$suite"
+  NBBH_RECOVERY_CONTROLS=1 bash scripts/identity-test.sh "$suite"
 fi
 test ! -e .local/test/data/postmaster.pid
 export PATH="$PWD/node_modules/@embedded-postgres/linux-x64/native/bin:$PATH"
@@ -19,13 +19,33 @@ trap 'if [ -e "$copy/data/postmaster.pid" ]; then pg_ctl -D "$copy/data" stop -m
 tar -C .local/test -cf - data | tar -C "$copy" -xf -
 pg_ctl -D "$copy/data" -l "$copy/recovery.log" -o "-h 127.0.0.1 -p 55433 -c unix_socket_directories=''" start
 export DATABASE_URL="postgresql://nbbh:$(cat .local/test/pass)@127.0.0.1:55433/nbbh_test"
+if [[ "$suite" == routing ]]; then
+  mkdir -m 700 "$copy/documents"
+  tar -C .local/test/route-files -cf - . | tar -C "$copy/documents" -xf -
+  node scripts/document-check.mjs "$copy/documents" >"$copy/document-check.json"
+  cmp .local/test/route-summary.json "$copy/document-check.json"
+  echo "PASS independent route document restore matches original evidence and restored database"
+  if [[ ${NBBH_ENCRYPT_DOCUMENTS:-} == 1 ]]; then
+    python3 -B tests/unpack-documents.py
+    bash tests/document-archive.sh
+  fi
+fi
 SUITE="$suite" node --input-type=module <<'JS'
 import assert from "node:assert/strict";
 import pg from "pg";
 const db = new pg.Client({connectionString:process.env.DATABASE_URL});
 await db.connect();
 try {
-  if(process.env.SUITE==="routing"){
+  if(process.env.SUITE==="guest-service"){
+    const {rows:[r]}=await db.query(`select
+      (select count(*)::int from payment_evidence) as callbacks,
+      (select count(*)::int from payment_return_checks) as checks,
+      (select count(*)::int from guest_refunds) as refunds,
+      (select count(*)::int from counter_replacements where difference=0) as equal,
+      (select count(*)::int from exchange_tenders where returned>0) as change`);
+    for(const [field,count] of Object.entries(r))assert.ok(count>0,field);
+    console.log("PASS restored payment evidence, verified repayment, guest payouts, even exchange and change",r);
+  }else if(process.env.SUITE==="routing"){
     assert.equal((await db.query("select from trade t where t.reference='WH-SWAP59' and t.stock_from='warehouse' and t.authority='AGENT59' and not exists(select from route_payables p where p.trade_id=t.id)")).rowCount,1);
     assert.equal((await db.query("select from procurement where reference='CANCEL59' and quantity=0 and cancelled_quantity=2 and matched_at is not null")).rowCount,1);
     assert.equal((await db.query("select from trade t join exposure e using(id) where t.reference='ROUTE59' and t.stock_from='warehouse' and e.custody=1000 and e.outstanding=16000")).rowCount,1);
@@ -130,4 +150,6 @@ try {
   }
 } finally { await db.end(); }
 JS
-node scripts/reconcile.mjs
+expected=$(node -p 'require("./.local/test/ledger-control.json").controlDigest')
+NBBH_SOURCE_CONTROL_SHA256="$expected" node scripts/reconcile.mjs
+echo "PASS restored $suite ledger and stable reconciliation controls match"

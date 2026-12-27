@@ -20,6 +20,9 @@ curl -fsS http://127.0.0.1:4100/readyz
 # Each invocation requires an untouched seed. The custody test moves a bag
 # away from the exact opening quantity required by the seal-close rehearsal.
 case "${1:-identity}" in
+  pickup) node --test tests/pickup.mjs ;;
+  controls) node --test tests/controls.mjs ;;
+  guest-service) node --test tests/guest-service.mjs ;;
   identity) node --test tests/identity-offline.mjs ;;
   seal-close) node --test --test-concurrency=1 tests/upgrade.mjs tests/seal-close.mjs ;;
   supplier-controls) node --test --test-concurrency=1 tests/custody.mjs tests/settlement.mjs tests/samples.mjs ;;
@@ -43,5 +46,16 @@ case "${1:-identity}" in
   counter) node --test --test-concurrency=1 tests/counter.mjs ;;
   *) echo "Unknown local test suite" >&2; exit 2 ;;
 esac
+if [[ ${1:-identity} == routing ]]; then
+  node scripts/document-check.mjs .local/test/route-files >.local/test/route-summary.json
+  cat .local/test/route-summary.json
+fi
 node scripts/wait-test-outbox.mjs
-node scripts/reconcile.mjs
+if [[ ${NBBH_RECOVERY_CONTROLS:-} == 1 ]]; then
+  # Freeze writes before measuring the exact state copied by the restore test.
+  kill -TERM "$worker" "$api"
+  wait "$worker"
+  wait "$api"
+  trap 'pg_ctl -D "$d/data" stop -m fast -t 120' EXIT
+fi
+node scripts/reconcile.mjs | tee .local/test/ledger-control.json

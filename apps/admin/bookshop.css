@@ -56,6 +56,15 @@
   min-width: 0;
   font-variant-numeric: tabular-nums;
 }
+.familyTools a.button {
+  text-align: center;
+  text-decoration: none;
+}
+.familyTools a.button.light {
+  background: white;
+  color: var(--green);
+  border-color: var(--line);
+}
 .familyControls,
 .familyFilters {
   display: flex;

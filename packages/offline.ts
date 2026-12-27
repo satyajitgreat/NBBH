@@ -52,7 +52,9 @@ export type CashEntry = {
   sequence:number; saleIntentId:string; shiftId:string; soldAt:string;
   quantity:number; totalPaise:number; tenderPaise:number; handoverConfirmed:true;
 };
+export type PendingClaim={claimId:string;shiftId:string;reference:string;amountPaise:number;observed:string;noHandover:true};
 export type Ledger = {
+  claims?:PendingClaim[];
   eventCursor?:string; grant:Grant; pending:CashEntry[]; latest?:CashEntry; closing?:string;
   returnedBags?:{bagId:string;seal?:string;intact:true}[];
 };
@@ -83,6 +85,7 @@ export function acknowledge(book:Ledger, result:{commandId:string;offlineNumber:
 }
 
 export function startReturn(book:Ledger,count:number|number[],key:string,observations:Ledger["returnedBags"]=[]):Ledger {
+  if(book.claims?.length)throw Error("Upload the payment reports before returning stock.");
   if(book.pending.length || book.grant.state!=="OPEN" || book.closing==="CLOSED")
     throw Error("Sync all receipts before returning stock.");
   if(book.grant.lines ? !Array.isArray(count)||count.length!==book.grant.lines.length||book.grant.lines.some((x,i)=>count[i]!==x.remaining) : !Number.isSafeInteger(count) || count!==book.grant.remaining)
@@ -128,6 +131,7 @@ export async function reconnectLedger(book:Ledger|null,
   return next ? {...next,eventCursor:page.nextCursor??undefined} : null;
 }
 export function refreshAllocation(book:Ledger|null, remote:Grant|null): Ledger|null {
+  if(book?.claims?.length && (!remote||remote.id!==book.grant.id))return {...book,grant:{...book.grant,state:"QUARANTINED"}};
   if(book?.pending.length) {
     if(!remote || remote.id!==book.grant.id || remote.shiftId!==book.grant.shiftId ||
       remote.deviceId!==book.grant.deviceId || remote.state!=="OPEN" ||
@@ -164,4 +168,18 @@ export function restartLedger(ticket:RestartTicket,base:string,user:string,book:
   if(g.state!=="OPEN" || book.closing || !(now<Date.parse(g.expiresAt)))
     return {...book,grant:{...g,state:"QUARANTINED"}};
   return book;
+}
+
+export function queueClaim(book:Ledger,reference:string,amountPaise:number,now:number,claimId:string):Ledger{
+ const g=book.grant,claims=book.claims??[];
+ if(book.closing||g.state!=="OPEN"||!(now>=Date.parse(g.issuedAt)&&now<Date.parse(g.expiresAt)))throw Error("Active allocation required.");
+ if(!/^\d{12}$/.test(reference)||!Number.isSafeInteger(amountPaise)||amountPaise<=0||amountPaise>1e12)throw Error("Enter the 12-digit transaction number and claimed amount.");
+ if(claims.some(c=>c.claimId===claimId||c.reference===reference))throw Error("Payment already queued.");
+ if(claims.length>=50)throw Error("Upload pending payment reports first.");
+ return {...book,claims:[...claims,{reference,claimId,observed:new Date(now).toISOString(),amountPaise,shiftId:g.shiftId,noHandover:true}]};
+}
+export function acknowledgeClaim(book:Ledger,reply:{id:string;state:string}):Ledger{
+ const first=book.claims?.[0];
+ if(!first||first.claimId!==reply.id||reply.state!=="UNVERIFIED")throw Error("Report acknowledgement mismatch. Keep the queue.");
+ return {...book,claims:book.claims!.slice(1)};
 }

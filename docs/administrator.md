@@ -1,5 +1,11 @@
 # Administrator manual for local verification
 
+## Payment review and incident controls
+
+Open **Administration → Digital payment exceptions**. Compare every callback and independent bank finding before confirming a payment decision. Use **Download payment review register** to check cases against membership, dates and settlement fees. A finding records evidence only. No approval here transfers money. See [payment and service procedures](ops/service-9.37.md).
+
+For a school intake problem, use **Stock control → School intake**. If transaction integrity is uncertain, follow the [incident pause and independent restart procedure](ops/incidents.md#stop-new-transactions). Check every outstanding till separately. Stop any independent posting tools. Technical recovery does not authorize reopening.
+
 ## Routed warehouse deliveries
 
 In Trade choose ROUTED and select **Issue warehouse stock** or **Issue shop stock** for goods you hold. Leave the default for publisher-direct delivery. Check the source before approving a quotation or a delivered order. Each order uses one location. Confirm the cost and delivered quantities against the signed evidence. Release any unneeded reservations after posting deliveries. Return sound copies to the issuing location and separate damaged copies for inspection.

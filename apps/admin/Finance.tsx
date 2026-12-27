@@ -4,35 +4,11 @@ import { Books } from "./Books";
 import { Accounting, Settlement } from "./Accounting";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
-import { money, paise, useTask } from "../../packages/ui/shared";
+import { money, useTask } from "../../packages/ui/shared";
 
-const header = "date,rail,direction,reference,amountINR,reversalOf";
-function parse(text: string) {
-  const [first, ...rows] = text.trim().split(/\r?\n/);
-  if (first !== header || !rows.length || rows.length > 500)
-    throw Error("Use the displayed header and 1 to 500 transaction rows.");
-  return rows.map((line, i) => {
-    const columns = line.split(",").map((x) => x.trim());
-    const [date, rail, direction, reference, amount, reversalOf] = columns;
-    if (
-      columns.length !== 6 ||
-      !["BANK", "UPI"].includes(rail) ||
-      !["IN", "OUT"].includes(direction) ||
-      !reference
-    )
-      throw Error(
-        "Check CSV line " + (i + 2) + ". Use BANK or UPI and IN or OUT.",
-      );
-    return {
-      date,
-      rail,
-      direction,
-      reference,
-      amountPaise: paise(amount),
-      ...(reversalOf ? { reversalOf } : {}),
-    };
-  });
-}
+import {ColumnMap} from "./ColumnMap";
+import {decode} from "../../packages/intake";
+import {statementHeader as header,standardStatement} from "../../packages/statement-import";
 
 export function Finance({ user }: { user: string }) {
   return (
@@ -56,7 +32,7 @@ function Policies({ user }: { user: string }) {
         if (e.target === e.currentTarget && e.currentTarget.open) run(load);
       }}
     >
-      <summary>Return windows</summary>
+      <summary data-guide="returnPolicies">Return windows</summary>
       <fieldset className="stack" disabled={busy}>
         <button className="light" onClick={() => run(load)}>
           Refresh policies
@@ -162,6 +138,13 @@ function Policies({ user }: { user: string }) {
   );
 }
 function Bank({ user }: { user: string }) {
+  const [draft,writeDraft]=useState("");
+  const change=React.useRef(0);
+  const update=(text:string)=>{change.current++;writeDraft(text)};
+  const preview=React.useMemo(()=>{
+   if(!draft)return {error:"",rows:[]};
+   try{return {error:"",rows:standardStatement(draft)}}catch(e:any){return {error:e.message,rows:[]}}
+  },[draft]);
   const { busy, run, alert } = useTask();
   const [desk, set] = useState<any>({
     items: [],
@@ -179,7 +162,7 @@ function Bank({ user }: { user: string }) {
         if (e.target === e.currentTarget && e.currentTarget.open) run(load);
       }}
     >
-      <summary>Bank and UPI reconciliation</summary>
+      <summary data-guide="bankDesk">Bank and UPI reconciliation</summary>
       <fieldset className="stack" disabled={busy}>
         <button className="light" onClick={() => run(load)}>
           Refresh statement matches
@@ -194,6 +177,7 @@ function Bank({ user }: { user: string }) {
           Leave the last field blank unless reversing a prior receipt.
         </small>
         <code>{header}</code>
+        <ColumnMap bank apply={update}/>
         <form
           className="stack"
           onSubmit={(e) => {
@@ -201,10 +185,7 @@ function Bank({ user }: { user: string }) {
             const form = e.currentTarget,
               f = new FormData(form);
             run(async () => {
-              const file = f.get("file") as File;
-              if (file.size > 512000)
-                throw Error("Split the statement into files of up to 500 KB.");
-              const rows = parse(await file.text());
+              const rows = standardStatement(draft);
               await call("importBankStatement", {
                 body: {
                   account: f.get("account"),
@@ -213,6 +194,7 @@ function Bank({ user }: { user: string }) {
                 },
               });
               form.reset();
+              update("");
               setFilter("ALL");
               await load();
             });
@@ -228,9 +210,22 @@ function Bank({ user }: { user: string }) {
           </label>
           <label>
             Statement CSV
-            <input type="file" accept=".csv,text/csv" name="file" required />
+            <input type="file" accept=".csv,text/csv" name="file" onChange={e=>{
+              const file=e.currentTarget.files?.[0];e.currentTarget.value="";update("");
+              if(!file)return;
+              const revision=change.current;
+              run(async()=>{
+                if(file.size>512000)throw Error("Split the statement into files of up to 500 KB.");
+                const text=decode(new Uint8Array(await file.arrayBuffer()));
+                if(revision===change.current)update(text);
+              });
+            }} />
           </label>
-          <button>Import for independent review</button>
+          <label>Review statement draft
+          <textarea rows={5} value={draft} maxLength={512000} onChange={e=>update(e.target.value)}/></label>
+          {preview.error&&<p role="alert">{preview.error}</p>}
+          {preview.rows.length>0&&<p>{preview.rows.length} ready for independent review · Credits {money(preview.rows.reduce((n,x)=>n+(x.direction==="IN"?x.amountPaise:0),0))} · Debits {money(preview.rows.reduce((n,x)=>n+(x.direction==="OUT"?x.amountPaise:0),0))}</p>}
+          <button disabled={!preview.rows.length}>Import for independent review</button>
         </form>
         <strong>
           {open.length} open statement rows · {desk.unmatched.length} unmatched

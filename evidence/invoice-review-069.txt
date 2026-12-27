@@ -1,0 +1,17 @@
+Local follow-up on API 9.36.0 and database 069
+Five real computer-generated invoice pages, same layout and tuning sample.
+Windows OCR from Poppler image render at 2400 px. Reference from embedded PDF text.
+Original matched 355 of 365 numeric tokens, 366 recognized, 45.88% character error.
+Updated matched 365 of 365 in order, 365 recognized, 2.276% character error.
+All 40 quantities, 40 rates, 40 discounts, 40 amounts and 10 totals agreed.
+Fresh image-only versus native reader cross-check also matched 40 serials.
+Five identifier conflicts and one line amount conflict flagged. All five files remain review-only.
+31 line-level fractional rupee differences flagged. The printed totals equal the printed line sums.
+No independent holdout, handwriting, register or device acceptance claimed.
+
+Tests
+25 focused Node tests including PostgreSQL, callback, audit, settlement matching and seasonal boundaries.
+7 Python tests covering OCR, corrections, spreadsheet conversion, forecasting and sample scoring.
+Contract verification, TypeScript, two production web builds, 6 service browser journeys and database reconciliation passed.
+Backup transfer corruption fixture passed. No AWS access or physical device used.
+No API contract or migration change. Release HOLD.

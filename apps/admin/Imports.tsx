@@ -1,3 +1,4 @@
+import {ColumnMap} from "./ColumnMap";
 import React, { useEffect, useState } from "react";
 import { call } from "../../packages/api-client";
 import { useTask } from "../../packages/ui/shared";
@@ -156,6 +157,7 @@ export function Imports({ user, admin }: { user: string; admin: boolean }) {
           ))}
         </>
       )}
+      {!review?.posted && <ColumnMap key={review?.id??"new"} apply={value=>{if(discard()){confirmTerms(false);setCsv(value)}}}/>}
       {!review?.posted && (
         <label>
           Choose a CSV file

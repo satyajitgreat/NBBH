@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import pg from "pg";
@@ -9,6 +9,7 @@ assert.equal(process.env.APP_ENV, "test");
 const db = new pg.Client(target().config);
 await db.connect();
 const name = (n) => String(n).padStart(3, "0") + ".sql";
+const migrationCount = readdirSync("database").filter(file => /^\d{3}\.sql$/.test(file)).length;
 const read = (n) => readFileSync("database/" + name(n), "utf8").replaceAll("\r\n","\n");
 const digest = (n) => createHash("sha256").update(read(n)).digest("hex");
 try {
@@ -21,7 +22,7 @@ try {
     null,
     "Requires a fresh disposable test database",
   );
-  for (const branch of ["school", "erp", "shop", "merged"]) {
+  for (const branch of ["school", "erp", "shop", "merged", "bookshop", "local37"]) {
     const schema = "fixture_" + branch;
     await db.query(
       "create schema " +
@@ -34,8 +35,8 @@ try {
       execFileSync(process.execPath, ["database/run.mjs"], {
         env: { ...process.env, PGOPTIONS: "-c search_path=" + schema },
       });
-    for (let n = 1; n <= (({school:42,erp:61,shop:54,merged:65})[branch]); n++) {
-      const file = ["school","shop"].includes(branch) && n >= 39 ? n + 23 : n;
+    for (let n = 1; n <= (({school:42,erp:61,shop:54,merged:65,bookshop:82,local37:105})[branch]); n++) {
+      const file = ["school","shop"].includes(branch) && n >= 39 ? n + (n > 42 ? 63 : 23) : branch==="bookshop" && n>65 ? n+40 : n;
       await db.query(read(file));
       await db.query("insert into migrations values($1,$2)", [
         name(n),
@@ -53,13 +54,13 @@ try {
     const rows = (
       await db.query("select name,hash from migrations order by name")
     ).rows;
-    assert.ok(rows.length >= 79);
-    for (let i = 1; i <= 79; i++)
+    assert.equal(rows.length, migrationCount);
+    for (let i = 1; i <= migrationCount; i++)
       assert.deepEqual(rows[i - 1], { name: name(i), hash: digest(i) });
     console.log(
       "PASS",
       branch,
-      "upgrade and repeat migration preserve original table and all 79 hashes",
+      "upgrade and repeat migration preserve original table and all", migrationCount, "hashes",
     );
   }
 } finally {

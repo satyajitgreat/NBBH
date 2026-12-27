@@ -61,7 +61,7 @@ export function Settlements({
       .reduce((n: number, x: any) => n + x.remainingPaise, 0);
   return (
     <details className="box">
-      <summary>Customer receipts and credit notes</summary>
+      <summary data-guide="settlementDesk">Customer receipts and credit notes</summary>
       <fieldset className="stack" disabled={busy}>
         <button className="light" onClick={() => run(sync)}>
           Refresh customer balances

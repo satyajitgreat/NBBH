@@ -1,4 +1,27 @@
 import assert from "node:assert/strict";
+import {connect} from "node:tls";
+
+// Probe both leaf certificates with normal CA and hostname verification.
+export async function certificateSignals(staffHost,guestHost,port=443){
+  assert.notEqual(staffHost,guestHost);
+  const results=await Promise.all([staffHost,guestHost].map(async(host,i)=>{
+    assert(/^[a-z0-9.-]+\.[a-z]+$/.test(host));
+    const expires=await new Promise((resolve,reject)=>{
+      const socket=connect({host,port,servername:host,rejectUnauthorized:true});
+      const timer=setTimeout(()=>socket.destroy(Error("TLS timeout")),6000);
+      socket.once("secureConnect",()=>{
+        const cert=socket.getPeerCertificate();
+        resolve(Date.parse(cert.valid_to));
+        socket.destroy();
+      });
+      socket.once("error",reject);
+      socket.once("close",()=>{clearTimeout(timer);reject(Error("TLS closed"));});
+    });
+    assert(Number.isFinite(expires));
+    return expires-Date.now()<=14*86400000?(i===0?"staff_certificate_due":"guest_certificate_due"):null;
+  }));
+  return results.filter(Boolean);
+}
 
 // A homepage alone does not demonstrate that API traffic reaches the right
 // service. These probes never create sessions or submit customer data.

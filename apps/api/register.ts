@@ -13,6 +13,11 @@ import {deliveryRegister,addDeliveryRegister} from "./deliveryRegister.js";
 export async function registerData(db: DB) {
   const {tickets,bags,collections,returns}=await schoolData(db);
   return {
+    advances:await db.all(`select a.*,b.maker,r.reviewer,v.recorded reversed,vb.maker void_by,vr.reviewer void_check
+ from legacy_advance_entries a left join legacy_advances l using(reference) left join advance_applications p using(reference)
+ join control_batches b on b.id=coalesce(l.batch,p.batch) join control_reviews r on r.batch=b.id and r.approved
+ left join advance_reversals v on v.reference=a.cancellation left join control_batches vb on vb.id=v.batch
+ left join control_reviews vr on vr.batch=vb.id and vr.approved order by a.recorded,a.reference`),
     deliveries:await deliveryRegister(db),
     dockIssues:await db.all("select * from dock_issue_lines order by checked_at,carton,line_no"),
     waybills:await db.all(`select l.id,p.destination,p.reference,l.carrier,l.lr,l.mode,l.cartons,l.eta,l.effective_eta,l.updated_by,l.update_reason,
@@ -23,11 +28,11 @@ export async function registerData(db: DB) {
     bankUnmatched:await db.all(openPayments),
     attribution:await attributionData(db),eventResults:await db.all("select * from event_cost_results order by loc"),
     shortageDrafts: await db.all(
-      `select s.*,p.target,p.pack,p.minimum_order,p.needed_by,p.plan_version current_plan,
+      `select s.*,p.target,p.pack,p.minimum_order,p.needed_by,p.plan_version current_plan,p.threshold,p.enabled,p.seasonal,
           b.title,coalesce(x.units-x.held,0) usable,coalesce(d.waiting,0) committed,
           p.inbound+coalesce(i.timely,0)::int current_inbound,coalesce(i.uncertain,0)::int current_uncertain,
           to_char(now() at time zone 'Asia/Kolkata','YYYY-MM-DD HH24:MI:SS') generated
-       from shortages s join policy p using(loc,sku) join products b using(sku)
+       from shortages s join effective_policy p using(loc,sku) join products b using(sku)
        left join stock x using(loc,sku) left join backorder_demand d using(loc,sku)
        left join lateral (
          select sum(remaining) filter(where expected_at between now() and p.needed_by) timely,
@@ -38,7 +43,7 @@ export async function registerData(db: DB) {
       `select i.*,s.id,s.revision,p.needed_by,
         case when expected_at<now() then 'OVERDUE' when p.needed_by is null then 'NO DEADLINE'
           when expected_at>p.needed_by then 'LATE' else 'TIMELY' end status
-       from incoming_lines i left join policy p on (p.loc,p.sku)=(i.destination,i.sku)
+       from incoming_lines i left join effective_policy p on (p.loc,p.sku)=(i.destination,i.sku)
        left join shortages s on (s.loc,s.sku)=(i.destination,i.sku)
        order by i.destination,i.sku,i.expected_at,i.reference`),
     reviews: await db.all(
@@ -57,7 +62,7 @@ export async function registerData(db: DB) {
       await db.all(`select i.number,i.loc,i.uid,p.created,i.total,r.sku,r.units,r.issued,r.allocated,r.loc bin,s.issued_by,s.issued_at,c.cancelled_at,c.amount::float8 "refundPaise"
     from pos_pickups p join invoices i on i.id=p.invoice join pickup_readiness r on r.invoice=i.id left join pos_issues s on s.invoice=i.id left join pos_cancellations c on c.invoice=p.invoice order by p.created,r.line_no`),
     cancellations: await db.all(
-      `select i.number,i.loc,p.created,c.cancelled_at,c.cancelled_by,c.reason,c.amount,c.version,c.request,d.reviewer,d.decided_at,d.reason decision_reason,i.shift payment_shift,c.shift paying_shift from pos_cancellations c join invoices i on i.id=c.invoice join pos_pickups p using(invoice) left join pickup_refund_decisions d on d.request=c.request order by c.cancelled_at`,
+      `select i.number,i.loc,p.created,c.cancelled_at,c.cancelled_by,c.reason,c.amount,c.version,c.request,d.reviewer,d.decided_at,d.reason decision_reason,i.shift payment_shift,c.shift paying_shift,e.proof exception_proof,e.reason exception_reason,e.reviewer exception_by from pos_cancellations c join invoices i on i.id=c.invoice join pos_pickups p using(invoice) left join pickup_refund_decisions d on d.request=c.request left join pickup_card_exceptions e on e.request=c.request order by c.cancelled_at`,
     ),
     depositChanges:await db.all("select * from deposit_changes order by created"),
     deposits:await db.all("select * from deposit_register order by created"),
@@ -177,7 +182,7 @@ export function addRegisters(wb: Excel.Workbook, data: any) {
   for(const r of data.shortageDrafts){
     const net=r.usable+Number(r.current_inbound)-Number(r.committed);
     const stale=r.current_plan!==r.plan_version || r.timely!==r.current_inbound ||
-      r.uncertain!==r.current_uncertain || (r.target!=null && Math.max(0,r.target-net)!==r.need);
+      r.uncertain!==r.current_uncertain || (r.target!=null && ((!r.enabled||r.seasonal&&r.usable>r.threshold)&&!Number(r.committed)?0:Math.max(0,r.target-net))!==r.need);
     const ready=!stale && r.target!=null && r.purchase!=null;
     drafts.addRow([r.id,r.revision,r.generated,r.updated,r.loc,r.sku,r.title,r.usable,Number(r.committed),
       r.current_inbound,r.current_uncertain,r.target,stale?null:r.need,ready?r.transfer:null,r.minimum_order,r.pack,
@@ -347,7 +352,7 @@ export function addRegisters(wb: Excel.Workbook, data: any) {
     "Request ID",
     "Approved by",
     "Approved UTC",
-    "Approval reason","Payment shift","Refund shift",
+    "Approval reason","Payment shift","Refund shift","Card exception","Exception reason","Verified by",
   ]);
   for (const x of data.cancellations)
     cancelled.addRow([
@@ -362,7 +367,7 @@ export function addRegisters(wb: Excel.Workbook, data: any) {
       x.request,
       x.reviewer,
       x.decided_at?.toISOString(),
-      x.decision_reason,x.payment_shift,x.paying_shift,
+      x.decision_reason,x.payment_shift,x.paying_shift,x.exception_proof,x.exception_reason,x.exception_by,
     ]);
   schoolTabs(tab,{tickets:data.tickets,bags:data.bags,collections:data.collections,returns:data.returns});
   const windows=tab("Return policies",["Party","Reference","Effective IST","Days","Late requests","State","Proposed by","Terms","Reviewer","Decision"]);
@@ -482,4 +487,13 @@ export function addRegisters(wb: Excel.Workbook, data: any) {
         (v) => Number(v) / 100,
       ),x.stock_from??(x.channel==="ROUTED"?"Publisher direct":"shop"),Number(x.offset_amount)/100,
     ]);
+  const carried=tab("Carried advances",["Reference","Kind","Party","Location","Original INR","Available INR","Advance","Applied to","Debit","Credit","Recorded UTC","Entered by","Approved by","Void reference","Voided UTC","Void maker","Void reviewer"]);
+  carried.views=[{state:"frozen",xSplit:1,ySplit:1}];
+  carried.autoFilter="A1:Q1";
+  for(const x of data.advances)carried.addRow([
+    x.reference,x.kind,x.code,x.loc,Number(x.amount)/100,x.balance===null?null:Number(x.balance)/100,x.advance,x.item,
+    x.debit,x.credit,x.recorded.toISOString(),x.maker,x.reviewer,x.cancellation,x.reversed?.toISOString(),x.void_by,x.void_check,
+  ]);
+  for(const k of [5,6])carried.getColumn(k).numFmt="#,##0.00";
+  for(const k of [1,2,7,8,9,10,11,14,15])carried.getColumn(k).width=28;
 }

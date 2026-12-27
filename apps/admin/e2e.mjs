@@ -50,7 +50,9 @@ try {
   await p.getByLabel(/Cash received/).fill("100");
   await p.getByLabel(/I confirm cash and handover/).check();
   const checkout = Promise.withResolvers();
+  let saleIntentId;
   await p.route("**/api/v1/sales/checkout", async (route) => {
+    saleIntentId=route.request().postDataJSON().saleIntentId;
     try {
       const res = await route.fetch({ timeout: 10000 });
       const body = await res.json();
@@ -75,6 +77,19 @@ try {
     .waitFor();
   assert.ok(await p.evaluate(() => document.body.scrollWidth <= innerWidth));
   await click(p, "Next sale");
+  const lookup=p.locator("details").filter({hasText:"Check stock or find a receipt"});
+  await lookup.locator("summary").click();
+  await lookup.getByLabel("Lookup reference").fill("BK1");
+  await click(p,"Look up");
+  await lookup.getByText(/BK1 · 1 free/).waitFor();
+  for(const [kind,ref] of [["invoice",posted.invoiceId],["intent",saleIntentId]]){
+    await lookup.getByLabel("Search by").selectOption(kind);
+    await lookup.getByLabel("Lookup reference").fill(ref);
+    await click(p,"Look up");
+    await lookup.getByText("Reprint receipt").waitFor();
+    assert.ok((await lookup.innerText()).includes(posted.invoiceNumber));
+  }
+  await lookup.locator("summary").click();
   await p.getByLabel("Find a product").fill("BK1");
   await p
     .getByText(/BK1 · .* · 1 available/)
@@ -187,7 +202,32 @@ try {
   await g.unroute("**/api/v1/guest/updates*");
   await g.getByText(/Status unknown/).waitFor({state:"hidden"});
   assert.ok(await submit.isEnabled());
+  {
+    const g=await browser.newPage({viewport:{width:320,height:740}});
+    await g.goto(guest + "/collection?event=A");
+    await g.getByLabel("Class").selectOption("5");
+    await g.getByLabel("Second language").selectOption("Hindi");
+    await click(g,"Review quote");
+    await g.getByText("Accept this quote and submit").waitFor();
+  const firstChild=await g.getByRole("button",{name:/^Order 1/}).innerText();
+  g.once("dialog",d=>d.accept());
+  await click(g,"Add another child");
+  await g.getByLabel("Class").selectOption({index:1});
+  for(const label of ["Second language","Third language"])
+    if(await g.getByLabel(label).count())await g.getByLabel(label).selectOption({index:1});
+  await click(g,"Review quote");
+  await g.getByRole("button",{name:/^Order 2/}).waitFor();
+  g.once("dialog",d=>d.accept());
+  await click(g,firstChild);
+  await g.getByRole("button",{name:firstChild,disabled:true}).waitFor();
+  assert.equal(await g.getByText("Save your private restore secret").count(),0);
+  await g.reload();
+  await g.getByRole("button",{name:/^Order 2/}).click();
+  await g.getByRole("button",{name:/^Order 2/,disabled:true}).waitFor();
+  console.log("PASS sibling quotes, switching and reload with separate private secrets");
   console.log("PASS guest event, language choice, estimate, reload and interrupted feed recovery");
+    await g.close();
+  }
   // No secrets are logged. Reloading the quote leaves only the order reference in tab storage.
   await g.getByText("Need a new restore secret?", {exact:true}).click();
   await click(g,"Replace restore secret");

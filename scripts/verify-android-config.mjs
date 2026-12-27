@@ -15,6 +15,7 @@ const {manifest,gradleProperties}=c._internal.modResults.android;
 const a=manifest.manifest.application[0].$;
 assert.equal(String(a["android:allowBackup"]),"false");
 const permissions=manifest.manifest["uses-permission"].map(p=>p.$["android:name"]);
-for(const permission of ["USE_BIOMETRIC","USE_FINGERPRINT"])assert(permissions.includes("android.permission."+permission));
+for(const permission of ["USE_BIOMETRIC","USE_FINGERPRINT","CAMERA"])assert(permissions.includes("android.permission."+permission));
+assert(!permissions.includes("android.permission.RECORD_AUDIO"));
 assert(gradleProperties.some(p=>p.key==="expo.sqlite.useSQLCipher"&&p.value==="true"));
 console.log("PASS Expo Android preview configuration, biometric permissions, disabled backup, SQLCipher Gradle property, HTTPS and disabled OTA");

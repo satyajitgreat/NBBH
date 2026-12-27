@@ -1,3 +1,4 @@
+import { legacyHashes } from "../database/migrations.mjs";
 import { responses } from "../packages/contracts/responses.ts";
 import { findListsQuery } from "../packages/contracts/bookshop.ts";
 import { registerQuery, reportQuery } from "../packages/contracts/family-report.ts";
@@ -30,6 +31,13 @@ for (const [operationId, [group, path, roles, body, match]] of Object.entries(
       required: true,
       schema: { type: "string" },
     });
+  if (operationId === "pdf") {
+    parameters.push({
+      name: "download", in: "query", required: false,
+      description: "Use 1 for a file attachment. Omit for inline viewing.",
+      schema: { type: "string", enum: ["1"] },
+    });
+  }
   if (["findBooklists","shopLists"].includes(operationId)) {
     for (const [name, schema] of Object.entries(z.toJSONSchema(findListsQuery).properties))
       parameters.push({name, in:"query", required:false, schema});
@@ -60,6 +68,11 @@ for (const [operationId, [group, path, roles, body, match]] of Object.entries(
   if(["schoolProfit","profitExcel"].includes(operationId))parameters.push({name:"asOf",in:"query",required:false,schema:{type:"string",format:"date-time"}});
   if(["schoolProfit","profitExcel"].includes(operationId))for(const name of ["schoolCode","year"])parameters.push({name,in:"query",required:false,schema:name==="year"?{type:"integer",minimum:1900,maximum:2199}:{type:"string"}});
   if(["schoolProfit","profitExcel","schoolRegister","schoolExcel","financialBooks","financialExcel"].includes(operationId))for(const name of ["start","end","location"])parameters.push({name,in:"query",required:false,schema:{type:"string",...(name==="location"?{}:{format:"date"})}});
+  if(operationId==="paymentExcel"){
+    for(const name of ["start","end"])parameters.push({name,in:"query",required:false,schema:{type:"string",format:"date"}});
+    parameters.push({name:"queue",in:"query",required:false,schema:{type:"string",enum:["All","Needs investigation","Awaiting provider","Awaiting review","Escalated","Declined","Verified"]}});
+  }
+  if(operationId==="seasonalReport")for(const name of ["location","cutoff","after"])parameters.push({name,in:"query",required:name==="location",schema:{type:"string",...(name==="cutoff"?{format:"date"}:{})}});
   const sample = body?.parse(examples[operationId] ?? {});
   const json = (schema) => ({ content: { "application/json": { schema } } });
   const model = responses[operationId];
@@ -92,10 +105,16 @@ for (const [operationId, [group, path, roles, body, match]] of Object.entries(
     responses: {
       200: {
         description: "Success",
-        ...(["pdf", "excel","profitExcel","schoolExcel","financialExcel","settlementExcel","creditPickExcel","challanExcel","creditQuoteExcel","packingSlipExcel","requisitionPdf","requisitionExcel","purchasePdf","purchaseExcel"].includes(operationId)
+        ...(operationId === "pdf" && {
+          headers: {
+            "Content-Disposition": { description: "Inline or attachment with the receipt filename", schema: {type: "string"} },
+            "Content-Length": { description: "PDF length in bytes", schema: {type: "integer", minimum: 1} },
+          },
+        }),
+        ...(["paymentExcel","guestReceipt","stationReceipt","returnVoucher","guestBill","pdf", "excel","profitExcel","schoolExcel","financialExcel","settlementExcel","creditPickExcel","challanExcel","creditQuoteExcel","packingSlipExcel","requisitionPdf","requisitionExcel","purchasePdf","purchaseExcel"].includes(operationId)
           ? {
               content: {
-                [["pdf","purchasePdf","requisitionPdf"].includes(operationId)
+                [["guestReceipt","stationReceipt","returnVoucher","guestBill","pdf","purchasePdf","requisitionPdf"].includes(operationId)
                   ? "application/pdf"
                   : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"]:
                   { schema: { type: "string", format: "binary" } },
@@ -147,15 +166,17 @@ for (const [operationId, [group, path, roles, body, match]] of Object.entries(
       },
     },
   };
+  if (!model && paths["/"+path][method].responses[200].content["application/json"])
+    throw Error("Missing JSON response contract for "+operationId);
   ops[operationId] = [path, method.toUpperCase()];
   rows.push(
-    [group, operationId, method, path, roles, "9.34.0", "contract"].join(","),
+    [group, operationId, method, path, roles, "9.37.0", "contract"].join(","),
   );
 }
 const api = JSON.stringify(
   {
     openapi: "3.1.0",
-    info: { title: "NBBH local ERP", version: "9.34.0" },
+    info: { title: "NBBH local ERP", version: "9.37.0" },
     servers: [{ url: "/api/v1" }],
     components: {
       schemas: {
@@ -186,6 +207,28 @@ const hash = createHash("sha256").update(api).digest("hex");
 const register=fs.readFileSync("docs/frontend/screens.csv","utf8").trimEnd().split(/\r?\n/);
 const screens=[register[0],...rows.slice(1).map(row=>{
   const columns=row.split(",").slice(0,6);
+  if(["resolveOffline","offlineReview"].includes(columns[1]))return [...columns,"Offline conflicts","browser-exercised","admin only","reconcile receipts then refresh","recovery-ui.mjs"].join(",");
+  if(["guestReceipt","stationReceipt"].includes(columns[1]))return [...columns,"School cash receipt","browser-exercised","owner or authorized counter","original payment only","service-ui.mjs"].join(",");
+  if(columns[1]==="guestBill")return [...columns,"Order bill","browser-exercised","current owner only","check invoice after first release","school.mjs"].join(",");
+  if(["invoice","recovery","availability"].includes(columns[1]))return [...columns,"Counter lookup","browser-exercised","location and sale ownership","verify reference and retry","e2e.mjs"].join(",");
+  if(["previewGuestChange","confirmGuestChange"].includes(columns[1]))return [...columns,"Guest set changes","API-tested","order owner","short expiry and fresh review","guest-service.mjs"].join(",");
+  if(columns[1]==="serviceBacklog")return [...columns,"Open service cases","API-tested","admin only","refresh case list","guest-service.mjs"].join(",");
+  if(["guestDispute","resumeGuestOrder"].includes(columns[1]))return [...columns,"Paid order dispute","API-tested","guest and event reviewer","resolve before new pickup","guest-service.mjs"].join(",");
+  if(["gateStatus","changeGate","schoolMode","counterMode"].includes(columns[1]))return [...columns,"Incident pause","browser-exercised","independent restart approval","verify offline devices and reconcile","service-ui.mjs"].join(",");
+  if(["guestCashHistory","guestRefund","decideGuestRefund","refundProof","payGuestRefund"].includes(columns[1]))return [...columns,"School refund","browser-exercised","order owner and station role","refresh case before disbursement","service-ui.mjs"].join(",");
+  if(["lookupReturn","proposePayoutProof","decidePayoutProof","returnHistory","confirmReturnPayment","returnVoucher"].includes(columns[1]))return [...columns,"Return handover evidence","API-tested","cashier or admin","check history before payout","guest-service.mjs"].join(",");
+  if(columns[1]==="returnEligibility")return [...columns,"Return eligibility","API-tested","location and receipt","refresh before request","guest-service.mjs"].join(",");
+  if(columns[1]==="withdrawReturn")return [...columns,"Return payments and vouchers","browser-exercised","original cashier","confirm no handover before posting","service-ui.mjs"].join(",");
+  if(["completeExchange","myExchanges","declineReturn"].includes(columns[1]))return [...columns,"Counter exchanges",columns[1]==="declineReturn"?"API-tested":"browser-exercised","independent admin","recheck quote and cash",columns[1]==="declineReturn"?"guest-service.mjs":"service-ui.mjs"].join(",");
+  if(columns[1]==="requestSweep")return [...columns,"Planning worker","API-tested","administrator","refresh queue","controls.mjs"].join(",");
+  if(["staffGuide","guestGuide"].includes(columns[1]))return [...columns,"Task guide","API-tested","role and location","use standard forms","controls.mjs"].join(",");
+  if(columns[1]==="seasonalReport")return [...columns,"Seasonal demand","API-tested","admin","recheck historical coverage","controls.mjs"].join(",");
+  if(["payeeDesk","proposePayee","decidePayee","clearPayeeHold","payeeStatus","verifyPayee"].includes(columns[1]))return [...columns,"Physical QR verification","API-tested","cashier or admin","recheck after changes","guest-service.mjs"].join(",");
+  if(["guestAccessDesk","holdGuestAccess","reviewGuestAccess"].includes(columns[1]))return [...columns,"Guest access recovery","API-tested","two independent administrators","verify customer evidence","guest-service.mjs"].join(",");
+  if(["recordClaim","claimDesk","proposeClaim","decideClaim"].includes(columns[1]))return [...columns,"Unverified UPI reports","API-tested","paired device or independent administrator","no handover or tender","identity-offline.mjs"].join(",");
+  if(columns[1]==="paymentExcel")return [...columns,"Payment review register","browser-exercised","admin only","refresh payment desk","service-ui.mjs"].join(",");
+  if(["paymentDesk","openPaymentCase","decidePaymentCase"].includes(columns[1]))return [...columns,"Payment exceptions","browser-exercised","independent admin","recheck callbacks","service-ui.mjs"].join(",");
+  if(["controlDesk","proposeBatch","reviewBatch","reviewAlert"].includes(columns[1]))return [...columns,"Administration controls",["controlDesk","proposeBatch","reviewBatch"].includes(columns[1])?"browser-exercised":"API-tested","independent admin","inspect evidence before review","controls.mjs"].join(",");
   const prior=register.find(line=>line.split(",")[1]===columns[1]);
     if (["guestLogout","replaceRestoreSecret","familyOrders","restoreToFamily"].includes(columns[1])) return [...columns,"School collection","implemented","current family session","recover with latest secret","family-access.mjs"].join(",");
   if(columns[3].startsWith("admin/supplier-bank"))return [...columns,"Bank reconciliation","implemented","independent admin","refresh matching evidence","supplier-bank.mjs"].join(",");
@@ -198,13 +241,25 @@ const screens=[register[0],...rows.slice(1).map(row=>{
   if(columns[3].startsWith("admin/school-setup"))return [...columns,"School setup","implemented","two administrators","refresh school setup","school-setup.mjs"].join(",");
   if(columns[3].startsWith("admin/school-routes"))return [...columns,"Receiving points","implemented","two administrators","refresh school routes","school-routes.mjs"].join(",");
   if(columns[1]==="schoolWorkflow")return [...columns,"Live workflow and replay","local pilot","role and location","return to live records","school-fulfilment.mjs"].join(",");
+  if(prior && ["receive","pdf","excel","audit","economics","withdraw","recover","reject","refund","requests","authorize"].includes(columns[1])){
+    const [screen,,denial,recovery]=prior.split(",").slice(6);
+    return [...columns,screen,"browser-exercised",denial,recovery,columns[1]==="excel"?"e2e.mjs":"service-ui.mjs"].join(",");
+  }
   if(columns[1]==="trainingReplay")return [...columns,"Eastern Carrier replay","implemented","synthetic records only","return to live records","training-replay.mjs"].join(",");
     if(columns[1]==="findBooklists")return [...columns,"Family bookshop","implemented","published and open schools","retry search","family-access.mjs"].join(",");
     if(["shopLists","shopDesk","publishNotice"].includes(columns[1]))return [...columns,"Family bookshop","implemented","admin","refresh published school details","bookshop.mjs"].join(",");
     if(["familyRegister","familyReport"].includes(columns[1]))return [...columns,"Family bookshop","implemented","admin","refresh order evidence and check shift","family-report.mjs"].join(",");
   return [...columns,...(prior?prior.split(",").slice(6):["routeChecks","checkRepresentative","mapRoutePublisher","reviewRouteCheck","routeAgreements","proposeRouteTerms","reviewRouteTerms","disputeRoute","resolveRoute","collectionDesk","declineCollection","reverseCollection","reviewCollectionReversal"].includes(columns[1])?["Trade","implemented","independent admin","refresh collections","routing.mjs"]:["saleCosts","requestSaleCost","reviewSaleCost","tradeSchools","proposeTradeLink","reviewTradeLink"].includes(columns[1])?["Economics","implemented","independent admin","refresh","profit.mjs"]:["changeCommission","decideCommissionChange","schoolDirectory","linkSchool","decideSchoolLink"].includes(columns[1])?[columns[0]==="A20"?"Economics":"Trade","implemented","independent admin","refresh","profit.mjs"]:["schoolProfit","profitExcel","requestCommissionPayment","reviewCommissionPayment","finishCommissionPayment"].includes(columns[1])?[columns[0]==="A20"?"Economics":"Trade","implemented","admin","refresh","profit.mjs"]:["attributionDesk","addCostBill","reviewCostBill","proposeCostPlan","reviewCostPlan"].includes(columns[1])?["Economics","implemented","independent admin","refresh","attribution.mjs"]:["correctDeposit","decideDepositCorrection","requestPayout","reviewPayout","finishPayout","investigateShift","signShift"].includes(columns[1])?["Cash custody","implemented","independent review","refresh","shift-control.mjs"]:["depositCash","reviewDeposit","cashDesk","offerCash","signCash","recountCash"].includes(columns[1])?["Cash custody","implemented","cashier and admin","refresh","cash-custody.mjs"]:["splitBankMatch","correctBankMap","undoBankMatch","reviewBankChange"].includes(columns[1])?["Trade","implemented","independent admin","refresh","bank-changes.mjs"]:["allocateLegacyCost","reviewLegacyCost","mapBankEntries","reviewBankMap","costDesk","proposePublisherTerm","reviewPublisherTerm"].includes(columns[1])?["Trade","implemented","independent admin","refresh","costing.mjs"]:["schoolRegister","schoolExcel"].includes(columns[1])?["Finance","implemented","admin","refresh dates","school-register.mjs"]:["financialBooks","financialExcel"].includes(columns[1])?["Trade","implemented","admin","refresh dates","accounting.mjs"]:["correctExpense","accountingDesk","matchSettlement","requestPeriodClose","proposeCommission","reviewAccounting"].includes(columns[1])?["Trade","implemented","independent admin","refresh","accounting.mjs"]:["bankDesk","importBankStatement","reviewBankRow","returnPolicies","proposeReturnPolicy","reviewReturnPolicy"].includes(columns[1])?["Trade","implemented","independent admin","refresh","exchange-bank.mjs"]:["customerActions","receiveCustomerReturn","requestDisbursement","requestSettlementReversal","reviewCustomerAction","finishCustomerRefund"].includes(columns[1])?["Trade","implemented","independent admin","refresh account","customer-actions.mjs"]:["settlementDesk","settlementExcel","customerReceipt","applyCustomerBalance","customerCreditNote","reviewSettlement"].includes(columns[1])?["Trade","implemented","independent admin","refresh balances","receivables.mjs"]:["requestCreditException","reviewCreditException"].includes(columns[1])?["Trade","implemented","independent admin","refresh order","cartons.mjs"]:["creditPickExcel","challanExcel","reserveCredit","releaseCredit"].includes(columns[1])?["Trade","implemented","admin","refresh list","fulfilment.mjs"]:["creditQuoteExcel","packingSlipExcel","packingRequests","requestPacking","packingDecision","fulfilPacking","cancelPacking","creditQuotes","quoteCredit","quoteDecision","acceptCreditQuote","cancelCreditQuote","deliverCreditQuote","amendPurchase"].includes(columns[1])?[columns[0]==="A09"?"Trade":columns[0]==="A04"?"Stock control":"Packing requests","implemented","role and revision","refresh list","work-orders.mjs"]:["requisitionPdf","requisitionExcel","requisitions","submitRequisition","reviewRequisition","convertRequisition"].includes(columns[1])?["Restock","implemented","independent admin or source warehouse","refresh requisitions","requisitions.mjs"]:["supplyPlan","revisePlan"].includes(columns[1])?["Restock","implemented","local manager or admin read / admin edit","refresh plan","planning.mjs"]:["counterDiscounts","proposeCounterDiscount","decideCounterDiscount"].includes(columns[1])?["Counter discounts","implemented","independent admin","refresh rule","counter.mjs"]:["sampleDesk","requestOpening","checkOpening","cancelOpening"].includes(columns[1])?["Sample openings","implemented","location and independent reviewer","inspect and reseal","samples.mjs"]:columns[1]==="disposeClaim"?["Supplier disposal","implemented","independent admin","check certificate","settlement.mjs"]:["sealCounts","beginSeals","countSeals","abandonSeals"].includes(columns[1])?["Physical seal counts","implemented","location and independent review","count again after movement","settlement.mjs"]:["rejectClaim","receiveRejected","changeRate"].includes(columns[1])?["Supplier claims and rates","implemented","role and location","check supplier evidence","settlement.mjs"]:["sendBag","receiveBag","bagTransfers","packingDesk","packingHistory","bulkPack","breakBag"].includes(columns[1])?["Packing","implemented","warehouse location","refresh stock","curriculum.mjs"]:columns[0]==="A06"?["Curriculum","implemented","independent admin","refresh published versions","curriculum.mjs"]:columns[1]==="stockHistory"?["Stock history","implemented","admin","refresh stock","procurement.mjs"]:columns[1].startsWith("supplier")?["Supplier balances","implemented","independent admin","refresh before approval","procurement.mjs"]:["inspectionCases","isolateStock","decideInspection","dispatchReturn","verifyCredit"].includes(columns[1])?["Damage and returns","implemented","role and location","refresh case","procurement.mjs"]:columns[0]==="A04"&&columns[1]!=="resolveCount"?["Order documents and corrections","implemented","role and destination","refresh order","procurement.mjs"]:columns[1]==="resolveCount"?["Variance decision","implemented","independent admin","recount after movement","warehouse.mjs"]:columns[0]==="A02"?["Catalogue aliases","implemented","admin location","refresh list","erp.mjs"]:["holdCart","heldCarts","cancelCart"].includes(columns[1])?["Held carts","implemented","own shift and device","reprice before tender","erp.mjs"]:columns[1]==="guestUpdates"?["Order updates","implemented","owner","refresh on reset","erp.mjs"]:columns[0]==="A03"?["Import review","implemented","owner or admin","retain draft on conflict","erp.mjs"]:[columns[0]==="A07"?"Pickup refunds":columns[0]==="A01"?"Staff access":"Offline cash","partial","role and device","review and retry",columns[0]==="A07"?"pickup.mjs":"identity-offline.mjs"])].join(",");
 })].join("\n")+"\n";
+const migrations=fs.readdirSync("database").filter(f=>/^\d{3}\.sql$/.test(f)).sort();
+const ledgerAliases=Object.fromEntries(migrations.flatMap((file,index)=>{
+  const sql=fs.readFileSync("database/"+file,"utf8").replaceAll("\r\n","\n");
+  const hash=createHash("sha256").update(sql).digest("hex");
+  return legacyHashes(index,migrations.length,sql).map(old=>[file+":"+old,hash]);
+}));
+const schemaDigest=createHash("sha256").update(migrations.map(file=>file+":"+createHash("sha256").update(fs.readFileSync("database/"+file,"utf8").replaceAll("\r\n","\n")).digest("hex")).join("\n")).digest("hex");
 for (const [file, content] of Object.entries({
+  "apps/api/build.ts":"// Generated by scripts/generate.mjs\nexport const build = "+JSON.stringify({version:JSON.parse(api).info.version,contract:hash,migrations:migrations.length,schemaDigest},null,2)+" as const;\nexport const ledgerAliases = "+JSON.stringify(ledgerAliases,null,2)+";\n",
   "packages/contracts/openapi.yaml": api,
   "docs/backend/operations.csv": rows.join("\n"),
   "docs/frontend/screens.csv": screens,

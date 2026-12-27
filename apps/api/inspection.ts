@@ -12,17 +12,29 @@ export async function openInspection(db:DB,a:any,id:string,reference:string,sku:
 }
 export async function inspection(db:DB,op:string,a:any,b:any,id:string,v:number,adjustment?:string){
   const {one,all,move,post}=db,admin=a.role==="ADMIN";
-  const projection=`id,reference,loc,sku "skuId",quantity,origin,reported_by "reportedBy",reason,
+  const projection=`(select request from counter_inspections x where x.inspection=c.id) "returnId",
+    (select condition from counter_inspections x where x.inspection=c.id) "returnCondition",id,reference,loc,sku "skuId",quantity,origin,reported_by "reportedBy",reason,
     state,version,reviewer,outcome,purchase_reference "purchaseReference",publisher,
     dispatch_reference "dispatchReference",rejected,returned,disposed,outstanding,parcels,rejection_reference "rejectionReference",return_receipt "returnReceipt",created,
     ${claimProjection(admin?"true":"false")} claim`+(admin?`,certificates,credited,history,decision,credit_reference "creditReference",
     verified_by "verifiedBy",(cost*quantity)::float8 "valuePaise"`:"");
-  if(op==="inspectionCases")return {items:await all(`select ${projection} from inspection_status c
+  if(op==="inspectionCases")return {pending:await all(`select request,invoice,loc,sku,remaining,received from counter_pending where remaining>0 and ($1 or loc=$2) order by received`,admin,a.loc),items:await all(`select ${projection} from inspection_status c
     where $1 or loc=$2 order by (state in ('INSPECTION','DISPATCHED','RETURN_APPROVED','RETURN_DUE','REPLACEMENT_REVIEW','REPLACEMENT_REJECTED')) desc,created desc limit 200`,admin,a.loc)};
   const ref=b.reference?.toUpperCase();
   if(op==="isolateStock"){
     id=uuid();
+    if(b.origin==="CUSTOMER_RETURN"){
+      const pool=await one("select units-held free from stock where loc=$1 and sku=$2 for update",a.loc+"#inspection",b.skuId);
+      if(b.returnId){
+        const intake=await one("select * from counter_pending where request=$1 and loc=$2 and sku=$3",b.returnId,a.loc,b.skuId);
+        check(intake&&intake.remaining>=b.quantity&&b.condition,"CHECK_RETURN_SOURCE",422);
+      }else{
+        const held=await one("select coalesce(sum(remaining),0) n from counter_pending where loc=$1 and sku=$2",a.loc,b.skuId);
+        check(!b.condition&&(!Number(held.n)||pool?.free-Number(held.n)>=b.quantity),"RETURN_SOURCE_REQUIRED",422);
+      }
+    }else check(!b.returnId&&!b.condition,"CHECK_RETURN_SOURCE",422);
     await openInspection(db,a,id,ref,b.skuId,b.quantity,b.origin,b.reason,b.origin==="LOOSE"?a.loc:a.loc+"#inspection");
+    if(b.returnId)await all("insert into counter_inspections(inspection,request,condition) values($1,$2,$3)",id,b.returnId,b.condition);
   }else{
     check(await one("select id from inspection_cases where id=$1 and ($2 or loc=$3) for update",id,admin,a.loc),"FORBIDDEN",403);
     const c=await one("select * from inspection_status where id=$1",id);
@@ -33,7 +45,7 @@ export async function inspection(db:DB,op:string,a:any,b:any,id:string,v:number,
     }else if(op==="decideInspection"){
       check(c.state==="INSPECTION","REVIEW_REQUIRED");
       check(c.reported_by!==a.uid,"INDEPENDENT_REVIEW",403);
-      const linked=await one("select condition from return_inspections where inspection=$1",id);
+      const linked=await one("select condition from return_inspections where inspection=$1 union all select condition from counter_inspections where inspection=$1",id);
       if(linked)check(b.outcome==="RETURN"||(b.outcome==="RESTOCK")===(linked.condition==="GOOD"),"INSPECTION_CONDITION_MISMATCH",422);
       let purchase=null;
       if(b.outcome==="RETURN"){

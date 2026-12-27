@@ -297,7 +297,9 @@ export async function commission(
   source: string,
   groups: any[],
 ) {
-  if (!(await db.one("select id from events where id=$1 for update", school)))
+  // Agreement replacement takes the exclusive event lock. Sales can share
+  // the event lock while the selected agreement still serializes capped accruals.
+  if (!(await db.one("select id from events where id=$1 for share", school)))
     return false;
   const q = await db.one(
     `select q.*,exists(select from school_proposals p where p.id=q.id) books_only from accounting_requests q join fee_versions f on f.id=q.id

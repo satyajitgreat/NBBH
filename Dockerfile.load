@@ -8,7 +8,7 @@ COPY apps/worker apps/worker
 COPY packages packages
 COPY database database
 COPY scripts scripts
-COPY tests/load.mjs tests/load.mjs
+COPY tests/load.mjs tests/planning-load.mjs tests/
 RUN chown node:node /app
 USER node
 ENV APP_ENV=test NBBH_DRILL=disposable

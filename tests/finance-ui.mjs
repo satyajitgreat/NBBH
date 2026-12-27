@@ -180,6 +180,24 @@ try {
       "date,rail,direction,reference,amountINR,reversalOf\n2026-01-02,UPI,IN,UTR-UI,90.00,\n",
     ),
   });
+  await a.getByText(/1 ready for independent review/).waitFor();
+  await a.getByText("Map a bank or UPI statement", { exact: true }).click();
+  await a
+    .getByLabel("Paste source rows")
+    .fill("date,utr,debit,credit\n02/01/2026,UTR-UI,,90.00");
+  await click(a, "Inspect columns");
+  await a
+    .getByLabel("Statement money unit", { exact: true })
+    .selectOption("rupees");
+  await a.getByLabel("Payment rail", { exact: true }).selectOption("UPI");
+  await a
+    .getByLabel("Statement date format", { exact: true })
+    .selectOption("DMY");
+  await click(a, "Copy mapped statement to draft");
+  assert.match(
+    await a.getByLabel("Review statement draft").inputValue(),
+    /2026-01-02,UPI,IN,UTR-UI,90.00,/,
+  );
   await click(a, "Import for independent review");
   await a.getByText(/UTR-UI.*SUGGESTED/).waitFor();
   await c.getByText("Bank and UPI reconciliation", { exact: true }).click();

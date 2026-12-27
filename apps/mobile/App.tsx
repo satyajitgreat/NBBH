@@ -1,5 +1,6 @@
-import React, { useState, useRef } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import {
+  AppState,
   SafeAreaView,
   ScrollView,
   Text,
@@ -8,13 +9,26 @@ import {
   View,
   Alert,
 } from "react-native";
+import {CounterService} from "./CounterService";
+import {Scan} from "./Scan";
+import {counterRestriction,receiptHTML,scanLeased} from "../../packages/mobile-tools";
+import * as Print from "expo-print";
+import * as Sharing from "expo-sharing";
+import {File} from "expo-file-system";
 import * as SQLite from "expo-sqlite";
 import * as SecureStore from "expo-secure-store";
 import * as Crypto from "expo-crypto";
 import { call, Operation, Options } from "../../packages/api-client";
 import {counterSchema,writeLedger,saveReceipt,checkpoint,rememberCounter,forgetCounter,unlockCounter} from "../../packages/counter-store";
-import { basket, AllocationLine, prepareCash, acknowledge, Ledger, startReturn, refreshAllocation, reconnectLedger } from "../../packages/offline";
+import { queueClaim, acknowledgeClaim, basket, AllocationLine, prepareCash, acknowledge, Ledger, startReturn, refreshAllocation, reconnectLedger } from "../../packages/offline";
 const base = process.env.EXPO_PUBLIC_API || "http://10.0.2.2:4100";
+const restricted=counterRestriction(SecureStore,async()=>{
+  const abort=new AbortController();
+  const timer=setTimeout(()=>abort.abort(),5000);
+  try{return await call("counterMode",{base,signal:abort.signal,newId:()=>Crypto.randomUUID()})}
+  finally{clearTimeout(timer)}
+});
+const pauseWarning="Counter transactions are paused. Keep receipts and unsent sales. Do not collect cash or release goods.";
 const money = (p: number) =>
   Number.isSafeInteger(p)
     ? "₹" + (p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })
@@ -109,10 +123,21 @@ export default function App() {
     [draft,setDraft]=useState<{skuId?:string;quantity?:number;bagId?:string}[]>([]),
     [sold,setSold]=useState<Record<number,string>>({}),
     [counts,setCounts]=useState<Record<number,string>>({}),
+    [utr, setUtr]=useState(""), [claimed,setClaimed]=useState(""),
     [seals,setSeals]=useState<Record<number,string>>({}),
     [offlineCash, setOfflineCash] = useState(""),
     [error, fail] = useState(""),
     [busy, spin] = useState(false);
+  const [paused,pause]=useState(false);
+  useEffect(()=>{
+    let mounted=true;
+    const refresh=()=>{
+      if(AppState.currentState==="active")restricted().then(x=>{if(mounted)pause(x)}).catch(()=>{if(mounted)pause(true)});
+    };
+    refresh();
+    const listener=AppState.addEventListener("change",refresh),timer=setInterval(refresh,30000);
+    return ()=>{mounted=false;clearInterval(timer);listener.remove()};
+  },[]);
   const lock = useRef(false),
     store = useRef<SQLite.SQLiteDatabase | null>(null);
   const api = (op: Operation, o: Options = {}) =>
@@ -130,7 +155,11 @@ export default function App() {
     try {
       await fn();
     } catch (e: any) {
-      fail(e.message);
+      if(e.code==="SERVICE_PAUSED"){
+        pause(true);
+        try{await restricted.mark();fail(pauseWarning)}
+        catch{fail("Counter paused. Could not save the stop notice. Secure the device and contact a supervisor.")}
+      }else fail(e.message);
     } finally {
       spin(false);
       lock.current = false;
@@ -166,6 +195,10 @@ export default function App() {
     note("Biometric restart enabled for this allocation. Signing out disables restart.");
   }
   async function checkLease(b:Ledger){
+    if(await restricted()){
+      pause(true);
+      return {...b,grant:{...b.grant,state:"QUARANTINED"}};
+    }
     const deviceSecret=await SecureStore.getItemAsync("device_secret");
     if(!deviceSecret) throw Error("Device key unavailable. Preserve the queue.");
     try{
@@ -225,6 +258,18 @@ export default function App() {
     ledger(b);
     if (b) await saveBook(w, b);
   }
+  async function syncReports(w:any){
+    if(!book||w.local)throw Error("Sign in online to upload reports.");
+    let current=book;
+    while(current.claims?.length){
+      const claim=current.claims[0];
+      const result=await api("recordClaim",{id:current.grant.id,key:claim.claimId,body:claim});
+      current=acknowledgeClaim(current,result);
+      await saveBook(w,current);
+      ledger({...current});
+    }
+    note("Payment reports sent for review. No payment verified. Keep goods on hold.");
+  }
   async function syncOffline(w: any) {
     if (!book) return;
     if(book.grant.state!=='OPEN') throw Error('Allocation paused. Preserve this queue for review.');
@@ -281,6 +326,7 @@ export default function App() {
     hold(null);
   }
   async function submit() {
+    if(await restricted()){pause(true);throw Error(pauseWarning)}
     const amountPaise = paise(amount);
     if (amountPaise < quote.totalPaise) throw Error("Collect full cash first.");
     const req = {
@@ -323,6 +369,7 @@ export default function App() {
           Navin Bharati Book House
         </Text>
         <Text>Counter · Cash · Online or leased offline stock</Text>
+        {paused && <Text accessibilityRole="alert" style={{color:"#922d19"}}>{pauseWarning}</Text>}
         {busy && <Text>Working…</Text>}
         {!!error && (
           <Text accessibilityRole="alert" style={{ color: "#922d19" }}>
@@ -415,12 +462,29 @@ export default function App() {
                     Total {money(receipt.totalPaise)} · Change{" "}
                     {money(receipt.changePaise)}
                   </Text>
+                  <Button text="Print receipt copy" press={()=>run(async()=>{await Print.printAsync({html:receiptHTML(receipt)})})}/>
+                  <Button text="Share receipt PDF" press={()=>Alert.alert("Share receipt?","Confirm the customer's destination in the system share sheet.",[
+                    {text:"Cancel",style:"cancel"},
+                    {text:"Choose destination",onPress:()=>run(async()=>{
+                      if(!await Sharing.isAvailableAsync())throw Error("Sharing unavailable. Use Print.");
+                      const {uri}=await Print.printToFileAsync({html:receiptHTML(receipt)});
+                      try{await Sharing.shareAsync(uri,{mimeType:"application/pdf",dialogTitle:"Send receipt copy"})}
+                      finally{const file=new File(uri);if(file.exists)file.delete()}
+                    })}
+                  ])}/>
                   <Button text="Next sale" press={() => bill(null)} />
                 </>
               ) : (
                 <>
                   {!quote && (
                     <>
+                      {!who.local&&<CounterService key={who.activeShiftId} api={api} run={run} money={money}/>}
+                      <Scan label="Scan product barcode" onCode={code=>{term(code);load([]);run(async()=>{
+                        const result=await api("products",{query:{locationId:who.locations[0],q:code}});
+                        const exact=result.items.filter((p:any)=>!p.suggestion&&(p.skuId.toUpperCase()===code.toUpperCase()||p.barcode===code));
+                        if(!exact.length)throw Error("No exact barcode match. Check the code or search manually.");
+                        load(exact);
+                      })}}/>
                       <Field name="SKU or title" value={query} set={term} />
                       <Button
                         text="Search"
@@ -460,7 +524,7 @@ export default function App() {
                       <Button
                         text="Confirm cash and handover"
                         press={() =>
-                          Alert.alert(
+                          paused ? Alert.alert(pauseWarning) : Alert.alert(
                             "Confirm cash and handover",
                             money(quote.totalPaise),
                             [
@@ -583,6 +647,11 @@ export default function App() {
                       )}
                     </View>
                   )}
+                  {!!book?.claims?.length && <View>
+                    <Text>Unverified UPI reports · No handover or repeat collection</Text>
+                    {book.claims.map(c=><Text selectable key={c.claimId}>{c.claimId} · ending {c.reference.slice(-4)} · {money(c.amountPaise)}</Text>)}
+                    {!who.local&&<Button text="Upload payment reports" press={()=>run(()=>syncReports(who))}/>}
+                  </View>}
                   {!!book?.pending.length && (
                     <View>
                       <Text>Unsent offline receipts</Text>
@@ -605,12 +674,26 @@ export default function App() {
                     <View>
                       {!book.closing && book.grant.remaining>0 && <>
                       {book.grant.lines ? <>
+                        <Scan label="Scan allocated SKU or bag" onCode={code=>setSold(scanLeased(book.grant.lines!,sold,code))}/>
                         <Text>Enter copies to hand over. Leave unused lines blank. A partial sale opens the bag and keeps leftover copies on this device.</Text>
                         {book.grant.lines.map((x,i)=>x.remaining>0 && <Field key={i}
                           name={label(x)+" · "+x.remaining+" left · "+money(x.pricePaise)}
                           value={sold[i]??""} set={v=>{setOfflineCash("");setSold({...sold,[i]:v})}}/>)}
                         <Text accessibilityLiveRegion="polite">{preview}</Text>
-                      </> : <Field name="Offline quantity" value={qty} set={v=>{setOfflineCash("");units(v)}} />}
+                      </> : <Field name="Offline quantity" value={qty} set={units} />}
+                      <Text>Already attempted UPI? Record a report only. Do not scan a new code or hand over goods.</Text>
+                      <Field name="12-digit UPI transaction number" value={utr} set={setUtr}/>
+                      <Field name="Claimed amount (₹)" value={claimed} set={setClaimed}/>
+                      <Button text="Report unverified UPI" press={()=>Alert.alert("No goods released?", "Keep goods aside. This records an unverified report only. Do not collect again.",[
+                        {text:"Cancel",style:"cancel"},
+                        {text:"Confirm no handover",onPress:()=>run(async()=>{
+                          const checked=await checkLease(book);
+                          const next=queueClaim(checked,utr.trim(),paise(claimed),Date.now(),Crypto.randomUUID());
+                          await saveBook(who,next);ledger(next);
+                          setUtr("");setClaimed("");setSold({});setOfflineCash("");units("");
+                          note("Unverified. Upload the report when online. No sale or receipt was created.");
+                        })}
+                      ])}/>
                       <Field
                         name="Offline cash received (₹)"
                         value={offlineCash}
@@ -628,7 +711,7 @@ export default function App() {
                             const checked=await checkLease(book);
                             if(checked.grant.state!=="OPEN"){
                               ledger(checked);
-                              throw Error("Allocation no longer active. Keep the original receipts for review.");
+                              throw Error("Allocation paused or no longer active. Keep the original receipts for review.");
                             }
                             const next = prepareCash(
                               book,
@@ -649,7 +732,7 @@ export default function App() {
                         }
                       />
                       </>}
-                      {!who.local && !book.pending.length && (<>
+                      {!who.local && !book.claims?.length && !book.pending.length && (<>
                         {!book.closing && (book.grant.lines?book.grant.lines.map((x,i,lines)=>{
                           if(x.bagId&&!x.opened){
                             if(lines.findIndex(y=>y.bagId===x.bagId)!==i) return null;
@@ -722,11 +805,12 @@ export default function App() {
                     </View>
                   )}
                   {(!book ||
-                    (book.grant.state === "CLOSED" && !book.pending.length)) && (
+                    (book.grant.state === "CLOSED" && !book.claims?.length && !book.pending.length)) && (
                     <View>
                       <Text>Add loose products and sealed bags. Reserve up to 100 copies in total.</Text>
                       {draft.map((x,i)=><Button key={i} text={"Remove "+(x.bagId?"bag "+x.bagId:x.quantity+" × "+x.skuId)}
                         press={()=>setDraft(draft.filter((_,j)=>j!==i))}/>)}
+                      <Scan label="Scan stock ID for reservation" onCode={pick}/>
                       <Field name="SKU or sealed bag ID" value={sku} set={pick}/>
                       <Field name="Loose copies" value={qty} set={units}/>
                       {[false,true].map(bag=><Button key={String(bag)} text={bag?"Add sealed bag":"Add loose product"} press={()=>{

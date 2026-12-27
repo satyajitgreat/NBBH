@@ -1,0 +1,522 @@
+NBBH ERP 9.36.0
+Selected local verification output, synthetic data only
+SQL migration 068, Docker network disabled
+No production, live provider, AWS or Android hardware acceptance.
+Individual suites include repeated upgrade and reconciliation checks.
+Durations and load measurements depend on the local host.
+
+Initial regression, counter restart, release checks, stopped restore, work orders and web workflows
+120 Node test passes
+✔ hosted database requires TLS and scoped role (1.7785ms)
+✔ reject unsafe DB_HOST (0.2338ms)
+✔ reject unsafe DB_ROLE (0.1085ms)
+✔ reject unsafe APP_ENV (0.1025ms)
+✔ reject unsafe NODE_ENV (0.259ms)
+✔ reject unsafe STAFF_HOST (0.1254ms)
+✔ reject unsafe GUEST_HOST (0.0911ms)
+✔ reject unsafe NBBH_DRILL (0.1083ms)
+✔ reject unsafe NODE_TLS_REJECT_UNAUTHORIZED (0.221801ms)
+✔ reject unsafe DATABASE_URL (0.2061ms)
+✔ reject unsafe COMPOSE_LOCAL (0.211ms)
+✔ local target stays isolated (0.4964ms)
+✔ staging mirrors production limits and routing (0.228ms)
+✔ AI stays disabled by default and rejects unauthorised roles (0.7678ms)
+✔ model cannot escalate a cashier (36.845102ms)
+✔ AI outage opens circuit and retries after a minute (0.5217ms)
+✔ AI accepts one pending request (0.3377ms)
+✔ protected restart requires biometrics before ledger reads and never reconstructs a bearer session (3.5355ms)
+✔ interrupted enrolment, new cursor with old ledger, uncertain checkout and logout block restart (0.755ms)
+ℹ fail 0
+✔ verifier only • independently signed fixture (23.455701ms)
+✔ reject forgedTarget (6.076901ms)
+✔ reject missingEvidence (11.144201ms)
+✔ reject changedEvidence (8.7902ms)
+✔ reject expired (6.786501ms)
+✔ reject skippedMobile (7.3126ms)
+✔ reject failedRestore (4.9768ms)
+✔ reject revisionChanged (6.287401ms)
+✔ reject simulated (5.7918ms)
+✔ reject changedPlan (9.366401ms)
+✔ reject badSignature (7.9232ms)
+✔ reject changedFeature (4.137701ms)
+✔ reject blankMobile (4.3879ms)
+✔ reject stale (4.562ms)
+✔ reject duplicate (6.013101ms)
+✔ reject held (4.3331ms)
+✔ plan fails closed without protected target (70.772404ms)
+✔ deploy fails closed without protected target (81.131406ms)
+✔ smoke fails closed without protected target (94.788106ms)
+✔ rollback fails closed without protected target (69.284304ms)
+✔ reconcile fails closed without protected target (72.626605ms)
+✔ release-check fails closed without protected target (81.030705ms)
+✔ read-only historical changes and totals across reviewed aliases are repeatable (14.269901ms)
+✔ duplicate, conflicting, malformed and unmapped sources cannot produce a delta (2.482ms)
+✔ reject ambiguous alias decisions, self review and reused watermarks (0.8371ms)
+✔ CLI preserves isolated inputs, writes once and marks unresolved exceptions (590.126838ms)
+✔ Workflow counts 105 complete sets until the last ten maths books arrive (3.0335ms)
+✔ checkout rejects missing acknowledgement and unsupported tender (11.110801ms)
+✔ unverified integrations have no write surface (0.503ms)
+✔ legacy adapter deterministic and archive only (4.0702ms)
+✔ component planning keeps all students (0.5362ms)
+✔ V07 inbound conversion never doubles demand (0.3851ms)
+✔ OpenAPI request examples and generated screen register match all operations (212.277014ms)
+✔ critical response schemas reject missing billing and custody evidence (0.5628ms)
+✔ mock first-sale responses are validated and invalid checkout is refused (137.295109ms)
+✔ offline ledger rejects stale allocation and mismatched acknowledgements (1.948ms)
+✔ pickup cancellation requires a reason and versioned request (0.443ms)
+✔ counter discount rounds half up, stays deterministic and respects minimum (4.0129ms)
+✔ residual paise stay deterministic and partial returns sum to line net (0.5698ms)
+✔ cold restart binds identity, device, origin, shift, clock and durable sequence without resetting receipts (0.9462ms)
+ℹ fail 0
+PASS browser typo suggestion requires explicit SKU selection
+PASS held cart reload, fresh tender, cross-tab staff switch
+PASS browser J01 cash checkout, committed response dropped, reload, receipt, stock and administrator
+PASS sibling quotes, switching and reload with separate private secrets
+PASS guest event, language choice, estimate, reload and interrupted feed recovery
+PASS browser staff invitation, activation with authenticator, sign-in and revocation
+✔ J01 exact persisted balance after web reload (22.5854ms)
+✔ role, location and price guards (66.504602ms)
+  op: 'checkout',
+✔ rollback after journal failure then V01 competing commands, immutable retry (2635.166262ms)
+✔ counter lookup distinguishes unknown stock references from zero and rejects other locations (13.6141ms)
+✔ J03 two cashiers race and one restock draft (1264.488329ms)
+✔ concurrent family drafts respect the three active order limit (84.724102ms)
+✔ P01 P03 P04 P05 P10 P12 guest consent claim cash and two pickups (1029.625424ms)
+✔ pack, break, loose resale and independently authorised return (187.053305ms)
+✔ CSV staging, independent approval, hash duplicate protection (602.956014ms)
+✔ Local catalogue search, ISBN validation and retirement (122.777503ms)
+✔ Held carts prevent stale checkout, isolate shifts and cancel without stock movement (81.336301ms)
+✔ V09 routed credit and independently verified partial remittance (243.808906ms)
+✔ close school drawer blind and preserve first count (36.985401ms)
+✔ weekly register counts two broken sets, trade custody and returns (1103.626426ms)
+✔ expiration releases entire hold once and stale staff access is revoked (1066.714624ms)
+✔ server-issued receipt survives denial of edits and blind drawer close (84.120302ms)
+ℹ fail 0
+✔ typos suggest titles but do not approximate identifiers or interpret wildcards (135.329503ms)
+✔ ranked suggestions page without repeating a SKU (166.912004ms)
+✔ local names are scoped and retired immediately for similar searches (133.592203ms)
+ℹ fail 0
+PASS browser trade balances for V09
+PASS browser guest class switch, reviewer proposal, fresh consent, claim, approval, cash, packing, partial and final release
+PASS browser independent full-set pricing approval
+PASS browser independent sample opening for school bag
+PASS browser warehouse seal, bag lookup, exclusion, checkout and receipt
+PASS browser partial release, duplicate scan and remaining quantity
+PASS browser separate cash, customer code, handover and duplicate scan
+PASS browser administrator pickup review and removal after collection
+PASS browser explicit backorder, waiting, receipt allocation and collection
+PASS browser paid pickup cancellation and cash refund note
+PASS migrated publisher confirmed from evidence with active portions protected
+✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (1627.669614ms)
+✔ PO 150, deliver 140, invoice 150, block until 10 arrive. No repeated payable (1444.162712ms)
+✔ 100 dispatched, 98 received, 2 still in transit, stale and duplicate receipts blocked (642.164406ms)
+✔ first count hidden, discrepancy requires separate recount, no write-off, stale cutoff retained (1217.010602ms)
+✔ ADMIN pause affects only one event and retains existing guest access (56.298699ms)
+✔ reviewer revises, customer accepts, approved edit releases holds and requires fresh consent (209.8142ms)
+✔ V05 full set 2137.50, removal 1970, stale discount refusal and net refund (232.719999ms)
+✔ discount history retained and concurrent decisions cannot both succeed (32.4888ms)
+ℹ fail 0
+✔ Multi-line PO keeps costs private and rejects partial or duplicate invoice coverage (724.354397ms)
+✔ Invoice dispute, separate correction approval, protected history and role-specific documents (911.103396ms)
+✔ Variance requires independent approval, records both directions and preserves evidence (667.479198ms)
+✔ Shortage cannot consume held copies or post a journal on failure (62.521ms)
+✔ Disagreement and later movements force fresh blind counts (1895.288692ms)
+✔ Isolate, release, damage loss, capped publisher dispatch and independent credit (1039.094496ms)
+✔ Publisher advance and payment evidence, outstanding credit and concurrent allocation (896.703995ms)
+✔ Split invoices release only received coverage and partial credits keep remaining units blocked (1672.835775ms)
+✔ Independent whole and split reversals retain receipts and support replacement invoices (1848.288972ms)
+ℹ fail 0
+✔ Curriculum rejects duplicate items, unapproved publication, bad variants and self-review (223.932996ms)
+✔ Joint packing shares loose copies, replays original labels, and repacks without reusing IDs (303.367996ms)
+✔ Sealed bag custody requires a matching scan at destination and prevents duplicate movement (202.385996ms)
+ℹ fail 0
+✔ Reprice a partially delivered order, retain inventory valuation and reject billed changes (218.429097ms)
+✔ Partial credit followed by claim rejection holds transit until physical return and fresh inspection (269.122096ms)
+✔ Blind seal counts require independent readings, keep discrepancies and detect movement (209.454396ms)
+✔ Two rejected parcels and verified supplier disposal close only the residual quantity (504.969193ms)
+✔ Publisher exchanges require checked parcels, independent release and exact remaining credit (482.328692ms)
+ℹ fail 0
+✔ Independent samples gate the batch, preserve failures and bind dispatch to its destination (461.533496ms)
+ℹ fail 0
+PASS browser independent dispatch, acknowledgement, blind count and cost suppression
+PASS browser pause and resume school intake
+PASS browser purchase rate proposal and independent approval
+PASS browser two-line draft, separate approval, unvalued receipt and invoice
+PASS browser independent reversal and replacement without another receipt
+PASS browser independent recount and verified variance decision
+PASS browser isolate and restore copies without warehouse prices
+PASS browser claim refusal, return receipt and independent reinspection
+PASS browser two partial receipts and independent residual disposal
+PASS browser publisher advance and independent ledger review
+PASS browser curriculum approval, published edition and guest quantity
+PASS browser independent sample opening before use
+PASS browser packing, opaque label, lookup and unpack
+PASS browser camera denial, manual fallback, simulated scan and track release
+PASS browser sealed transfer and independent receipt
+PASS browser two blind seal observations and matching custody
+  op: 'issuePickup',
+✔ V04 last copy, proof rotation, role boundaries, competing releases and duplicate scan (2282.962437ms)
+✔ mixed bag and loose pickup reserves only included items and restores exclusions immediately (202.058803ms)
+✔ partial issue races, retains balance, rotates code and exports each visit once (1509.082525ms)
+✔ V07 three paid backorders, five timely inbound, net need stays 18 as copies arrive and are collected (1457.229223ms)
+  op: 'receive',
+✔ prepaid allocation rolls back on failure and two concurrent receipts cannot overfill a promise (670.28851ms)
+✔ cashier cancels a pending paid pickup, refunds the uncollected balance and blocks stale proof use (1649.143124ms)
+✔ cancelling a bag or allocated backorder releases holds and cannot receive later stock (1265.748019ms)
+✔ later drawer funds a reviewed pickup refund without rewriting the closed shift (1463.470922ms)
+ℹ fail 0
+✔ Independent counter discount approval reprices loose lines and rejects stale quotes (1102.937316ms)
+✔ Fixed counter discount, separate pickup split and discounted refund (1017.470815ms)
+ℹ fail 0
+PASS browser counter discount and split payment
+PASS browser pupil forecast, invalid mix and rounding
+PASS browser restock target and planning history
+PASS browser independent requisition approval and conversion to purchase
+PASS browser two-title routed credit invoice and independent posting
+✔ Shared book is split once, ordered by deadline, with loose and late supply separated (32.587301ms)
+✔ Approved PO → split carton → protected bins → school acknowledgement (942.022214ms)
+ℹ fail 0
+✔ Packing, dispatch and receipt share a class history without leaking the expected seal (18802.783384ms)
+ℹ fail 0
+✔ Returns preserve custody, permit one matched replacement and reconcile without acknowledging the rejected original (1956.137134ms)
+✔ A mixed return assigns both pools, enforces scope, splits by condition and reconciles one recovered and one lost copy (2609.963072ms)
+✔ Mobile staff reject a torn bag, confirm return and accept only a counted replacement (16919.10417ms)
+ℹ fail 0
+  concurrency: 4,
+  staffSessions: 4,
+  op: 'search',
+  p50ms: 52,
+  p95ms: 58,
+  errors: 0
+  concurrency: 4,
+  staffSessions: 4,
+  op: 'checkout',
+  p50ms: 56,
+  p95ms: 78,
+  errors: 0
+  concurrency: 25,
+  staffSessions: 25,
+  op: 'search',
+  p50ms: 102,
+  p95ms: 225,
+  errors: 0
+  concurrency: 25,
+  staffSessions: 25,
+  op: 'checkout',
+  p50ms: 273,
+  p95ms: 393,
+  errors: 0
+  concurrency: 50,
+  staffSessions: 50,
+  op: 'search',
+  p50ms: 149,
+  p95ms: 213,
+  errors: 0
+  concurrency: 50,
+  staffSessions: 50,
+  op: 'checkout',
+  p50ms: 438,
+  p95ms: 585,
+  errors: 0
+  concurrency: 100,
+  staffSessions: 100,
+  op: 'search',
+  p50ms: 174,
+  p95ms: 290,
+  errors: 0
+  concurrency: 100,
+  staffSessions: 100,
+  op: 'checkout',
+  p50ms: 649,
+  p95ms: 843,
+  errors: 0
+{"ok":true,"receipts":"211","invoices":"211","unsigned_shifts":"8","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"1","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+{"ok":true,"receipts":"211","invoices":"211","unsigned_shifts":"8","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"1","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+Restored stopped disposable test cluster to isolated TCP 55433 in 1557 ms. Control totals identical. No in-flight writes.
+PASS browser receiving, receipt PDF, refund request, independent authorization, audit and economics
+PASS browser supplier CSV preview, submission and independent directory publication
+PASS browser combined child quote and subtotals
+PASS browser guest restore, withdrawal and independent order rejection
+{"ok":true,"receipts":"1","invoices":"1","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+PASS browser supplier quantity amendment and independent review
+PASS browser request packing, approve independently, seal and display three labels for two recipes
+PASS browser quotation through credit reservation, partial delivery and challan
+PASS browser wholesale exception, independent approval, short allocation and mixed carton
+PASS browser bank receipt split, independent approval and downloadable proof
+PASS browser reapplication of unused bank funds
+PASS browser credit note and customer balance after debt reaches zero
+PASS browser physical return and independent damaged inspection
+PASS browser bank refund authorization and completion
+PASS browser partial principal and remaining reversal limit
+PASS browser independently approved receipt reversal
+{"ok":true,"receipts":"0","invoices":"0","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+
+Two migration histories, guest orders, controls and identity
+15 Node test passes
+PASS school upgrade and repeat migration preserve original table and all 68 hashes
+PASS erp upgrade and repeat migration preserve original table and all 68 hashes
+RUN-guest-service
+✔ combined school quote requires both inspected seals, exact scans and one handover (675.854275ms)
+✔ partial pickup freezes during review, restores after denial and refunds only uncollected value once (258.926391ms)
+✔ unissued cash order refund releases the sealed stock and reconciles the drawer (291.652089ms)
+ℹ fail 0
+{"ok":true,"receipts":"3","invoices":"2","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+RUN-controls
+✔ directory changes require independent approval, reject stale revisions and hide data from cashiers (220.206664ms)
+✔ controlled openings post once, reserve credit, reconcile stock and cap bank settlements (205.00678ms)
+ℹ fail 0
+{"ok":true,"receipts":"0","invoices":"0","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+RUN-identity
+✔ bootstrap, delivery timeout, bounce, invalidation and session-specific step-up (2034.783886ms)
+✔ TOTP reference and invitation-only access (609.142696ms)
+✔ MFA replay refused and second device rejected (2264.816977ms)
+✔ exclusive allocation, gap, clock, quantity and tender checks (129.737499ms)
+✔ simultaneous same-key sync only posts once and unused units return (314.105297ms)
+✔ last copy sync, immutable evidence and zero-count closure survive lost replies (100.710099ms)
+✔ concurrent invitations cannot claim one mailbox twice (24.546299ms)
+✔ mixed allocation, bag break, frozen prices, exact counts and retry (1120.886489ms)
+✔ revocation invalidates all sessions and quarantines physical stock (74.370899ms)
+✔ independent review preserves quarantine on discrepancies and reconciles the recovered queue once (630.083493ms)
+ℹ fail 0
+{"ok":true,"receipts":"5","invoices":"5","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+
+Focused rerun after forecast and refund PDF updates, including both web builds
+5 Node test passes
+✔ combined school quote requires both inspected seals, exact scans and one handover (577.652611ms)
+✔ partial pickup freezes during review, restores after denial and refunds only uncollected value once (237.086805ms)
+✔ unissued cash order refund releases the sealed stock and reconciles the drawer (222.344704ms)
+ℹ fail 0
+{"ok":true,"receipts":"3","invoices":"2","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+✔ directory changes require independent approval, reject stale revisions and hide data from cashiers (196.870404ms)
+✔ controlled openings post once, reserve credit, reconcile stock and cap bank settlements (218.879804ms)
+ℹ fail 0
+{"ok":true,"receipts":"0","invoices":"0","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+PASS browser receiving, receipt PDF, refund request, independent authorization, audit and economics
+PASS browser supplier CSV preview, submission and independent directory publication
+PASS browser combined child quote and subtotals
+PASS browser guest restore, withdrawal and independent order rejection
+PASS browser guest pickup freeze, independent approval and cash refund payment
+{"ok":true,"receipts":"2","invoices":"1","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+
+Independent seeded ledger and recovery suites
+129 Node test passes
+RUN-routing
+✔ Routed warehouse reservation, partial handover and release consume only the issued bin (216.698911ms)
+✔ Direct routing preserves zero movement and rejects invalid warehouse terms (38.93542ms)
+✔ Agent operations require a reviewed agreement (174.132389ms)
+✔ Rejected instruments cannot later post (59.06403ms)
+✔ Custody guards, partial remittance and collection reversals, bank return and retry (911.253858ms)
+✔ Returned copies go back to their issuing warehouse and damaged copies stay quarantined (110.874ms)
+✔ Reviewed cancellation of first purchase line retains the header and closes only live goods (125.5284ms)
+✔ Later line cancellation after receipt preserves split invoicing on the live title (94.735ms)
+✔ Disputes block verification and publisher set-off preserves residual custody (238.734001ms)
+✔ One set-off spans two publishers, holds partial reversals and restores only the selected payable (794.652501ms)
+✔ Publisher corrections retain the snapshot, reject a stale approval and protect active settlements (676.770901ms)
+✔ Pending reversal reserves the amount and an approval over the shared ceiling rolls back (232.183401ms)
+✔ Revisions block stale verification, restrict payment channels and suspend collection (135.838ms)
+✔ Concurrent approvals cannot replace the same authority revision twice (89.4571ms)
+✔ Disabling the verified identity invalidates current terms and blocks old evidence (48.29ms)
+✔ Renewal requires a fresh agreement review and rejects copied identity credentials (116.4136ms)
+PASS migrated publisher confirmed from evidence with active portions protected
+✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (1371.198202ms)
+ℹ fail 0
+{"ok":true,"receipts":"0","invoices":"0","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+PASS restored original and corrected publisher, reviewed evidence and disabled representative
+PASS restored publisher portions, selective reversal and suspended authority
+PASS restored warehouse delivery, signed reversal balances and cancelled header line
+{"ok":true,"receipts":"0","invoices":"0","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+RUN-fulfilment
+✔ approved plans reduce the shared budget once per title across a group (118.508099ms)
+✔ grouped recipes share one component budget and every label keeps its recipe (293.724699ms)
+✔ failed second title rolls back all holds and credit (63.1518ms)
+✔ credit and stock remain protected through partial posting and unused balance release (902.634695ms)
+✔ concurrent shipments cannot allocate one physical order twice and the final delivery consumes only its own hold (139.6924ms)
+✔ routed reservations serialize against each other and standalone credit with no stock movement (142.874699ms)
+✔ leave one unposted shipment and one backordered copy for recovery (74.9436ms)
+PASS migrated publisher confirmed from evidence with active portions protected
+✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (1570.530268ms)
+ℹ fail 0
+{"ok":true,"receipts":"0","invoices":"0","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+PASS restored partial order, unposted invoice, outstanding credit hold and remaining quantity
+{"ok":true,"receipts":"0","invoices":"0","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+RUN-customer-actions
+✔ inspection uses net unit allocation, separates damaged copies and blocks duplicate compensation (690.487465ms)
+✔ refund authorization reserves funds, races, cancellation and payment retry are safe (262.6889ms)
+✔ reverse allocations before receipts, restore invoice debt and retain compensating journal history (1280.725292ms)
+✔ refund from unapplied bank receipt blocks reversals and competing application (203.765278ms)
+✔ a replacement invoice uses the approved return credit only once and leaves the price difference (122.119128ms)
+✔ decline and stale inspection preserve stock, approval reduces unpaid debt without creating spendable credit (250.461241ms)
+✔ two approvals cannot reverse the same settlement twice (163.204327ms)
+✔ a reversal above the debtor ceiling rolls back and may be retried after payment (247.502841ms)
+✔ refund and balance allocation approvals compete on the same source (168.087528ms)
+PASS migrated publisher confirmed from evidence with active portions protected
+✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (1544.923656ms)
+ℹ fail 0
+{"ok":true,"receipts":"0","invoices":"0","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+PASS restored damaged copy, reversed payment, completed refund and authorized unpaid balance
+{"ok":true,"receipts":"0","invoices":"0","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+RUN-receivables
+✔ prompt example: five and three lakh invoices, two lakh payment, fifty thousand credit and one lakh invoice (405.701702ms)
+✔ duplicate references across payment paths, cross-party invoices and duplicate splits fail (113.182901ms)
+✔ unapplied funds remain separate, one racing application wins and the loser can be rejected (152.2978ms)
+✔ stale split rolls back the entire approval and excess credit is reusable without new cash (1013.82691ms)
+✔ credit review detects intervening payment, rejects duplicate titles and preserves bank evidence (228.168016ms)
+✔ a pure advance can be reviewed without an invoice and cannot cross debtors (116.817608ms)
+PASS migrated publisher confirmed from evidence with active portions protected
+✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (1535.908809ms)
+ℹ fail 0
+{"ok":true,"receipts":"0","invoices":"0","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+PASS restored unused bank payments, customer credit and an unposted allocation
+{"ok":true,"receipts":"0","invoices":"0","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+RUN-costing
+✔ mapping is independent, exclusive and filters account and rail before matching (4440.828119ms)
+✔ single fee deposit requires exact net and approved account (2244.185065ms)
+✔ historical refund reverses the sold cost and preserves inventory valuation (331.032706ms)
+✔ approved publisher terms select by title, edition, tier and effective period while preserving standard cost (191.490204ms)
+✔ outgoing fees increase the withdrawal and can't be reused (1973.856737ms)
+✔ workbook shows bank gross and fee, original returned cost and edition terms (913.362318ms)
+✔ mixed historical invoice needs proven SKU allocation, independent review and exact total (190.895804ms)
+PASS migrated publisher confirmed from evidence with active portions protected
+✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (1797.131935ms)
+ℹ fail 0
+{"ok":true,"receipts":"2","invoices":"2","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+PASS restored bank mappings, fee journals, historical refund cost and purchase terms
+{"ok":true,"receipts":"2","invoices":"2","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+RUN-exchange
+✔ policy needs independent review, excludes expired invoices and preserves agreed windows (444.856508ms)
+✔ exchange stock failure rolls back credit, receipt and bill, higher price posts only the difference (367.700507ms)
+✔ lower priced replacement retains only the unused balance (265.369905ms)
+✔ statement import is atomic, case insensitive and enforces exact independent matches (2968.788458ms)
+✔ UPI reversal waits for linked original and reviewed compensating journal (3113.135267ms)
+✔ two bank entries with identical reference, direction and amount stay ambiguous (1091.589324ms)
+✔ unpaid exchange allocates nothing twice and a late policy change leaves intake terms intact (146.916903ms)
+✔ concurrent imports cannot add duplicate bank references and failed batches leave no rows (294.324006ms)
+PASS migrated publisher confirmed from evidence with active portions protected
+✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (1588.084034ms)
+ℹ fail 0
+{"ok":true,"receipts":"0","invoices":"0","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+PASS restored policy snapshot, exchange allocation, unmatched ambiguity and verified UPI reversal
+{"ok":true,"receipts":"0","invoices":"0","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+RUN-accounting
+✔ agreements require distinct administrators, valid terms and no overlapping period (448.280201ms)
+✔ 5 percent of INR 20 lakh less INR 1 lakh approved returns, excludes notebooks (490.5654ms)
+✔ cap is cumulative across multiple sales (254.407701ms)
+✔ two statement rows racing for the same journals cannot both match (3723.722711ms)
+✔ close rechecks the ledger, rejects backdating and permits current compensations (153.129601ms)
+✔ administrator workbook preserves grouped IDs, corrections and return adjustments (804.583305ms)
+✔ date and location filtered statements tie to source journals and the workbook (116.1131ms)
+✔ commission rounding carries residual paise and reversals respect the cap (15.1529ms)
+✔ a period lock cannot be bypassed by a stale request or a backdated school agreement (39.200001ms)
+PASS migrated publisher confirmed from evidence with active portions protected
+✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (1597.32651ms)
+ℹ fail 0
+{"ok":true,"receipts":"7","invoices":"7","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+PASS restored grouped settlement, locked period and adjusted commissions
+{"ok":true,"receipts":"7","invoices":"7","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+RUN-bank-changes
+✔ split one receipt across two statements, including a second journal and fees (4683.361387ms)
+✔ independent undo posts fee compensation once and releases just the selected portion (3161.213622ms)
+✔ only a free journal can change account and rail, and old approval requests go stale (2242.964824ms)
+✔ concurrent portions cannot overspend the same journal (3593.167068ms)
+✔ merchant reversals require the compensating book entry and exact fee refund confirmation (12226.726997ms)
+✔ workbook preserves original assignment, review decisions and historical allocations (725.352899ms)
+✔ group reversal cannot refund the same fee twice and uses the underlying receipt (4621.056095ms)
+✔ a split receipt must be fully allocated before reversing and every linked part is protected (3475.368194ms)
+  op: 'splitBankMatch',
+✔ outgoing split includes fees and injected posting failure rolls back every claim (2668.340683ms)
+✔ a late mapping approval cannot move a journal already partially claimed (1794.587054ms)
+✔ a reviewed unmatch after close offsets the historical fee in the current period (1615.919968ms)
+PASS migrated publisher confirmed from evidence with active portions protected
+✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (1447.222447ms)
+ℹ fail 0
+{"ok":true,"receipts":"0","invoices":"0","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+PASS restored reversed allocation, corrected route and bank fee refund
+{"ok":true,"receipts":"0","invoices":"0","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+RUN-attribution
+✔ Independent bill approval books once, denies duplicates and limits access (177.699598ms)
+✔ Verified credit changes the unit basis and prevents stale approval (418.340898ms)
+✔ Manual revision replaces an estimate once, separates overhead and preserves unassigned paise (1027.311693ms)
+✔ Cash proof is unique across books and released assignments return to the pool (399.477197ms)
+✔ Negotiated partial credits retain their variance and fully credited goods keep residual charges (313.6764ms)
+PASS migrated publisher confirmed from evidence with active portions protected
+✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (1460.625697ms)
+ℹ fail 0
+{"ok":true,"receipts":"0","invoices":"0","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+PASS restored supplier credit, actual bill, expense remainder and school contribution
+{"ok":true,"receipts":"0","invoices":"0","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+RUN-profit
+✔ Prospective agreement replaces percentage with fixed fee once across counters (375.928599ms)
+✔ Competing reservations, independent approval, proof rollback, cancellation and retry (182.8247ms)
+✔ P07 Geography returns stay with predecessor and expose an overpayment without a second bank posting (783.560898ms)
+✔ IST period totals tie to all-time economics, fee sources, SKU costs and scoped workbook (668.837101ms)
+✔ P02 full and broken order, one fixed fee, actual expenses and 17.65 percent contribution (1149.044906ms)
+✔ Historical agreements require independent beneficiary confirmation and prevent a later substitution (54.056901ms)
+✔ Commission proof routes to a unique outgoing statement match without changing contribution (1122.593505ms)
+✔ Future publisher pricing preserves original Geography cost and protected reports (185.378801ms)
+✔ Matched vouchers stay protected. Corrections reverse and replace without duplicating statement candidates (175.874101ms)
+✔ Partial bank recoveries are reviewed, capped and isolated from contribution (306.212802ms)
+✔ Declining a void restores the original bank candidate and approval reopens only the original payable (181.992201ms)
+✔ Reviewed school identity and academic year grouping keep unmapped events distinct (991.991705ms)
+✔ Admin workbook retains corrected voucher and superseded school link history (724.202004ms)
+✔ Corrections retain verified receipts, reject a payout below funds already recovered and allow a proof correction (125.498ms)
+✔ Recovery receipt correction, retry, partial amount, proof replacement and void preserve the payout (468.184103ms)
+✔ Corrected bank debit and separate recovery credits match exactly once (1437.228507ms)
+✔ Explicit account plus routed invoice links attribute V09 once and keep debt and custody separate (564.577203ms)
+✔ Direct school invoice, credit, reversal and receipt of physical stock reconcile to the event (589.056111ms)
+✔ Trade workbook scopes collections, exposure, credits and source lines to the selected school event (654.979417ms)
+✔ Changing an event year invalidates a pending trade reassignment without changing historical debt (145.302504ms)
+✔ Unconfirmed sales cannot be linked and an unrelated school cannot receive the account’s sales (147.222704ms)
+✔ Matched supplier charges adjust sales once and historical reports retain the approved basis (861.640723ms)
+✔ Missing and short journal costs require review, reject duplicates and preserve earlier totals (494.115713ms)
+✔ Fully missing legacy costs need verified quantities, positive SKU evidence and separate journal approval (133.918704ms)
+✔ Supplier link approval checks for changed freight and returns unwind the same paise (365.78831ms)
+✔ A later return reverses the recorded allocation without consuming another purchase unit (34.701ms)
+✔ Partial archive evidence remains provisional until matching movements support all quantities (377.59911ms)
+✔ Split sourcing conserves quantities and cost, including a return spanning both purchases (760.546421ms)
+✔ Channel and cost evidence filters partition totals, supporting records and Excel (514.104013ms)
+PASS migrated publisher confirmed from evidence with active portions protected
+✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (1574.728041ms)
+ℹ fail 0
+{"ok":true,"receipts":"10","invoices":"10","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+PASS restored split supplier sources and both partial evidence approvals
+PASS restored supplier link, credit-adjusted cost and four reviewed journal repairs
+PASS restored recovery receipt corrections, school accounts, direct and routed links
+PASS restored revised agreement, paid transfers, cancellations and remaining commission, bank corrections, recoveries and academic year links
+{"ok":true,"receipts":"10","invoices":"10","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+RUN-shift-control
+✔ expense requires authorization, cash reservation and physical payment proof (1356.429118ms)
+✔ concurrent sign-offs cannot both succeed (139.773102ms)
+✔ deposit matching gates sign-off and bank undo reopens the signed shift before deposit correction (3567.095348ms)
+✔ school report, scoped workbook and admin workbook render after shift close (50.001301ms)
+✔ competing payouts cannot spend the same funds and duplicate proof rolls back the expense (120.052501ms)
+✔ a fresh recount invalidates submitted findings even if the original count balanced (370.993705ms)
+PASS migrated publisher confirmed from evidence with active portions protected
+✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (1374.146717ms)
+ℹ fail 0
+{"ok":true,"receipts":"0","invoices":"0","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+PASS restored authorized payment, investigation, first count, recount and independent sign-off
+{"ok":true,"receipts":"0","invoices":"0","unsigned_shifts":"0","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+RUN-custody
+✔ dual custody reserves a transfer, excludes other locations, and preserves signed drops and blind counts (321.108201ms)
+✔ safe drops must balance and cannot be deposited twice (1776.201208ms)
+✔ partial reversals consume unapplied funds first and reopen individual invoices without duplicate principal or fees (4881.970722ms)
+✔ simultaneous offers reserve funds once and a busy receiving till fails safely (88.9713ms)
+PASS migrated publisher confirmed from evidence with active portions protected
+✔ upgrade requests fresh consent only for unreserved requests and preserves posted value (1402.056102ms)
+ℹ fail 0
+{"ok":true,"receipts":"0","invoices":"0","unsigned_shifts":"5","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+PASS restored cash custody, deposit, recounts and three partial reversals
+{"ok":true,"receipts":"0","invoices":"0","unsigned_shifts":"5","open_offline_conflicts":"0","quarantined_grants":"0","awaiting_replacement":"0","return_drift":"0","customer_return_drift":"0","guest_refund_drift":"0"}
+
+Disconnected staging configuration and TLS using loopback
+1 Node test passes
+PASS local HTTPS staff and guest sites, headers, API routing and anonymous session isolation
+✔ hosted TLS database, invitation, origin isolation, secure session and logout (1562.12121ms)
+ℹ fail 0
+
+Additional local checks
+PASS 2 opening review tests covering independent totals, duplicate inputs and a one-paise difference
+PASS 2 Python tests covering workbook conversion, formula rejection, a predictive forest, fallback and sparse observations
+PASS ExcelJS-generated supplier workbook converted to CSV
+PASS Windows en-US OCR read BOOK HOUSE 2048 from a generated test image
+No accuracy claim for business documents. No external notifications, live bank transfers or production deployment.

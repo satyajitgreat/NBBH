@@ -132,7 +132,7 @@ export function CustomerActions({
     });
   return (
     <details className="box">
-      <summary>Returns, refunds and reversals</summary>
+      <summary data-guide="customerActions">Returns, refunds and reversals</summary>
       <fieldset className="stack" disabled={busy}>
         {alert}
         {!party ? (

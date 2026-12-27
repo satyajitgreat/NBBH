@@ -6,7 +6,8 @@ if (process.env.APP_ENV !== "test") throw Error("isolated test only");
 const base = "http://127.0.0.1:4100";
 const users = JSON.parse(fs.readFileSync(".local/test/users.json"));
 const sessions = [];
-const distinct = process.argv.includes("--devices");
+const mixed = process.argv.includes("--devices");
+const distinct = mixed || process.argv.includes("--staff");
 if (distinct) {
   const { target } = await import("../database/target.mjs");
   const { default: pg } = await import("pg");
@@ -37,7 +38,7 @@ for (let i = 0; i < (distinct ? 100 : 4); i++) {
   sessions.push({ token, shiftId });
 }
 let monitor,admin;
-if (distinct) {
+if (mixed) {
   const { default: pg } = await import("pg");
   const { target } = await import("../database/target.mjs");
   monitor = new pg.Client(target().config);
@@ -59,8 +60,8 @@ for (const n of [4, 25, 50, 100]) {
       .then(({rows}) => { peak = Math.max(peak, rows[0].n); })
       .finally(() => { sampling = null; });
   }, 50);
-  const times = { search: [], checkout: [], ...(distinct ? {guest: []} : {}) };
-  const guests = distinct ? Promise.allSettled(Array.from({length:n}, async () => {
+  const times = { search: [], checkout: [], ...(mixed ? {guest: []} : {}) };
+  const guests = mixed ? Promise.allSettled(Array.from({length:n}, async () => {
     const start = performance.now();
     const {token} = await call("guestSession", {base, body:{}});
     const draft = await call("draft", {base, token, body:{eventId:"A"}});
@@ -154,7 +155,9 @@ for (const n of [4, 25, 50, 100]) {
     });
   }
   if (guestResults) {
-    assert.equal(guestResults.filter(x=>x.status==="rejected").length,0);
+    const failed=guestResults.filter(x=>x.status==="rejected");
+    if(failed.length)console.error("Guest failures by response code",Object.fromEntries(Object.entries(Object.groupBy(failed,x=>x.reason?.code??"UNKNOWN")).map(([code,items])=>[code,items.length])));
+    assert.equal(failed.length,0);
     assert.equal(new Set(guestResults.map(x=>x.value)).size,n);
   }
   assert.equal(results.filter((x) => x.status === "rejected").length, 0);

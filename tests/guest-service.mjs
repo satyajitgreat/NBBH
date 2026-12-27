@@ -1,0 +1,1850 @@
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import pg from "pg";
+import Excel from "exceljs";
+import {spawnSync} from "node:child_process";
+import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { call } from "../packages/api-client/index.ts";
+import { verifyPacked } from "./openings.mjs";
+assert.equal(process.env.APP_ENV, "test");
+const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await db.connect();
+after(() => db.end());
+const users = JSON.parse(readFileSync(".local/test/users.json")),
+  base = "http://127.0.0.1:4100";
+async function login(userId) {
+  const { token } = await call(userId ? "login" : "guestSession", {
+    base,
+    body: userId ? { userId, password: users[userId] } : {},
+  });
+  return (op, body = {}, row = {}, key) =>
+    call(op, { base, token, body, id: row.id, version: row.version, key, query: row.query });
+}
+const guest = await login(),
+  review = await login("reviewer"),
+  packer = await login("packer"),
+  cash = await login("school"),
+  wh = await login("bags"),
+  admin = await login("admin");
+const { deviceId } = await cash("me");
+const shift = await cash("openShift", {
+  deviceId,
+  locationId: "A",
+  openingCashPaise: 0,
+});
+const recipeId = "A-5-Hindi",
+  reason = "Customer cannot collect outstanding items";
+const bagIds = ["SET-A", "SET-B"];
+const pack = { books: true, stationery: true, notebooks: true };
+async function claim(combined, guestSession = guest) {
+  const draft = await guestSession("draft", { eventId: "A" });
+  const quote = await guestSession(
+    "estimate",
+    {
+      recipeId,
+      exclude: [],
+      ...(combined ? { siblings: [{ recipeId, exclude: [] }] } : {}),
+    },
+    draft,
+  );
+  if (combined) {
+    assert.equal(quote.childGroups.length, 2);
+    assert.equal(quote.totalPaise, 2 * quote.childGroups[0].totalPaise);
+    assert.ok(quote.items.every((i) => i.quantity === 2));
+  }
+  return review(
+    "claim",
+    {},
+    await guestSession("submit", { quoteId: quote.quoteId }, quote),
+  );
+}
+async function fund(c, body = {}, family = guest) {
+  const ready = await family("tender", {}, await review("approve", body, c));
+  return cash("cash", { amountPaise: ready.totalPaise }, ready);
+}
+test("combined school quote requires both inspected seals, exact scans and one handover", async () => {
+  for (const bagId of bagIds) {
+    await wh("seal", { bagId, recipeId });
+    await verifyPacked(admin, bagId);
+  }
+  const c = await claim(true);
+  await assert.rejects(
+    review("approve", { bagIds: [bagIds[0], bagIds[0]] }, c),
+    { code: "BAG_COUNT" },
+  );
+  const paid = await fund(c, { bagIds });
+  const outsider=await login();
+  await assert.rejects(outsider("guestReceipt",{},paid),{status:404});
+  await assert.rejects(guest("stationReceipt",{},paid),{status:403});
+  for(const [who,op] of [[guest,"guestReceipt"],[cash,"stationReceipt"],[admin,"stationReceipt"]]){
+    const pdf=await who(op,{},paid);
+    assert.equal(pdf.type,"application/pdf");
+    assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0,5).toString(),"%PDF-");
+  }
+  const controller = await login("controller");
+  const change = async (actor,action) => actor("changeGate", {action,reason,evidence:randomUUID(),...(action==="ACCEPT"?{reconciled:true}:{})},await admin("gateStatus"));
+  await change(admin,"STOP");
+  await assert.rejects(packer("pack",pack,paid),{code:"SERVICE_PAUSED"});
+  await change(admin,"REQUEST_PICKUP");
+  await change(controller,"ACCEPT");
+  await assert.rejects(guest("draft",{eventId:"A"}),{code:"SERVICE_PAUSED"});
+  const o = await guest("proof", {}, await packer("pack", pack, paid));
+  const body = { skuIds: o.items.map((i) => i.skuId), proof: o.proof, bagIds };
+  await assert.rejects(
+    packer("handover", { ...body, bagIds: [...bagIds].reverse() }, o),
+    { code: "SCAN_ALL_SEALS" },
+  );
+  const done = await packer("handover", body, o);
+  assert.equal(done.state, "CLOSED");
+  await change(admin,"REQUEST_OPEN");
+  await change(controller,"ACCEPT");
+  await db.query("begin");
+  try {
+    const { controls } = await import("../dist/apps/api/control.js");
+    const { sql } = await import("../dist/apps/api/core.js");
+    await db.query(
+      "insert into cost_history(invoice,source,sku,units,unit_cost,basis,at) select invoice,'test-prior',sku,units,unit_cost,basis,now()-interval '3 days' from cost_history where invoice=$1",
+      [done.invoiceId],
+    );
+    const desk = await controls(sql(db), "controlDesk", "admin", {}, "");
+    assert.equal(
+      desk.forecast.find((r) => r.sku === "BK2" && r.loc === "A").weeks[23],
+      2,
+    );
+  } finally {
+    await db.query("rollback");
+  }
+  assert.equal(
+    (await db.query("select from bags where consumed=$1", [done.invoiceId]))
+      .rowCount,
+    2,
+  );
+  await assert.rejects(guest("guestRefund", { reason }, done), { status: 409 });
+});
+test("partial pickup freezes during review, restores after denial and refunds only uncollected value once", async () => {
+  const guest = await login(),
+    packer = await login("packer");
+  const paid = await fund(await claim(false, guest), {}, guest);
+  let o = await guest("proof", {}, await packer("pack", pack, paid));
+  o = await packer("handover", { proof: o.proof, skuIds: ["BK2"] }, o);
+  assert.equal((await guest("guestBill",{},o)).type,"application/pdf");
+  assert.equal((await cash("pdf",{},{id:paid.receiptId})).type,"application/pdf");
+  const schoolRows=async()=>{
+    const wb=new Excel.Workbook();
+    await wb.xlsx.load(await(await admin("schoolExcel")).arrayBuffer());
+    return wb.getWorksheet("Remaining pickups").getSheetValues().filter(x=>x?.[3]===paid.receiptId);
+  };
+  const pendingRows=await schoolRows();
+  assert.ok(pendingRows.length>0);
+  assert.ok(pendingRows.every(row=>row[5]===o.id&&row[6]==="Guest"&&row[7]!=="BK2"&&row[8]>0));
+  const statement=async()=>{
+    const doc=await guest("guestBill",{},o);
+    return spawnSync("pdftotext",["-","-"],{input:Buffer.from(await doc.arrayBuffer()),encoding:"utf8"}).stdout;
+  };
+  const remaining = o.items
+    .filter((i) => !i.released)
+    .reduce((sum, i) => sum + i.pricePaise * i.quantity, 0);
+  o = await guest("proof", {}, o);
+  const display=await statement();
+  assert.ok(display.includes("Paid and awaiting pickup INR "+(remaining/100).toFixed(2)));
+  assert.ok(!display.includes(o.proof));
+  const oldProof = o.proof;
+  const held = await guest("guestDispute", { category: "PICKUP" }, o);
+  await assert.rejects(cash("serviceBacklog"), { status: 403 });
+  const disputed = (await admin("serviceBacklog")).items.find(
+    (x) => x.kind === "GUEST_DISPUTE" && x.document === o.id,
+  );
+  assert.equal(disputed.id, held.dispute.id);
+  assert.equal(disputed.loc, "A");
+  assert.equal(held.dispute.state, "REVIEW");
+  assert.equal(held.state, "PART_RELEASED");
+  const resume = {
+    caseId: held.dispute.id,
+    evidence: "RECEIPT-REVIEW",
+    verified: true,
+    reason: "Receipt and unissued items independently checked",
+  };
+  await assert.rejects(cash("resumeGuestOrder", resume, held), { status: 403 });
+  await assert.rejects(guest("guestRefund", { reason }, held), {
+    code: "DISPUTE_OPEN",
+  });
+  await assert.rejects(guest("proof", {}, held), { code: "DISPUTE_OPEN" });
+  await assert.rejects(
+    review("resumeGuestOrder", { ...resume, caseId: randomUUID() }, held),
+    { code: "CASE_MISMATCH" },
+  );
+  await assert.rejects(
+    packer("handover", { proof: oldProof, skuIds: ["BK1"] }, held),
+    { code: "DISPUTE_OPEN" },
+  );
+  await assert.rejects(
+    cash("returnEligibility", {
+      invoiceId: held.invoiceId,
+      receiptId: held.receiptId,
+    }),
+    { code: "DISPUTE_OPEN" },
+  );
+  o = await review("resumeGuestOrder", resume, held);
+  assert.equal(o.dispute, undefined);
+  assert.equal(o.resolvedDispute, held.dispute.id);
+  assert.equal(
+    (await admin("serviceBacklog")).items.some((x) => x.id === held.dispute.id),
+    false,
+  );
+  const revisions = await db.query(
+    "select op,revision from outbox where resource=$1 and loc='A' and op in ('guestDispute','resumeGuestOrder') order by revision",
+    [o.id],
+  );
+  assert.deepEqual(
+    revisions.rows.map((x) => [x.op, Number(x.revision)]),
+    [
+      ["guestDispute", held.version],
+      ["resumeGuestOrder", o.version],
+    ],
+  );
+  await assert.rejects(
+    packer("handover", { proof: oldProof, skuIds: ["BK1"] }, o),
+  );
+  assert.equal(
+    (await db.query("select proof from orders where id=$1", [o.id])).rows[0]
+      .proof,
+    null,
+  );
+  o = await guest("guestRefund", { reason }, o);
+  assert.equal(o.exception.amountPaise, remaining);
+  await assert.rejects(guest("proof", {}, o), { code: "CASE_OPEN" });
+  await assert.rejects(
+    cash("decideGuestRefund", { approve: true, reason }, o),
+    { status: 403 },
+  );
+  o = await review("decideGuestRefund", { approve: false, reason }, o);
+  assert.equal(o.state, "PART_RELEASED");
+  o = await guest("proof", {}, o);
+  o = await review(
+    "decideGuestRefund",
+    { approve: true, reason },
+    await guest("guestRefund", { reason }, o),
+  );
+  const codeKey = randomUUID();
+  const issued = await guest("refundProof", {}, o, codeKey);
+  assert.match(issued.proof, /^[a-f0-9]{12}$/);
+  assert.equal((await guest("refundProof", {}, o, codeKey)).proof, undefined);
+  assert.equal((await guest("track", undefined, o)).proof, undefined);
+  const stranger = await login();
+  await assert.rejects(stranger("refundProof", {}, issued), {
+    code: "FORBIDDEN",
+  });
+  const heldForAccess = await admin("holdGuestAccess", {
+    orderId: o.id,
+    eventId: "A",
+    receiptId: o.receiptId,
+    amountPaise: o.totalPaise,
+    evidence: "LOST-PAYOUT",
+    reason,
+  });
+  const locked = await guest("track", undefined, o);
+  await assert.rejects(guest("refundProof", {}, locked), {
+    code: "GUEST_ACCESS_HOLD",
+  });
+  await (
+    await login("controller")
+  )(
+    "reviewGuestAccess",
+    { approve: false, evidence: "ACCESS-VERIFY", reason },
+    heldForAccess,
+  );
+  const renewed = await guest("track", undefined, o);
+  const oldBody = {
+    verified: true,
+    amountPaise: remaining,
+    reference: "OUT-1",
+    recipientCode: issued.proof,
+  };
+  await assert.rejects(cash("payGuestRefund", oldBody, renewed), {
+    code: "REFUND_CODE_INVALID",
+  });
+  const firstCode = await guest("refundProof", {}, renewed);
+  o = await guest("refundProof", {}, firstCode);
+  const body = { ...oldBody, recipientCode: o.proof.toUpperCase() };
+  await assert.rejects(
+    cash("payGuestRefund", { ...body, recipientCode: firstCode.proof }, o),
+    { code: "REFUND_CODE_INVALID" },
+  );
+  await assert.rejects(
+    cash("payGuestRefund", { ...body, reference: o.proof }, o),
+    { code: "SEPARATE_EVIDENCE_REQUIRED" },
+  );
+  await assert.rejects(
+    cash("payGuestRefund", { ...body, amountPaise: remaining + 1 }, o),
+    { status: 409 },
+  );
+  const key = randomUUID();
+  const both = await Promise.all(
+    [1, 2].map(() => cash("payGuestRefund", body, o, key)),
+  );
+  assert.ok(both.every((r) => r.state === "REFUNDED"));
+  assert.equal((await schoolRows()).length,0);
+  assert.ok((await statement()).includes("Uncollected items refunded INR "+(remaining/100).toFixed(2)));
+  assert.equal((await guest("guestBill",{},o)).type,"application/pdf");
+  assert.equal((await cash("pdf",{},{id:paid.receiptId})).type,"application/pdf");
+  const receipt = { id: o.receiptId };
+  const entry = await cash("guestCashHistory", undefined, receipt);
+  assert.equal(entry.refundedPaise, remaining);
+  assert.equal(entry.cases.filter((c) => c.recipientChecked).length, 1);
+  assert.equal(entry.cases.find((c) => c.recipientChecked).reference, "OUT-1");
+  assert.equal(entry.tenderPaise - entry.changePaise, entry.amountPaise);
+  assert.equal(JSON.stringify(entry).includes(o.proof), false);
+  assert.equal(
+    (await admin("guestCashHistory", undefined, o)).receiptId,
+    o.receiptId,
+  );
+  await assert.rejects(packer("guestCashHistory", undefined, o), {
+    status: 403,
+  });
+  const otherTill = await login("staffC");
+  await assert.rejects(otherTill("guestCashHistory", undefined, receipt), {
+    status: 404,
+  });
+  assert.equal(
+    (await db.query("select amount from guest_refunds")).rows[0].amount,
+    String(remaining),
+  );
+  assert.equal(
+    (await db.query("select from invoices where intent=$1", [o.id])).rowCount,
+    1,
+  );
+});
+test("unissued cash order refund releases the sealed stock and reconciles the drawer", async () => {
+  const bagId = "RETURN-A";
+  await wh("seal", { bagId, recipeId });
+  await verifyPacked(admin, bagId);
+  const o = await fund(await claim(false), { bagIds: [bagId] });
+  const reviewCase = await guest("guestRefund", { reason }, o);
+  const authorized = await review(
+    "decideGuestRefund",
+    { reason, approve: true },
+    reviewCase,
+  );
+  const verified = await guest("refundProof", {}, authorized);
+  await cash(
+    "payGuestRefund",
+    {
+      verified: true,
+      amountPaise: o.totalPaise,
+      reference: "OUT-2",
+      recipientCode: verified.proof,
+    },
+    verified,
+  );
+  assert.equal(
+    (await db.query("select from stock where loc='A#RETURN-A' and held<>0"))
+      .rowCount,
+    0,
+  );
+  assert.equal(
+    (await db.query("select from invoices where intent=$1", [o.id])).rowCount,
+    0,
+  );
+  const receipt = await guest("guestBill", undefined, o);
+  assert.equal(await receipt.slice(0, 5).text(), "%PDF-");
+  const { rows } = await db.query(
+    "select refund_capacity($1,null,null) available,(select sum(amount) from receipts)-(select sum(amount) from guest_refunds) expected",
+    [shift.shiftId],
+  );
+  assert.equal(rows[0].available, rows[0].expected);
+});
+
+test("capture blocks duplicate cash, reviewed reversal allows a single payment and stale decisions fail", async () => {
+  const controller = await login("controller");
+  const ready = await guest(
+    "tender",
+    {},
+    await review("approve", {}, await claim(false)),
+  );
+  const emit = (kind) =>
+    db.query(
+      "insert into payment_evidence(event_id,payment_id,order_id,kind,amount,settlement,occurred,raw_body,signed_at,signature) values($1,'pay',$2,$1,$3,$4,now(),'{}',1,'test')",
+      [kind, ready.id, ready.totalPaise, kind === "SETTLED" ? "SET" : null],
+    );
+  const status = async () => (await admin("paymentDesk")).items[0];
+  const propose = async (action, netPaise = 0, feePaise = 0) =>
+    admin("openPaymentCase", {
+      paymentId: "pay",
+      action,
+      reference: action === "REVERSAL_VERIFIED" ? "UTR01-REVERSED" : "UTR01",
+      reason,
+      fingerprint: (await status()).fingerprint,
+      netPaise,
+      feePaise,
+    });
+  const decide = (user, c) =>
+    user("decidePaymentCase", { approve: true, reason }, c);
+  const pay = () => cash("cash", { amountPaise: ready.totalPaise }, ready);
+  await assert.rejects(cash("paymentDesk"), { status: 403 });
+  await emit("CAPTURED");
+  await assert.rejects(pay(), { code: "DIGITAL_PAYMENT_REVIEW" });
+  const pending = await propose("ESCALATE");
+  await emit("SETTLED");
+  await assert.rejects(decide(controller, pending), {
+    code: "PAYMENT_CHANGED",
+  });
+  await assert.rejects(propose("BANK_MATCHED", ready.totalPaise, 5), {
+    code: "SETTLEMENT_TOTAL",
+  });
+  const match = await propose("BANK_MATCHED", ready.totalPaise - 5, 5);
+  await assert.rejects(decide(admin, match), { status: 403 });
+  await decide(controller, match);
+  assert.equal((await status()).approved, true);
+  await assert.rejects(pay(), { code: "DIGITAL_PAYMENT_REVIEW" });
+  await emit("REVERSED");
+  assert.equal((await status()).approved, null);
+  await assert.rejects(pay(), { code: "DIGITAL_PAYMENT_REVIEW" });
+  const c = await propose("REVERSAL_VERIFIED");
+  await decide(controller, c);
+  assert.equal((await pay()).state, "FUNDED");
+});
+
+test("handed-over guest books return to inspection, exchange ties the difference to a new invoice", async () => {
+  const paid = await fund(await claim(false));
+  const o = await guest("proof", {}, await packer("pack", pack, paid));
+  const [item, other] = o.items;
+  const done = await packer(
+    "handover",
+    { skuIds: [item.skuId], proof: o.proof },
+    o,
+  );
+  const req = {
+    invoiceId: done.invoiceId,
+    skuId: item.skuId,
+    quantity: 1,
+    reason,
+    receiptId: paid.receiptId,
+  };
+  assert.ok(req.receiptId);
+  await assert.rejects(cash("refund", { ...req, receiptId: randomUUID() }), {
+    code: "ORIGINAL_RECEIPT_REQUIRED",
+  });
+  await assert.rejects(cash("refund", { ...req, skuId: other.skuId }), {
+    code: "OVER_RETURN",
+  });
+  const denied = await cash("refund", req);
+  await admin("declineReturn", { reason }, denied);
+  await assert.rejects(admin("authorize", {}, denied), { status: 409 });
+  const exchange = await cash("refund", {
+    ...req,
+    replacementSkuId: other.skuId,
+  });
+  const body = {
+    verified: true,
+    differencePaise: exchange.differencePaise,
+    ...(exchange.differencePaise > 0
+      ? { cashReceivedPaise: exchange.differencePaise }
+      : exchange.differencePaise < 0
+        ? { payoutReference: "RETURN-EX-1" }
+        : {}),
+  };
+  const second = { id: exchange.id, version: 2 };
+  await assert.rejects(cash("completeExchange", body, second), {
+    code: "EXCHANGE_NOT_APPROVED",
+  });
+  assert.equal(
+    (await admin("requests")).items.find((x) => x.id === exchange.id)
+      .replacement,
+    other.skuId,
+  );
+  assert.equal((await admin("authorize", {}, exchange)).state, "AUTHORIZED");
+  assert.ok(
+    (await cash("myExchanges")).items.find((x) => x.id === exchange.id)
+      .approved,
+  );
+  await assert.rejects(
+    cash(
+      "completeExchange",
+      { ...body, differencePaise: body.differencePaise + 1 },
+      second,
+    ),
+    { status: 409 },
+  );
+  const drawer = async () =>
+    Number(
+      (
+        await db.query("select refund_capacity($1,null,$2) n", [
+          shift.shiftId,
+          exchange.id,
+        ])
+      ).rows[0].n,
+    );
+  const before = await drawer(),
+    key = randomUUID();
+  const [x, y] = await Promise.all(
+    [1, 2].map(() => cash("completeExchange", body, second, key)),
+  );
+  assert.equal(x.invoiceId, y.invoiceId);
+  assert.notEqual(x.invoiceId, done.invoiceId);
+  assert.equal(
+    Number(
+      (
+        await db.query("select refund_capacity($1,null,null) n", [
+          shift.shiftId,
+        ])
+      ).rows[0].n,
+    ) - before,
+    exchange.differencePaise,
+  );
+  await assert.rejects(cash("refund", req), { code: "OVER_RETURN" });
+  const back = await cash("refund", {
+    invoiceId: x.invoiceId,
+    skuId: other.skuId,
+    quantity: 1,
+    reason,
+  });
+  assert.equal((await admin("authorize", {}, back)).state, "REFUNDED");
+  const state = async () =>
+    (await cash("returnHistory")).items.find((x) => x.id === back.id).state;
+  assert.equal(await state(), "POSTED");
+  const ack = {
+    reference: "PAID01",
+    amountPaise: back.refundPaise,
+    verified: true,
+  };
+  await assert.rejects(cash("returnVoucher", undefined, back), {
+    code: "VOUCHER_UNAVAILABLE",
+  });
+  await assert.rejects(
+    cash("confirmReturnPayment", { ...ack, amountPaise: 1 }, back),
+    { code: "CHECK_RETURN_PAYMENT" },
+  );
+  const beforeProof = await drawer(),
+    paidKey = randomUUID();
+  await cash("confirmReturnPayment", ack, back, paidKey);
+  await cash("confirmReturnPayment", ack, back, paidKey);
+  await assert.rejects(cash("confirmReturnPayment", ack, back), {
+    code: "CHECK_RETURN_PAYMENT",
+  });
+  assert.equal(await drawer(), beforeProof);
+  assert.equal(await state(), "CONFIRMED");
+  assert.equal(
+    (await cash("returnVoucher", undefined, back)).type,
+    "application/pdf",
+  );
+  assert.equal(
+    (await cash("returnVoucher", undefined, exchange)).type,
+    "application/pdf",
+  );
+});
+
+test("mixed sibling pickup uses selected child's sealed stock and refunds only loose sibling", async () => {
+  const bagId = "MIXED-1";
+  await wh("seal", { bagId, recipeId });
+  await verifyPacked(admin, bagId);
+  const paid = await fund(await claim(true), { childBags: [bagId, null] });
+  const op = await guest("proof", {}, await packer("pack", pack, paid));
+  const body = {
+    proof: op.proof,
+    skuIds: op.items.map((i) => i.skuId),
+    childNumber: 1,
+  };
+  await assert.rejects(packer("handover", body, op), {
+    code: "SCAN_ALL_SEALS",
+  });
+  const first = await packer("handover", { ...body, bagIds: [bagId] }, op);
+  assert.deepEqual(first.collectedChildren, [1]);
+  assert.ok(first.items.every((i) => i.issuedQuantity === 1 && !i.released));
+  const next = await guest("proof", {}, first);
+  await assert.rejects(
+    packer("handover", { ...body, bagIds: [bagId], proof: next.proof }, next),
+    { code: "ALREADY_RELEASED" },
+  );
+  const refund = await guest("guestRefund", { reason }, next);
+  assert.equal(refund.exception.amountPaise, paid.childGroups[1].totalPaise);
+  const authorized = await review(
+    "decideGuestRefund",
+    { approve: true, reason },
+    refund,
+  );
+  const verified = await guest("refundProof", {}, authorized);
+  await cash(
+    "payGuestRefund",
+    {
+      verified: true,
+      amountPaise: refund.exception.amountPaise,
+      reference: "OUT-MIX",
+      recipientCode: verified.proof,
+    },
+    verified,
+  );
+  await assert.rejects(
+    cash("refund", {
+      invoiceId: first.invoiceId,
+      receiptId: paid.receiptId,
+      skuId: body.skuIds[0],
+      quantity: 2,
+      reason,
+    }),
+    { code: "OVER_RETURN" },
+  );
+});
+test("independent loose sibling handovers share one receipt and release shared titles once per child", async () => {
+  const paid = await fund(await claim(true));
+  const op = await guest("proof", {}, await packer("pack", pack, paid));
+  const skuIds = op.items.map((i) => i.skuId);
+  const first = await packer(
+    "handover",
+    { skuIds, proof: op.proof, childNumber: 2 },
+    op,
+  );
+  const next = await guest("proof", {}, first);
+  const done = await packer(
+    "handover",
+    { skuIds, proof: next.proof, childNumber: 1 },
+    next,
+  );
+  assert.equal(done.invoiceId, first.invoiceId);
+  assert.equal(done.state, "CLOSED");
+  assert.deepEqual(done.collectedChildren, [2, 1]);
+  assert.ok(done.items.every((x) => x.issuedQuantity === x.quantity));
+});
+
+test("changing one child's approved selection releases mixed holds and retains the other child's selection", async () => {
+  const bagId = "AMEND-1";
+  await wh("seal", { bagId, recipeId });
+  await verifyPacked(admin, bagId);
+  const held = await review(
+    "approve",
+    { childBags: [null, bagId] },
+    await claim(true),
+  );
+  const sku = held.items[0].skuId;
+  const revised = await guest("amend", { remove: [sku], childNumber: 2 }, held);
+  assert.equal(revised.state, "REVISION_REQUIRED");
+  assert.equal(revised.items.find((i) => i.skuId === sku).quantity, 1);
+  assert.equal(revised.childGroups[0].items.length, held.items.length);
+  assert.deepEqual(revised.childGroups[1].exclude, [sku]);
+  assert.equal(
+    (await db.query("select from stock where loc='A#AMEND-1' and held<>0"))
+      .rowCount,
+    0,
+  );
+  const claimAgain = await review(
+    "claim",
+    {},
+    await guest("submit", { quoteId: revised.quoteId }, revised),
+  );
+  const quoted = await review(
+    "revise",
+    { childNumber: 1, remove: [sku], reason },
+    claimAgain,
+  );
+  assert.ok(!quoted.items.some((i) => i.skuId === sku));
+  await guest("withdraw", { reason }, quoted);
+  const { schoolData } = await import("../dist/apps/api/schoolRegister.js");
+  const { sql } = await import("../dist/apps/api/core.js");
+  const data = await schoolData(sql(db));
+  const counts = await db.query(
+    "select i.number,count(*)::int n from child_handovers h join invoices i on i.id=h.invoice group by i.number",
+  );
+  assert.deepEqual(counts.rows.map((r) => r.n).sort(), [1, 2, 2]);
+  for (const r of counts.rows)
+    assert.equal(data.tickets.filter((t) => t.number === r.number).length, r.n);
+});
+
+async function refundSelection(paid, selection, reference) {
+  const x = await guest("guestRefund", { reason, ...selection }, paid);
+  const auth = await review("decideGuestRefund", { reason, approve: true }, x);
+  const verified = await guest("refundProof", {}, auth);
+  return cash(
+    "payGuestRefund",
+    {
+      verified: true,
+      reference,
+      amountPaise: x.exception.amountPaise,
+      recipientCode: verified.proof,
+    },
+    verified,
+  );
+}
+test("multiple disbursements on one guest receipt never repay cancelled lines", async () => {
+  const o = await fund(await claim(false)),
+    skuIds = [o.items[0].skuId];
+  const partial = await refundSelection(o, { skuIds }, "FIRST-PART");
+  assert.equal(partial.state, "FUNDED");
+  assert.equal(partial.refundHistory.length, 1);
+  await assert.rejects(guest("guestRefund", { reason, skuIds }, partial), {
+    code: "INVALID_SELECTION",
+  });
+  const next = await refundSelection(partial, {}, "FINAL-PART");
+  assert.equal(next.state, "REFUNDED");
+  assert.equal(
+    next.refundHistory.reduce((sum, r) => sum + r.amountPaise, 0),
+    o.totalPaise,
+  );
+  assert.equal(
+    (await guest("guestBill", undefined, next)).type,
+    "application/pdf",
+  );
+});
+test("sealed sibling refund before first handover keeps the loose child available", async () => {
+  const bagId = "PART-SET";
+  await wh("seal", { bagId, recipeId });
+  await verifyPacked(admin, bagId);
+  const o = await fund(await claim(true), { childBags: [null, bagId] });
+  const partial = await refundSelection(o, { childNumber: 2 }, "SIBLING-PART");
+  assert.deepEqual(partial.refundedChildren, [2]);
+  const proof = await guest("proof", {}, await packer("pack", pack, partial));
+  const skuIds = o.items.map((i) => i.skuId);
+  await assert.rejects(
+    packer(
+      "handover",
+      { skuIds, childNumber: 2, proof: proof.proof, bagIds: [bagId] },
+      proof,
+    ),
+    { code: "ALREADY_RELEASED" },
+  );
+  const done = await packer(
+    "handover",
+    { skuIds, childNumber: 1, proof: proof.proof },
+    proof,
+  );
+  assert.equal(done.state, "CLOSED");
+  assert.equal(
+    (await db.query("select from stock where loc='A#PART-SET' and held<>0"))
+      .rowCount,
+    0,
+  );
+  assert.ok(
+    done.items.every((x) => x.issuedQuantity === 1 && x.refundedQuantity === 1),
+  );
+});
+
+test("assisted access requires independent review, expires and rotates exactly once", async () => {
+  const paid = await fund(await claim(false)),
+    op = await guest("proof", {}, await packer("pack", pack, paid)),
+    controller = await login("controller");
+  const body = {
+    orderId: op.id,
+    eventId: "A",
+    receiptId: paid.receiptId,
+    amountPaise: paid.totalPaise,
+    evidence: "PROOF1",
+    reason,
+  };
+  await assert.rejects(admin("holdGuestAccess", { ...body, amountPaise: 1 }), {
+    code: "CHECK_PAID_ORDER",
+  });
+  const held = await admin("holdGuestAccess", body),
+    frozen = await guest("track", undefined, op);
+  assert.equal(frozen.accessHold, true);
+  assert.equal(
+    (
+      await db.query(
+        "select from outbox where op='holdGuestAccess' and resource=$1 and revision=$2 and loc='A'",
+        [op.id, frozen.version],
+      )
+    ).rowCount,
+    1,
+  );
+  await assert.rejects(guest("proof", {}, frozen), {
+    code: "GUEST_ACCESS_HOLD",
+  });
+  await assert.rejects(
+    packer(
+      "handover",
+      { skuIds: paid.items.map((x) => x.skuId), proof: op.proof },
+      frozen,
+    ),
+    { code: "GUEST_ACCESS_HOLD" },
+  );
+  const decision = { approve: true, reason, evidence: "PROOF2" };
+  await assert.rejects(admin("reviewGuestAccess", decision, held), {
+    code: "INDEPENDENT_REVIEW",
+  });
+  await assert.rejects(
+    controller("reviewGuestAccess", { ...decision, evidence: "proof1" }, held),
+    { code: "SECOND_EVIDENCE_REQUIRED" },
+  );
+  const key = randomUUID(),
+    issue = () => controller("reviewGuestAccess", decision, held, key),
+    result = await issue();
+  assert.ok(result.secret);
+  assert.equal((await issue()).secret, undefined);
+  await assert.rejects(guest("track", undefined, op));
+  const redeem = (secret) =>
+    call("recover", { base, body: { id: op.id, secret } });
+  await db.query(
+    "update orders set assisted_until=now()-interval '1 second' where id=$1",
+    [op.id],
+  );
+  await assert.rejects(redeem(result.secret));
+  const req = await admin("holdGuestAccess", body),
+    second = await controller("reviewGuestAccess", decision, req);
+  const restored = await redeem(second.secret);
+  assert.ok(restored.token && restored.secret !== second.secret);
+  assert.equal(
+    (
+      await db.query(
+        "select from outbox where op='recover' and resource=$1 and revision=$2 and loc='A'",
+        [op.id, restored.version],
+      )
+    ).rowCount,
+    1,
+  );
+  await assert.rejects(redeem(second.secret));
+  assert.equal(
+    (await admin("guestAccessDesk")).items.find((x) => x.id === req.id).status,
+    "RECOVERED",
+  );
+  assert.equal(
+    (await admin("guestAccessDesk")).items.find((x) => x.id === held.id).status,
+    "EXPIRED",
+  );
+  const last = await admin("holdGuestAccess", body);
+  await controller("reviewGuestAccess", { ...decision, approve: false }, last);
+  assert.ok(
+    (await call("track", { base, token: restored.token, id: op.id })).packed,
+  );
+});
+
+test("a batch requires all payments, independent approval and one unused bank proof, subsequent reversals reopen the group", async () => {
+  const controller = await login("controller"),
+    settlement = "PAYOUT-B";
+  async function add(payment) {
+    const customer = await login();
+    const ready = await customer(
+      "tender",
+      {},
+      await review("approve", {}, await claim(false, customer)),
+    );
+    const emit = (kind) =>
+      db.query(
+        "insert into payment_evidence(event_id,payment_id,order_id,kind,amount,settlement,occurred,raw_body,signed_at,signature) values($1,$2,$3,$4,$5,$6,now(),'{}',1,'test')",
+        [
+          payment + kind,
+          payment,
+          ready.id,
+          kind,
+          ready.totalPaise,
+          kind === "SETTLED" ? settlement : null,
+        ],
+      );
+    await emit("CAPTURED");
+    await emit("SETTLED");
+    return emit;
+  }
+  const reverse = await add("A1");
+  await add("B1");
+  await add("C1");
+  const desk = async () =>
+    (await admin("paymentDesk")).items.filter(
+      (x) => x.settlement === settlement,
+    );
+  const rows = await desk(),
+    members = rows.map((x) => ({
+      paymentId: x.payment_id,
+      fingerprint: x.fingerprint,
+    }));
+  const body = {
+    ...members[0],
+    members,
+    action: "BANK_MATCHED",
+    reference: "BANKB",
+    reason,
+    netPaise: rows.reduce((n, x) => n + Number(x.amount), 0) - 7,
+    feePaise: 7,
+  };
+  const open = (args = {}) => admin("openPaymentCase", { ...body, ...args });
+  await assert.rejects(open({ members: members.slice(0, 2) }), {
+    code: "BATCH_CHANGED",
+  });
+  await assert.rejects(open({ feePaise: 8 }), { code: "SETTLEMENT_TOTAL" });
+  const decision = (item, approve) =>
+    controller("decidePaymentCase", { approve, reason }, item);
+  const dup = await open({ reference: "utr01" });
+  await assert.rejects(decision(dup, true), { code: "PROOF_USED" });
+  await decision(dup, false);
+  const c = await open();
+  assert.ok((await desk()).every((x) => x.id === c.id && x.approved === null));
+  await assert.rejects(open(), { code: "CASE_EXISTS" });
+  await decision(c, true);
+  assert.ok(
+    (await desk()).every((x) => x.approved === true && x.history.length === 2),
+  );
+  await assert.rejects(cash("paymentExcel"),{status:403});
+  await assert.rejects(admin("paymentExcel",{},{query:{queue:"Bogus"}}),{status:422});
+  await assert.rejects(admin("paymentExcel",{},{query:{start:"2027-01-02",end:"2027-01-01"}}),{status:422});
+  const exportRows=async(query)=>{
+    const wb=new Excel.Workbook();
+    await wb.xlsx.load(await(await admin("paymentExcel",{},{query})).arrayBuffer());
+    return name=>wb.getWorksheet(name).getSheetValues().slice(2);
+  };
+  const sheet=await exportRows({queue:"Verified"});
+  assert.equal(sheet("Payments").filter(x=>x[8]===settlement).length,3);
+  assert.equal(sheet("Membership").filter(x=>x[2]===c.id).length,3);
+  assert.deepEqual(sheet("Findings").filter(x=>x[1]===c.id).map(x=>x[6]),["7"]);
+  assert.equal((await exportRows({end:"2000-01-01"}))("Events").length,0);
+  await reverse("REVERSED");
+  assert.equal((await exportRows({queue:"Verified"}))("Payments").filter(x=>x[8]===settlement).length,0);
+  assert.equal((await exportRows({}))("Membership").filter(x=>x[2]===c.id&&x[3]==="SUPERSEDED").length,3);
+  assert.ok(
+    (await desk()).every(
+      (x) => !x.id && x.history[0].approved && !x.history[0].current,
+    ),
+  );
+  await assert.rejects(open(), { code: "PAYMENT_CHANGED" });
+});
+
+test("same-site relief cashier needs receipt, sees issued units and cannot double-reserve a return", async () => {
+  const relief = await login("staffA"),
+    device = await relief("me");
+  const drawer = await relief("openShift", {
+    deviceId: device.deviceId,
+    locationId: "A",
+    openingCashPaise: 100000,
+  });
+  const paid = await fund(await claim(false)),
+    op = await guest("proof", {}, await packer("pack", pack, paid));
+  const skuId = paid.items[0].skuId;
+  const invoice = await packer(
+    "handover",
+    { skuIds: [skuId], proof: op.proof },
+    op,
+  );
+  const ids = { invoiceId: invoice.invoiceId, receiptId: paid.receiptId },
+    request = { ...ids, skuId, quantity: 1, reason };
+  await assert.rejects(relief("refund", { ...request, receiptId: undefined }), {
+    code: "ORIGINAL_RECEIPT_REQUIRED",
+  });
+  await assert.rejects(
+    relief("returnEligibility", { ...ids, receiptId: randomUUID() }),
+    { code: "ORIGINAL_RECEIPT_REQUIRED" },
+  );
+  const checkSale = () => relief("returnEligibility", ids);
+  const sale = await checkSale();
+  assert.equal(sale.originalCashier, false);
+  assert.equal(sale.items.length, 1);
+  assert.equal(sale.items[0].issued, 1);
+  const c = await relief("refund", request);
+  assert.equal(c.refundPaise, sale.items[0].remainingPaise);
+  assert.equal((await checkSale()).items[0].pending, true);
+  await assert.rejects(cash("refund", request), { code: "RETURN_PENDING" });
+  assert.equal(
+    (await admin("requests")).items.find((x) => x.id === c.id).refund_shift,
+    drawer.shiftId,
+  );
+  await admin("authorize", {}, c);
+  assert.equal((await checkSale()).items[0].remainingPaise, 0);
+  await assert.rejects(cash("refund", request), { code: "OVER_RETURN" });
+});
+
+test("admin payee changes invalidate shift checks, mismatch blocks every till through investigation", async () => {
+  const controller = await login("controller"),
+    other = await login("staffA");
+  const propose = (reference, previous = null, address = "books@test") =>
+    admin("proposePayee", {
+      locationId: "A",
+      label: "Books",
+      previous,
+      address,
+      reason,
+      reference,
+    });
+  const accept = (p) => controller("decidePayee", { approve: true, reason }, p);
+  const status = async (who = cash) => (await who("payeeStatus")).status;
+  const verify = (p, address = "books@test") =>
+    cash("verifyPayee", { proposal: p.id, address });
+  assert.equal(await status(), "UNCONFIGURED");
+  const p = await propose("PAY01"),
+    stale = await propose("PAY02");
+  await assert.rejects(cash("payeeDesk"), { status: 403 });
+  await assert.rejects(admin("decidePayee", { approve: true, reason }, p), {
+    code: "INDEPENDENT_REVIEW",
+  });
+  await accept(p);
+  await assert.rejects(accept(stale), { code: "PAYEE_CHANGED" });
+  assert.equal(await status(), "CHECK_REQUIRED");
+  assert.equal((await verify(p, "Books@TEST")).status, "VERIFIED");
+  assert.equal(await status(other), "CHECK_REQUIRED");
+  assert.equal((await verify(p, "wrong@test")).status, "BLOCKED");
+  assert.equal(await status(other), "BLOCKED");
+  await assert.rejects(verify(p), { code: "PAYEE_BLOCKED" });
+  const desk = await admin("payeeDesk");
+  assert.equal(desk.incidents.length, 1);
+  const incident = (await admin("controlDesk")).alerts.find(
+    (x) => x.op === "payeeMismatch",
+  );
+  assert.equal(incident.priority, "HIGH");
+  await controller("reviewAlert", { reason }, incident);
+  assert.equal(await status(), "BLOCKED");
+  assert.ok(!JSON.stringify(desk).includes("wrong@test"));
+  await admin(
+    "clearPayeeHold",
+    { reason, reference: "INVEST01" },
+    desk.incidents[0],
+  );
+  assert.equal(await status(), "CHECK_REQUIRED");
+  await verify(p);
+  assert.equal(await status(), "VERIFIED");
+  const newPayee = await propose("PAY03", p.id, "new@test");
+  await accept(newPayee);
+  await assert.rejects(verify(p), { code: "PAYEE_CHANGED" });
+  assert.equal(await status(), "CHECK_REQUIRED");
+});
+
+test("returned copies remain tied to the refund across good and damaged inspections", async () => {
+  const paid = await fund(await claim(true));
+  const op = await guest("proof", {}, await packer("pack", pack, paid));
+  const skuId = paid.items[0].skuId;
+  const invoice = await packer(
+    "handover",
+    { skuIds: [skuId], proof: op.proof },
+    op,
+  );
+  const request = await cash("refund", {
+    invoiceId: invoice.invoiceId,
+    receiptId: paid.receiptId,
+    skuId,
+    quantity: 2,
+    reason,
+  });
+  await admin("authorize", {}, request);
+  const pending = async () =>
+    (await wh("inspectionCases")).pending.find((x) => x.request === request.id);
+  assert.equal((await pending()).remaining, 2);
+  const body = {
+    skuId,
+    quantity: 1,
+    origin: "CUSTOMER_RETURN",
+    reference: "DAMAGED-RETURN",
+    reason,
+  };
+  await assert.rejects(wh("isolateStock", body), {
+    code: "RETURN_SOURCE_REQUIRED",
+  });
+  const isolate = (condition, reference, quantity = 1) =>
+    wh("isolateStock", {
+      ...body,
+      returnId: request.id,
+      condition,
+      reference,
+      quantity,
+    });
+  const damaged = await isolate("DAMAGED", "DMG-1");
+  assert.equal(damaged.returnId, request.id);
+  assert.equal((await pending()).remaining, 1);
+  await assert.rejects(isolate("GOOD", "GOOD-2", 2), {
+    code: "CHECK_RETURN_SOURCE",
+  });
+  const good = await isolate("GOOD", "GOOD-1");
+  assert.equal(await pending(), undefined);
+  await assert.rejects(
+    admin("decideInspection", { outcome: "RESTOCK", reason }, damaged),
+    { code: "INSPECTION_CONDITION_MISMATCH" },
+  );
+  await admin("decideInspection", { outcome: "WRITE_OFF", reason }, damaged);
+  await admin("decideInspection", { outcome: "RESTOCK", reason }, good);
+  await assert.rejects(isolate("GOOD", "GOOD-3"), {
+    code: "CHECK_RETURN_SOURCE",
+  });
+});
+
+test("pending provider attempts hold cash and edits until each failed attempt has independent no-debit evidence", async () => {
+  const session = await login(),
+    controller = await login("controller");
+  const o = await session(
+    "tender",
+    {},
+    await review("approve", {}, await claim(false, session)),
+  );
+  const pay = () => cash("cash", { amountPaise: o.totalPaise }, o);
+  const emit = (id, kind) =>
+    db.query(
+      "insert into payment_evidence(event_id,payment_id,order_id,kind,amount,occurred,raw_body,signed_at,signature) values($1,$2,$3,$4,$5,now(),'{}',1,'test')",
+      [randomUUID(), id, o.id, kind, o.totalPaise],
+    );
+  const hold = { code: "DIGITAL_PAYMENT_REVIEW" };
+  for (const id of ["try1", "try2"]) await emit(id, "PENDING");
+  await assert.rejects(pay(), hold);
+  await assert.rejects(session("withdraw", { reason }, o), hold);
+  for (const paymentId of ["try1", "try2"]) {
+    await emit(paymentId, "FAILED");
+    const { fingerprint } = (await admin("paymentDesk")).items.find(
+      (r) => r.payment_id === paymentId,
+    );
+    const proposed = await admin("openPaymentCase", {
+      paymentId,
+      action: "NO_DEBIT",
+      reason,
+      reference: "VOID-" + paymentId,
+      netPaise: 0,
+      feePaise: 0,
+      fingerprint,
+    });
+    await assert.rejects(pay(), hold);
+    await controller("decidePaymentCase", { approve: true, reason }, proposed);
+    if (paymentId === "try1") await assert.rejects(pay(), hold);
+  }
+  assert.equal((await pay()).state, "FUNDED");
+});
+
+test("split card sale cash exceptions need unique independent evidence before any posting", async () => {
+  const saleIntentId = randomUUID(),
+    shiftId = shift.shiftId;
+  const q = await cash("quote", {
+    shiftId,
+    saleIntentId,
+    cartRevision: 1,
+    fulfilmentMode: "IMMEDIATE",
+    groups: [
+      {
+        groupId: "G",
+        items: [{ skuId: "BK6", quantity: 2, disposition: "HAND_OVER" }],
+      },
+    ],
+  });
+  const sale = await cash(
+    "checkout",
+    {
+      shiftId,
+      saleIntentId,
+      quoteId: q.quoteId,
+      handoverConfirmed: true,
+      tenders: [
+        { kind: "CASH", amountPaise: q.totalPaise - 5000 },
+        { kind: "CARD", amountPaise: 5000, reference: "SLIP001" },
+      ],
+    },
+    q,
+  );
+  const ids = { invoiceId: sale.invoiceId, receiptId: sale.receiptId };
+  assert.equal((await cash("returnEligibility", ids)).originalCardPaise, 5000);
+  const ask = () =>
+    cash("refund", { ...ids, skuId: "BK6", quantity: 1, reason });
+  const request = await ask();
+  const approve = (r, reference) =>
+    admin(
+      "authorize",
+      {
+        cardException: {
+          reference,
+          reason: "Terminal checked and cash independently permitted",
+          noCardRefund: true,
+        },
+      },
+      r,
+    );
+  assert.equal(
+    (await admin("requests")).items.find((x) => x.id === request.id)
+      .originalCardPaise,
+    5000,
+  );
+  await assert.rejects(admin("authorize", {}, request), {
+    code: "CARD_EXCEPTION_REQUIRED",
+  });
+  await assert.rejects(approve(request, "slip001"), {
+    code: "ORIGINAL_SLIP_REUSED",
+  });
+  assert.equal(
+    (await db.query("select from journal where source=$1", [request.id]))
+      .rowCount,
+    0,
+  );
+  assert.equal((await approve(request, "CARDPROOF01")).state, "REFUNDED");
+  const second = await ask();
+  await assert.rejects(approve(second, "cardproof01"), { code: "PROOF_USED" });
+  await admin("declineReturn", { reason }, second);
+  const history = (await cash("returnHistory")).items.find(
+    (x) => x.id === request.id,
+  );
+  assert.equal(history.exceptionReference, "CARDPROOF01");
+  const verifier = await login("controller");
+  const proof = {
+    reference: "RETURN-CARD01",
+    verified: true,
+    amountPaise: request.refundPaise,
+  };
+  const attest = {
+    ...proof,
+    reason: "Cashier unavailable, signed payout slip supplied",
+  };
+  const decision = {
+    approve: true,
+    evidence: "DRAWER-01",
+    reason: "Matched signed receipt to drawer record",
+  };
+  const find = async (actor, id) =>
+    (await actor("lookupReturn", undefined, { id })).items;
+  const before = async () =>
+    Number((await db.query("select count(*) n from journal")).rows[0].n);
+  const count = await before();
+  assert.equal(
+    (await find(admin, history.receipt)).some((x) => x.id === request.id),
+    true,
+  );
+  assert.equal((await find(await login("cashier"), request.id)).length, 0);
+  await assert.rejects(cash("proposePayoutProof", attest, request));
+  await assert.rejects(
+    admin("proposePayoutProof", { ...attest, amountPaise: 1 }, request),
+    { code: "CHECK_RETURN_PAYMENT" },
+  );
+  const initial = await admin("proposePayoutProof", attest, request);
+  assert.equal((await find(cash, request.id))[0].attestationReason, undefined);
+  assert.equal(
+    (await find(admin, request.id))[0].proposedProof,
+    proof.reference,
+  );
+  await assert.rejects(cash("confirmReturnPayment", proof, request), {
+    code: "PAYMENT_UNDER_REVIEW",
+  });
+  await assert.rejects(admin("decidePayoutProof", decision, initial), {
+    code: "SECOND_ADMIN_REQUIRED",
+  });
+  await assert.rejects(
+    verifier(
+      "decidePayoutProof",
+      { ...decision, evidence: proof.reference.toLowerCase() },
+      initial,
+    ),
+    { code: "SEPARATE_EVIDENCE_REQUIRED" },
+  );
+  await verifier("decidePayoutProof", { ...decision, approve: false }, initial);
+  const pending = await admin("proposePayoutProof", attest, request);
+  await assert.rejects(verifier("decidePayoutProof", decision, initial), {
+    code: "STALE_ATTESTATION",
+  });
+  const key = randomUUID();
+  await verifier("decidePayoutProof", decision, pending, key);
+  await verifier("decidePayoutProof", decision, pending, key);
+  await assert.rejects(cash("confirmReturnPayment", proof, request), {
+    code: "CHECK_RETURN_PAYMENT",
+  });
+  assert.equal(
+    (await find(admin, "return-card01"))[0].attestedBy,
+    "controller",
+  );
+  assert.equal(await before(), count);
+  assert.equal(
+    (await cash("returnVoucher", undefined, request)).type,
+    "application/pdf",
+  );
+});
+
+test("counter terms are bound to the original sale and a late exchange needs a separate waiver", async () => {
+  const controller = await login("controller");
+  const today = (
+    await db.query(
+      "select (now() at time zone 'Asia/Kolkata')::date::text today",
+    )
+  ).rows[0].today;
+  const batch = await admin("proposeBatch", {
+    reference: "A-TERMS",
+    reason,
+    rows: [
+      {
+        kind: "WINDOW",
+        reference: "A-RETURNS",
+        location: "A",
+        starts: today,
+        days: 0,
+        late: "REVIEW",
+      },
+    ],
+  });
+  const { fingerprint } = (await controller("controlDesk")).batches.find(
+    (x) => x.id === batch.id,
+  );
+  await controller(
+    "reviewBatch",
+    { approve: true, fingerprint, reason },
+    batch,
+  );
+  const saleIntentId = randomUUID(),
+    shiftId = shift.shiftId;
+  const q = await cash("quote", {
+    shiftId,
+    saleIntentId,
+    cartRevision: 1,
+    fulfilmentMode: "IMMEDIATE",
+    groups: [
+      {
+        groupId: "G",
+        items: [{ skuId: "BK6", quantity: 1, disposition: "HAND_OVER" }],
+      },
+    ],
+  });
+  const { invoiceId, receiptId } = await cash(
+    "checkout",
+    {
+      shiftId,
+      saleIntentId,
+      quoteId: q.quoteId,
+      handoverConfirmed: true,
+      tenders: [{ kind: "CASH", amountPaise: q.totalPaise }],
+    },
+    q,
+  );
+  const original = await cash("returnEligibility", { invoiceId, receiptId });
+  assert.deepEqual(original.window, {
+    policy: "A-RETURNS",
+    deadline: today,
+    mode: "REVIEW",
+    late: false,
+  });
+  // Simulate next-day presentation only in this disposable fixture. Restore the
+  // SQL function immediately and leave the exact simulated timestamp on file.
+  await db.query(`alter function counter_window_at(text,timestamptz,timestamptz) rename to actual_window;
+ create function counter_window_at(text,timestamptz,timestamptz) returns table(policy text,deadline date,late boolean,mode text)
+ language sql stable as $$select * from actual_window($1,$2,$3+interval '1 day')$$;
+ alter table counter_terms alter column received set default statement_timestamp()+interval '1 day'`);
+  let request;
+  try {
+    request = await cash("refund", {
+      invoiceId,
+      receiptId,
+      skuId: "BK6",
+      quantity: 1,
+      reason,
+      replacementSkuId: "BK7",
+    });
+  } finally {
+    await db.query(`drop function counter_window_at(text,timestamptz,timestamptz);
+ alter function actual_window(text,timestamptz,timestamptz) rename to counter_window_at;
+ alter table counter_terms alter column received set default statement_timestamp()`);
+  }
+  assert.equal(
+    (await admin("requests")).items.find((x) => x.id === request.id).late,
+    true,
+  );
+  await assert.rejects(admin("authorize", {}, request), {
+    code: "WAIVER_REQUIRED",
+  });
+  const waiver = "Verified event closure delayed the exchange";
+  await admin("authorize", { waiver }, request);
+  await cash(
+    "completeExchange",
+    {
+      differencePaise: request.differencePaise,
+      verified: true,
+      ...(request.differencePaise > 0
+        ? { cashReceivedPaise: request.differencePaise }
+        : request.differencePaise < 0
+          ? { payoutReference: "LATE-EX-1" }
+          : {}),
+    },
+    { id: request.id, version: 2 },
+  );
+  assert.equal(
+    (await admin("returnHistory")).items.find((x) => x.id === request.id)
+      .waiver,
+    waiver,
+  );
+});
+
+test("wrong payment requires full external return, independent unique evidence and no second collection", async () => {
+  const family = await login(),
+    controller = await login("controller");
+  const o = await family(
+    "tender",
+    {},
+    await review("approve", {}, await claim(false, family)),
+  );
+  const collect = () => cash("cash", { amountPaise: o.totalPaise }, o);
+  const amount = o.totalPaise - 1;
+  const source = async (paymentId) => {
+    await db.query(
+      "insert into payment_evidence(event_id,payment_id,order_id,kind,amount,occurred,raw_body,signed_at,signature) values($1,$2,$3,'CAPTURED',$4,now(),'{}',1,'test')",
+      [randomUUID(), paymentId, o.id, amount],
+    );
+    return (await admin("paymentDesk")).items.find(
+      (x) => x.payment_id === paymentId,
+    );
+  };
+  const propose = (p, reference, returnedPaise = amount) =>
+    admin("openPaymentCase", {
+      action: "EXTERNAL_RETURN",
+      paymentId: p.payment_id,
+      fingerprint: p.fingerprint,
+      reason,
+      reference,
+      returnedPaise,
+      netPaise: 0,
+      feePaise: 0,
+    });
+  const approve = (p, independentProof) =>
+    controller(
+      "decidePaymentCase",
+      { approve: true, reason, independentProof },
+      p,
+    );
+  const p = await source("WRONG1");
+  assert.equal(p.status, "WRONG_AMOUNT");
+  await assert.rejects(propose(p, "REFUND-A", amount - 1), {
+    code: "RETURN_TOTAL",
+  });
+  const first = await propose(p, "REFUND-A");
+  await assert.rejects(approve(first, "refund-a"), {
+    code: "SECOND_EVIDENCE_REQUIRED",
+  });
+  await assert.rejects(collect(), { code: "DIGITAL_PAYMENT_REVIEW" });
+  await approve(first, "STMT-A");
+  const q = await source("WRONG2");
+  await assert.rejects(collect(), { code: "DIGITAL_PAYMENT_REVIEW" });
+  const second = await propose(q, "REFUND-B");
+  await assert.rejects(approve(second, "stmt-a"), { code: "PROOF_USED" });
+  await assert.rejects(approve(second, "refund-a"), { code: "PROOF_USED" });
+  await approve(second, "STMT-B");
+  await db.query(
+    "insert into payment_evidence(event_id,payment_id,order_id,kind,amount,settlement,occurred,raw_body,signed_at,signature) values($1,'WRONG1',$2,'SETTLED',$3,'LATER',now(),'{}',1,'test')",
+    [randomUUID(), o.id, amount],
+  );
+  await assert.rejects(collect(), { code: "DIGITAL_PAYMENT_REVIEW" });
+  const late = (await admin("paymentDesk")).items.find(
+    (x) => x.payment_id === "WRONG1",
+  );
+  await assert.rejects(propose(late, "SECOND-REFUND"), {
+    code: "RECHECK_ORIGINAL_RETURN",
+  });
+  const again = await propose(late, "REFUND-A");
+  await assert.rejects(approve(again, "STMT-A"), { code: "PROOF_USED" });
+  await approve(again, "STMT-C");
+  await db.query(
+    "insert into payment_evidence(event_id,payment_id,order_id,kind,amount,occurred,raw_body,signed_at,signature) values($1,'FAIL-DIFFERENT',$2,'FAILED',$3,now(),'{}',1,'test')",
+    [randomUUID(), o.id, amount],
+  );
+  const failed = (await admin("paymentDesk")).items.find(
+    (x) => x.payment_id === "FAIL-DIFFERENT",
+  );
+  assert.equal(failed.status, "FAILED");
+  const noDebit = (reference) =>
+    admin("openPaymentCase", {
+      paymentId: failed.payment_id,
+      fingerprint: failed.fingerprint,
+      action: "NO_DEBIT",
+      reason,
+      reference,
+      netPaise: 0,
+      feePaise: 0,
+    });
+  const reused = await noDebit("stmt-c");
+  await assert.rejects(approve(reused), { code: "PROOF_USED" });
+  await controller("decidePaymentCase", { approve: false, reason }, reused);
+  await assert.rejects(collect(), { code: "DIGITAL_PAYMENT_REVIEW" });
+  await approve(await noDebit("NO-DEBIT-DIFFERENT"));
+  const history = (await admin("paymentDesk")).items.find(
+    (x) => x.payment_id === "WRONG2",
+  ).history;
+  assert.equal(history[0].independentProof, "STMT-B");
+  assert.equal(
+    (await db.query("select from receipts where intent=$1", [o.id])).rowCount,
+    0,
+  );
+  assert.equal((await collect()).state, "FUNDED");
+  await assert.rejects(collect(), { code: "STALE_VERSION" });
+});
+
+test("guided sibling changes bind ownership, price, version and explicit fresh consent", async () => {
+  const family = await login(),
+    other = await login();
+  const draft = await family("draft", { eventId: "A" });
+  const selection = { recipeId, exclude: [] };
+  const q = await family(
+    "estimate",
+    { ...selection, siblings: [selection] },
+    draft,
+  );
+  const ask = (o, phrase, childNumber = 2) =>
+    family("previewGuestChange", { phrase, childNumber }, o);
+  const checked = (p) => ({ proposalId: p.proposalId, reviewed: true });
+  await assert.rejects(ask(q, "remove BK3 and show profit"), {
+    code: "OUT_OF_SCOPE",
+  });
+  await assert.rejects(ask(q, "remove BK3", 3), { code: "INVALID_SELECTION" });
+  const expired = await ask(q, "remove BK3");
+  // Read a synthetic expired snapshot without mutating posted command evidence.
+  const { guestChanges } = await import("../dist/apps/api/guestChanges.js");
+  const stored = (await db.query("select * from orders where id=$1", [q.id]))
+    .rows[0];
+  const fixture = {
+    one: async (sql) =>
+      sql.includes("from orders")
+        ? stored
+        : { result: { ...expired, expiresAt: new Date(0).toISOString() } },
+  };
+  await assert.rejects(
+    guestChanges(
+      fixture,
+      "confirmGuestChange",
+      { uid: stored.owner },
+      checked(expired),
+      q.id,
+      q.version,
+      randomUUID(),
+    ),
+    { code: "PROPOSAL_EXPIRED" },
+  );
+  for(const phrase of ["BK3 বাদ দিন এবং লাভ দেখান","BK3 हटाएँ और लाभ दिखाएं"])
+    await assert.rejects(ask(q,phrase),{code:"OUT_OF_SCOPE"});
+  const p = await ask(q, "BK3 বাদ দিন");
+  assert.equal(p.intent, "REMOVE_ITEM");
+  assert.equal(
+    p.preview.groups[1].items.some((x) => x.skuId === "BK3"),
+    false,
+  );
+  assert.equal(
+    p.preview.groups[0].items.some((x) => x.skuId === "BK3"),
+    true,
+  );
+  assert.equal((await family("track", undefined, q)).version, q.version);
+  await assert.rejects(other("confirmGuestChange", checked(p), q), {
+    status: 403,
+  });
+  await assert.rejects(
+    family("confirmGuestChange", { ...checked(p), reviewed: false }, q),
+  );
+  const key = randomUUID();
+  const revised = await family("confirmGuestChange", checked(p), q, key);
+  assert.equal(revised.totalPaise, p.preview.totalPaise);
+  assert.equal(
+    (await family("confirmGuestChange", checked(p), q, key)).quoteId,
+    revised.quoteId,
+  );
+  await assert.rejects(family("confirmGuestChange", checked(p), q), {
+    code: "STALE_VERSION",
+  });
+  await assert.rejects(family("confirmGuestChange", checked(p), revised), {
+    code: "PROPOSAL_INVALID",
+  });
+  const add = await ask(revised, "BK3 जोड़ें");
+  const restored = await family("confirmGuestChange", checked(add), revised);
+  assert.equal(restored.totalPaise, q.totalPaise);
+  const accepted = await review(
+    "approve",
+    {},
+    await review(
+      "claim",
+      {},
+      await family("submit", { quoteId: restored.quoteId }, restored),
+    ),
+  );
+  const change = await ask(accepted, "remove BK2");
+  const before = async () =>
+    Number(
+      (await db.query("select sum(held) n from stock where loc='A'")).rows[0].n,
+    );
+  const n = await before();
+  await db.query("update products set price=price+1 where sku='BK3'");
+  try {
+    await assert.rejects(
+      family("confirmGuestChange", checked(change), accepted),
+      { code: "REPRICE_REQUIRED" },
+    );
+  } finally {
+    await db.query("update products set price=price-1 where sku='BK3'");
+  }
+  assert.equal(await before(), n);
+  assert.equal((await family("track", undefined, accepted)).state, "APPROVED");
+  const changed = await family("confirmGuestChange", checked(change), accepted);
+  assert.equal(changed.state, "REVISION_REQUIRED");
+  assert.equal(changed.totalPaise, change.preview.totalPaise);
+  assert.ok((await before()) < n);
+  await assert.rejects(
+    family("submit", { quoteId: accepted.quoteId }, changed),
+    { code: "REPRICE_REQUIRED" },
+  );
+  await family("withdraw", { reason }, changed);
+});
+
+test("payment uncertainty holds stock past the deadline until no-debit evidence clears all attempts", async () => {
+  const session = await login(),
+    controller = await login("controller"),
+    claimed = await claim(false, session);
+  const lookup = async (actor) =>
+    (await actor("queue", undefined, { id: "A" })).items.find(
+      (x) => x.id === claimed.id,
+    );
+  const r = await lookup(review);
+  assert.ok(r.claimedByMe && r.remainingSeconds > 0);
+  assert.equal((await lookup(cash)).claimedByMe, false);
+  const order = await review("approve", {}, claimed);
+  const held = async () =>
+    Number(
+      (await db.query("select sum(held) n from stock where loc='A'")).rows[0].n,
+    );
+  const before = await held();
+  const emit = (kind) =>
+    db.query(
+      "insert into payment_evidence(event_id,payment_id,order_id,kind,amount,occurred,received,raw_body,signed_at,signature) values($1,'deadline-attempt',$2,$3,$4,now()-interval '3 seconds',now()-interval '2 seconds','{}',1,'test')",
+      [randomUUID(), order.id, kind, order.totalPaise],
+    );
+  await emit("PENDING");
+  await db.query(
+    "update orders set deadline=now()-interval '1 second' where id=$1",
+    [order.id],
+  );
+  await new Promise((resolve) => setTimeout(resolve, 1300));
+  const detail = () => session("track", undefined, order);
+  assert.equal((await detail()).state, "APPROVED");
+  assert.equal((await detail()).paymentReview, true);
+  assert.equal((await lookup(cash)).paymentReview, true);
+  const backlog = async () =>
+    (await admin("serviceBacklog")).items.find(
+      (x) => x.kind === "PAYMENT_HOLD" && x.id === order.id,
+    );
+  assert.equal((await backlog()).overdue, true);
+  assert.equal(await held(), before);
+  await emit("FAILED");
+  const { fingerprint } = (await admin("paymentDesk")).items.find(
+    (x) => x.payment_id === "deadline-attempt",
+  );
+  const p = await admin("openPaymentCase", {
+    paymentId: "deadline-attempt",
+    fingerprint,
+    action: "NO_DEBIT",
+    reference: "BANK-EMPTY",
+    reason,
+    netPaise: 0,
+    feePaise: 0,
+  });
+  assert.equal((await detail()).paymentReview, true);
+  await controller("decidePaymentCase", { approve: true, reason }, p);
+  for (let i = 0; i < 40 && (await detail()).state !== "EXPIRED"; i++)
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal((await detail()).state, "EXPIRED");
+  assert.equal(await backlog(), undefined);
+  assert.ok((await held()) < before);
+});
+
+test("an equal-value exchange works at an empty drawer without funding a cash refund", async () => {
+  const till = await login("staffB"),
+    { deviceId } = await till("me");
+  const { shiftId } = await till("openShift", {
+    deviceId,
+    locationId: "B",
+    openingCashPaise: 0,
+  });
+  const saleIntentId = randomUUID();
+  const q = await till("quote", {
+    shiftId,
+    saleIntentId,
+    cartRevision: 1,
+    fulfilmentMode: "IMMEDIATE",
+    groups: [
+      {
+        groupId: "G",
+        items: [{ skuId: "BK6", quantity: 1, disposition: "HAND_OVER" }],
+      },
+    ],
+  });
+  const { invoiceId, receiptId } = await till(
+    "checkout",
+    {
+      shiftId,
+      saleIntentId,
+      quoteId: q.quoteId,
+      handoverConfirmed: true,
+      tenders: [
+        { kind: "CARD", amountPaise: q.totalPaise, reference: "CARD-B-01" },
+      ],
+    },
+    q,
+  );
+  const request = { invoiceId, receiptId, skuId: "BK6", quantity: 1, reason };
+  await assert.rejects(till("refund", request), {
+    code: "INSUFFICIENT_DRAWER_CASH",
+  });
+  const available = async () =>
+    Number(
+      (await db.query("select refund_capacity($1,null,null) n", [shiftId]))
+        .rows[0].n,
+    );
+  const swap = await till("refund", { ...request, replacementSkuId: "BK6" });
+  assert.equal(swap.differencePaise, 0);
+  assert.equal(await available(), 0);
+  await admin("authorize", {}, swap);
+  assert.equal(await available(), 0);
+  const result = await till(
+    "completeExchange",
+    { verified: true, differencePaise: 0 },
+    { id: swap.id, version: 2 },
+  );
+  assert.equal(result.state, "EXCHANGED");
+  assert.equal(await available(), 0);
+});
+
+test("exchange records actual notes, returns change and preserves net drawer value across retries", async () => {
+  const till = await login("staffC"),
+    { deviceId } = await till("me");
+  const { shiftId } = await till("openShift", {
+    deviceId,
+    locationId: "C",
+    openingCashPaise: 0,
+  });
+  const saleIntentId = randomUUID();
+  const q = await till("quote", {
+    shiftId,
+    saleIntentId,
+    cartRevision: 1,
+    fulfilmentMode: "IMMEDIATE",
+    groups: [
+      {
+        groupId: "G",
+        items: [{ skuId: "BK4", quantity: 1, disposition: "HAND_OVER" }],
+      },
+    ],
+  });
+  const { invoiceId, receiptId } = await till(
+    "checkout",
+    {
+      shiftId,
+      saleIntentId,
+      quoteId: q.quoteId,
+      handoverConfirmed: true,
+      tenders: [{ kind: "CASH", amountPaise: q.totalPaise }],
+    },
+    q,
+  );
+  const original = { invoiceId, receiptId, skuId: "BK4", quantity: 1, reason };
+  const withdrawal = { reason: "Customer kept the original", noHandover: true };
+  const abandoned = await till("refund", original);
+  await assert.rejects(
+    till("withdrawReturn", { ...withdrawal, noHandover: false }, abandoned),
+  );
+  assert.equal(
+    (await till("withdrawReturn", withdrawal, abandoned)).state,
+    "WITHDRAWN",
+  );
+  await assert.rejects(admin("authorize", {}, abandoned), {
+    code: "APPROVAL_INVALID",
+  });
+  const approved = await till("refund", {
+    ...original,
+    replacementSkuId: "BK2",
+  });
+  await admin("authorize", {}, approved);
+  await assert.rejects(till("withdrawReturn", withdrawal, approved), {
+    code: "STALE_VERSION",
+  });
+  const revised = { id: approved.id, version: 2 };
+  const retry = randomUUID();
+  for (let n = 0; n < 2; n++)
+    assert.equal(
+      (await till("withdrawReturn", withdrawal, revised, retry)).state,
+      "WITHDRAWN",
+    );
+  await assert.rejects(
+    till(
+      "completeExchange",
+      { verified: true, differencePaise: 30000, cashReceivedPaise: 30000 },
+      revised,
+    ),
+    { code: "APPROVAL_INVALID" },
+  );
+  const old = (await till("lookupReturn", undefined, revised)).items[0];
+  assert.equal(old.state, "WITHDRAWN");
+  assert.equal(old.withdrawalReason, withdrawal.reason);
+  assert.ok(old.decision);
+  const swap = await till("refund", {
+    invoiceId,
+    receiptId,
+    skuId: "BK4",
+    replacementSkuId: "BK2",
+    quantity: 1,
+    reason,
+  });
+  assert.equal(swap.differencePaise, 30000);
+  const available = async () =>
+    Number(
+      (await db.query("select refund_capacity($1,null,null) n", [shiftId]))
+        .rows[0].n,
+    );
+  assert.equal(await available(), 20000);
+  await admin("authorize", {}, swap);
+  const finish = (cashReceivedPaise, key) =>
+    till(
+      "completeExchange",
+      { verified: true, differencePaise: 30000, cashReceivedPaise },
+      { id: swap.id, version: 2 },
+      key,
+    );
+  await assert.rejects(finish(undefined), { code: "CHECK_EXCHANGE_CASH" });
+  await assert.rejects(finish(29999), { code: "CHECK_EXCHANGE_CASH" });
+  const key = randomUUID();
+  const result = await finish(50000, key);
+  await assert.rejects(
+    till("withdrawReturn", withdrawal, { id: swap.id, version: 2 }),
+    { code: "WITHDRAWAL_UNAVAILABLE" },
+  );
+  assert.equal(result.changePaise, 20000);
+  assert.equal((await finish(50000, key)).receiptId, result.receiptId);
+  assert.equal(await available(), 50000);
+  const entry = (await till("myExchanges")).items.find((x) => x.id === swap.id);
+  assert.equal(entry.cashReceivedPaise, 50000);
+  assert.equal(entry.changePaise, 20000);
+  assert.equal(
+    (await till("returnVoucher", undefined, swap)).type,
+    "application/pdf",
+  );
+  const cheaper = await till("refund", {
+    invoiceId: result.invoiceId,
+    receiptId: result.receiptId,
+    skuId: "BK2",
+    replacementSkuId: "BK4",
+    quantity: 1,
+    reason,
+  });
+  assert.equal(cheaper.differencePaise, -30000);
+  await admin("authorize", {}, cheaper);
+  const payBack = (payoutReference, key) =>
+    till(
+      "completeExchange",
+      { verified: true, differencePaise: -30000, payoutReference },
+      { id: cheaper.id, version: 2 },
+      key,
+    );
+  await assert.rejects(payBack(undefined), { code: "CHECK_EXCHANGE_PAYOUT" });
+  await assert.rejects(payBack("out-1"), { code: "PROOF_USED" });
+  const retryPay = randomUUID();
+  const paid = await payBack("CHEAPER-1", retryPay);
+  assert.equal(paid.payoutReference, "CHEAPER-1");
+  const replacementText=async id=>spawnSync("pdftotext",["-","-"],{
+    input:Buffer.from(await(await till("pdf",{},{id})).arrayBuffer()),encoding:"utf8"
+  }).stdout;
+  const higher=await replacementText(result.receiptId),lower=await replacementText(paid.receiptId);
+  assert.match(higher,/Cash tendered INR 500.00/);
+  assert.match(higher,/Change returned INR 200.00/);
+  assert.match(higher,/Net cash collected INR 300.00/);
+  assert.match(lower,/Cash paid to customer INR 300.00/);
+  assert.match(lower,/Payout reference CHEAPER-1/);
+  assert.doesNotMatch(higher+lower,/Paid CASH/);
+  const register=new Excel.Workbook();
+  await register.xlsx.load(await(await admin("schoolExcel")).arrayBuffer());
+  const entries=register.getWorksheet("Exchange cash").getSheetValues();
+  assert.deepEqual(entries.find(x=>x?.[3]===swap.id).slice(9,13),[500,200,300,0]);
+  assert.deepEqual(entries.find(x=>x?.[3]===cheaper.id).slice(11,14),[0,300,"CHEAPER-1"]);
+  assert.equal(
+    (await payBack("CHEAPER-1", retryPay)).receiptId,
+    paid.receiptId,
+  );
+  assert.equal(await available(), 20000);
+  assert.equal(
+    (await till("lookupReturn", undefined, { id: "cheaper-1" })).items[0].state,
+    "EXCHANGED",
+  );
+  assert.equal(
+    (await till("returnVoucher", undefined, cheaper)).type,
+    "application/pdf",
+  );
+});
+
+test("clearing a shared browser retires the prior family token and failed recovery keeps current access",async()=>{
+ const visitor=await login();
+ const order=await visitor("draft",{eventId:"A"});
+ await assert.rejects(visitor("recover",{id:order.id,secret:"bad-restore-code"}),{status:403});
+ assert.equal((await visitor("track",{},order)).id,order.id);
+ const fresh=await visitor("guestSession");
+ await assert.rejects(visitor("track",{},order),{status:401});
+ await assert.rejects(call("track",{base,token:fresh.token,id:order.id}),{status:403});
+ const recovered=await call("recover",{base,token:fresh.token,body:{id:order.id,secret:order.secret}});
+ assert.equal(recovered.id,order.id);
+ await assert.rejects(call("track",{base,token:fresh.token,id:order.id}),{status:401});
+ assert.equal((await call("track",{base,token:recovered.token,id:order.id})).id,order.id);
+});

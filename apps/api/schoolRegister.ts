@@ -19,14 +19,18 @@ export async function schoolData(db: DB, range?: Range) {
           range.end ?? null,
         );
   const tickets = await filtered(
-    `select i.loc,to_char(coalesce(s.issued_at,i.at) at time zone 'Asia/Kolkata','YYYY-MM-DD') as "day",i.number,i.items,o.detail from invoices i join events e on e.id=i.loc left join orders o on o.id::text=i.intent left join pos_pickups p on p.invoice=i.id left join pos_issues s on s.invoice=i.id where p.invoice is null or (s.invoice is not null and not exists(select from pos_releases where invoice=i.id))
+    `select i.loc,to_char(coalesce(s.issued_at,i.at) at time zone 'Asia/Kolkata','YYYY-MM-DD') as "day",i.number,i.items,o.detail from invoices i join events e on e.id=i.loc left join orders o on o.id::text=i.intent left join pos_pickups p on p.invoice=i.id left join pos_issues s on s.invoice=i.id where (p.invoice is null or (s.invoice is not null and not exists(select from pos_releases where invoice=i.id))) and not exists(select from child_handovers where invoice=i.id)
+union all select i.loc,to_char(h.issued_at at time zone 'Asia/Kolkata','YYYY-MM-DD'),i.number,h.detail->'items',h.detail
+ from child_handovers h join invoices i on i.id=h.invoice
 union all select i.loc,to_char(x.issued_at at time zone 'Asia/Kolkata','YYYY-MM-DD'),i.number,x.items,null::jsonb from pos_releases x join invoices i on i.id=x.invoice join events e on e.id=i.loc order by 2,3`,
   );
   const bags = await db.all(
     `select b.id, r.detail->>'classLabel' label from bags b join recipes r on b.recipe=r.id`,
   );
   const collections = await filtered(
-    `select loc,to_char(receipts.at at time zone 'Asia/Kolkata','YYYY-MM-DD') as "day",receipts.id,(amount-card) amount,card from receipts join events e on e.id=receipts.loc order by receipts.at`,
+    `select loc,to_char(receipts.at at time zone 'Asia/Kolkata','YYYY-MM-DD') as "day",receipts.id,(amount-card) amount,card from receipts join events e on e.id=receipts.loc
+      union all select r.loc,to_char(f.paid at time zone 'Asia/Kolkata','YYYY-MM-DD'),f.case_id,-f.amount,0
+      from guest_refunds f join receipts r on r.id=f.receipt order by 2,3`,
   );
   const returns =
     await filtered(`select i.loc,i.number,f.sku,f.qty,f.amount,f.payment_shift,f.refund_shift,f.approved,to_char(j.at at time zone 'Asia/Kolkata','YYYY-MM-DD') as "day"
@@ -130,7 +134,9 @@ export function schoolTabs(
       else row.full++;
       (broken ? partial : full)?.addRow([x.loc, x.day, x.number, label]);
     };
-    if (x.detail) add(x.detail.classLabel, x.detail.exclude.length > 0);
+    if (x.detail)
+      for (const child of x.detail.childGroups ?? [x.detail])
+        add(child.classLabel, child.exclude.length > 0);
     else
       for (const g of x.items) {
         if (g.bagId)
@@ -285,6 +291,104 @@ export async function schoolRegister(db: DB, q: any, download: boolean) {
   ]);
   for (const x of data.cancellations)
     refunds.addRow([x.loc, x.day, x.number, Number(x.amount) / 100]);
+  const outstanding = tab("Remaining pickups", [
+    "School",
+    "Payment date IST",
+    "Receipt",
+    "Invoice",
+    "Order",
+    "Source",
+    "SKU",
+    "Units pending",
+    "Ready",
+    "Awaiting stock",
+  ]);
+  const waiting = await db.all(
+    `with paid as (
+    select r.id,r.intent,r.loc,to_char(r.at at time zone 'Asia/Kolkata','YYYY-MM-DD') as "day"
+    from receipts r join events e on e.id=r.loc
+    where ($1::text is null or r.loc=$1)
+    and ($2::date is null or r.at>=($2::date::timestamp at time zone 'Asia/Kolkata'))
+    and ($3::date is null or r.at<(($3::date+1)::timestamp at time zone 'Asia/Kolkata'))
+  )
+  select p.loc,p.day,p.id,i.number,o.id::text as guest,'Guest' as source,
+    item->>'skuId' as sku,(item->>'quantity')::int-coalesce((item->>'issuedQuantity')::int,0)-coalesce((item->>'refundedQuantity')::int,0) as units,
+    null::int as ready,null::int as waiting
+  from paid p join orders o on o.id::text=p.intent and o.event=p.loc and o.detail->>'receiptId'=p.id::text
+  left join invoices i on i.intent=p.intent
+  cross join lateral jsonb_array_elements(o.detail->'items') item
+  where o.state in ('FUNDED','PART_RELEASED') and not coalesce((item->>'released')::boolean,false)
+  union all
+  select p.loc,p.day,p.id,i.number,null,'Counter',item->>'skuId',(item->>'units')::int,
+    (item->>'ready')::int,(item->>'waiting')::int
+  from paid p join invoices i on i.intent=p.intent and i.loc=p.loc
+  join pos_outstanding_lines x on x.invoice=i.id
+  cross join lateral jsonb_array_elements(x.items) item
+  order by 1,2,3,7`,
+    range.location ?? null,
+    range.start ?? null,
+    range.end ?? null,
+  );
+  for (const row of waiting)
+    if (row.units > 0)
+      outstanding.addRow([
+        row.loc,
+        row.day,
+        row.id,
+        row.number,
+        row.guest,
+        row.source,
+        row.sku,
+        row.units,
+        row.ready,
+        row.waiting,
+      ]);
+  const exchanges = tab("Exchange cash", [
+    "School",
+    "Date IST",
+    "Return request",
+    "Original invoice",
+    "Replacement invoice",
+    "Replacement receipt",
+    "Return credit INR",
+    "Replacement INR",
+    "Tendered INR",
+    "Change INR",
+    "Net received INR",
+    "Paid out INR",
+    "Payout reference",
+  ]);
+  const movements = await db.all(
+    `select i.loc,to_char(p.posted at time zone 'Asia/Kolkata','YYYY-MM-DD') as day,
+    p.request,b.number original,i.number replacement,r.id receipt,f.amount credit,i.total,p.difference,
+    e.tendered,e.returned,h.reference
+    from counter_replacements p join refunds f on f.id=p.request join invoices b on b.id=f.invoice
+    join invoices i on i.id=p.invoice join events s on s.id=i.loc join receipts r on r.intent=i.intent
+    left join exchange_tenders e on e.request=p.request left join counter_payment_proofs h on h.request=p.request
+    where ($1::text is null or i.loc=$1)
+    and ($2::date is null or p.posted>=($2::date::timestamp at time zone 'Asia/Kolkata'))
+    and ($3::date is null or p.posted<(($3::date+1)::timestamp at time zone 'Asia/Kolkata'))
+    order by p.posted,p.request`,
+    range.location ?? null,
+    range.start ?? null,
+    range.end ?? null,
+  );
+  for (const x of movements)
+    exchanges.addRow([
+      x.loc,
+      x.day,
+      x.request,
+      x.original,
+      x.replacement,
+      x.receipt,
+      Number(x.credit) / 100,
+      Number(x.total) / 100,
+      x.tendered == null ? null : Number(x.tendered) / 100,
+      x.returned == null ? null : Number(x.returned) / 100,
+      Math.max(0, Number(x.difference)) / 100,
+      Math.max(0, -Number(x.difference)) / 100,
+      x.reference,
+    ]);
   const scope = tab("Scope", ["School", "From IST", "Through IST"]);
   scope.addRow([
     range.location ?? "All events",
@@ -293,6 +397,20 @@ export async function schoolRegister(db: DB, q: any, download: boolean) {
   ]);
   scope.addRow([
     "UPI stays zero without verified school tenders. Sundays are separate from weekly totals.",
+  ]);
+  scope.addRow([
+    "Remaining pickups shows current prepaid obligations for receipts in the selected payment dates. Blank readiness means guest packing is checked separately.",
+  ]);
+  scope.addRow([
+    "Snapshot IST",
+    (
+      await db.one(
+        "select to_char(transaction_timestamp() at time zone 'Asia/Kolkata','YYYY-MM-DD HH24:MI:SS') as stamp",
+      )
+    ).stamp,
+  ]);
+  scope.addRow([
+    "Exchange cash explains the paired sale and return already included in the register. Do not add these amounts again. Blank tender or reference indicates it was not recorded.",
   ]);
   return book;
 }

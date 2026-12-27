@@ -1,0 +1,26 @@
+{
+    admin off
+    persist_config off
+}
+# Separate non-public host process. Restrict its egress to the private tunnel.
+http://localhost {
+    bind unix//run/nbbh-guide/ollama.sock|0660
+    @chat {
+        path /api/chat
+        method POST
+        header Content-Type application/json
+    }
+    handle @chat {
+        request_body {
+            max_size 8KB
+        }
+        reverse_proxy 10.90.0.2:11435 {
+            header_up Host 10.90.0.2:11435
+            transport http {
+                dial_timeout 300ms
+                response_header_timeout 1200ms
+            }
+        }
+    }
+    respond 403
+}

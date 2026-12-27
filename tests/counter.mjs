@@ -474,7 +474,8 @@ test("Fixed counter discount, separate pickup split and discounted refund", asyn
     Number((await read("select amount from refunds where id=$1", earlier.id)).amount),
     9000,
   );
-  await controller("authorize", {}, earlier);
+  await assert.rejects(controller("authorize", {}, earlier), {code:"CARD_EXCEPTION_REQUIRED"});
+  await controller("authorize", {cardException:{reference:"REVIEW-SPLIT-001",reason:"Terminal reversal unavailable, no chargeback, cash exception approved",noCardRefund:true}}, earlier);
   assert.equal(
     (await read("select approved from refunds where id=$1", earlier.id)).approved !== null,
     true,

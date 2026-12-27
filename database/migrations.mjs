@@ -20,6 +20,13 @@ const mixed = new Map([
   ],
 ]);
 
+// Build readiness and migration validation from the same restricted list.
+// The last eight Windows warehouse files moved from 066–073 to 106–113.
+export function legacyHashes(index, count, sql) {
+  if (!(index < 50 || (count >= 65 && (index < 73 || (index >= 105 && index < 113))))) return [];
+  return [mixed.get(digest(sql)), digest(sql.replaceAll("\n", "\r\n"))].filter(Boolean);
+}
+
 export function migrationPlan(
   applied,
   files = readdirSync("database"),
@@ -46,24 +53,31 @@ export function migrationPlan(
     if (prior.name !== name)
       throw Error("Migration history differs at " + name);
     if (prior.hash === hash) continue;
-    if (
-      (index < 50 || (names.length >= 65 && index < 73)) &&
-      typeof prior.hash === "string" &&
-      (prior.hash === mixed.get(hash) ||
-        prior.hash === digest(sql.replaceAll("\n", "\r\n")))
-    )
-      continue;
+    if (typeof prior.hash === "string" && legacyHashes(index,names.length,sql).includes(prior.hash)) continue;
     throw Error("Migration changed: " + name);
   }
   return pending;
 }
 
 // The warehouse branch numbered its 16 migrations 039–054. They are now
-// 062–077. Validate the entire old sequence before moving any ledger row.
+// 062–065 and 106–117. Validate the entire old sequence before moving any ledger row.
 // The original 038 prefix and all recorded hashes stay intact.
 export function upgradePlan(applied) {
   const files = migrationPlan([]);
   const plan = (rows) => migrationPlan(rows);
+  // The parallel bookshop release occupied 066–082. Retain the recorded
+  // SQL hashes and move only a verified, contiguous branch prefix.
+  if (files.length >= 122 && applied.length >= 66 && applied.length <= 82 &&
+      [files[105].hash,...legacyHashes(105,files.length,files[105].sql)].includes(applied[65].hash)) {
+    plan(applied.slice(0,65));
+    const moves = applied.slice(65).map((row, i) => {
+      const target = files[105+i];
+      if (row.name !== files[65+i].name || ![target.hash,...legacyHashes(105+i,files.length,target.sql)].includes(row.hash))
+        throw Error("Invalid bookshop migration history at " + row.name);
+      return {from:row.name, to:target.name, hash:row.hash};
+    });
+    return {moves,pending:[...files.slice(65,105), ...files.slice(105+moves.length)]};
+  }
   const first = applied[38];
   if (!first || first.name !== "039.sql" || applied.length > 54)
     return { moves: [], pending: plan(applied) };
@@ -72,11 +86,12 @@ export function upgradePlan(applied) {
   if (!matches(first, files[61], true))
     return { moves: [], pending: plan(applied) };
   plan(applied.slice(0,38));
+  const warehouse = [...files.slice(61,65), ...files.slice(105,117)];
   const moves = applied.slice(38).map((prior,offset) => {
-    const file = files[61 + offset];
+    const file = warehouse[offset];
     if (prior.name !== files[38 + offset].name || !matches(prior,file,offset < 12))
       throw Error("Invalid warehouse migration history at " + prior.name);
     return { from: prior.name, to: file.name, hash: prior.hash };
   });
-  return { moves, pending: [...files.slice(38,61), ...files.slice(61 + moves.length)] };
+  return { moves, pending: files.slice(38).filter(file => !moves.some(move=>move.to===file.name)) };
 }

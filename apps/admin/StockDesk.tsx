@@ -93,7 +93,7 @@ export function StockDesk({ user }: { user: User }) {
     const d = await call("stockDesk");
     d.seals=(await call("sealCounts")).items;
     d.samples=(await call("sampleDesk")).items;
-    if(admin||wh)d.inspections=(await call("inspectionCases")).items;
+    if(admin||wh){const cases=await call("inspectionCases");d.inspections=cases.items;d.intake=cases.pending;}
     if (admin) {
       d.changes = (await call('supplierChanges')).items;
       d.events = (await call("serviceEvents")).items;
@@ -569,10 +569,17 @@ export function StockDesk({ user }: { user: User }) {
           {(wh||admin)&&<details className="box">
             <summary>Damage and publisher returns</summary>
             <p>Separate the copies physically. Each case must contain only units with the same condition and intended outcome.</p>
+            {desk.intake.map((r:any)=><section key={r.request} className="box">
+              <strong>{r.loc} · {r.sku} · {r.remaining} returned copies awaiting inspection</strong>
+              <p>Original invoice {r.invoice} · Return {r.request}</p>
+              {wh&&["GOOD","DAMAGED"].map(condition=><details key={condition}><summary>{condition==="GOOD"?"Intact copies":"Damaged copies"}</summary>
+              {action("isolateStock","Record "+condition.toLowerCase()+" copies",null,["reference","quantity","reason"],{origin:"CUSTOMER_RETURN",skuId:r.sku,returnId:r.request,condition})}
+              </details>)}</section>)}
             {wh&&action("isolateStock","Isolate copies",null,["reference","origin","skuId","quantity","reason"])}
             {desk.inspections.map((x:any)=><section className="box stack" key={x.id+":"+x.version}>
               <b>{x.reference} · {x.skuId} · {x.state}</b>
               <small>{x.loc} · {x.quantity} units · {x.origin} · {stamp(x.created)}</small>
+              {x.returnId&&<p>Return {x.returnId} · Observed {x.returnCondition}</p>}
               <p>Reported by {x.reportedBy} · {x.reason}</p>
               {admin&&<p>Recorded cost {money(x.valuePaise)}</p>}
               {x.decision&&<p>Reviewed by {x.reviewer} · {x.decision}</p>}

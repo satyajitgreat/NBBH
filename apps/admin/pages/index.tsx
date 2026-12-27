@@ -5,6 +5,12 @@ import {Attribution} from "../Attribution";
 import {SchoolRegister} from "../SchoolRegister";
 import {Custody,Count} from "../Custody";
 import {countTotal,type Piece} from "../../../packages/cash";
+import {CheckPayee} from "../Payee";
+import {TaskGuide} from "../../../packages/ui/TaskGuide";
+import {GuestCashHistory} from "../GuestCashHistory";
+import {ReturnHistory} from "../ReturnHistory";
+import {ExchangeQueue} from "../ExchangeQueue";
+import {Controls} from "../Controls";
 import { FinanceOverview } from "../FinanceOverview";
 import { Settlements } from "../Settlements";
 import { WorkOrders } from "../WorkOrders";
@@ -128,7 +134,7 @@ export default function Staff() {
           </>
         )}
       </Header>
-      <main className="stack">
+      <main id="main" tabIndex={-1} className="stack">
         {alert}
         {u === null && <Enrollment />}
         {u === undefined ? (
@@ -239,6 +245,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       ? [
           "Finance",
           "Staff access",
+          "Administration",
           "Pickup review",
           "Trade",
           "Supplier ledger",
@@ -267,15 +274,19 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
   return (
     <>
       <div className="deskFrame">
+      <a className="skip-link no-print" href="#active-section">Skip desk navigation</a>
       <StaffNavigation tabs={tabs} view={view} select={v=>{setProblem("");focusReturn("");tab(v)}}/>
       <div className="deskBody stack">
       <div className="row deskTitle">
         <h1>{admin ? "Business overview" : loc(u)}</h1>
         {cashier && <small>Shift · {u.activeShiftId}</small>}
       </div>
+      <TaskGuide tabs={tabs} open={v=>{setProblem("");focusReturn("");tab(v)}}/>
+            <span id="active-section" tabIndex={-1} className="section-anchor no-print" aria-live="polite">Current section · {view}</span>
       {alert}
       {cashier && (
         <div hidden={view !== "Checkout"}>
+          {u.activeShiftId&&<CheckPayee key={u.activeShiftId}/>}
           <Counter u={u} />
         </div>
       )}
@@ -339,13 +350,14 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       {view === "Hand over" && <Handover />}
       {view === "Paid pickups" && <PaidPickups />}
       {view === "Pickup review" && admin && <PickupWatch />}
+      {view==="Administration" && admin && <Controls/>}
       {view === "Staff access" && admin && <StaffAccess />}
       {["Imports","Import old records"].includes(view) && <Imports admin={admin} user={u.userId}/>}
       {view==="Search names"&&admin&&<Aliases location={loc(u)}/>}
       {(Object.hasOwn(lists,view) || Object.hasOwn(forms,view)) && <Tools key={view} view={view} u={u} navigate={tab}/>}
       <small className="no-print">
-        Web checkout accepts cash and manual card tenders. UPI, OCR and
-        assistant services are disabled.
+        Web checkout accepts cash and manual card tenders. Live UPI is disabled. Task guidance opens existing screens.
+        Local invoice review is available in Administration.
       </small>
       </div>
       </div>
@@ -409,6 +421,46 @@ function CounterDiscount({ c, groups }: { c: any; groups?: any[] }) {
       )}
     </div>
   );
+}
+function CounterLookup({locationId}:{locationId:string}){
+  const [result,setResult]=useState<any>();
+  const {busy,run,alert}=useTask();
+  return <details className="box" onToggle={e=>{if(!e.currentTarget.open)setResult(undefined)}}>
+    <summary>Check stock or find a receipt</summary>
+    <form onChange={()=>setResult(undefined)} onSubmit={e=>{
+      e.preventDefault();
+      const data=new FormData(e.currentTarget);
+      const code=String(data.get("reference")).trim();
+      const lookup=data.get("lookup");
+      setResult(undefined);
+      run(async()=>{
+        if(!code)throw Error("Enter a reference");
+        const data=lookup==="stock"
+          ?await call("availability",{query:{skuId:code,locationId}})
+          :await call(lookup==="intent"?"recovery":"invoice",{id:code});
+        setResult({...data,code});
+      });
+    }}>
+      <fieldset disabled={busy}>
+        <label>Search by<select name="lookup">
+          <option value="stock">Product SKU</option>
+          <option value="invoice">Invoice ID</option>
+          <option value="intent">Sale intent ID</option>
+        </select></label>
+        <label>Lookup reference<input name="reference" required maxLength={100} autoComplete="off"/></label>
+        <button>Look up</button>
+      </fieldset>
+      {alert}
+    </form>
+    {result && <div role="status" className="stack">
+      {result.receiptId ? <>
+        <strong>Invoice {result.invoiceNumber} · {money(result.totalPaise)}</strong>
+        <p>{result.paymentStatus} · {result.fulfilmentStatus} · {stamp(result.postedAt)}</p>
+        <p>Pending {money(result.pendingPaise)} · Refunded {money(result.refundPaise)}</p>
+        <a href={"/api/v1/receipts/"+encodeURIComponent(result.receiptId)+"/pdf"}>Reprint receipt</a>
+      </> : <p>{result.code} · {result.available} free · {result.committed} reserved · {result.usable} usable · {stamp(result.asOf)}</p>}
+    </div>}
+  </details>
 }
 function Counter({ u }: { u: User }) {
   const [term, search] = useState(""),
@@ -631,6 +683,7 @@ function Counter({ u }: { u: User }) {
       );
   return (
     <fieldset disabled={busy}>
+      <CounterLookup locationId={loc(u)}/>
       {!!(bags.length||cart.length)&&<div className="actions">
         <button onClick={()=>run(async()=>{
           await call("holdCart",{body:draftBody()});resetDraft();await refreshCarts();
@@ -1124,6 +1177,7 @@ function Queue({ u }: { u: User }) {
           </div>
         </div>
       )}
+      {u.role==="CASHIER" && <GuestCashHistory/>}
       {alert}
       {error && (
         <p role="alert" className="error">
@@ -1159,7 +1213,7 @@ function Queue({ u }: { u: User }) {
                           ? " · Receipt " + x.receiptId + " · Return " + money(x.changePaise)
                           : op === "handover" && x.invoiceNumber
                           ? " · Invoice #" + x.invoiceNumber
-                          : ""),
+                          : op==="payGuestRefund" ? " · Refund posted "+money(body.amountPaise)+" · "+body.reference : ""),
                     );
                   } finally {
                     await load();
@@ -1200,18 +1254,44 @@ function Queue({ u }: { u: User }) {
                       }).join(", ")}
                     </p>
                   )}
-                  <Lines items={o.items?.filter((i: any) => !i.released)} />
-                  {o.action === "WAIT" && o.state === "IN_REVIEW" && !o.listReplaced &&
-                    <p>Waiting for the assigned reviewer.</p>}
-                  {o.action === "WAIT" && o.packed && u.role === "PACKER" &&
-                    <p>Ask the family to generate a fresh pickup code on their order.</p>}
+                  {o.childGroups?.map((x:any,i:number)=><p key={i}>Child {i+1} · {x.classLabel} · {x.recipeId} · {money(x.totalPaise)}</p>)}
+                  <Lines items={o.items?.filter((i:any)=>!i.released).map((i:any)=>({...i,quantity:i.quantity-(i.issuedQuantity??0)-(i.refundedQuantity??0)})).filter((i:any)=>i.quantity>0)} />
+                  {o.exception && <div className="stack">
+                    <strong>Pickup paused · {o.exception.state} · {money(o.exception.amountPaise)}</strong>
+                    <p>{o.exception.childNumber?"Child "+o.exception.childNumber:o.exception.skuIds?.join(", ")??"All outstanding items"}</p>
+                    <p>{o.exception.reason} · Receipt {o.receiptId}</p>
+                    {u.role==="REVIEWER" && o.exception.state==="REVIEW" && [true,false].map(approve=>
+                      <button key={String(approve)} onClick={()=>{
+                        const reason=prompt("Record your review of the original receipt and outstanding items");
+                        if(reason)act("decideGuestRefund",{approve,reason});
+                      }}>{approve?"Authorize cash refund":"Decline refund"}</button>)}
+                    {!o.accessHold && u.role==="CASHIER" && o.exception.state==="AUTHORIZED" && !o.refundCodeReady && <p>Ask the guest to generate a fresh refund code. Wait for the verification form before paying.</p>}
+                    {!o.accessHold && u.role==="CASHIER" && o.exception.state==="AUTHORIZED" && o.refundCodeReady && <form onSubmit={e=>{
+                      e.preventDefault();act("payGuestRefund",{recipientCode:new FormData(e.currentTarget).get("recipientCode"),reference:new FormData(e.currentTarget).get("reference"),amountPaise:o.exception.amountPaise,verified:true});
+                    }}>
+                      <p>Post once before paying. If the response is lost, check Guest cash history before handing over money.</p>
+                      <label>Guest refund code<input name="recipientCode" autoComplete="off" maxLength={12} pattern="[A-Fa-f0-9]{12}" required/></label>
+                      <label>Disbursement reference<input name="reference" required/></label>
+                      <label><input type="checkbox" required/>Receipt and recipient verified</label>
+                      <button>Record cash refund {money(o.exception.amountPaise)}</button>
+                    </form>}
+                  </div>}
+                  {o.paymentReview&&<strong>Digital payment under review. Do not collect cash or release goods.</strong>}
+                  {o.state==="IN_REVIEW"&&<p>{o.claimedByMe?"Your claim":"Claimed by another reviewer"} · {o.remainingSeconds} seconds remaining</p>}
                   {u.role === "REVIEWER" &&
                     (o.action === "CLAIM" ? (
                       <button onClick={() => act("claim")}>Claim</button>
                     ) : (
-                      o.action === "REVIEW" && (
+                      o.state === "IN_REVIEW" && o.action === "REVIEW" && (
                         <div className="actions">
-                          <details>
+                          {o.childGroups?.map((child:any,k:number)=><details key={k}>
+                            <summary>Revise child {k+1}</summary>
+                            <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);act("revise",{childNumber:k+1,remove:f.getAll("remove"),reason:f.get("reason")})}}>
+                              {child.items.map((i:any)=><label key={i.skuId}><input type="checkbox" name="remove" value={i.skuId}/>Remove {i.title}</label>)}
+                              <label>Reason visible to family<input name="reason" required minLength={3}/></label>
+                              <button>Send revised family quote</button>
+                            </form></details>)}
+                          {!o.childGroups && <details>
                             <summary>Propose changes</summary>
                             <form
                               onSubmit={(e) => {
@@ -1244,7 +1324,17 @@ function Queue({ u }: { u: User }) {
                               </label>
                               <button>Send for consent</button>
                             </form>
-                          </details>
+                          </details>}
+                          {o.childGroups&&<details>
+                            <summary>Combine sealed and loose sets</summary>
+                            <form onSubmit={e=>{e.preventDefault();const childBags=new FormData(e.currentTarget).getAll("childBag").map(x=>String(x).trim()||null);act("approve",childBags.some(Boolean)?{childBags}:{})}}>
+                              {o.childGroups.map((_:any,k:number)=><label key={k}>Child {k+1} · bag ID or blank for loose<input name="childBag" autoComplete="off"/></label>)}
+                              <button>Approve family allocation</button>
+                            </form></details>}
+                          <button onClick={()=>{
+                            const ids=prompt("Enter one sealed bag ID per child in order, separated by commas");
+                            if(ids)act("approve",{bagIds:ids.split(",").map(x=>x.trim())});
+                          }}>Approve with sealed bags</button>
                           <button onClick={() => act("approve")}>
                             Approve and hold
                           </button>
@@ -1261,8 +1351,8 @@ function Queue({ u }: { u: User }) {
                       )
                     ))}
                   {u.role === "CASHIER" &&
-                    o.state === "APPROVED" &&
-                    (o.action === "CASH" ? (
+                    o.state === "APPROVED" && !o.paymentReview && o.remainingSeconds>0 &&
+                    (o.cashDue ? (
                       <form
                         onSubmit={(e) => {
                           e.preventDefault();
@@ -1291,9 +1381,24 @@ function Queue({ u }: { u: User }) {
                     ) : (
                       <p>{o.cashDue ? "Hold expired. Do not take payment." : "Waiting for customer to select cash."}</p>
                     ))}
-                  {u.role === "PACKER" &&
-                    ["PACK", "RELEASE"].includes(o.action) &&
-                    (o.action === "PACK" ? (
+                  {o.accessHold && <strong>Pickup paused for guest access verification</strong>}
+                  {o.dispute && <div className="stack">
+                    <strong>Pickup paused · {o.dispute.category} dispute</strong>
+                    <p>Case {o.dispute.id} · Receipt {o.receiptId}</p>
+                    {u.role==="REVIEWER" && <form onSubmit={e=>{
+                      e.preventDefault();
+                      const f=new FormData(e.currentTarget);
+                      act("resumeGuestOrder",{caseId:o.dispute.id,verified:true,evidence:f.get("evidence"),reason:f.get("reason")});
+                    }}>
+                      <label>Dispute evidence reference<input name="evidence" maxLength={100} required/></label>
+                      <label>Resolution findings<input name="reason" minLength={3} maxLength={300} required/></label>
+                      <label><input type="checkbox" required/>I verified the receipt, collection history and resolution with the family. Pickup can safely resume.</label>
+                      <button>Resolve and resume pickup</button>
+                    </form>}
+                  </div>}
+                  {!o.dispute && !o.accessHold && !o.exception && u.role === "PACKER" &&
+                    ["FUNDED", "PART_RELEASED"].includes(o.state) &&
+                    (!o.packed ? (
                       <form
                         onSubmit={(e) => {
                           e.preventDefault();
@@ -1312,6 +1417,20 @@ function Queue({ u }: { u: User }) {
                         ))}
                         <button>Confirm packing</button>
                       </form>
+                    ) : o.childGroups&&(!o.seals||o.childBags)&&(!o.items.some((i:any)=>i.released)||o.collectedChildren) ? (
+                      <div className="stack">
+                        {o.childGroups.map((child:any,k:number)=>o.refundedChildren?.includes(k+1)?<p key={k}>Child {k+1} refunded</p>:o.collectedChildren?.includes(k+1)?
+                          <p key={k}>Child {k+1} collected</p>:
+                          <form key={k+"-"+o.version} onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);
+                            act("handover",{childNumber:k+1,skuIds:child.items.map((i:any)=>i.skuId),proof:f.get("proof"),...(o.childBags?.[k]?{bagIds:[f.get("seal")]}:{})})}}>
+                            <h3>Child {k+1} · {child.classLabel}</h3>
+                            <Lines items={child.items}/>
+                            {o.childBags?.[k]&&<label>Scan bag for child {k+1}<input required name="seal" autoComplete="off"/></label>}
+                            <label>Pickup code for child {k+1}<input required name="proof" autoComplete="off"/></label>
+                            <button>Release child {k+1}</button>
+                          </form>)}
+                        <p>Ask for a fresh pickup code after each release.</p>
+                      </div>
                     ) : (
                       <form
                         onSubmit={(e) => {
@@ -1324,12 +1443,14 @@ function Queue({ u }: { u: User }) {
                           act("handover", {
                             proof: String(f.get("proof")).trim(),
                             skuIds: f.getAll("sku"),
+                            ...(o.seals?{bagIds:f.getAll("seal")}:{}) ,
                           });
                         }}
                       >
-                        <b>Select items being released now</b>
+                        {o.seals?.map((_:string,i:number)=><label key={i}>Scan sealed bag for child {i+1}<input name="seal" required autoComplete="off"/></label>)}
+                        <b>{o.seals?"Confirm every item in the sealed sets":"Select items being released now"}</b>
                         {o.items
-                          .filter((i: any) => !i.released)
+                          .filter((i: any) => !i.released && i.quantity>(i.refundedQuantity??0))
                           .map((i: any) => (
                             <label className="actions" key={i.skuId}>
                               <input
@@ -1396,6 +1517,7 @@ function RecordFields({ row }: { row: any }) {
   );
 }
 function Tools({ view,u,navigate }: { view: string;u:User;navigate:(name:string)=>void }) {
+  const [eligibility,previewReturn]=useState<any>();
   const role=u.role, source=role==="WAREHOUSE"&&loc(u)==="warehouse";
   const [data, set] = useState<any>(),
     { run, busy, alert } = useTask();
@@ -1415,6 +1537,8 @@ function Tools({ view,u,navigate }: { view: string;u:User;navigate:(name:string)
           const form = e.currentTarget;
           const body: any = Object.fromEntries(new FormData(form));
           if (body.quantity) body.quantity = +body.quantity;
+          previewReturn(undefined);
+          if(op==="refund")for(const name of ["receiptId","replacementSkuId"])if(!body[name])delete body[name];
           run(async () => {
             set(null);
             set(await call(op, { body }));
@@ -1426,11 +1550,35 @@ function Tools({ view,u,navigate }: { view: string;u:User;navigate:(name:string)
         {fields.map((f) => (
           <label key={f}>
             {f.replace(/[A-Z]/g, " $&")}
-            <input name={f} type={f==="quantity"?"number":"text"} min={1} required/>
+            <input onChange={()=>{if(f==="invoiceId")previewReturn(undefined)}} name={f} type={f==="quantity"?"number":"text"} min={1} required/>
           </label>
         ))}
         {alert}
-        {op==="refund"&&<p>Use the original invoice and the current drawer at the same location. Keep returned books in inspection. Wait for approval before paying. The request expires in 15 minutes.</p>}
+        {op==="refund"&&<>
+          <p>Verify the original sale at this location. Check the receipt and keep returned books in inspection. An administrator must approve before payout. Returns expire after 15 minutes and exchanges after 5 minutes.</p>
+          <label>Original receipt ID for guest orders and sales by another cashier<input name="receiptId" onChange={()=>previewReturn(undefined)}/></label>
+          <button type="button" disabled={busy} onClick={e=>{
+            const form=e.currentTarget.form!,f=new FormData(form);
+            const body={invoiceId:f.get("invoiceId"),receiptId:f.get("receiptId")};
+            previewReturn(undefined);
+            run(async()=>{
+              const result=await call("returnEligibility",{body});
+              const current=new FormData(form);
+              if(current.get("invoiceId")===body.invoiceId&&current.get("receiptId")===body.receiptId)previewReturn(result)
+            });
+          }}>Check receipt and eligible items</button>
+          {eligibility&&<section className="box">
+            <p>Sold {new Date(eligibility.postedAt).toLocaleString()} · {eligibility.originalCashier?"Your sale":"Another cashier at this location"}</p>
+            {eligibility.window&&<p>Policy {eligibility.window.policy} · Through {eligibility.window.deadline} IST · {eligibility.window.late?(eligibility.window.mode==="BLOCK"?"Window closed":"Late return requires a waiver"):"Within return window"}</p>}
+            {eligibility.originalCardPaise>0&&<p role="status">Original card payment {money(eligibility.originalCardPaise)}. Any cash payout needs a verified exception. Check the terminal before requesting a return.</p>}
+            {eligibility.items.map((x:any)=><p key={x.skuId}>{x.skuId} · Issued {x.issued} · Returned {x.returned} · Remaining value {money(x.remainingPaise)}{" "}
+              {x.pending?"Under review":x.issued>x.returned?<button type="button" onClick={e=>{
+                const fields=e.currentTarget.form!.elements;
+                (fields.namedItem("skuId") as HTMLInputElement).value=x.skuId;
+                (fields.namedItem("quantity") as HTMLInputElement).value="1";
+              }}>Select {x.skuId}</button>:"Fully returned"}</p>)}</section>}
+          <label>Replacement SKU for an exchange (same quantity)<input name="replacementSkuId"/></label>
+        </>}
         <button disabled={busy}>
           {op === "refund"
             ? "Request approval"
@@ -1442,6 +1590,7 @@ function Tools({ view,u,navigate }: { view: string;u:User;navigate:(name:string)
             <RecordFields row={data} />
           </div>
         )}
+        {op==="refund"&&<><ReturnHistory/><ExchangeQueue/></>}
       </form>
     );
   }
@@ -1471,27 +1620,39 @@ function Tools({ view,u,navigate }: { view: string;u:User;navigate:(name:string)
       {view === "Restock" && (
         <><p className="note">Draft quantities do not reserve stock. Review existing supply before conversion.</p>{(role==="ADMIN"||source)&&<Requisitions user={u.userId} source={source} reload={load}/>}{["ADMIN","MANAGER"].includes(role)&&<Forecast/>}</>
       )}
+      {view==="Approvals"&&<><GuestCashHistory/><ReturnHistory admin/></>}
       {["Finance","Economics"].includes(view) ? null : items?.length === 0
         ? "No records"
         : items?.map((r: any, i: number) => (
             <div key={r.id??i} className="box stack">
               <RecordFields row={r} />
               {view==="Restock"&&["ADMIN","MANAGER"].includes(role)&&<Planning id={r.id} admin={role==="ADMIN"} reload={load}/>}
+              {view==="Approvals"&&<button className="soft" onClick={()=>{const reason=prompt("Reason for declining this return");if(reason)run(async()=>{await call("declineReturn",{id:r.id,version:r.version,body:{reason}});await load()})}}>Decline return</button>}
               {view === "Approvals" && (
                 <button
                   onClick={() =>
                     run(async () => {
                       if (confirm("Confirm this exact revision?")) {
+                        let body:any={};
+                        if(r.late){const waiver=prompt("Record independent grounds to accept a late return under "+r.policy+" (deadline "+r.deadline+")")?.trim();if(!waiver)return;body.waiver=waiver}
+                        if(r.originalCardPaise>0 && (!r.replacement||r.differencePaise<0)){
+                          if(!confirm("Original card payment "+money(r.originalCardPaise)+". Have you independently verified no terminal refund or chargeback exists and cash is authorized?"))return;
+                          const reference=prompt("Independent cash exception reference (not the original card slip)")?.trim();
+                          if(!reference)return;
+                          const reason=prompt("Why is a cash payout necessary?")?.trim();
+                          if(!reason)return;
+                          body.cardException={reference,reason,noCardRefund:true};
+                        }
                         await call(
                           "authorize",
-                          { id: r.id, version: r.version },
+                          { id: r.id, version: r.version, body },
                         );
                         await load();
                       }
                     })
                   }
                 >
-                  Approve return
+                  {r.replacement?"Authorize exchange":"Approve return"}
                 </button>
               )}
             </div>

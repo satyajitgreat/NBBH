@@ -193,6 +193,22 @@ input[type="checkbox"] {
 input[type="number"].qty {
   width: 6rem;
 }
+.skip-link:not(:focus), .section-anchor:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.skip-link:focus, .section-anchor:focus {
+  display: block;
+  color: var(--ink);
+  background: var(--gold);
+  padding: .6rem 1rem;
+  margin: .5rem;
+  font-weight: 700;
+}
 :focus-visible {
   outline: 3px solid #be6600;
   outline-offset: 3px;

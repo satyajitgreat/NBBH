@@ -15,6 +15,7 @@ const groups: Record<string, string[]> = {
     "Custody",
     "Receivable",
     "SupplierAdvances",
+    "SupplierPrepayment",
   ],
   Liability: [
     "Advances",
@@ -23,6 +24,7 @@ const groups: Record<string, string[]> = {
     "GoodsClearing",
     "CustomerCredits",
     "CustomerFunds",
+    "CustomerDeposit",
   ],
   Equity: ["Opening"],
   Income: ["Sales", "SalesAllowances"],

@@ -121,12 +121,20 @@ test("checkout rejects missing acknowledgement and unsupported tender", () => {
   assert.equal(routes.proposeCounterDiscount[2], "ADMIN");
   assert.equal(routes.decideCounterDiscount[4], true);
 });
-test("unverified integrations have no write surface", () =>
-  assert.ok(
-    !Object.values(routes).some((r) =>
-      /assistant|providers|ocr|payments/.test(r[1]),
-    ),
-  ));
+test("only reviewed guest quote routes are exposed among restricted integrations", () => {
+  const exposed = Object.entries(routes)
+    .filter(([, r]) => /assistant|providers|ocr|payments/i.test(r[1]))
+    .map(([name, [area, path, role, , versioned]]) => [
+      name, area, path, role, versioned,
+    ]);
+  assert.deepEqual(exposed, [
+    ["previewGuestChange", "A16", "guest/orders/{id}/assistant/interpret", "GUEST", true],
+    ["confirmGuestChange", "A16", "guest/orders/{id}/assistant/confirm", "GUEST", true],
+  ]);
+  assert.equal(routes.confirmGuestChange[3].safeParse({
+    proposalId: "test-proposal", reviewed: false,
+  }).success, false);
+});
 import { dryRun } from "../scripts/history.mjs";
 import { readFileSync } from "node:fs";
 import { plan, reorder } from "../packages/planning.ts";
@@ -269,6 +277,12 @@ test("OpenAPI request examples and generated screen register match all operation
     const method = schema ? "post" : "get",
       op = spec.paths["/" + path][method];
     assert.equal(op.operationId, name);
+    const json=op.responses[200].content["application/json"];
+    if(json){
+      assert.ok(responses[name],name);
+      if(json.example)responses[name].parse(json.example);
+      assert.ok(Object.keys(json.schema.properties).some(key=>!["requestId","serverTime"].includes(key)),name);
+    }
     if (schema)
       schema.parse(op.requestBody.content["application/json"].example);
     assert.ok(
@@ -280,6 +294,12 @@ test("OpenAPI request examples and generated screen register match all operation
       name,
     );
   }
+});
+test("critical response schemas reject missing billing and custody evidence",()=>{
+  assert.equal(responses.login.safeParse({token:"only"}).success,false);
+  assert.equal(responses.invoice.safeParse({invoiceId:"only"}).success,false);
+  assert.equal(responses.offlineReview.safeParse({items:[]}).success,false);
+  assert.equal(responses.guestSession.safeParse({role:"GUEST"}).success,false);
 });
 test("mock first-sale responses are validated and invalid checkout is refused", async () => {
   const server = mock();
@@ -538,4 +558,20 @@ test("cold restart binds identity, device, origin, shift, clock and durable sequ
    assert.equal(refreshAllocation(blocked,{...g,state:"QUARANTINED"}).grant.state,"QUARANTINED");
    assert.throws(()=>prepareCash(blocked,1,100,now,"x"));
  }
+});
+
+import { orderStatement } from "../apps/api/orderStatement.ts";
+test("school invoice tracks 700 paid, 500 issued and 200 pending or returned",()=>{
+ const items=[{skuId:"M",quantity:1,pricePaise:50000,released:true},{skuId:"N",quantity:2,pricePaise:10000}];
+ const open=orderStatement(items,"PART_RELEASED",70000,0);
+ assert.deepEqual(open.lines[1],{sku:"N",issued:0,pending:2,cancelled:0});
+ assert.equal(open.collected,50000);
+ assert.equal(open.awaiting,20000);
+ const refunded=orderStatement(items,"REFUNDED",70000,20000);
+ assert.equal(refunded.awaiting,0);
+ assert.equal(refunded.refunded,20000);
+ const mixed=[items[0],{...items[1],issuedQuantity:1,refundedQuantity:1}];
+ assert.equal(orderStatement(mixed,"CLOSED",70000,10000).collected,60000);
+ assert.throws(()=>orderStatement(mixed,"CLOSED",70000,0));
+ assert.throws(()=>orderStatement([{...items[0],issuedQuantity:2}],"CLOSED",50000,0));
 });

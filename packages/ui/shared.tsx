@@ -1,3 +1,4 @@
+import {call} from "../api-client";
 import React, { useEffect, useState, useRef } from "react";
 export const money = (p: number | undefined) =>
   Number.isSafeInteger(p)
@@ -21,21 +22,14 @@ export function paise(s: string) {
 export function Header({
   children,
   label,
+  school=false,
 }: {
+  school?: boolean;
   children?: React.ReactNode;
   label: string;
 }) {
-  const [online, setOnline] = useState<boolean>();
-  useEffect(() => {
-    const sync = () => setOnline(navigator.onLine);
-    sync();
-    window.addEventListener("online", sync);
-    window.addEventListener("offline", sync);
-    return () => {
-      window.removeEventListener("online", sync);
-      window.removeEventListener("offline", sync);
-    };
-  }, []);
+  const status=useServiceStatus(school);
+  const { online } = status;
   return (
     <header>
       <div className="head">
@@ -61,22 +55,89 @@ export function Header({
         </div>
         {children}
       </div>
+      <StatusNotice {...status}/>
+    </header>
+  );
+}
+function useServiceStatus(school:boolean) {
+  const [online, setOnline] = useState<boolean>();
+  const [mode, setMode] = useState<string>();
+  useEffect(() => {
+    let sequence=0;
+    async function refresh(){
+      if(document.hidden)return;
+      const current=++sequence;
+      try{
+        const status=await call(school?"schoolMode":"counterMode");
+        if(current===sequence){setOnline(true);setMode(status.mode);}
+      }catch{
+        if(current===sequence){setOnline(navigator.onLine);setMode("UNKNOWN");}
+      }
+    }
+    refresh();
+    const timer=setInterval(refresh,30000);
+    document.addEventListener("visibilitychange",refresh);
+    window.addEventListener("online",refresh);
+    window.addEventListener("service-change",refresh);
+    return ()=>{
+      ++sequence;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange",refresh);
+      window.removeEventListener("online",refresh);
+      window.removeEventListener("service-change",refresh);
+    };
+  },[school]);
+  useEffect(() => {
+    const sync = () => setOnline(navigator.onLine);
+    sync();
+    window.addEventListener("online", sync);
+    window.addEventListener("offline", sync);
+    return () => {
+      window.removeEventListener("online", sync);
+      window.removeEventListener("offline", sync);
+    };
+  }, []);
+  return {online,mode};
+}
+export function SchoolNotice(){
+  const status=useServiceStatus(true);
+  return <StatusNotice {...status}/>;
+}
+function StatusNotice({online,mode}:{online?:boolean;mode?:string}){
+  return <>
+      {online && mode && mode!=="OPEN" && <div role="alert" className="note">
+        {mode==="PICKUP_ONLY"?"Paid pickups only. New payments are paused.":mode==="HOLD"?"Transactions and pickups are paused. Keep your receipts and check order status.":"Cannot verify service status. Check with staff before exchanging money or books."}
+      </div>}
       {online === false && (
         <div role="alert" className="note">
           Offline. Reconnect to verify status before collecting money or handing
           over books.
         </div>
       )}
-    </header>
-  );
+  </>;
 }
+
 const guidance: Record<string, string> = {
   RESOLVE_CARTONS_FIRST: "Check every carton and resolve outstanding discrepancies before cancelling this order.",
   ORDER_CANCELLED: "This order was cancelled. Refresh the dock and check the purchase reference.",
   REQUISITION_PRICE_CHANGED: "Publisher terms changed. Supersede this request and submit a new one at the current price.",
 };
 export const explain = (e: any) =>
-  [e.code, guidance[e.code] ?? (e.message !== e.code ? e.message : ""), e.requestId]
+  e.code==="INTEGRITY_REVIEW_REQUIRED" ? "Verify reconciliation and every outstanding allocation before resuming." :
+  e.code==="INDEPENDENT_REVIEW" ? "A different administrator must review this request." :
+  e.code==="SERVICE_PAUSED" ? "Transactions are paused for an incident review. Do not collect or pay cash. Preserve offline receipts and check the last recorded status." :
+  e.code==="CHECK_EXCHANGE_CASH" ? "Enter the actual cash received for this exchange." :
+  e.code==="CHECK_EXCHANGE_PAYOUT" ? "Enter a separate payout reference for the cheaper replacement." :
+  e.code==="REFUND_CODE_INVALID" ? "Ask the guest for a fresh refund code. No payment was recorded." :
+  e.code==="CARD_SLIP_USED" ? "This card reference was already recorded. Check the existing receipt before trying again." :
+  e.code==="RETURN_WINDOW_CLOSED" ? "This purchase is past its approved return deadline. Check the original receipt and policy." :
+  e.code==="DIGITAL_PAYMENT_REVIEW"
+    ? "A digital payment needs checking. Do not pay or collect cash again. Ask the payment desk to verify every attempt."
+    : e.code==="PAYMENT_CHANGED"
+    ? "New payment evidence arrived. Refresh the payment desk and check all settlement members before deciding."
+    : e.code==="OFFLINE_REVIEW_REQUIRED"
+    ? "Open Staff access and reconcile offline conflicts for this drawer before sign-off."
+    : [e.code, guidance[e.code] ?? (e.message !== e.code ? e.message : ""), e.requestId]
     .filter(Boolean).join(" · ") ||
   "Connection lost. Verify status before retrying.";
 export function useTask() {

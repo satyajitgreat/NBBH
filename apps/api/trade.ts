@@ -12,6 +12,7 @@ export async function checkCredit(
   );
   const { used } = await db.one(
     `select coalesce((select sum(outstanding) from exposure where debtor=$1 and confirmed_by is not null),0)
+ +coalesce((select sum(balance) from opening_due where code=$1 and kind='AR'),0)
  +coalesce((select sum(amount) from credit_reserved where debtor=$1),0) used`,
     debtorId,
   );

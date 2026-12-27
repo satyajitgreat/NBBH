@@ -1,5 +1,14 @@
 # Employee guide for the isolated rehearsal
 
+## Counter checks before a new sale or return
+
+- Check the service notice and your assigned location before taking cash. If transactions are paused, keep the pending queue and original paper receipts. During pickup-only service use the normal checks for previously paid orders. Never use a payment receipt as a pickup code.
+- If a customer is unsure whether a school cash payment posted, open **Guest cash history**. Enter the exact order or receipt ID. Compare the location, amount, change and subsequent repayments. Reprint the original only when it matches. Refer unresolved digital attempts to the payment administrator.
+- For a physical return check the original receipt, remaining eligible quantity, item condition and policy. Put the returned copy in inspection. For a replacement collect only the difference or use a fresh payout reference if cash is due back. Verify the printed return credit, cash and change.
+- For uncollected school items follow the approved refund request. Ask the family to generate a fresh refund code at the counter. Check the amount and recipient, disburse once and retain the reference. If the response is lost look up the existing transaction before doing anything else.
+
+Use the [family instructions](family-guide.md) for private handwritten access and the [detailed service procedure](ops/service-9.37.md) for exceptions.
+
 ## Paying a business expense
 
 During an open shift, open **Cash custody → Request cash payout**. Enter a unique voucher, payee, amount and business purpose. The drawer reserves that amount. Keep the cash in the drawer until an administrator authorizes the request. Refresh custody and check the voucher, payee and amount before paying.

@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import assert from "node:assert/strict";
-import {checkIngress} from "./check-ingress.mjs";
+import {healthSignals} from "./health-signals.mjs";
+import {checkIngress,certificateSignals} from "./check-ingress.mjs";
 import {checkShopHosts} from "./shop-hosts.mjs";
 import { jobs, validate } from "./release.mjs";
 
@@ -60,4 +61,13 @@ for (const service of [...jobs.filter(x=>x!=="migrate"),"caddy"]) {
   assert(image === env[service.toUpperCase()+"_IMAGE"]);
 }
 await checkIngress(t.staffHost,t.guestHost);
+if(action==="health"){
+ const text=run("exec","-T","api","node","--input-type=module","-e",
+   "const r=await fetch('http://127.0.0.1:4100/metrics',{signal:AbortSignal.timeout(10000)});if(!r.ok)process.exit(1);process.stdout.write(await r.text())");
+ const signals=[...healthSignals(text),...await certificateSignals(t.staffHost,t.guestHost)];
+ if(signals.length){
+   console.log(signals.join(","));
+   process.exit(3);
+ }
+}
 console.log(JSON.stringify({stage,release,action,healthy:true}));

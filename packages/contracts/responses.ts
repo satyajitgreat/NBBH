@@ -1,3 +1,4 @@
+import {controlResult} from "./control.ts";
 import { z } from "zod";
 import {deliveryDeskResponse,deliveryResult} from "./deliveries.ts";
 import {returnInventory,returnAction,publisherClaim} from "./returns.ts";
@@ -125,7 +126,7 @@ const sample=z.object({id,stage:id,loc:id,bagId:id,requester:id,destination:id.n
  reviewer:id.nullable(),recorded:date.nullable(),seal:id.nullable(),reason:id.nullable(),members:z.array(id),recipeId:id,
  items:booklist.shape.items,observed:z.array(z.object({skuId:id,quantity:qty})).nullable()});
 const parcels=z.array(z.object({reference:id,quantity:qty})).nullable();
-const inspection=z.object({id,reference:id,loc:id,skuId:id,quantity:qty,origin:id,reportedBy:id,reason:id,
+const inspection=z.object({returnId:id.nullable().optional(),returnCondition:id.nullable().optional(),id,reference:id,loc:id,skuId:id,quantity:qty,origin:id,reportedBy:id,reason:id,
   state:id,version,reviewer:id.nullable(),outcome:id.nullable(),purchaseReference:id.nullable(),publisher:id.nullable(),
   dispatchReference:id.nullable(),created:date,decision:id.nullable().optional(),creditReference:id.nullable().optional(),
   credited:qty.optional(),history:z.array(z.object({reference:id,units:qty,amountPaise:qty,verifiedBy:id,reason:id})).nullable().optional(),
@@ -197,12 +198,93 @@ const status=z.object({id,status:id});
 const feed=z.object({resetRequired:z.boolean(),nextCursor:id.nullable(),items:z.array(z.object({
   eventId:id,cursor:id,type:id,aggregateId:id,revision:id,occurredAt:date
 }))});
+const returnRows=z.object({items:z.array(z.object({id,uid:id,loc:id,invoice:id,receipt:id,policy:id.nullable(),deadline:id.nullable(),late:z.boolean().nullable(),waiver:id.nullable(),originalCardPaise:qty,exceptionReference:id.nullable(),sku:id,qty,refundPaise:qty,expires:date,replacement:id.nullable(),replacementInvoice:id.nullable(),differencePaise:z.int().nullable(),state:id,withdrawalReason:id.nullable(),withdrawn:date.nullable(),recorded:date.nullable(),reference:id.nullable(),decision:id.nullable(),paying_shift:id.nullable(),posted:date.nullable(),attestationId:id.nullable(),proposer:id.nullable().optional(),attestationReason:id.nullable().optional(),proposedProof:id.nullable().optional(),attestedBy:id.nullable().optional(),attestationApproved:z.boolean().nullable(),reviewReason:id.nullable().optional(),reviewEvidence:id.nullable().optional()}))});
 const workRef=z.object({id,version});
 const workList=z.object({items:z.array(workRef.extend({reference:id,number:id,loc:id,maker:id,reason:id,state:id,expires:date,
   credit:z.object({limitPaise:z.number(),usedPaise:z.number(),excessPaise:z.number()}).nullable(),stockHolds:z.array(z.object({skuId:id,available:z.number(),unallocated:z.number(),free:z.number()})),exception:z.object({amountPaise:z.number(),expires:date,requester:id,reason:id}).nullable(),reservedPaise:z.number(),deliveries:z.array(z.object({id,reference:id,proof:id,cartons:z.array(z.object({reference:id,lines:z.array(z.object({skuId:id,quantity:z.number()}))})),confirmed:z.boolean(),lines:z.array(z.object({skuId:id,quantity:z.number()}))})),
   detail:z.record(z.string(),z.unknown()),customerOrder:id.nullable(),invoiceId:id.nullable(),bags:z.array(packed),
   history:z.array(z.object({actor:id,state:id,reason:id,posted:date}))}))});
+const sessionReply = z.object({
+  userId:id,role:id,locations:z.array(id),activeShiftId:id.nullable(),
+  deviceId:id,permissions:z.array(id),token:id.optional(),
+});
+const guestLine = booklist.shape.items.element.extend({released:z.boolean().optional(),issuedQuantity:qty.optional(),refundedQuantity:qty.optional()});
+const guestOrder = booklist.partial().extend({
+  childGroups:z.array(booklist.extend({exclude:z.array(id),totalPaise:qty}).passthrough()).optional(),
+  refundedChildren:z.array(version).optional(),refundHistory:z.array(z.object({id,amountPaise:qty,skuIds:z.array(id).optional(),childNumber:version.optional()})).optional(),
+  childBags:z.array(id.nullable()).optional(),collectedChildren:z.array(version).optional(),seals:z.array(id).optional(),lastDecline:id.optional(),
+  exception:z.object({id,state:z.enum(["REVIEW","AUTHORIZED","REFUNDED"]),amountPaise:qty,reason:id,skuIds:z.array(id).optional(),childNumber:version.optional()}).optional(),
+  id,eventId:id,state:id,version,expiresAt:date.nullable(),createdAt:date,
+  dispute:z.object({id,category:id,state:z.literal("REVIEW")}).optional(),resolvedDispute:id.optional(),
+  paymentReview:z.boolean().optional(),accessHold:z.boolean().optional(),cashDue:z.boolean(),packed:z.boolean(),items:z.array(guestLine).optional(),
+  quoteId:id.optional(),exclude:z.array(id).optional(),totalPaise:qty.optional(),
+  previous:z.object({items:z.array(guestLine),totalPaise:qty,quoteId:id}).optional(),
+  changeReason:id.optional(),changePaise:qty.optional(),receiptId:id.optional(),
+  invoiceId:id.optional(),invoiceNumber:id.optional(),lastReleaseAt:date.optional(),
+  proof:id.optional(),secret:id.optional(),
+}).passthrough();
+// Historical guest invoices store flat lines. Counter invoices store groups.
+const invoiceReply = ticket.omit({commandId:true,proof:true}).extend({
+  groups:z.union([groups,z.array(guestLine)]),postedAt:date,
+  cardPaise:qty,refundPaise:qty,pendingPaise:qty,tenders:z.array(receiptTender),
+  fulfilmentStatus:z.enum(["CANCELLED","SEE_ORDER","PART_RELEASED","RESERVED","FULFILLED"]),
+});
+const integerText = z.string().regex(/^-?\d+$/);
+const payeeCheck=z.object({proposal:id.nullable(),label:id.nullable(),status:z.enum(["UNCONFIGURED","VERIFIED","BLOCKED","CHECK_REQUIRED"])});
 export const responses: Record<string, z.ZodType> = {
+  login:sessionReply,guestSession:sessionReply,logout:z.object({signedOut:z.literal(true)}),
+  addCostBill:workRef,reviewCostBill:workRef,proposeCostPlan:workRef,reviewCostPlan:workRef,
+  tradeDraft:workRef,tradeConfirm:workRef,collection:workRef,verifyCollection:workRef,
+  requestPayout:workRef,reviewPayout:workRef,finishPayout:workRef,investigateShift:workRef,
+  signShift:workRef,correctDeposit:workRef,decideDepositCorrection:workRef,
+  depositCash:workRef,reviewDeposit:workRef,offerCash:workRef.extend({number:integerText}),
+  signCash:workRef,recountCash:workRef,closeShift:z.object({version,state:z.literal("COUNTED")}),
+  tradeList:z.object({
+    items:z.array(workRef.extend({
+      debtor:id,channel:id,reference:id,due_date:id,overdue_days:qty,
+      outstanding:integerText,confirmed_by:id.nullable(),stock_from:id.nullable(),
+      dispute:id.nullable(),lines:z.array(z.record(id,z.unknown())),
+      payables:z.array(z.object({publisher:id,remaining:z.int()})).nullable(),
+      terms:z.object({reference:id,methods:z.array(id),publishers:z.array(id),
+        valid:z.boolean(),representative:id.nullable()}).nullable(),
+    }).passthrough()),
+    pending:z.array(z.object({id,trade_id:id,kind:id,amount:integerText,reference:id,
+      creator:id,allocations:id.nullable(),terms:id.nullable()}).passthrough()),
+  }),
+  receive:z.object({skuId:id,quantity:version,reference:id}),
+  restock:z.object({...page,items:z.array(z.object({id:integerText,locationId:id,skuId:id,
+    need:qty.nullable(),transfer:qty,purchase:qty.nullable(),timely:qty,uncertain:qty,prepaidWaiting:z.union([qty,integerText]),
+    revision:version,updated:date}))}),
+  seal:z.object({bagId:id,recipeId:id}),bag:packed.extend({used:z.boolean()}),
+  command:z.object({state:z.enum(["NOT_SEEN","SUCCEEDED"]),result:z.record(id,z.unknown()).optional()}),
+  invoice:invoiceReply,recovery:invoiceReply,
+  audit:z.object({items:z.array(z.object({actor:id.nullable(),role:id.nullable(),op:id,
+    ref:id.nullable(),outcome:id,at:date}))}),
+  economics:z.object({items:z.array(z.object({loc:id,sales:z.int(),cost:z.int(),commission:z.int(),
+    expense:z.int(),contribution:z.int(),margin:z.number().nullable(),grossPaise:z.int(),
+    feesPaise:z.int(),estimatedPaise:z.int(),actualPaise:z.int(),overheadPaise:z.int(),
+    afterOverheadPaise:z.int(),afterOverheadMargin:z.number().nullable()}))}),
+  draft:guestOrder,estimate:guestOrder,submit:guestOrder,withdraw:guestOrder,
+  restoreToFamily:guestOrder,
+  recover:guestOrder.extend({token:id.optional(),secret:id}),track:guestOrder,
+  queue:z.object({...page,page:version,grades:z.array(id),matched:qty,ready:qty,items:z.array(guestOrder.extend({action:z.enum(["WAIT","CLAIM","REVIEW","CASH","PACK","RELEASE"]),refundCodeReady:z.boolean(),claimedByMe:z.boolean(),remainingSeconds:qty.nullable()}))}),
+  claim:guestOrder,approve:guestOrder,revise:guestOrder,amend:guestOrder,reject:guestOrder,
+  previewGuestChange:z.object({id,version,quoteId:id,state:id,proposalId:id,purpose:z.literal("SET_CHANGE"),intent:z.enum(["REMOVE_ITEM","ADD_ITEM"]),expiresAt:date,childNumber:version,originalPaise:qty,choices:z.array(guestLine),item:guestLine.optional(),preview:z.object({groups:z.array(z.object({recipeId:id,recipeVersion:version.optional(),exclude:z.array(id),items:z.array(guestLine)})),totalPaise:qty}).optional()}),
+  confirmGuestChange:guestOrder,
+  guestCashHistory:z.object({orderId:id,receiptId:id,location:id,state:id,cashier:id,at:date,amountPaise:qty,tenderPaise:qty,changePaise:qty,refundedPaise:qty,cases:z.array(z.object({id,state:id,amountPaise:qty,cashier:id.nullable(),reference:id.nullable(),paid:date.nullable(),recipientChecked:z.boolean()}))}),
+  guestDispute:guestOrder,resumeGuestOrder:guestOrder,guestRefund:guestOrder,decideGuestRefund:guestOrder,refundProof:guestOrder,payGuestRefund:guestOrder,
+  tender:guestOrder,cash:guestOrder,pack:guestOrder,proof:guestOrder,handover:guestOrder,
+  refund:workRef.extend({refundPaise:qty.optional(),replacementPaise:qty.optional(),differencePaise:z.int().optional()}),authorize:z.object({id,state:z.enum(["REFUNDED","AUTHORIZED"])}),
+  withdrawReturn:z.object({id,state:z.literal("WITHDRAWN")}),
+  declineReturn:z.object({id,state:z.literal("DECLINED")}),
+  completeExchange:z.object({id,state:z.literal("EXCHANGED"),invoiceId:id,receiptId:id,differencePaise:z.int(),payoutReference:id.optional(),cashReceivedPaise:qty.optional(),changePaise:qty.optional()}),
+  returnHistory:returnRows,lookupReturn:returnRows,proposePayoutProof:workRef,decidePayoutProof:workRef,
+  confirmReturnPayment:workRef,
+  returnEligibility:z.object({invoiceId:id,postedAt:date,originalCashier:z.boolean(),window:z.object({policy:id,deadline:id,late:z.boolean(),mode:z.enum(["BLOCK","REVIEW"])}).nullable(),originalCardPaise:qty,items:z.array(z.object({skuId:id,issued:qty,returned:qty,pending:z.boolean(),remainingPaise:qty}))}),
+  myExchanges:z.object({items:z.array(workRef.extend({invoice:id,sku:id,qty,expires:date,replacement:id,replacementPaise:qty,refundPaise:qty,differencePaise:z.int(),approved:z.boolean().nullable(),reason:id.nullable(),replacementInvoice:id.nullable(),replacementReceipt:id.nullable(),payoutReference:id.nullable(),cashReceivedPaise:qty.nullable(),changePaise:qty.nullable()}))}),
+  requests:z.object({items:z.array(workRef.extend({uid:id,invoice:id,sku:id,qty:version,
+    reason:id,amount:integerText,expires:date,approved:z.null(),paying_shift:id.nullable(),
+    policy:id.nullable(),deadline:id.nullable(),late:z.boolean().nullable(),originalCardPaise:qty,payment_shift:id,refund_shift:id,replacement:id.nullable().optional(),replacementPaise:qty.nullable().optional(),differencePaise:z.int().nullable().optional()}))}),
   schoolFulfilment:fulfilmentResponse,
   schoolRoutes:z.object({
     sites:z.array(id),requireApproval:z.boolean(),
@@ -261,7 +343,7 @@ export const responses: Record<string, z.ZodType> = {
   replaceRestoreSecret:z.object({id,version,secret:id.optional()}),
   stage:z.object({id,version}),
   reviseImport:z.object({id,version}),
-  importHistory:z.object({id,posted:z.boolean(),items:z.array(z.object({version,author:id,hash:id,original:id,reason:id}))}),
+  importHistory:z.object({id,posted:z.boolean(),issues:z.array(z.object({row:qty,sku:id,existing:z.boolean(),unknown:z.boolean(),similar:z.boolean()})).optional(),items:z.array(z.object({version,author:id,hash:id,original:id,reason:id}))}),
   imports:z.object({items:z.array(z.object({id,uid:id,hash:id,version,items:z.array(z.object({skuId:id,title:id,pricePaise:id,publisher:id}))}))}),
   publish:z.object({id,posted:version}),
   checkImport:z.object({version,extended:z.boolean(),additions:qty,completions:qty,issueCount:qty,reviewKey:id,
@@ -327,7 +409,7 @@ export const responses: Record<string, z.ZodType> = {
   revisePlan:z.object({id,version}),
   supplyPlan:z.object({
     id,version,locationId:id,skuId:id,target:qty.nullable(),pack:version,minimum:qty,
-    neededBy:date.nullable(),pending:z.boolean(),inbound:qty,
+    neededBy:date.nullable(),pending:z.boolean(),inbound:qty,seasonal:id.nullable().optional(),threshold:qty.optional(),source:id.nullable().optional(),leadDays:qty.nullable().optional(),
     sources:z.array(z.object({kind:id,reference:id,remaining:version,expectedAt:date,status:id})),
     changes:z.array(z.object({version,actor:id,reason:id,changed:date,target:qty,minimum:qty,pack:version,neededBy:date.nullable()})),
     history:z.array(z.object({revision:version,updated:date,need:qty.nullable(),transfer:qty.nullable(),purchase:qty.nullable(),timely:qty,uncertain:qty}))
@@ -359,14 +441,45 @@ export const responses: Record<string, z.ZodType> = {
   offlineStatus:z.object({grant:grant.nullable()}),
   deviceCheck:z.object({active:z.boolean()}),stepUp:z.object({verified:z.literal(true)}),
   requestRecovery:status,decideRecovery:status,
-  offlineReview:z.object({items:z.array(grant.extend({userId:id,recovery:z.object({id,proposer:id,evidence:z.record(id,z.unknown())}).nullable()}))}),
+  payeeDesk:z.object({items:z.array(z.object({id,loc:id,previous:id.nullable(),address:id,label:id,maker:id,reference:id,reason:id,created:date,reviewer:id.nullable(),approved:z.boolean().nullable(),decision:id.nullable(),active:z.boolean()})),
+    incidents:z.array(z.object({id,loc:id,cashier:id,device:id,checked:date,reviewer:id.nullable(),reference:id.nullable(),reason:id.nullable()}))}),
+  proposePayee:workRef,decidePayee:workRef,clearPayeeHold:workRef,payeeStatus:payeeCheck,verifyPayee:payeeCheck,
+  guestAccessDesk:z.object({items:z.array(z.object({id,order_id:id,event:id,maker:id,evidence:id,reason:id,created:date,reviewer:id.nullable(),approved:z.boolean().nullable(),decision:id.nullable(),valid_until:date.nullable(),status:id}))}),
+  holdGuestAccess:workRef,reviewGuestAccess:workRef.extend({secret:id.optional(),validUntil:date.nullable()}),
+  recordClaim:z.object({id,state:z.literal("UNVERIFIED")}),proposeClaim:workRef,decideClaim:workRef,
+  claimDesk:z.object({items:z.array(workRef.extend({reference:id,amountPaise:qty,observed:date,received:date,uid:id,loc:id,shift:id,grant_id:id,reports:qty,
+   finding:id.nullable(),action:id.nullable(),related:id.nullable(),proof:id.nullable(),reason:id.nullable(),maker:id.nullable(),reviewer:id.nullable(),approved:z.boolean().nullable(),decision:id.nullable(),
+   history:z.array(z.object({revision:qty,maker:id,reason:id,action:id,proof:id,reviewer:id,decision:id}))}))}),
+  changeGate:workRef.extend({mode:id}),
+  counterMode:z.object({mode:z.enum(["OPEN","HOLD","PICKUP_ONLY"])}),
+  schoolMode:z.object({mode:z.enum(["OPEN","HOLD","PICKUP_ONLY"])}),
+  gateStatus:workRef.extend({mode:id,proposed:id.nullable(),proposer:id.nullable(),
+    devices:z.array(z.object({id,uid:id,loc:id,device:id,state:id,expires:date,nextSequence:version})),
+    history:z.array(z.object({revision:version,actor:id,action:id,mode:id,priorMode:id,reason:id,evidence:id,recorded:date,deviceCount:qty,reconciled:z.boolean(),devicesChecked:z.boolean()}))}),
+  serviceBacklog:z.object({items:z.array(z.object({loc:id,kind:id,id,document:id,since:date.nullable(),deadline:date.nullable(),owner:id,overdue:z.boolean(),aged:z.boolean()}))}),
+  paymentDesk:z.object({items:z.array(z.object({payment_id:id,order_id:id,amount:id,settlement:id.nullable(),order_state:id.nullable(),status:id,
+    timeline:z.array(z.object({event:id,kind:id,amount:id,order:id,occurred:z.number(),received:z.number()})),
+    history:z.array(z.object({id,maker:id,action:id,reference:id,reason:id,reviewer:id.nullable(),approved:z.boolean().nullable(),decision:id.nullable(),created:date,current:z.boolean(),status:id,gross:id,net:id,fee:id,independentProof:id.nullable()})),
+    conflicts:qty,batch_size:id,fingerprint:id,id:id.nullable(),maker:id.nullable(),action:id.nullable(),reference:id.nullable(),reason:id.nullable(),
+    net:id.nullable(),fee:id.nullable(),reviewer:id.nullable(),approved:z.boolean().nullable(),decision:id.nullable()}))}),
+  openPaymentCase:workRef,decidePaymentCase:workRef,
+  staffGuide:z.object({intent:id,target:id,confirmed:z.boolean()}),guestGuide:z.object({intent:id,target:id,confirmed:z.boolean()}),
+  seasonalReport:z.object({location:id,cutoff:z.iso.date(),items:z.array(z.object({sku:id,units:z.array(qty).length(104),lagWeeks:z.union([z.literal(1),z.literal(52)]),validationMAE:z.number(),baselineMAE:z.number(),reason:z.enum(["SPARSE","WORSE_THAN_BASELINE"]).nullable(),nextWeek:qty.nullable()})),nextCursor:id.nullable()}),
+  requestSweep:workRef,
+  controlDesk:controlResult,proposeBatch:workRef,reviewBatch:workRef,reviewAlert:workRef,
+  resolveOffline:status,
+  offlineReview:z.object({conflicts:z.array(z.object({
+    id,shiftId:id,grantId:id,sequence:version,intent:id.nullable(),operation:id,code:id,observed:date,
+    userId:id,locationId:id,state:id,nextSequence:version,invoiceId:id.nullable(),
+    reviewer:id.nullable(),reason:id.nullable(),resolved:date.nullable(),
+  })),items:z.array(grant.extend({userId:id,recovery:z.object({id,proposer:id,evidence:z.record(id,z.unknown())}).nullable()}))}),
   returnOffline:status,
   syncOffline:ticket.extend({offlineNumber:id}),
   checkout: ticket,
   pickupWatch: z.object({
     items: z.array(
       z.object({
-        paymentShift:id.optional(), refundShift:id.nullable().optional(), refundRequest:id.nullable().optional(), refundStatus:id.nullable().optional(), refundReason:id.nullable().optional(),
+        originalCardPaise:qty,exceptionReference:id.nullable(),paymentShift:id.optional(), refundShift:id.nullable().optional(), refundRequest:id.nullable().optional(), refundStatus:id.nullable().optional(), refundReason:id.nullable().optional(),
         id,
         invoiceNumber: id,
         version,
@@ -530,7 +643,7 @@ export const responses: Record<string, z.ZodType> = {
   stockHistory:z.object({skuId:id,title:id,nextCursor:id.nullable(),
     balances:z.array(z.object({loc:id,condition:id,units:qty,held:qty,free:qty,rebuilt:z.int(),rebuiltHeld:z.int()})),
     movements:z.array(z.object({position:id,loc:id,units:z.int(),held:z.int(),source:id,at:date}))}),
-  inspectionCases:z.object({items:z.array(inspection)}),
+  inspectionCases:z.object({items:z.array(inspection),pending:z.array(z.object({request:id,invoice:id,loc:id,sku:id,remaining:qty,received:date}))}),
   returnInventory,searchReturn:returnAction,inspectReturn:returnAction,proposeReturnLoss:returnAction,reviewReturnLoss:returnAction,
   isolateStock:inspection,decideInspection:inspection,dispatchReturn:inspection,verifyCredit:inspection,
   receivePublisherReplacement:inspection,reviewPublisherReplacement:inspection,resendPublisherReplacement:inspection,

@@ -2,6 +2,7 @@
 
 ERP solution for NBBH
 
+**9.37.0 local candidate · Production on hold.** [Release decision](docs/V9_PRODUCTION_READINESS.md) · [Verification](evidence/v9-verification-9.37.0.txt) · [Family guide](docs/family-guide.md) · [Counter guide](docs/employee-guide.md) · [Payment review](docs/ops/service-9.37.md) · [Incident pause](docs/ops/incidents.md)
 **[Google Cloud deployment guide](docs/ops/gce.md)** covers the offline plan, private startup, backup verification, staff invitations and eventual cutover. Cloud spending and DNS changes are on hold.
 
 **[nbbh.shop pilot](docs/ops/nbbh-shop.md)** · School registration and intake, family orders for siblings, carrier updates, carton exceptions, school shortages, draft purchasing, approved school receiving points, offline bag returns and supplier bank checks. Run migrations through 079 before starting this build. Finance shows school receipts, returns and dock status alongside supplier balances. Public launch remains on hold.
@@ -14,8 +15,8 @@ ERP solution for NBBH
 
 **[Live workflow and replay](docs/ops/live-workflow.md)** · Follow carton arrivals, bin placements, packing checks, dispatches and school acknowledgements. Replay the saved history by school and class, search the activity log and export receipts.
 
-> **V9 continuation · contract 9.34.0 · production HOLD**
-> [Progress and evidence](NBBH-Progress-V9.md) · [Booklists and packing](docs/ops/booklists-and-packing.md) · [Purchasing and counts](docs/ops/purchasing-and-counts.md) · [Lightsail staging](docs/V9_DEPLOYMENT_GUIDE.md) · [Release gates](docs/V9_PRODUCTION_READINESS.md) · [Android and staging tests](docs/ops/staging-and-android-tests.md). The original V8 notes below remain applicable to local use. Existing ECS deployment steps refer to the optional profile.
+> **V9 continuation · contract 9.36.0 · production HOLD**
+> [Family billing, opening balances and controls](docs/ops/controls-9.36.md) · [Offline conflicts, family orders and receipt lookups](docs/ops/reconciliation-9.35.md) · [Progress and evidence](NBBH-Progress-V9.md) · [Booklists and packing](docs/ops/booklists-and-packing.md) · [Purchasing and counts](docs/ops/purchasing-and-counts.md) · [Lightsail staging](docs/V9_DEPLOYMENT_GUIDE.md) · [Release gates](docs/V9_PRODUCTION_READINESS.md) · [Android and staging tests](docs/ops/staging-and-android-tests.md). The original V8 notes below remain applicable to local use. Existing ECS deployment steps refer to the optional profile.
 
 # NAVIN BHARATI BOOK HOUSE ERP V8
 

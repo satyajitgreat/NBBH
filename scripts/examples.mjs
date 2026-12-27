@@ -12,6 +12,18 @@ const skuId = "BK1",
   destination = "shop",
   deviceId = "cashier-device";
 export const examples = {
+  changeGate:{action:"STOP",reason,evidence:"INCIDENT-41"},
+  requestSweep:{reason},
+  staffGuide:{phrase:"Open stock control"},guestGuide:{phrase:"Track my order"},
+  proposePayee:{locationId:"A",previous:null,address:"example@test",label:"School",reason,reference},decidePayee:{approve:true,reason},clearPayeeHold:{reason,reference},verifyPayee:{proposal:"00000000-0000-4000-8000-000000000001",address:"example@test"},
+  holdGuestAccess:{orderId:"00000000-0000-4000-8000-000000000001",receiptId:"00000000-0000-4000-8000-000000000002",amountPaise,eventId:"A",evidence:reference,reason},reviewGuestAccess:{approve:false,evidence:"DOC2",reason},
+  recordClaim:{claimId:"00000000-0000-4000-8000-000000000001",shiftId:"00000000-0000-4000-8000-000000000002",reference:"001234567890",amountPaise,observed:"2030-01-01T00:00:00Z",noHandover:true},proposeClaim:{action:"NO_DEBIT",proof:reference,reason},decideClaim:{approve:true,reason},
+  openPaymentCase:{paymentId:"P1",fingerprint:"a".repeat(64),reference,reason,action:"ESCALATE",netPaise:0,feePaise:0},decidePaymentCase:{approve:true,reason},
+  proposeBatch:{reference,reason,rows:[{kind:"SUPPLIER",code:"P999",label:"Example Books",contact:"",revision:0}]},
+  reviewBatch:{fingerprint:"a".repeat(64),approve:false,reason},reviewAlert:{reason},
+  previewGuestChange:{phrase:"remove BK1",childNumber:1},confirmGuestChange:{proposalId:"P1",reviewed:true},
+  guestDispute:{category:"PICKUP"},resumeGuestOrder:{caseId:"00000000-0000-4000-8000-000000000001",evidence:reference,reason,verified:true},
+  guestRefund:{reason},decideGuestRefund:{approve:true,reason},refundProof:{},payGuestRefund:{recipientCode:"123456abcdef",amountPaise,reference,verified:true},
   proposeDockIssue:{lineNo:1,action:"CARRIER_RETURN",reference,quantity,reason,checked:true},
   reviewDockIssue:{lineNo:1,proposalId:"12345678-1234-4123-8123-123456789012",approve:true,reason,checked:true},
   draftShortagePurchase:{reference,publisher:"P3",expectedAt,lines:[{skuId,quantity}]},
@@ -38,6 +50,7 @@ export const examples = {
   deviceCheck:{grantId:"00000000-0000-4000-8000-000000000001",deviceSecret:"0".repeat(64)},
   stepUp:{otp:"123456"},
   requestRecovery:{sequence:1,entries:[],counts:[1],cashPaise:0,pieces:[],deviceSecured:true,verified:true,reason},
+  resolveOffline:{reason},
   decideRecovery:{approve:false,reason},
   allocateOffline:{shiftId,skuId,quantity},
   syncOffline:{shiftId,sequence:1,saleIntentId:"00000000-0000-4000-8000-000000000001",soldAt:"2030-01-01T00:00:00.000Z",quantity,totalPaise:10000,tenderPaise:10000,handoverConfirmed:true},
@@ -153,6 +166,10 @@ export const examples = {
   handover: { proof: "EXAMPLE_ONLY", skuIds: ["BK2"] },
   reviseImport: {csv:"skuId,title,pricePaise,publisher\nDEMO1,Primer,12000,P1",reason:"Corrected price"},
   stage: { csv: "skuId,title,pricePaise,publisher\nDEMO1,Primer,10000,P1" },
+  completeExchange:{differencePaise:100,cashReceivedPaise:100,verified:true},withdrawReturn:{reason,noHandover:true},declineReturn:{reason},
+  proposePayoutProof:{reference,amountPaise,verified:true,reason},decidePayoutProof:{approve:true,evidence:"DOC2",reason},
+  confirmReturnPayment:{reference,amountPaise,verified:true},
+  returnEligibility:{invoiceId:"00000000-0000-4000-8000-000000000001",receiptId:"00000000-0000-4000-8000-000000000002"},
   refund: { invoiceId: "INV1", skuId, quantity, reason },
   dispatch: { skuId, quantity, destination, reference, expectedAt },
   acknowledge: { quantity, reference },
@@ -348,3 +365,67 @@ replies.issuePickup = {
   issuedBy: "packer",
   alreadyIssued: false,
 };
+
+// Synthetic wire examples. No bearer credentials or device secrets.
+for(const name of [
+  "tradeDraft","collection","addCostBill","proposeCostPlan","requestPayout",
+  "correctDeposit","depositCash","refund",
+]) replies[name]={id:"EXAMPLE-1",version:1};
+for(const name of [
+  "reviewCostBill","reviewCostPlan","tradeConfirm","verifyCollection","reviewPayout",
+  "investigateShift","decideDepositCorrection","reviewDeposit","signCash","recountCash",
+]) replies[name]={id:"EXAMPLE-1",version:2};
+const schoolSet={recipeId,classLabel:"5",language2:"Hindi",
+  items:[{skuId,quantity,title:"Reading primer",pricePaise:amountPaise}]};
+const familyDraft={id:"ORDER-1",eventId:"A",state:"DRAFT",version:1,expiresAt:null,
+  createdAt:expectedAt,cashDue:false,packed:false};
+const estimate={...familyDraft,...schoolSet,exclude:[],quoteId,totalPaise:amountPaise,version:2};
+const submitted={...estimate,state:"SUBMITTED",version:3};
+const claim={...submitted,state:"IN_REVIEW",version:4,expiresAt:"2030-05-05T11:02:00+05:30"};
+const approval={...claim,state:"APPROVED",version:5,expiresAt:"2030-05-05T11:15:00+05:30"};
+const funded={...approval,state:"FUNDED",version:7,changePaise:0,receiptId:"R2",expiresAt:null};
+const packed={...funded,version:8,packed:true};
+const revised={...estimate,version:5,state:"REVISION_REQUIRED",changeReason:"Price changed",
+  previous:{items:[{...schoolSet.items[0],pricePaise:9900}],quoteId:"Q0",totalPaise:9900}};
+const {commandId,...original}=replies.checkout;
+const invoice={...original,cardPaise:0,postedAt:expectedAt,pendingPaise:0,refundPaise:0,
+  outstandingLines:[],tenders:[{kind:"CASH",amountPaise}]};
+Object.assign(replies,{
+  staffGuide:{intent:"stockDesk",target:"Stock control",confirmed:false},guestGuide:{intent:"TRACK_OWN_ORDER",target:"Select your order on this device.",confirmed:false},
+  payeeDesk:{items:[],incidents:[]},proposePayee:{id:"X",version:1},decidePayee:{id:"X",version:2},clearPayeeHold:{id:"X",version:2},payeeStatus:{status:"UNCONFIGURED",proposal:null,label:null},verifyPayee:{status:"VERIFIED",proposal:"X",label:"School"},
+  guestAccessDesk:{items:[]},holdGuestAccess:{id:"X",version:1},reviewGuestAccess:{id:"X",version:2,validUntil:null},
+  claimDesk:{items:[]},recordClaim:{id:"C",state:"UNVERIFIED"},proposeClaim:{id:"C",version:2},decideClaim:{id:"C",version:3},
+  paymentDesk:{items:[]},openPaymentCase:{id:"CASE",version:1},decidePaymentCase:{id:"CASE",version:2},
+  seasonalReport:{location:"shop",cutoff:"2026-01-01",items:[],nextCursor:null},
+  requestSweep:{id:"X",version:1},
+  serviceBacklog:{items:[]},
+  controlDesk:{advances:[],settlements:[],corrections:[],guide:{state:"DISABLED",transport:"LOOPBACK",attempts:0,accepted:0,failures:0,attempted:null,success:null,retry:null},windows:[],rules:[],worker:{heartbeat:null,completed:null,interval_seconds:null,processed:null,proposals:null,stale:true,failures:0,pending:0,lag:0,history:[]},funds:[],parties:[],balances:[],alerts:[],forecast:[],batches:[]},proposeBatch:{id:"B1",version:1},reviewBatch:{id:"B1",version:2},reviewAlert:{id:"1",version:2},
+  login:replies.me,logout:{signedOut:true},
+  guestSession:{userId:"GUEST-1",role:"GUEST",locations:["guest"],deviceId:"browser",
+    activeShiftId:null,permissions:["draft","track"]},
+  offerCash:{id:"EXAMPLE-1",version:1,number:"10"},
+  finishPayout:{id:"EXAMPLE-1",version:3},signShift:{id:shiftId,version:3},
+  closeShift:{version:2,state:"COUNTED"},tradeList:{items:[],pending:[]},
+  receive:{skuId,quantity,reference},restock:{items:[],nextCursor:null},
+  seal:{bagId:"B1",recipeId},bag:{id:"B1",recipeId,items:schoolSet.items,used:false},
+  command:{state:"SUCCEEDED",result:replies.checkout},invoice,recovery:invoice,
+  report:{items:[{invoiceNumber:"1",totalPaise:amountPaise,locationId,postedAt:expectedAt,separatePickup:null}],
+    counts:[],supplier:{payablePaise:0,creditPaise:0,advancePaise:0},bank:{statementPaise:0,bankPaise:0,matched:0,openDebits:0,openPayments:0,invalid:0},
+    physical:{attempts:0,originals:0,rejections:0,inTransit:0,acknowledged:0,verified:0,replacementsReceived:0,awaitingReturn:0,awaitingReplacement:0,quarantined:0,missing:0,inspecting:0,publisherCases:0,cartons:0,unchecked:0,openCartons:0,openCopies:0,toPlace:0,consistentCounts:true,handoverComplete:true,dockClear:true,returnsClear:true},reservedPickupPaise:0,salesPaise:amountPaise,cashPaise:amountPaise,costPaise:7000,cardPaise:0},
+  audit:{items:[{actor:"cashier",role:"CASHIER",op:"checkout",ref:"INV1",outcome:"OK",at:expectedAt}]},
+  economics:{items:[]},events:{items:[{id:"A",name:"School A"}],nextCursor:null},
+  catalogue:{items:[schoolSet]},draft:familyDraft,estimate,submit:submitted,
+  withdraw:{...submitted,state:"CANCELLED",version:4},track:submitted,queue:{page:1,grades:[],matched:1,ready:1,items:[{...submitted,action:"CLAIM",refundCodeReady:false,claimedByMe:false,remainingSeconds:null}],nextCursor:null},
+  recover:{...submitted,version:4,secret:"EXAMPLE-ONLY"},claim,approve:approval,revise:revised,
+  amend:{...revised,version:6},reject:{...claim,state:"CANCELLED",version:5,expiresAt:null},
+  tender:{...approval,version:6,cashDue:true},cash:funded,pack:packed,
+  proof:{...packed,version:9,proof:"EXAMPLE-ONLY"},
+  handover:{...packed,state:"CLOSED",version:10,invoiceId:"INV2",invoiceNumber:"2",
+    lastReleaseAt:expectedAt,items:schoolSet.items.map(item=>({...item,released:true}))},
+  lookupReturn:{items:[]},proposePayoutProof:{id:"P",version:1},decidePayoutProof:{id:"P",version:2},
+  returnHistory:{items:[]},confirmReturnPayment:{id:"R",version:2},
+  returnEligibility:{invoiceId:"I",postedAt:"2026-01-01T00:00:00Z",originalCashier:true,window:null,originalCardPaise:0,items:[]},
+  completeExchange:{id:"X",state:"EXCHANGED",invoiceId:"I",receiptId:"R",differencePaise:100},myExchanges:{items:[]},withdrawReturn:{id:"X",state:"WITHDRAWN"},declineReturn:{id:"X",state:"DECLINED"},
+  requests:{items:[]},authorize:{id:"EXAMPLE-1",state:"REFUNDED"},
+  offlineReview:{items:[],conflicts:[]},resolveOffline:{id:"EXAMPLE-1",status:"RESOLVED"},
+});

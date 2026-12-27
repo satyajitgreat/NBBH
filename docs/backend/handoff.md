@@ -1,6 +1,10 @@
-# Current contract 9.34.0
+# Current contract 9.37.0
 
-SHA-256 495ad2f6819281ef983be3961e9f2f3d1e595904707e2ac295281f22825ae046. The register contains 279 operations on 261 paths. Run the migration runner through 065 before starting the matching worker, API and clients. Preserve recovery and delivery events, biometric preferences, protected device state and the SQLCipher ledger through upgrades. Keep the prior release away from pending recovery and invitation attempts.
+SHA-256 5b7307af3a95829fc5f52e7380fe1f9367622210fea4879491eab466077765fb. There are 360 operations on 339 paths. Apply migrations through 122 before starting the matching services. See [operator guidance](../ops/service-9.37.md) for payment evidence, incident delivery, recovery, returns and treasury controls. Reconcile all open holds, offline allocations, posted refunds and pending batches before switching versions.
+
+# Earlier contract 9.36.0
+
+SHA-256 fa7fc8ead90718d1d2fb339df64e8ea71b6034556d76766cce702f7396548d5d. The register contains 288 operations on 270 paths. Run the migration runner through 068 before starting the matching worker, API and clients. Preserve recovery and delivery events, biometric preferences, protected device state and the SQLCipher ledger through upgrades. Keep the prior release away from pending recovery and invitation attempts.
 
 ## Integrating the school workflow
 

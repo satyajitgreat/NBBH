@@ -41,7 +41,7 @@ export async function requisition(
        ${changedTerms} stale
        from requisition_status r join products x on x.sku=r.sku join shortages s on s.id=r.draft
        left join procurement po on po.id=r.purchase_id
-       join policy p on p.loc=s.loc and p.sku=s.sku
+       join effective_policy p on p.loc=s.loc and p.sku=s.sku
        join shortage_history h on h.draft=r.draft and h.revision=r.revision
        where r.id::text=$1 and r.destination=$2`,
       id,
@@ -73,7 +73,7 @@ export async function requisition(
          from requisition_events where requisition=r.id) events`
            : `'' reason,'' decision`
        }
-     from requisition_status r join shortages s on s.id=r.draft join policy p on p.loc=s.loc and p.sku=s.sku
+     from requisition_status r join shortages s on s.id=r.draft join effective_policy p on p.loc=s.loc and p.sku=s.sku
      join products x on x.sku=r.sku left join procurement po on po.id=r.purchase_id
      where (($1 and r.destination=$2) or (not $1 and r.kind='TRANSFER' and r.state='APPROVED'))
      order by (r.state in ('APPROVED','SUBMITTED')) desc,r.number desc`,
@@ -195,6 +195,11 @@ export async function requisition(
     "CHECK_DEADLINE",
     422,
   );
+  if(kind==="PURCHASE"&&live!.row.seasonal){
+    check(!live!.row.preferred||live!.row.preferred===product.publisher,"CHECK_PREFERRED_SUPPLIER");
+    check(product.cost&&BigInt(product.cost)*BigInt(quantity)<=BigInt(live!.row.ceiling),"PURCHASE_LIMIT");
+    if(submit)check(expected.getTime()>=Date.now()+live!.row.lead_days*86400000,"CHECK_LEAD_TIME");
+  }
   let pricing;
   if (kind === "PURCHASE") {
     check(product.publisher && Number(product.cost) > 0, "CHECK_TERMS");
@@ -233,7 +238,7 @@ export async function requisition(
       settings: {
         target: live!.row.target,
         pack: live!.row.pack,
-        minimum: live!.row.minimum_order,
+        minimum: live!.row.minimum_order,seasonal:live!.row.seasonal,source:live!.row.source,threshold:live!.row.threshold,leadDays:live!.row.lead_days,ceilingPaise:live!.row.ceiling,preferred:live!.row.preferred,
       },
       movements: await all(
         "select id,source,units,held from moves where sku=$1 and loc=$2 order by id desc limit 10",

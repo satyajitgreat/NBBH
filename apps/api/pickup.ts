@@ -1,3 +1,4 @@
+import { reserveCardReference } from "./cardEvidence.js";
 import {costVariance} from "./costing.js";
 import {commission} from "./accounting.js";
 import { type DB, check, digest, secret, uuid } from "./core.js";
@@ -92,8 +93,8 @@ export async function pickup(
   if (op === "pickupWatch")
     return {
       items:
-        await all(`select i.shift "paymentShift",f.paying_shift "refundShift",f.id "refundRequest",f.status "refundStatus",f.reason "refundReason",w.invoice id,i.number "invoiceNumber",i.loc "locationId",p.created,p.version "pickupVersion",w.revision version,w.due_at "dueAt",w.escalate_at "escalateAt",w.priority,w.reviewer,w.note,w.reviewed_at "reviewedAt",b.outstanding::float8 "remainingPaise",o.items "outstandingLines"
- from pickup_watch w left join pending_pickup_refunds f using(invoice) join pos_pickups p using(invoice) join pickup_balances b using(invoice) join pos_outstanding_lines o using(invoice) join invoices i on i.id=w.invoice
+        await all(`select t.card::float8 "originalCardPaise",e.proof "exceptionReference",i.shift "paymentShift",f.paying_shift "refundShift",f.id "refundRequest",f.status "refundStatus",f.reason "refundReason",w.invoice id,i.number "invoiceNumber",i.loc "locationId",p.created,p.version "pickupVersion",w.revision version,w.due_at "dueAt",w.escalate_at "escalateAt",w.priority,w.reviewer,w.note,w.reviewed_at "reviewedAt",b.outstanding::float8 "remainingPaise",o.items "outstandingLines"
+ from pickup_watch w left join pending_pickup_refunds f using(invoice) join pos_pickups p using(invoice) join pickup_balances b using(invoice) join pos_outstanding_lines o using(invoice) join invoices i on i.id=w.invoice join receipts t on t.intent=i.intent left join pickup_card_exceptions e on e.request=f.id
  where not b.complete order by w.due_at,i.number`),
     };
   if (op === "reviewPickup") {
@@ -128,9 +129,18 @@ export async function pickup(
     const r=await one(`select r.*,p.version current_version from pickup_refund_requests r
       join pos_pickups p using(invoice) where r.id::text=$1 for update of p`,id);
     check(r && r.requested_by!==a.uid,"FORBIDDEN",403);
-    check(r.version===v && r.current_version===v &&
-      await one("select 1 from pending_pickup_refunds where id=$1 and status='REVIEW'",id),"STALE_VERSION",412);
-    await all("insert into pickup_refund_decisions(request,reviewer,approved,reason) values($1,$2,$3,$4)",id,a.uid,b.approve,b.reason);
+    const state=await one(`select f.status,t.id receipt,t.card,e.proof from pending_pickup_refunds f
+      join invoices i on i.id=f.invoice join receipts t on t.intent=i.intent
+      left join pickup_card_exceptions e on e.request=f.id where f.id=$1`,id);
+    const supplement=b.approve && state?.status==="APPROVED" && Number(state.card)>0 && !state.proof;
+    check(r.version===v && r.current_version===v && (state?.status==="REVIEW" || supplement),"STALE_VERSION",412);
+    if(b.approve && Number(state.card)>0){
+      check(b.cardException?.noCardRefund,"CARD_EXCEPTION_REQUIRED",422);
+      const proof=await reserveCardReference(db,b.cardException.reference);
+      await all("insert into pickup_card_exceptions(request,receipt,reviewer,proof,reason) values($1,$2,$3,$4,$5)",
+        id,state.receipt,a.uid,proof,b.cardException.reason);
+    }else check(!b.cardException,"UNEXPECTED_CARD_EXCEPTION",422);
+    if(!supplement)await all("insert into pickup_refund_decisions(request,reviewer,approved,reason) values($1,$2,$3,$4)",id,a.uid,b.approve,b.reason);
     return {id,state:b.approve?"APPROVED":"DECLINED"};
   }
   if (op === "cancelPickup" || op === "requestCancellation") {
@@ -182,6 +192,9 @@ export async function pickup(
     check(request?.status==="APPROVED" && request.id===b.requestId &&
       request.paying_shift===a.shift && request.version===v && request.requested_by===a.uid && request.reviewer!==a.uid &&
       Number(request.amount)===balance,"REFUND_APPROVAL_REQUIRED");
+    check(await one(`select from receipts t join invoices i using(intent)
+      where i.id=$1 and (t.card=0 or exists(select from pickup_card_exceptions e
+      where e.receipt=t.id and e.request=$2 and e.reviewer<>$3))`,p.invoice,request.id,a.uid),"CARD_EXCEPTION_REQUIRED");
     // Mark cancelled before releasing stock. The allocator runs inside move().
     const source = "cancel:" + p.invoice;
     const cancelled=await one(`insert into pos_cancellations(invoice,version,cancelled_by,device,shift,reason,amount,request)

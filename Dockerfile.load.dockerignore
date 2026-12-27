@@ -8,5 +8,6 @@
 !database
 !scripts
 !tests/load.mjs
+!tests/planning-load.mjs
 **/.env*
 **/node_modules

@@ -173,6 +173,10 @@ export async function shiftControl(
       403,
     );
     check(!row.unmatched.length, "DROP_RECONCILIATION_REQUIRED");
+    check(!(await one(`select from offline_conflicts c
+      join offline_grants g on g.id=c.grant_id
+      where g.shift=$1 and not exists(select from offline_resolutions where conflict=c.id)
+      limit 1`,id)),"OFFLINE_REVIEW_REQUIRED");
     check(
       Number(row.expected) - Number(row.latest) === b.variancePaise,
       "VARIANCE_MISMATCH",

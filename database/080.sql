@@ -1,21 +1,12 @@
--- Each publication is a new revision. Closing the notice immediately hides
--- its contents from the family directory while retaining the audit history.
-create table school_collection_notices (
-  school text not null references events(id),
-  revision integer not null check (revision >= 2),
-  instructions jsonb,
-  actor text not null,
-  changed timestamptz not null default now(),
-  primary key(school, revision)
-);
-create view current_collection_notices as
-select distinct on (school) school, revision, instructions, changed
-from school_collection_notices order by school,revision desc;
-
--- Only indexed school lookups need the full class list. Historical replacement
--- filtering continues to use published_recipes.
-create index if not exists recipe_school_class_lookup
-  on recipes(event,(detail->>'classLabel'),id);
-create index if not exists family_pending_by_school
-  on orders(event,state) where state in
-  ('SUBMITTED','IN_REVIEW','REVISION_REQUIRED','APPROVED','FUNDED','PART_RELEASED');
+-- Publish the order revision and site for financial holds and pickup changes.
+create or replace function record_order_revision() returns trigger language plpgsql as $$
+begin
+ if new.op in ('holdGuestAccess','reviewGuestAccess') then
+   select order_id::text into new.resource from guest_access_requests where id=new.resource::uuid;
+ end if;
+ if new.op in ('draft','estimate','submit','withdraw','claim','approve','revise','amend','reject','tender','cash','pack','proof','handover','timeout',
+ 'guestRefund','decideGuestRefund','payGuestRefund','holdGuestAccess','reviewGuestAccess','recover') then
+   select version,event into new.revision,new.loc from orders where id=new.resource::uuid;
+ end if;
+ return new;
+end$$;

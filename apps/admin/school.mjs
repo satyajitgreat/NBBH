@@ -28,7 +28,7 @@ async function sign(id) {
 try {
   const g = await browser.newPage({ viewport: { width: 320, height: 740 } });
   g.setDefaultTimeout(10000);
-  await g.goto(guest + "/?event=A");
+  await g.goto(guest + "/collection?event=A");
   await g.getByLabel("Class").selectOption("6");
   await g.getByLabel("Second language").selectOption("Hindi");
   await g.getByLabel("Third language").selectOption("French");
@@ -88,6 +88,11 @@ try {
   ]);
   await release(second);
   await g.getByText("CLOSED", { exact: true }).waitFor();
+  const url=await g.getByRole("link",{name:"Print bill (PDF)"}).getAttribute("href");
+  const bill=await g.request.get(new URL(url,guest).href);
+  assert.equal(bill.status(),200);
+  assert.match(bill.headers()["cache-control"],/no-store/);
+  assert.equal((await bill.body()).subarray(0,5).toString(),"%PDF-");
   console.log(
     "PASS browser guest class switch, reviewer proposal, fresh consent, claim, approval, cash, packing, partial and final release",
   );

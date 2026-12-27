@@ -105,6 +105,7 @@ test("exclusive allocation, gap, clock, quantity and tender checks",async()=>{
   const key=randomUUID();
   grant=await post(token,"allocateOffline",body,undefined,key);
   assert.equal((await post(token,"allocateOffline",body,undefined,key)).id,grant.id);
+  await checkClaim(grant);
   assert.equal((await q("select held from stock where loc='A' and sku='BK6'")).held,4);
   await assert.rejects(post(token,"closeShift",countedDrawer(0),shiftId,undefined,1),{status:409});
   for(const change of [{sequence:2},{quantity:5},{totalPaise:1},{tenderPaise:0},{soldAt:"2000-01-01T00:00:00.000Z"}])
@@ -132,7 +133,24 @@ test("simultaneous same-key sync only posts once and unused units return",async(
   assert.equal(row.units,98);assert.equal(row.held,2);
   const close={shiftId,sequence:2,remaining:2,countConfirmed:true};
   await assert.rejects(post(token,"returnOffline",{...close,remaining:1},grant.id),{status:409});
+  const inbox=async()=> (await call("offlineReview",{base,token:admin})).conflicts;
+  await assert.rejects(call("offlineReview",{base,token}),{status:403});
+  const mismatch=(await inbox()).find(c=>c.grantId===grant.id && c.code==="COUNT_MISMATCH");
+  const resolution={reason:"Recount verified against returned allocation"};
+  await assert.rejects(post(admin,"resolveOffline",resolution,mismatch.id),{status:409});
+  await assert.rejects(post(token,"returnOffline",{...close,remaining:1},grant.id),{status:409});
+  assert.equal((await inbox()).filter(c=>c.grantId===grant.id && c.code==="COUNT_MISMATCH").length,1);
+  const posted=(await inbox()).find(c=>c.intent===body.saleIntentId);
+  assert.equal(posted.invoiceId,x.invoiceId);
+  await post(admin,"resolveOffline",resolution,posted.id);
   await post(token,"returnOffline",close,grant.id);
+  await assert.rejects(post(token,"resolveOffline",resolution,mismatch.id),{status:403});
+  const resolve=()=>post(admin,"resolveOffline",resolution,mismatch.id,mismatch.id);
+  assert.equal((await resolve()).status,"RESOLVED");
+  assert.equal((await resolve()).status,"RESOLVED");
+  await assert.rejects(post(admin,"resolveOffline",resolution,mismatch.id),{status:409});
+  assert.equal((await inbox()).find(c=>c.id===mismatch.id).reason,resolution.reason);
+  await assert.rejects(q("delete from offline_resolutions where conflict=$1",mismatch.id));
   assert.equal((await q("select held from stock where loc='A' and sku='BK6'")).held,0);
   assert.equal((await q("select count(*) n from receipts")).n,"1");
 });
@@ -182,6 +200,17 @@ test("mixed allocation, bag break, frozen prices, exact counts and retry",async(
   assert.throws(()=>prepareCash(first,first.latest.quantities,220000,Date.now(),randomUUID()));
   const second=prepareCash(first,[0,0,0,1,0,0,0,0,0,0,0],30000,Date.parse(g.issuedAt)+1,randomUUID());
   const [a,b]=second.pending;
+  const verifier=await login("controller");
+  const change=async(who,action,row,extra={})=>post(who,"changeGate",{action,reason:"Device tally verified",evidence:randomUUID(),...extra},row.id,randomUUID(),row.version);
+  const gate=await call("gateStatus",{base,token:admin});
+  assert.ok(gate.devices.some(d=>d.id===g.id));
+  const hold=await change(admin,"STOP",gate);
+  assert.equal((await post(null,"deviceCheck",{grantId:g.id,deviceSecret})).active,false);
+  await assert.rejects(post(token,"syncOffline",a,g.id,a.saleIntentId),{code:"SERVICE_PAUSED"});
+  const restart=await change(admin,"REQUEST_OPEN",hold);
+  await assert.rejects(change(verifier,"ACCEPT",restart,{reconciled:true}),{code:"INTEGRITY_REVIEW_REQUIRED"});
+  await change(verifier,"ACCEPT",restart,{reconciled:true,devicesChecked:true});
+  assert.equal((await post(null,"deviceCheck",{grantId:g.id,deviceSecret})).active,true);
   const status=()=>call("offlineStatus",{base,token});
   const expired=await call("updates",{base,token,query:{cursor:"legacy-123"}});
   assert.equal(expired.resetRequired,true);
@@ -326,5 +355,49 @@ test("independent review preserves quarantine on discrepancies and reconciles th
   assert.equal((await q("select counted from shifts where id=$1",shiftId)).counted,"315000");
   assert.equal((await q("select active from users where uid=$1",userId)).active,false);
   assert.equal((await q("select state from offline_grants where id=$1",g.id)).state,"CLOSED");
+  const drawer=await q("select version,status from shift_control where id=$1",shiftId);
+  assert.equal(drawer.status,"READY");
+  const sign=()=>post(controller,"signShift",{proof:"CASH-RECOVERY",reason:"Checked recovered drawer",verified:true,variancePaise:0},shiftId,undefined,drawer.version);
+  await assert.rejects(sign(),{code:"OFFLINE_REVIEW_REQUIRED"});
+  const open=(await call("offlineReview",{base,token:admin})).conflicts.filter(c=>c.shiftId===shiftId && !c.resolved);
+  assert.ok(open.length>0);
+  for(const conflict of open){
+    await post(admin,"resolveOffline",{reason:"Compared restored receipt ledger and verified physical stock"},conflict.id);
+  }
+  await sign();
+  assert.equal((await q("select status from shift_control where id=$1",shiftId)).status,"SIGNED");
   await assert.rejects(q("delete from recovery_requests where id=$1",next.id),/Posted evidence/);
 });
+
+async function checkClaim(g){
+ const claimId=randomUUID(),entry={claimId,shiftId,observed:new Date().toISOString(),reference:"000123456789",amountPaise:10000,noHandover:true};
+ const before=await q("select next_seq,remaining from offline_grants where id=$1",g.id);
+ const submit=b=>post(token,"recordClaim",b,g.id,b.claimId);
+ await assert.rejects(submit({...entry,noHandover:false}),{status:422});
+ await assert.rejects(submit({...entry,reference:"not-a-number"}),{status:422});
+ const row=await submit(entry);
+ assert.equal(row.state,"UNVERIFIED");
+ assert.equal((await submit(entry)).id,row.id);
+ await assert.rejects(submit({...entry,amountPaise:500}),{status:409});
+ await assert.rejects(call("claimDesk",{base,token}),{status:403});
+ const first=await login("admin"),second=await login("controller");
+ const read=async id=>(await call("claimDesk",{base,token:first})).items.find(x=>x.id===id);
+ const reason="Verified with independent statement evidence";
+ const propose=(id,version,action,proof,related)=>post(first,"proposeClaim",{action,proof,reason,related},id,randomUUID(),version);
+ const check=(actor,x,approve)=>post(actor,"decideClaim",{approve,reason},x.id,randomUUID(),x.version);
+ const draft=await propose(row.id,1,"NO_DEBIT","REF-A");
+ await assert.rejects(check(first,draft,true),{status:403});
+ const rejected=await check(second,draft,false);
+ assert.equal((await read(row.id)).history.length,1);
+ const corrected=await propose(row.id,rejected.version,"RETURNED","REF-B");
+ await assert.rejects(check(second,draft,true),{status:412});
+ await check(second,corrected,true);
+ const other=await submit({...entry,claimId:randomUUID()});
+ assert.equal((await read(other.id)).reports,2);
+ const duplicate=await propose(other.id,1,"NO_DEBIT","REF-C");
+ await assert.rejects(check(second,duplicate,true),{code:"CLAIM_EVIDENCE_USED"});
+ const review=await check(second,duplicate,false);
+ await check(second,await propose(other.id,review.version,"DUPLICATE","REF-D",row.id),true);
+ assert.deepEqual(await q("select next_seq,remaining from offline_grants where id=$1",g.id),before);
+ assert.equal((await q("select count(*) n from receipts where intent=$1",claimId)).n,"0");
+}

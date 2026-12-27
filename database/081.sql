@@ -1,20 +1,16 @@
--- Compute searchable public text once when a list is written. The directory
--- still checks the live school, current version and prices in one snapshot.
-create function bookshop_index(d jsonb) returns jsonb
-language sql immutable strict parallel safe set search_path = pg_catalog as $$
-  select jsonb_strip_nulls(jsonb_build_object(
-    'grade',d->>'classLabel','year',d->>'academicYear','section',d->>'section',
-    'second',d->>'language2','third',d->>'language3',
-    'terms',lower(concat_ws(' ','Class',d->>'classLabel',d->>'section',
-      d->>'academicYear',d->>'language2',d->>'language3',d->>'kind',
-      (select string_agg(concat_ws(' ',i->>'title',i->>'edition',i->>'category'),' ' order by ord)
-       from jsonb_array_elements(d->'items') with ordinality as t(i,ord))))
-  ))
-$$;
-
-alter table recipes add column shop_index jsonb generated always as (bookshop_index(detail)) stored;
-create or replace view published_recipes as
-  select r.id,r.event,r.detail,r.shop_index from recipes r
-  where not exists(select from recipe_replacements where previous=r.id);
-create trigger retain_school_collection_notice before update or delete on school_collection_notices
-  for each row execute function immutable_record();
+create table counter_payment_proofs(
+ request uuid primary key references refunds,reference text unique not null,
+ cashier text not null references users,recorded timestamptz not null default clock_timestamp()
+);
+create trigger retain_payment_proof before update or delete on counter_payment_proofs for each row execute function immutable_record();
+create view counter_return_status as
+select f.id,f.uid,i.loc,f.invoice,r.id receipt,f.sku,f.qty,f.amount::float8 "refundPaise",f.expires,
+ x.replacement,p.invoice "replacementInvoice",p.difference::float8 "differencePaise",
+ case when p.invoice is not null then 'EXCHANGED' when h.request is not null then 'CONFIRMED'
+ when f.approved is not null then 'POSTED' when d.approved=false then 'DECLINED'
+ when f.expires<=now() then 'EXPIRED' when d.approved then 'AUTHORIZED' else 'REVIEW' end state,
+ h.recorded,h.reference,d.reason decision,f.paying_shift,j.at posted
+from refunds f join invoices i on i.id=f.invoice join receipts r on r.intent=i.intent
+ left join counter_reviews d on d.request=f.id left join counter_exchanges x on x.request=f.id
+ left join counter_replacements p on p.request=f.id left join counter_payment_proofs h on h.request=f.id
+ left join journal j on j.source=f.id::text and j.debit='Sales' and j.credit='Cash';

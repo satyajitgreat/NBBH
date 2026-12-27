@@ -51,6 +51,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y poppler-utils python3-openpyxl libssl-dev
           node --test scripts/release.test.mjs scripts/v9.test.mjs
           bash -n scripts/v9-backup.sh
+          bash -n scripts/v9-backup-watch.sh
           bash -n scripts/v9-restore.sh
           bash -n scripts/v9-monitor.sh
           node --check scripts/lightsail.mjs
@@ -60,7 +61,14 @@ jobs:
           ./ops verify --env test
           bash scripts/test-sale.sh
           bash scripts/test-work-orders.sh
+          bash scripts/test-work-orders.sh service
+          bash scripts/test-work-orders.sh finance
+          for suite in access accounting attribution custody profit routing shift-control school-register; do
+            bash scripts/test-work-orders.sh "$suite"
+          done
           ./ops restore-drill --env recovery --release ci-${{ github.sha }}
+          node scripts/check-handoff.mjs
+          node --test tests/handoff.mjs
           git diff --exit-code -- packages/contracts packages/api-client
           npm exec -- tsc --noEmit
           npm exec -- prettier --check scripts/release*.mjs release/manifest.schema.json
@@ -75,6 +83,79 @@ jobs:
           npx --no-install expo export --platform android
           cd ../..
           bash scripts/test-native-ledger.sh
+  isolated-ledgers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        suite: [routing, profit, attribution, accounting, exchange, bank-changes, shift-control, custody, costing, receivables, customer-actions, fulfilment, migrations, checkout-recovery, archive-restore, recovery-ui, guest-service, controls, external]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Fresh PostgreSQL database and recovery assertions
+        env:
+          APP_ENV: test
+          SUITE: ${{ matrix.suite }}
+        run: |
+          npm ci
+          if [[ "$SUITE" = archive-restore || "$SUITE" = routing ]]; then
+            missing=()
+            [[ -x /usr/lib/postgresql/17/bin/pg_dump ]] || missing+=(postgresql-client-17)
+            command -v age >/dev/null || missing+=(age)
+            if (( ${#missing[@]} )); then
+              sudo apt-get update
+              sudo apt-get install -y "${missing[@]}"
+            fi
+            export PATH="/usr/lib/postgresql/17/bin:$PATH"
+            export NBBH_DRILL=disposable
+          fi
+          if [[ "$SUITE" = migrations ]]; then
+            source scripts/db.sh
+            trap 'pg_ctl -D "$d/data" stop -m fast -t 120' EXIT
+            node tests/merged-migrations.mjs
+          elif [[ "$SUITE" = external ]]; then
+            source scripts/db.sh
+            trap 'pg_ctl -D "$d/data" stop -m fast -t 120' EXIT
+            node database/run.mjs
+            node database/run.mjs
+            node --test tests/document-check.mjs tests/admission.mjs tests/audit-inbox.mjs tests/guide.mjs tests/seasonal.mjs tests/mobile-tools.mjs tests/intake.mjs tests/external.mjs tests/operating-review.mjs tests/opening-review.mjs tests/device-preview.mjs
+            python3 -m venv .local/forecast-env
+            .local/forecast-env/bin/python -m pip install --only-binary=:all: scikit-learn==1.7.2
+            .local/forecast-env/bin/python -B tests/prepare-data.py
+            python3 -B tests/validate-samples.py
+            python3 -B tests/invoice-ocr.py
+            bash tests/backup-check.sh
+          elif [[ "$SUITE" = guest-service || "$SUITE" = controls ]]; then
+            if [[ "$SUITE" = guest-service ]] && ! command -v pdftotext >/dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y poppler-utils
+            fi
+            if [[ "$SUITE" = guest-service ]]; then
+              bash scripts/test-fulfilment-recovery.sh "$SUITE"
+            else
+              bash scripts/identity-test.sh "$SUITE"
+            fi
+          elif [[ "$SUITE" = checkout-recovery ]]; then
+            NBBH_DRILL=disposable bash scripts/checkout-recovery.sh
+          elif [[ "$SUITE" = archive-restore ]]; then
+            bash scripts/live-drill.sh
+            bash tests/archive-restore.sh
+          elif [[ "$SUITE" = recovery-ui ]]; then
+            test -x /usr/bin/chromium || sudo ln -sf "$(command -v google-chrome)" /usr/bin/chromium
+            bash scripts/recovery-ui-test.sh
+          else
+            if [[ "$SUITE" = routing ]]; then
+              export NBBH_ENCRYPT_DOCUMENTS=1
+            fi
+            bash scripts/test-fulfilment-recovery.sh "$SUITE"
+          fi
   infrastructure:
     runs-on: ubuntu-24.04
     steps:
@@ -146,3 +227,4 @@ jobs:
         run: |
           docker build -f Dockerfile.load -t nbbh-load:ci .
           docker run --rm --network none --cpus 2 --memory 4g nbbh-load:ci
+          docker run --rm --network none --cpus 2 --memory 4g nbbh-load:ci bash scripts/planning-load.sh

@@ -18,7 +18,16 @@ for port in 4101 4102; do curl --retry 15 --retry-connrefused --retry-delay 1 -s
 curl --noproxy '*' --retry 15 --retry-connrefused --retry-delay 1 --max-time 5 --cacert "$d/edge-cert" -fsS "https://$STAFF_HOST/" >/dev/null || { cat "$d/caddy.log" >&2; exit 1; }
 export NODE_EXTRA_CA_CERTS="$d/edge-cert"
 node --input-type=module <<'JS'
-import {checkIngress} from "./scripts/check-ingress.mjs";
+import {checkIngress,certificateSignals} from "./scripts/check-ingress.mjs";
+import assert from "node:assert/strict";
+assert.deepEqual(await certificateSignals(process.env.STAFF_HOST,process.env.GUEST_HOST),["staff_certificate_due","guest_certificate_due"]);
+console.log("PASS TLS expiry notice for both one-day fixture certificates");
 await checkIngress(process.env.STAFF_HOST,process.env.GUEST_HOST,443);
+for(const host of [process.env.STAFF_HOST,process.env.GUEST_HOST]){
+ for(const path of ["/metrics","/version"]){
+   const blocked=await fetch("https://"+host+path);
+   if(blocked.status!==404)throw Error("Private probe exposed through web ingress");
+ }
+}
 console.log("PASS local HTTPS staff and guest sites, headers, API routing and anonymous session isolation");
 JS

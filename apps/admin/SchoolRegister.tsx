@@ -61,7 +61,7 @@ export function SchoolRegister() {
           <p>
             Cash follows receipt dates. Group counts follow handover dates.
             Sunday activity is separate from weekly totals. UPI is excluded
-            until verified school tenders are available.
+            until verified school tenders are available. The Remaining pickups sheet shows current balances for receipts paid during the selected dates.
           </p>
           <a
             className="button"

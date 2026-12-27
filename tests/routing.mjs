@@ -1,10 +1,16 @@
 import { test, after } from "node:test";
-import { readFileSync } from "node:fs";
+import {readFileSync,mkdirSync,writeFileSync} from "node:fs";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomUUID,createHash } from "node:crypto";
 import pg from "pg";
 import { call } from "../packages/api-client/index.ts";
 assert.equal(process.env.APP_ENV, "test");
+mkdirSync(".local/test/route-files",{mode:0o700});
+function evidenceFile(name){
+ const contents="Synthetic routed evidence "+name;
+ writeFileSync(".local/test/route-files/"+name,contents,{flag:"wx",mode:0o600});
+ return createHash("sha256").update(contents).digest("hex");
+}
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await db.connect();
 after(() => db.end());
@@ -130,12 +136,12 @@ const identity = {
     issued: "2025-01-01",
     proof: "LETTER61",
     revision: 0,
-    fingerprint: "a".repeat(64),
+    fingerprint: evidenceFile("identity"),
   },
   authority: "AGENT59",
 };
 const verified = { ...approve, fingerprint: identity.fingerprint };
-const signed = { ...approve, fingerprint: "b".repeat(64) };
+const signed = { ...approve, fingerprint: evidenceFile("agreement") };
 const terms = {
   issuer: "School office",
   issued: "2025-01-01",
@@ -627,7 +633,7 @@ const mapping = {
   proof: "BILL61",
   issuer: "Publisher office",
   issued: "2025-01-01",
-  fingerprint: "d".repeat(64),
+  fingerprint: evidenceFile("mapping"),
 };
 const reviewedMapping = { ...approve, fingerprint: mapping.fingerprint };
 test("Publisher corrections retain the snapshot, reject a stale approval and protect active settlements", async () => {
@@ -828,7 +834,7 @@ test("Disabling the verified identity invalidates current terms and blocks old e
     reference: "DISABLE61",
     revision: 1,
     disabled: true,
-    fingerprint: "e".repeat(64),
+    fingerprint: evidenceFile("replacement"),
   };
   const check = await admin("checkRepresentative", other);
   await controller(

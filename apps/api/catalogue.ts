@@ -77,6 +77,7 @@ export function parseTitles(csv: string, admin: boolean, previous?: Row[]) {
     s.length > 0 &&
     s.length <= n &&
     s === s.trim() &&
+    !/^[=+@-]/.test(s.normalize("NFKC")) &&
     !/[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(s);
   for (const r of rows) {
     check(

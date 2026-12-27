@@ -1,68 +1,49 @@
--- A payment covers the invoice list verified for that entry. A subsequent
--- split bill on the same order must not rewrite its bank matching evidence.
-create table supplier_payment_documents(
- entry_id uuid primary key references supplier_entries,
- invoice text not null check(length(invoice)>0),
- source text not null check(source in ('PROPOSAL','REVIEW','MIGRATION')),
- captured timestamptz not null default clock_timestamp()
-);
-create trigger protect_payment_documents before update or delete on supplier_payment_documents
- for each row execute function immutable_record();
-
--- Keep a reviewed historic list only if it agrees with the ERP's own split
--- documents through the review time. Never infer a match from bank text alone.
-with prior as (
- select e.id,b.invoice current_list,r.reviewed,d.invoice reviewed_list,
-   coalesce(p.invoice,(
-     select string_agg(i.reference,', ' order by i.created) from current_splits i
-       join split_matches m on m.invoice_id=i.id
-       where i.purchase_id=p.id and m.matched<=r.reviewed
-   )) historical
- from supplier_entries e join procurement p on p.id=e.purchase_id
- join purchase_balances b on b.id=p.id
- left join supplier_bank_reviews r on r.entry_id=e.id and r.decision='MATCH'
- left join supplier_debits d on d.id=r.debit_id
- where e.kind='PAYMENT'
-)
-insert into supplier_payment_documents(entry_id,invoice,source)
- select id,case when reviewed_list=historical then historical else current_list end,
-   case when reviewed_list=historical then 'REVIEW' else 'MIGRATION' end from prior;
-
-create function save_payment_documents() returns trigger language plpgsql as $$
+-- Serialized with guest cash collection. A signed callback cannot silently
+-- change a pending review or reuse a provider event with a different body.
+create function lock_payment_order() returns trigger language plpgsql as $$
 begin
- insert into supplier_payment_documents(entry_id,invoice,source)
-   select new.id,invoice,'PROPOSAL' from purchase_balances where id=new.purchase_id;
- if not found then raise exception 'No matched invoice for payment'; end if;
+ perform id from orders where id=new.order_id for update;
+ perform pg_advisory_xact_lock(hashtextextended(new.payment_id,87070));
  return new;
 end $$;
-create trigger snapshot_invoice after insert on supplier_entries
- for each row when (new.kind='PAYMENT') execute function save_payment_documents();
-
-create or replace view supplier_bank_status as
-select d.id,d.statement_id,s.reference statement_ref,s.importer,s.imported,d.value_date,
- d.reference,d.publisher,d.invoice,d.amount,e.id candidate_id,e.amount posted_amount,
- e.publisher ledger_publisher,e.proposer,e.kind,b.invoice ledger_invoice,
- a.reviewer approver,j.at posted_at,j.id journal_id,
- r.reviewer,r.reviewed,r.reason,r.entry_id,
- case
-   when r.decision='VOID' then 'VOID'
-   when e.id is null then 'NO_ENTRY'
-   when e.kind='ALLOCATE' then 'NOT_BANK'
-   when a.approved is null then 'PENDING'
-   when not a.approved then 'DECLINED'
-   when e.publisher<>d.publisher then 'PUBLISHER_MISMATCH'
-   when e.amount<>d.amount then 'AMOUNT_MISMATCH'
-   when (e.kind='ADVANCE' and d.invoice is not null) or
-     (e.kind='PAYMENT' and (d.invoice is null or d.invoice is distinct from b.invoice)) then 'INVOICE_MISMATCH'
-   when j.id is null or j.amount<>d.amount or j.loc is distinct from e.loc then 'JOURNAL_MISMATCH'
-   when r.entry_id is null then 'READY'
-   when r.entry_id<>e.id or r.reviewer in (s.importer,e.proposer) then 'REVIEW_MISMATCH'
-   else 'MATCHED'
- end state,b.source document_source
-from supplier_debits d join supplier_statements s on s.id=d.statement_id
-left join supplier_bank_reviews r on r.debit_id=d.id
-left join supplier_entries e on e.reference=d.reference
-left join supplier_decisions a on a.entry=e.id
-left join supplier_payment_documents b on b.entry_id=e.id
-left join journal j on j.source='SUPPLIER:'||e.id and j.credit='Bank'
- and j.debit=case when e.kind='ADVANCE' then 'SupplierAdvances' else 'Payable' end;
+create trigger payment_order_lock before insert on payment_evidence for each row execute function lock_payment_order();
+create table payment_conflicts(
+ event_id text references payment_evidence, payment_id text not null,order_id uuid not null,
+ body_hash text not null, raw_body text not null,signed_at bigint not null,signature text not null,
+ received timestamptz not null default clock_timestamp(),primary key(event_id,body_hash)
+);
+create trigger conflict_lock before insert on payment_conflicts for each row execute function lock_payment_order();
+create table payment_cases(
+ id uuid primary key,payment_id text not null, fingerprint text not null,maker text not null references users(uid),
+ action text not null check(action in ('ESCALATE','NO_DEBIT','REVERSAL_VERIFIED','BANK_MATCHED')),
+ reference text not null,reason text not null, net bigint not null,fee bigint not null,
+ snapshot jsonb not null,created timestamptz not null default clock_timestamp()
+);
+create index payment_case_lookup on payment_cases(payment_id,created desc);
+create table payment_decisions(
+ case_id uuid primary key references payment_cases,reviewer text not null references users(uid),
+ approved boolean not null,reason text not null,reviewed timestamptz not null default clock_timestamp(),
+ bank_proof text unique
+);
+do $$ declare t text; begin
+ foreach t in array array['payment_conflicts','payment_cases','payment_decisions'] loop
+ execute format('create trigger preserve_case before update or delete on %I for each row execute function immutable_record()',t);
+ end loop;
+end $$;
+create view payment_status as
+with details as (
+ select r.payment_id,r.order_id,r.amount,r.settlement,r.order_state,
+ case when c.n>0 then 'EVENT_CONFLICT'
+ when r.status in ('BANK_REVIEW','AWAITING_SETTLEMENT') and o.deadline<=now() then 'LATE_OR_CLOSED'
+ else r.status end status,
+ h.timeline,c.n conflicts,c.hashes,
+ (select count(distinct payment_id) from payment_evidence where settlement=r.settlement) batch_size
+ from payment_review r left join orders o on o.id=r.order_id
+ cross join lateral (select jsonb_agg(jsonb_build_object('event',event_id,'kind',kind,'amount',amount::text,
+ 'order',order_id,'occurred',extract(epoch from occurred)::float8,'received',extract(epoch from received)::float8)
+ order by received,event_id) timeline from payment_evidence where payment_id=r.payment_id) h
+ cross join lateral (select count(*)::int n,jsonb_agg(f.body_hash order by f.event_id,f.body_hash) hashes
+ from payment_conflicts f join payment_evidence e using(event_id) where e.payment_id=r.payment_id or f.payment_id=r.payment_id) c
+)
+select d.*,encode(sha256(convert_to(to_jsonb(d)::text,'utf8')),'hex') fingerprint from details d;
+create index payment_batch_idx on payment_evidence(settlement) where settlement is not null;

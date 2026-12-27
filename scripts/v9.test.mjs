@@ -130,6 +130,27 @@ test("AI accepts one pending request", async () => {
   assert(!a.health().busy);
 });
 
+import { costPlan } from "./cost-plan.mjs";
+test("offline cost profiles keep pilot limits separate from production approval",()=>{
+  const p=costPlan();
+  assert.deepEqual(p.profiles.map(x=>x.totalINR),[5400,8100,21420]);
+  assert.equal(p.profiles[0].databaseHA,false);
+  assert.equal(p.profiles[1].headroomINR,-100);
+  assert.equal(p.release,"HOLD");
+  assert.deepEqual(p.alerts.map(x=>x.percent),[75,90,100]);
+  assert.equal(costPlan({separateWorker:true}).profiles[1].totalUSD,114);
+});
+test("measured cost scenario flags currency and run rate risk without sending notifications",()=>{
+  const p=costPlan(JSON.parse(readFileSync("demo/cost-scenario.json","utf8")));
+  assert.equal(p.configuredLimitINR,8360);
+  assert.equal(p.suggestedWholeDollarAlert,84);
+  assert.equal(p.tracking.straightLineINR,9500);
+  assert.deepEqual(p.tracking.actualAlerts,[75,90]);
+  assert.equal(p.profiles[1].totalUSD,99.5);
+  assert.throws(()=>costPlan({transferOverageUSD:-1}));
+  assert.throws(()=>costPlan({inrperusd:100}));
+  assert.throws(()=>costPlan({month:{actualUSD:55,elapsedDays:31,days:30}}));
+});
 test("GCE requires the production socket, approved SHA, isolated hosts and scoped credentials",()=>{
   const production = { APP_ENV:"production", NODE_ENV:"production", CONTAINER:"yes",
     GUEST_HOST:"nbbh.shop", STAFF_HOST:"staff.nbbh.shop", DB_PROVIDER:"gce-socket",

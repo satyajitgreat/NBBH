@@ -202,7 +202,7 @@ export async function workOrders(
         `select r.id,r.version,r.loc,r.reference,r.maker,r.reason,r.state,r.expires,r.detail,
     r.kind||'-'||r.number "number",r.customer_order "customerOrder",r.invoice_id "invoiceId",
     (select jsonb_build_object('limitPaise',p.credit_limit,
-    'usedPaise',coalesce((select sum(outstanding) from exposure where debtor=p.id and confirmed_by is not null),0)
+    'usedPaise',coalesce((select sum(balance) from opening_due where code=p.id and kind='AR'),0)+coalesce((select sum(outstanding) from exposure where debtor=p.id and confirmed_by is not null),0)
     +coalesce((select sum(amount) from credit_reserved where debtor=p.id),0),
     'excessPaise',coalesce((select excess from credit_holds where request_id=r.id),0))
     from debtors p where p.id=r.detail->>'debtor') credit,

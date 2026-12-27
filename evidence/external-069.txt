@@ -1,0 +1,16 @@
+Local acceptance evidence · API contract 9.36.0 · database 069
+Release HOLD. No live deployment, payment, email, external archive or business posting.
+
+Docker isolated PostgreSQL
+- ops verify --env test passed 103 Node tests and browser journeys. Worker outage with 100 staff sessions reported checkout p95 435 ms and zero errors.
+- ops restore-drill --env recovery --release v9.36.0 matched 211 invoices and 211 receipts with identical control totals in 1096 ms. Stopped cluster, no in-flight writes. This run preceded the final audit_dispatch retry change.
+- Both migration histories preserved all 69 hashes on repeat after the change.
+- Final contract check and focused suite passed 23 tests including V9 checks, payment callbacks, independent audit delivery, opening review and simulated Android process control. Suite totals overlap the regression tests.
+- Restart of final test database preserved 5 callback rows and 10 audit delivery receipts.
+- Shell mock of encrypted archive transfer passed read-back and detected injected corruption. No S3 access or real encryption in this mock.
+
+Host
+- SES CLI local HTTP fixture passed delivery and rejection. No real recipient.
+- Python workbook, forecasting, seasonal and OCR validation passed four tests with controlled inputs.
+- Windows OCR versus embedded text on five local invoice pages. At 2400 px 355/365 numeric tokens matched by page and multiplicity, 10 missing, 11 extra. Numeric mismatch on every page. Character error rate 45.88% includes reading order. At 3200 px 348/365 matched. Review gate correctly returned nonzero. No customer data included in this report.
+- Live acceptance still required as described in docs/ops/external-validation.md.

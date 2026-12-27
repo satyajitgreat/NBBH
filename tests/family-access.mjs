@@ -30,6 +30,13 @@ test("Reconciliation detects quote and receipt discrepancies without touching st
     return Number(result.rows[0].count);
   }
   assert.equal(await drift(), 0);
+  const child = {...detail, items:[line],exclude:order.exclude,totalPaise};
+  const combined = {...line,quantity:line.quantity*2};
+  const pair = {childGroups:[child,child],items:[combined],totalPaise:totalPaise*2};
+  assert.equal(await drift(pair,totalPaise*2),0);
+  assert.equal(await drift({...pair,items:[line]},totalPaise*2),1);
+  assert.equal(await drift({...pair,items:[combined,combined]},totalPaise*2),1);
+  assert.equal(await drift({...pair,childGroups:[child,{...child,totalPaise:0}]},totalPaise*2),1);
   assert.equal(await drift({},totalPaise-1), 1);
   assert.equal(await drift({receiptId:"wrong"}), 1);
   assert.equal(await drift({totalPaise:totalPaise-1}), 1);

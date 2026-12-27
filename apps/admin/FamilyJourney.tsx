@@ -5,7 +5,7 @@ import type {
   FamilyRegister,
   FamilyReport,
 } from "../../packages/contracts/family-report";
-import { money, stamp, explain, useTask } from "../../packages/ui/shared";
+import { money, stamp, explain } from "../../packages/ui/shared";
 
 const labels: Record<string, [string, string, string]> = {
   draft: [
@@ -118,7 +118,7 @@ function next(o: Order) {
   }
 }
 
-function download(blob: Blob, name: string) {
+function downloadReport(blob: Blob, name: string) {
   const link = document.createElement("a");
   const url = URL.createObjectURL(blob);
   link.href = url;
@@ -145,8 +145,13 @@ function Report({
   training: boolean;
   navigate: (name: string) => void;
 }) {
-  const { run, busy, alert } = useTask();
   const { drawer, receipt, invoice, ledger } = x;
+  // A native link keeps the save action on the user's click. Only the
+  // locally generated report needs a temporary object URL.
+  const pdf =
+    !training && receipt && invoice
+      ? "/api/v1/receipts/" + encodeURIComponent(receipt.id) + "/pdf"
+      : null;
   return (
     <section className="stack familyFinal" aria-label="Final reconciliation">
       <div className="row">
@@ -218,27 +223,30 @@ function Report({
           outside this report.
         </small>
       </div>
-      {alert}
       <div className="actions familyTools">
-        {!training && receipt && invoice && (
-          <button
-            disabled={busy}
-            onClick={() =>
-              run(async () =>
-                download(
-                  await call("pdf", { id: receipt.id }),
-                  "receipt-" + invoice.number + ".pdf",
-                ),
-              )
-            }
-          >
-            Download receipt PDF
-          </button>
+        {pdf && invoice && (
+          <>
+            <a
+              className="button"
+              href={pdf + "?download=1"}
+              download={"receipt-" + invoice.number + ".pdf"}
+            >
+              Download receipt PDF
+            </a>
+            <a
+              className="button light"
+              href={pdf}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Open receipt PDF
+            </a>
+          </>
         )}
         <button
           className="light"
           onClick={() =>
-            download(
+            downloadReport(
               new Blob(
                 [
                   JSON.stringify(

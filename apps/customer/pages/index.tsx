@@ -1,3 +1,4 @@
+import { SchoolNotice } from "../../../packages/ui/shared";
 import { useText } from "../Language";
 import React, { useState, useEffect, useRef } from "react";
 import {
@@ -611,7 +612,9 @@ export default function Guest() {
         active={!!order}
         find={!order && ready ? openRecovery : undefined}
       />
-      <main className="wrap">
+      <main id="main" tabIndex={-1} className="wrap">
+        <SchoolNotice/>
+        <a className="backlink no-print" href={event ? "/collection?event="+encodeURIComponent(event) : "/collection"}>Combined child orders, receipts and refund help</a>
         {notice && (
           <p className="note" role="status">
             {notice}

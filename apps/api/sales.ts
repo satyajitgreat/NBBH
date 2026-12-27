@@ -1,11 +1,21 @@
+import {orderStatement} from "./orderStatement.js";
+import { reserveCardReference } from "./cardEvidence.js";
 import {recordCount,clearHandovers} from "./custody.js";
-import {recordCosts} from "./costing.js";
+
 import {commission} from "./accounting.js";
 import {availableBag,queuePacking} from "./samples.js";
 import { reserve } from "./pickup.js";
 import { priceCounter, priceSet } from "../../packages/discount.js";
 import { type DB, check, uuid, total, sort } from "./core.js";
 import { aliasKey, validISBN, lockCatalogue } from "./catalogue.js";
+// Call only after acquiring the intent lock. A single statement keeps draft,
+ // latest quote and posting status on the same committed snapshot.
+async function cartState(db:DB,intent:string){
+ return db.one(`select q.*,to_jsonb(d) draft,exists(select from invoices where intent=$1) posted
+   from (values($1::text)) as k(intent)
+   left join lateral (select * from quotes where intent=k.intent order by version desc limit 1) q on true
+   left join counter_drafts d on d.intent=k.intent`,intent);
+}
 export async function sales(
   db: DB,
   op: string,
@@ -188,20 +198,14 @@ export async function sales(
           items.length > 50 ? String(Number(q.cursor ?? 0) + 50) : null,
       };
     }
-    case "availability":
-      return (
-        (await one(
-          'select units usable,held committed,units-held available,now() "asOf",xmin::text version from stock where loc=$1 and sku=$2',
-          l,
-          q.skuId,
-        )) ?? {
-          usable: 0,
-          committed: 0,
-          available: 0,
-          asOf: new Date(),
-          version: 0,
-        }
-      );
+    case "availability": {
+      check(typeof q.skuId==="string" && q.skuId.trim().length>0,"SKU_REQUIRED",422);
+      const balance=await one(`select coalesce(s.units,0) usable,coalesce(s.held,0) committed,
+        coalesce(s.units-s.held,0) available,now() "asOf",coalesce(s.xmin::text,'0') version
+        from products p left join stock s on s.sku=p.sku and s.loc=$1 where p.sku=$2`,l,q.skuId);
+      check(balance,"PRODUCT_NOT_FOUND",404);
+      return balance;
+    }
     case "receive": {
       b.reference = b.reference.toUpperCase();
       check(
@@ -227,18 +231,23 @@ export async function sales(
     case "revisePlan":
     case "supplyPlan": {
       check(/^[1-9]\d{0,17}$/.test(id),"INVALID_DRAFT",422);
+      if(op==="revisePlan"){
+        await all("select pg_advisory_xact_lock(87002)");
+        await all("select p.loc from policy p join shortages s using(loc,sku) where s.id=$1 and p.loc=$2 for update of p",id,l);
+      }
       const plan=await one(
         `select s.id,p.loc "locationId",p.sku "skuId",p.target,p.pack,p.inbound,
            p.needed_by "neededBy",p.minimum_order minimum,p.plan_version version,
-           s.plan_version<>p.plan_version pending
-         from shortages s join policy p using(loc,sku)
-         where s.id=$1 and p.loc=$2 ${op==="revisePlan"?"for update of p":""}`,id,l);
+           s.plan_version<>p.plan_version pending,p.seasonal,p.threshold,p.source,p.lead_days "leadDays"
+         from shortages s join effective_policy p using(loc,sku)
+         where s.id=$1 and p.loc=$2`,id,l);
       check(plan,"NOT_FOUND",404);
       if(op==="revisePlan"){
+        check(!plan.seasonal,"SEASONAL_RULE_ACTIVE");
         check(plan.version===v,"STALE_VERSION",412);
         check(!b.neededBy || Date.parse(b.neededBy)>Date.now(),"DEADLINE_PASSED",422);
         const updated=await one(
-          `update policy set target=$3,pack=$4,minimum_order=$5,needed_by=$6,plan_version=plan_version+1
+          `update policy set origin='BASE',target=$3,pack=$4,minimum_order=$5,needed_by=$6,plan_version=plan_version+1
            where loc=$1 and sku=$2 returning plan_version version`,
           l,plan.skuId,b.target,b.pack,b.minimum,b.neededBy);
         await all(`insert into plan_changes(draft,version,actor,reason,prior,settings)
@@ -360,19 +369,16 @@ export async function sales(
         "select pg_advisory_xact_lock(hashtextextended($1,1))",
         b.saleIntentId,
       );
-      const old = await one(
-        "select * from quotes where intent=$1 order by version desc limit 1",
-        b.saleIntentId,
-      );
+      const snapshot=await cartState(db,b.saleIntentId),old=snapshot.id?snapshot:null;
       check(
         !old || (old.uid === a.uid && old.version < b.cartRevision),
         "STALE_VERSION",
         412,
       );
-      const draft=await one("select * from counter_drafts where intent=$1",b.saleIntentId);
+      const draft=snapshot.draft;
       check(!draft || (!draft.cancelled && draft.shift===a.shift && draft.device===a.device &&
         draft.revision+1===b.cartRevision),"STALE_VERSION",412);
-      check(!(await one("select 1 from invoices where intent=$1",b.saleIntentId)),"ALREADY_POSTED");
+      check(!snapshot.posted,"ALREADY_POSTED");
       if(op==="holdCart" || draft){
         check(!old || old.shift===a.shift,"SHIFT_REQUIRED",403);
         if(!draft) check((await one("select count(*)::int n from counter_drafts d where shift=$1 and not cancelled and not exists(select from invoices i where i.intent=d.intent)",a.shift)).n<20,"CART_LIMIT");
@@ -536,16 +542,10 @@ export async function sales(
         "select pg_advisory_xact_lock(hashtextextended($1,1))",
         b.saleIntentId,
       );
-      check(
-        !(await one("select 1 from invoices where intent=$1", b.saleIntentId)),
-        "ALREADY_POSTED",
-      );
-      const r = await one(
-        "select * from quotes where intent=$1 order by version desc limit 1",
-        b.saleIntentId,
-      );
-      check(r && r.uid === a.uid && r.shift === a.shift, "FORBIDDEN", 403);
-      const draft=await one("select * from counter_drafts where intent=$1",b.saleIntentId);
+      const r=await cartState(db,b.saleIntentId);
+      check(!r.posted,"ALREADY_POSTED");
+      check(r.id && r.uid===a.uid && r.shift===a.shift,"FORBIDDEN",403);
+      const draft=r.draft;
       check(!draft||(!draft.cancelled && draft.device===a.device && draft.revision===v),"STALE_VERSION",412);
       check(r.id === b.quoteId && r.version === v, "STALE_VERSION", 412);
       check(r.expires > Date.now(), "QUOTE_EXPIRED");
@@ -572,6 +572,7 @@ export async function sales(
       check(card <= totalPaise, "CARD_OVER_TOTAL", 422);
       check(!cash || card < totalPaise, "INVALID_TENDER", 422);
       check(tender >= totalPaise, "CASH_REQUIRED", 422);
+      if(card)await reserveCardReference(db,tenders.find((t:any)=>t.kind==="CARD").reference,true);
       const separate = r.detail.fulfilmentMode === "SEPARATE";
       check(
         separate ? b.reservationConfirmed : b.handoverConfirmed,
@@ -600,6 +601,7 @@ export async function sales(
       }[] = [];
       const delta = new Map<string, number>();
       const historical:any[]=[];
+      const products=new Map((await all("select sku,price,cost from products where sku=any($1) order by sku for share",groups.flatMap((g:any)=>g.items.map((i:any)=>i.skuId)))).map(p=>[p.sku,p]));
       let cost = 0;
       for (const g of [...groups].sort((x, y) =>
         String(x.bagId).localeCompare(String(y.bagId)),
@@ -625,10 +627,8 @@ export async function sales(
             "BAG_CONFLICT",
           );
         for (const i of g.items.sort(sort)) {
-          const p = await one(
-            "select price,cost from products where sku=$1 for share",
-            i.skuId,
-          );
+          const p=products.get(i.skuId);
+          check(p,"UNKNOWN_SKU",422);
           check(
             p.cost != null && Number(p.price) === i.pricePaise,
             "QUOTE_CHANGED",
@@ -658,39 +658,27 @@ export async function sales(
       }
       for (const [sku, n] of [...delta].sort())
         if (n) await move(l, sku, n, 0, invoiceId);
-      const invoiceNumber = (
-        await one(
-          "insert into invoices(id,intent,loc,uid,shift,total,items) values($1,$2,$3,$4,$5,$6,$7) returning number",
-          invoiceId,
-          b.saleIntentId,
-          l,
-          a.uid,
-          a.shift,
-          totalPaise,
-          JSON.stringify(groups),
-        )
-      ).number;
-      await all(
-        "insert into receipts(id,intent,loc,uid,shift,amount,tender,card) values($1,$2,$3,$4,$5,$6,$7,$8)",
-        receiptId,
-        b.saleIntentId,
-        l,
-        a.uid,
-        a.shift,
-        totalPaise,
-        tender,
-        card,
-      );
+      // Keep the inserted identifiers tied together. This shortens the time
+      // other tills wait for the same title while retaining one transaction.
+      const invoiceNumber=(await one(`with issued as (
+          insert into invoices(id,intent,loc,uid,shift,total,items) values($1,$2,$3,$4,$5,$6,$7) returning id,number
+        ), paid as (
+          insert into receipts(id,intent,loc,uid,shift,amount,tender,card)
+          select $8,$2,$3,$4,$5,$6,$9,$10 from issued returning id
+        ), tenders as (
+          insert into receipt_tenders(receipt,seq,kind,amount,reference)
+          select paid.id,t.n::int,t.item->>'kind',(t.item->>'amountPaise')::bigint,
+            case when t.item->>'kind'='CARD' then t.item->>'reference' end
+          from paid cross join jsonb_array_elements($11::jsonb) with ordinality t(item,n) order by t.n
+        ), costs as (
+          insert into cost_history(invoice,source,sku,units,unit_cost,basis,edition)
+          select issued.id,issued.id::text,line.sku,line.units,line.cost,'COUNTER',line.edition
+          from issued cross join jsonb_to_recordset($12::jsonb) line(sku text,units int,cost bigint,edition text)
+        ) select number from issued`,
+        invoiceId,b.saleIntentId,l,a.uid,a.shift,totalPaise,JSON.stringify(groups),receiptId,tender,card,
+        JSON.stringify(tenders),JSON.stringify(historical))).number;
       const recordedTenders: any[] = [];
-      for (const [i, t] of tenders.entries()) {
-        await all(
-          "insert into receipt_tenders(receipt,seq,kind,amount,reference) values($1,$2,$3,$4,$5)",
-          receiptId,
-          i + 1,
-          t.kind,
-          t.amountPaise,
-          t.kind === "CARD" ? t.reference : null,
-        );
+      for (const t of tenders) {
         recordedTenders.push(
           t.kind === "CARD"
             ? { kind: "CARD", amountPaise: t.amountPaise, reference: t.reference }
@@ -710,7 +698,7 @@ export async function sales(
         );
       if (card)
         await post(l, invoiceId, "Bank", separate ? "Advances" : "Sales", card);
-      if (!separate) await recordCosts(db,invoiceId,invoiceId,historical,"COUNTER");
+
       if (!separate) await commission(db,l,invoiceId,invoiceId,groups);
       if (!separate) await post(l, invoiceId, "COGS", "Inventory", cost);
       return {
@@ -762,6 +750,19 @@ export async function sales(
           ? { kind: t.kind, amountPaise: t.amountPaise }
           : { kind: t.kind, amountPaise: t.amountPaise, reference: t.reference },
       );
+      if(op==="pdf"){
+        row.exchange=await one(`select i.number original, f.amount::float8 credit,p.difference::float8 difference,
+          e.tendered::float8 tendered,e.returned::float8 returned,h.reference
+          from counter_replacements p join refunds f on f.id=p.request join invoices i on i.id=f.invoice
+          left join exchange_tenders e on e.request=p.request left join counter_payment_proofs h on h.request=p.request
+          where p.invoice=$1`,row.invoiceId);
+      }
+      if(op==="pdf"&&!row.groups[0]?.items){
+        const guest=await one(`select o.detail->'items' items,o.state,
+          (select coalesce(sum(f.amount),0)::float8 from guest_cases c join guest_refunds f on f.case_id=c.id where c.order_id=o.id) refunded
+          from orders o join invoices i on i.intent=o.id::text and i.loc=o.event where i.id=$1 and o.detail->>'invoiceId'=i.id::text`,row.invoiceId);
+        if(guest)row.statement=orderStatement(guest.items,guest.state,row.totalPaise,guest.refunded);
+      }
       const balance = await one(
         "select outstanding::float8 amount,partial,complete,cancelled,c.amount::float8 refund,o.items from pickup_balances left join pos_cancellations c using(invoice) left join pos_outstanding_lines o using(invoice) where invoice=$1",
         row.invoiceId,

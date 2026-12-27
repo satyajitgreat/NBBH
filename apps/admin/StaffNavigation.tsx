@@ -53,8 +53,8 @@ const groups = [
     ],
   ],
   [
-    "Administration",
-    ["Staff access", "Search names", "Imports", "Import old records", "Audit"],
+    "Management",
+    ["Administration", "Staff access", "Search names", "Imports", "Import old records", "Audit"],
   ],
 ] as const;
 

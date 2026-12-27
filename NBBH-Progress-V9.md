@@ -1,6 +1,36 @@
 # Navin Bharati Book House · V9 work in progress
 
+The current local contract is 9.37.0 through migration 122. See [payment and customer service](docs/ops/service-9.37.md), [local tests](evidence/v9-verification-9.37.0.txt) and [release gates](docs/V9_PRODUCTION_READINESS.md). Live payments and production remain on hold.
+
+The current local implementation includes the digital payment review workbook, split settlement decisions, printable family cash receipts, private handwritten recovery, partial pickup balances, exchange cash evidence, Hindi and Bengali guide phrases, service restrictions with independent reopening and private rolling health checks. Startup verifies the migration ledger. See [incident controls](docs/ops/incidents.md) and [performance limits](docs/V9_PERFORMANCE_REPORT.md).
+
+## GitHub integration
+
+The family bookshop opens at `/`. Combined child orders, receipts, disputes and refunds remain available at `/collection`. The pickup desk routes disputes and refund reviews to reviewers, then authorized cash refunds to cashiers.
+
+The merged database keeps ERP migrations 001–105. The bookshop branch's 066–082 scripts now occupy 106–122. The migration runner checks historical ledger hashes before remapping those entries. Use the runner for upgrades and retain a verified backup.
+
+## Verification and recovery
+
+The staff and school web clients now support keyboard skip links and narrow-screen checks at 150% text size. The browser runner includes the digital payment queue, school register, accounting, profitability, cost assignment, routing, custody and shift control. See the [local measurements](docs/V9_PERFORMANCE_REPORT.md) for the 30-round pilot, simultaneous order bursts and worker restart with 50,000 school policies.
+
+The [recovery runbook](docs/V9_DISASTER_RECOVERY.md) covers real age encryption with disposable identities, source comparisons across 37 tables and separate agreement and representative evidence. The [rehearsal instructions](docs/ops/external-validation.md) use a local object store fixture. Record hosted measurements separately. Never count a fixture as business approval or proof of live delivery.
+
+## Earlier checkpoints
+
+[Invoice review and local reports](docs/ops/invoice-review.md) now support the eight-line printed layout, independent sample scoring, two-year demand exports and bank fee comparison. [Test evidence](evidence/invoice-review-069.txt).
+
+Migration 069 and [external validation procedures](docs/ops/external-validation.md) extend the local 9.36.0 snapshot. Production is on HOLD. See [verification](evidence/external-069.txt).
+
 Continues the V8.1.6 pickup review build. See [baseline](docs/V9_INFRASTRUCTURE_AUDIT.md), [gate decisions](docs/V9_PRODUCTION_READINESS.md) and [all business gaps](docs/backend/progress.md).
+
+## Family billing and administrative controls · contract 9.36.0
+
+Migration 067 records guest cash refund cases, decisions and payments. Migration 068 adds reviewed party changes, historical balances and access reviews. See [operator instructions and limitations](docs/ops/controls-9.36.md) and [verification](evidence/v9-verification-9.36.0.txt). This is an unsigned local build with synthetic records.
+
+## Offline reconciliation and customer billing · contract 9.35.0
+
+Migration 066 adds immutable offline failure and resolution records. The counter now supports receipt and availability lookup. Guest families can switch between separate orders and print the original bill after the first release. The 281 operations include 266 modeled JSON responses and 15 file downloads. See the [operator guide](docs/ops/reconciliation-9.35.md) and [local verification record](evidence/v9-verification-9.35.0.txt). Production remains on hold.
 
 ## Combined ERP and school operations · contract 9.34.0
 

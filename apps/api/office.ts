@@ -1,3 +1,8 @@
+import {paymentRegister} from "./paymentRegister.js";
+import { checkPayoutReference } from "./cashEvidence.js";
+import { reserveCardReference } from "./cardEvidence.js";
+import {payoutReview} from "./payouts.js";
+import {sales} from "./sales.js";
 import {returnCost} from "./costing.js";
 import {booksWorkbook} from "./books.js";
 import {reverseCommission} from "./accounting.js";
@@ -8,7 +13,23 @@ import { type DB, digest, uuid, check } from "./core.js";
 import { assess, parseTitles, publishTitles } from "./catalogue.js";
 import Excel from "exceljs";
 import PDFDocument from "pdfkit";
+import { buffer } from "node:stream/consumers";
 import type { Response } from "express";
+async function soldLines(db:DB,i:any) {
+  if(i.items[0]?.items){
+    const pickup=await db.one(`select b.invoice is not null legacy from pos_pickups p
+      left join pickup_invoice_basis b using(invoice) where p.invoice=$1`,i.id);
+    if(!pickup || pickup.legacy)return i.items.flatMap((g:any)=>g.items);
+    const releases=await db.all("select items from pos_releases where invoice=$1 order by version",i.id);
+    check(releases.length>0,"PICKUP_PENDING");
+    return releases.flatMap(r=>r.items.flatMap((g:any)=>g.items));
+  }
+  const guest=await db.one(`select detail from orders where id::text=$1 and detail->>'invoiceId'=$2 and event=$3 and state in ('CLOSED','PART_RELEASED','REFUNDED') for share`,i.intent,i.id,i.loc);
+  check(guest,"FORBIDDEN",403);
+  check(!guest.detail.dispute,"DISPUTE_OPEN");
+  check(!guest.detail.accessHold,"GUEST_ACCESS_HOLD");
+  return guest.detail.items.filter((x:any)=>x.released||x.issuedQuantity).map((x:any)=>({...x,quantity:x.released?x.quantity:x.issuedQuantity}));
+}
 export async function office(
   db: DB,
   op: string,
@@ -63,9 +84,18 @@ summary.bank=await bankTotals(db);
   if (["reviseImport","importHistory","publish"].includes(op)) {
     batch = await one("select uid,posted from imports where id=$1 for update",id);
     check(batch && (batch.uid === a.uid || a.role === "ADMIN"),"FORBIDDEN",403);
-    if (op === "importHistory")
-      return {id, posted: !!batch.posted, items: await all(
+    if (op === "importHistory") {
+      const issues=batch.posted?[]:await all(`with input as (select n::int+1 as "row",x->>'skuId' sku,x->>'publisher' publisher,lower(trim(x->>'title')) title
+        from (select items from import_revisions where batch=$1 order by version desc limit 1) r
+        cross join lateral jsonb_array_elements(r.items) with ordinality as v(x,n)),
+        checks as (select i.*,count(*) over(partition by i.publisher,i.title)>1 duplicate from input i)
+        select i.row,i.sku,p.sku is not null as existing,s.id is null as "unknown",
+         i.duplicate or exists(select from products a where a.publisher=i.publisher and lower(trim(a.title))=i.title and a.sku<>i.sku) as "similar"
+        from checks i left join products p on p.sku=i.sku left join publishers s on s.id=i.publisher
+        order by i.row`,id);
+      return {id, posted:!!batch.posted,issues:issues.filter(x=>x.existing||x.unknown||x.similar),items:await all(
         "select version,author,hash,original,reason from import_revisions where batch=$1 order by version desc", id)};
+    }
     const latest = await one("select version,items from import_revisions where batch=$1 order by version desc limit 1",id);
     check(!batch.posted && latest.version === v,"STALE_VERSION",412);
     batch.items = latest.items;
@@ -74,6 +104,9 @@ summary.bank=await bankTotals(db);
     const rows = parseTitles(b.csv,a.role==="ADMIN",batch?.items);
     const key = op === "stage" ? uuid() : id;
     const values = [key,a.uid,digest(b.csv),b.csv,JSON.stringify(rows)];
+    const {hash}=await one("select catalogue_fingerprint($1::jsonb) hash",values[4]);
+    await all("select pg_advisory_xact_lock(hashtextextended($1,87074))",hash);
+    check(!await one("select from import_revisions where catalogue_fingerprint(items)=$1 limit 1",hash),"DUPLICATE_IMPORT");
     if (op === "stage")
       await all("insert into imports(id,uid,hash,original,items) values($1,$2,$3,$4,$5)", ...values);
     return one(
@@ -90,24 +123,36 @@ summary.bank=await bankTotals(db);
     await all("update imports set posted=$2 where id=$1", id, a.uid);
     return { id, posted: batch.items.length };
   }
-  if (op === "refund") {
+  if(["lookupReturn","returnHistory","confirmReturnPayment","proposePayoutProof","decidePayoutProof"].includes(op))return payoutReview(db,op,a,b,id,v);
+  if(op==="returnVoucher"){
+    const row=await one("select h.*,e.tendered::float8 \"cashReceivedPaise\",e.returned::float8 \"changePaise\" from payout_history h left join exchange_tenders e on e.request=h.id where id=$1 and ($2='ADMIN' or (uid=$3 and loc=$4))",id,a.role,a.uid,a.loc);
+    check(row&&["CONFIRMED","EXCHANGED"].includes(row.state),"VOUCHER_UNAVAILABLE",404);
+    return row;
+  }
+  if (op === "refund"||op==="returnEligibility") {
     const i = await one(
-      "select * from invoices where id=$1 and uid=$2 and loc=$3",
-      b.invoiceId,
-      a.uid,
-      a.loc,
+      "select * from invoices where id=$1 and loc=$2 for update",
+      b.invoiceId,a.loc,
     );
     check(a.shift,"SHIFT_CLOSED");
-    check(i && i.items[0].items, "FORBIDDEN", 403);
-    check(
-      !(await one(
-        "select 1 from pos_pickups p left join pos_issues s using(invoice) where p.invoice=$1 and s.invoice is null",
-        i.id,
-      )),
-      "PICKUP_PENDING",
-    );
-    const lines = i.items
-      .flatMap((g: any) => g.items)
+    check(i, "FORBIDDEN", 403);
+    if(i.uid!==a.uid||!i.items[0]?.items||b.receiptId)check(b.receiptId && await one("select from receipts where intent=$1 and id::text=$2",i.intent,b.receiptId),"ORIGINAL_RECEIPT_REQUIRED",422);
+    const issued=await soldLines(db,i);
+    const returns=await all(`select sku,coalesce(sum(qty) filter(where approved is not null),0)::int n,
+      bool_or(approved is null and expires>now()) pending from refunds where invoice=$1 group by sku`,i.id);
+    const window=await one(`select w.policy,w.mode,w.late,w.deadline::text deadline from invoices i
+     cross join lateral counter_window_at(i.loc,i.at,statement_timestamp()) w where i.id=$1`,i.id);
+    if(op==="returnEligibility"){
+      const eligible=issued.filter((x:any)=>x.disposition!=="EXCLUDE");
+      return {invoiceId:i.id,postedAt:i.at,window:window??null,originalCashier:i.uid===a.uid,originalCardPaise:Number((await one("select card from receipts where intent=$1",i.intent)).card),items:[...new Set<string>(eligible.map((x:any)=>x.skuId))].map(skuId=>{
+        const lines=eligible.filter((x:any)=>x.skuId===skuId),r=returns.find(x=>x.sku===skuId),returned=r?.n??0;
+        const units=lines.reduce((n:number,x:any)=>n+x.quantity,0);
+        return {skuId,issued:units,returned,pending:!!r?.pending,remainingPaise:returnValue(lines,returned,units-returned)};
+      })};
+    }
+    check(!window?.late || window.mode==="REVIEW","RETURN_WINDOW_CLOSED");
+    check(!returns.find(x=>x.sku===b.skuId)?.pending,"RETURN_PENDING");
+    const lines = issued
       .filter((x: any) => x.skuId === b.skuId && x.disposition !== "EXCLUDE");
     const prior = await one(
       "select coalesce(sum(qty),0)::int n from refunds where invoice=$1 and sku=$2 and approved is not null",
@@ -120,8 +165,9 @@ summary.bank=await bankTotals(db);
         prior.n + b.quantity && amount > 0,
       "OVER_RETURN",
     );
-    check(Number((await one("select refund_capacity($1,null,null) available",a.shift)).available)>=amount,"INSUFFICIENT_DRAWER_CASH");
-    return one(
+    const available=Number((await one("select refund_capacity($1,null,null) available",a.shift)).available);
+    if(!b.replacementSkuId)check(available>=amount,"INSUFFICIENT_DRAWER_CASH");
+    const request=await one(
       "insert into refunds(id,uid,invoice,sku,qty,reason,amount,expires,paying_shift) values($1,$2,$3,$4,$5,$6,$7,now()+interval '15 min',$8) returning id,1 version",
       uuid(),
       a.uid,
@@ -131,27 +177,66 @@ summary.bank=await bankTotals(db);
       b.reason,
       amount,a.shift,
     );
+    if(window)check(await one(`insert into counter_terms(request,policy,deadline,late)
+      select $1,policy,deadline,late from invoices i cross join lateral counter_window_at(i.loc,i.at,statement_timestamp())
+      where i.id=$2 and (not late or mode='REVIEW') returning request`,request.id,i.id),"RETURN_WINDOW_CLOSED");
+    if(!b.replacementSkuId)return {...request,refundPaise:amount};
+    const quote:any=await sales(db,"quote",a,{shiftId:a.shift,saleIntentId:uuid(),cartRevision:1,fulfilmentMode:"IMMEDIATE",
+      groups:[{groupId:"EXCHANGE",items:[{skuId:b.replacementSkuId,quantity:b.quantity,disposition:"HAND_OVER"}]}]},"",1,"",{});
+    check(available>=Math.max(0,amount-quote.totalPaise),"INSUFFICIENT_DRAWER_CASH");
+    await all("insert into counter_exchanges values($1,$2,$3,$4)",request.id,b.replacementSkuId,quote.quoteId,quote.totalPaise);
+    await all("update refunds set expires=$2 where id=$1",request.id,quote.expiresAt);
+    return {...request,refundPaise:amount,replacementPaise:quote.totalPaise,differencePaise:quote.totalPaise-amount};
   }
+  if(op==="myExchanges")return {items:await all(`select f.id,f.invoice,f.sku,f.qty,f.expires,x.replacement,x.total::float8 "replacementPaise",f.amount::float8 "refundPaise",
+    (x.total-f.amount)::float8 "differencePaise",r.approved,r.reason,p.invoice "replacementInvoice",rr.id "replacementReceipt",e.tendered::float8 "cashReceivedPaise",e.returned::float8 "changePaise",h.reference "payoutReference",2 version
+    from refunds f join counter_exchanges x on x.request=f.id join invoices i on i.id=f.invoice
+    left join counter_reviews r on r.request=f.id left join counter_replacements p on p.request=f.id left join invoices ri on ri.id=p.invoice left join receipts rr on rr.intent=ri.intent left join exchange_tenders e on e.request=p.request left join counter_payment_proofs h on h.request=f.id
+    where f.uid=$1 and i.loc=$2 and (f.expires>now() or p.invoice is not null or r.approved=false) order by f.expires desc limit 100`,a.uid,a.loc)};
   if (op === "requests")
     return {
       items: await all(
-        "select *,1 version from return_drawers where approved is null and expires>now()",
+        `select f.*,1 version,w.policy,w.deadline::text deadline,w.late,t.card::float8 "originalCardPaise",x.replacement,x.total::float8 "replacementPaise",(x.total-f.amount)::float8 "differencePaise"
+         from return_drawers f left join counter_terms w on w.request=f.id join invoices i on i.id=f.invoice join receipts t on t.intent=i.intent left join counter_exchanges x on x.request=f.id where f.approved is null and f.expires>now()
+         and not exists(select from counter_reviews r where r.request=f.id)`,
       ),
     };
   const f = await one("select * from refunds where id=$1 for update", id);
-  check(
-    f && f.uid !== a.uid && !f.approved && f.expires > Date.now() && v === 1,
-    "APPROVAL_INVALID",
-  );
+  if(op==="withdrawReturn"){
+    check(f && f.uid===a.uid && f.paying_shift===a.shift && !f.approved,"WITHDRAWAL_UNAVAILABLE");
+    const review=await one("select approved from counter_reviews where request=$1",id);
+    check(!review || review.approved,"WITHDRAWAL_UNAVAILABLE");
+    check(v===(review?2:1),"STALE_VERSION",412);
+    check(await one(`update refunds f set expires=clock_timestamp()
+      from shifts s where f.id=$1 and s.id=f.paying_shift and s.uid=$2 and s.loc=$3
+      and s.closed is null and f.expires>clock_timestamp() returning f.id`,id,a.uid,a.loc),"WITHDRAWAL_UNAVAILABLE");
+    await all("insert into counter_withdrawals(request,cashier,reason) values($1,$2,$3)",id,a.uid,b.reason);
+    return {id,state:"WITHDRAWN"};
+  }
+  const finishing=op==="completeExchange";
+  check(f && !f.approved && f.expires>Date.now() && (finishing ? v===2 && f.uid===a.uid && a.shift===f.paying_shift : v===1 && f.uid!==a.uid),"APPROVAL_INVALID");
+  const exchange=await one("select x.*,q.intent from counter_exchanges x join quotes q on q.id=x.quote where x.request=$1",id);
+  const review=await one("select * from counter_reviews where request=$1",id);
+  if(finishing)check(exchange&&review?.approved&&review.reviewer!==a.uid&&Number(exchange.total)-Number(f.amount)===b.differencePaise,"EXCHANGE_NOT_APPROVED");
+  else check(!review,"ALREADY_DECIDED");
+  if(finishing){
+    check(b.differencePaise>0 ? b.cashReceivedPaise>=b.differencePaise : b.cashReceivedPaise===undefined,"CHECK_EXCHANGE_CASH",422);
+    check((b.differencePaise<0)===!!b.payoutReference,"CHECK_EXCHANGE_PAYOUT",422);
+  }
+  if(op==="declineReturn"){
+    await all("insert into counter_reviews(request,reviewer,approved,reason) values($1,$2,false,$3)",id,a.uid,b.reason);
+    await all("update refunds set expires=now() where id=$1",id);
+    return {id,state:"DECLINED"};
+  }
   const i = await one(
-    "select i.* from invoices i join shifts s on s.id=coalesce($2::uuid,i.shift) and s.uid=i.uid and s.loc=i.loc where i.id=$1 and i.uid=$3 and s.closed is null for update of s",
+    "select i.* from invoices i join shifts s on s.id=coalesce($2::uuid,i.shift) and s.uid=$3 and s.loc=i.loc where i.id=$1 and s.closed is null for update of s,i",
     f.invoice,f.paying_shift,f.uid,
   );
   check(i, "SHIFT_CLOSED");
   check(f.expires>Date.now(),"APPROVAL_INVALID");
-  check(Number((await one("select refund_capacity($1,null,$2) available",f.paying_shift??i.shift,id)).available)>=Number(f.amount),"INSUFFICIENT_DRAWER_CASH");
-  const sold = i.items
-    .flatMap((g: any) => g.items)
+  check(Number((await one("select refund_capacity($1,null,$2) available",f.paying_shift??i.shift,id)).available)>=Math.max(0,Number(f.amount)-Number(exchange?.total??0)),"INSUFFICIENT_DRAWER_CASH");
+  const issued=await soldLines(db,i);
+  const sold = issued
     .filter((x: any) => x.skuId === f.sku && x.disposition !== "EXCLUDE")
     .reduce((s: number, x: any) => s + x.quantity, 0);
   const prior = await one(
@@ -160,18 +245,57 @@ summary.bank=await bankTotals(db);
     f.sku,
   );
   check(prior.n + f.qty <= sold, "OVER_RETURN");
-  const refunded = i.items
-    .flatMap((g: any) => g.items)
+  const refunded = issued
     .filter((x: any) => x.skuId === f.sku && x.disposition !== "EXCLUDE");
   check(
     returnValue(refunded, prior.n, f.qty) === Number(f.amount),
     "REFUND_CHANGED",
   );
+  const terms=await one("select * from counter_terms where request=$1",id);
+  if(terms?.late){
+    if(finishing)check(await one("select from counter_waivers where request=$1 and reviewer=$2",id,review.reviewer),"WAIVER_REQUIRED");
+    else{
+      check(b.waiver,"WAIVER_REQUIRED",422);
+      await all("insert into counter_waivers(request,reviewer,reason) values($1,$2,$3)",id,a.uid,b.waiver);
+    }
+  }else check(!b.waiver,"UNEXPECTED_WAIVER",422);
+  const tender=await one("select id,card from receipts where intent=$1",i.intent);
+  const paysCash=!exchange||Number(exchange.total)<Number(f.amount);
+  if(Number(tender.card)>0 && paysCash){
+    if(finishing){
+      check(await one("select from counter_route_exceptions where request=$1 and receipt=$2 and reviewer=$3",id,tender.id,review.reviewer),"CARD_EXCEPTION_REQUIRED");
+    }else{
+      check(b.cardException?.noCardRefund,"CARD_EXCEPTION_REQUIRED",422);
+      const proof=await reserveCardReference(db,b.cardException.reference);
+      check(await one("insert into counter_route_exceptions(request,receipt,reviewer,proof,reason) values($1,$2,$3,$4,$5) on conflict do nothing returning request",id,tender.id,a.uid,proof,b.cardException.reason),"PROOF_USED");
+    }
+  }else check(!b.cardException,"UNEXPECTED_CARD_EXCEPTION",422);
+  if(exchange&&!finishing){
+    await all("insert into counter_reviews(request,reviewer,approved,reason) values($1,$2,true,'Replacement and difference approved')",id,a.uid);
+    return {id,state:"AUTHORIZED"};
+  }
   await move(i.loc + "#inspection", f.sku, f.qty, 0, id);
+  await all("insert into counter_intake(request) values($1)",id);
   await reverseCommission(db,i.loc,f);
   await post(i.loc, id, "Sales", "Cash", Number(f.amount));
   await returnCost(db,i.loc,f,prior.n);
-  await all("update refunds set approved=$2 where id=$1", id, a.uid);
+  await all("update refunds set approved=$2 where id=$1", id, finishing?review.reviewer:a.uid);
+  if(finishing){
+    check(i.loc===a.loc,"FORBIDDEN",403);
+    const sale:any=await sales(db,"checkout",a,{shiftId:a.shift,saleIntentId:exchange.intent,quoteId:exchange.quote,
+      tenders:[{kind:"CASH",amountPaise:Number(exchange.total)}],handoverConfirmed:true},"",1,id,{});
+    check(sale.totalPaise===Number(exchange.total),"QUOTE_CHANGED");
+    await all("insert into counter_replacements(request,invoice,difference) values($1,$2,$3)",id,sale.invoiceId,b.differencePaise);
+    if(b.payoutReference){
+      const ref=await checkPayoutReference(db,b.payoutReference);
+      check(!await one("select from counter_route_exceptions where request=$1 and proof=$2",id,ref),"SEPARATE_EVIDENCE_REQUIRED");
+      await all("insert into counter_payment_proofs(request,reference,cashier) values($1,$2,$3)",id,ref,a.uid);
+    }
+    if(b.cashReceivedPaise!==undefined)await all("insert into exchange_tenders(request,tendered,returned) values($1,$2,$3)",id,b.cashReceivedPaise,b.cashReceivedPaise-b.differencePaise);
+    return {id,state:"EXCHANGED",invoiceId:sale.invoiceId,receiptId:sale.receiptId,differencePaise:b.differencePaise,
+      ...(b.payoutReference?{payoutReference:b.payoutReference.toUpperCase()}:{}),
+      ...(b.cashReceivedPaise===undefined?{}:{cashReceivedPaise:b.cashReceivedPaise,changePaise:b.cashReceivedPaise-b.differencePaise})};
+  }
   return { id, state: "REFUNDED" };
 }
 export async function sendFile(op: string, result: any, res: Response) {
@@ -179,6 +303,10 @@ export async function sendFile(op: string, result: any, res: Response) {
     res.set("Cache-Control","no-store");
     res.attachment(op==="profitExcel"?"school-profit.xlsx":"school-register.xlsx");
     res.send(await result.xlsx.writeBuffer());return;
+  }
+  if(op==="paymentExcel"){
+    res.set("Cache-Control","private, no-store").attachment("payment-review.xlsx");
+    res.send(await paymentRegister(result).xlsx.writeBuffer());return;
   }
   if(op==="financialExcel"){
     res.set("Cache-Control","no-store");
@@ -341,16 +469,82 @@ export async function sendFile(op: string, result: any, res: Response) {
     }
     return;
   }
-  if (op === "pdf") {
-    const doc = new PDFDocument();
-    res.type("application/pdf");
+  if(op==="returnVoucher"){
+    const doc=new PDFDocument();
+    res.set("Cache-Control","private, no-store").type("application/pdf");doc.pipe(res);
+    doc.fontSize(18).text("NAVIN BHARATI BOOK HOUSE").fontSize(12)
+    .text(result.state==="CONFIRMED"?"Cash refund confirmation":"Exchange receipt")
+    .text("Request "+result.id).text("Location "+result.loc)
+    .text("Original invoice "+result.invoice).text("Original receipt "+result.receipt)
+    .text("Returned "+result.qty+" x "+result.sku)
+    .text("Returned value INR "+(result.refundPaise/100).toFixed(2))
+    .text("Posted "+new Date(result.posted).toISOString());
+    if(result.exceptionReference)doc.text("Approved cash exception "+result.exceptionReference);
+    if(result.attestationApproved)doc.text("Independent payout verification recorded");
+    if(result.state==="CONFIRMED")doc.text("Payout reference "+result.reference).text("Confirmed "+new Date(result.recorded).toISOString());
+    else doc.text("Replacement "+result.qty+" x "+result.replacement).text("New invoice "+result.replacementInvoice)
+    .text(result.differencePaise===0?"Even exchange":(result.differencePaise>0?"Cash collected INR ":"Cash refunded INR ")+(Math.abs(result.differencePaise)/100).toFixed(2));
+    if(result.state==="EXCHANGED"&&result.reference)doc.text("Cash refund reference "+result.reference);
+    if(result.cashReceivedPaise!=null)doc.text("Cash tendered INR "+(result.cashReceivedPaise/100).toFixed(2)).text("Change INR "+(result.changePaise/100).toFixed(2));
+    doc.end();return;
+  }
+  if(op==="guestReceipt"||op==="stationReceipt"){
+    const doc=new PDFDocument({size:"A5",margin:32});
+    res.set("Cache-Control","private, no-store").type("application/pdf");
     doc.pipe(res);
+    const amount=(p:number)=>"INR "+(p/100).toFixed(2);
+    doc.fontSize(16).text("NAVIN BHARATI BOOK HOUSE")
+      .moveDown().fontSize(13).text(process.env.APP_ENV==="production"?"School order cash receipt":"Test school order cash receipt")
+      .fontSize(10).text("Event "+result.location)
+      .text("Collected "+new Date(result.at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST")
+      .text("Order "+result.orderId).text("Receipt "+result.receiptId)
+      .moveDown().fontSize(12).text("Cash tendered    "+amount(result.tenderPaise))
+      .text("Change returned    "+amount(result.changePaise))
+      .text("Net cash received    "+amount(result.amountPaise))
+      .moveDown().fontSize(10).text("Original payment only. Subsequent refunds are recorded separately.")
+      .text("Use the current pickup code for collection. Keep this receipt for enquiries.");
+    doc.end();return;
+  }
+  if (op === "pdf" || op === "guestBill") {
+    res.set("Cache-Control","private, no-store");
+    const doc = new PDFDocument();
+    const bytes = op === "pdf" ? buffer(doc) : null;
+    if (!bytes) {
+      res.type("application/pdf");
+      doc.pipe(res);
+    }
+    if(op==="guestBill" && result.refund){
+      for(const refund of result.refunds){
+      doc.fontSize(18).text("NAVIN BHARATI BOOK HOUSE").fontSize(12)
+        .text("Cash refund / "+refund.caseId)
+        .text("School event "+result.eventId).text("Order "+result.orderId)
+        .text("Original receipt "+result.receiptId)
+        .text("Paid "+new Date(refund.paid).toISOString())
+        .text("Returned for uncollected items INR "+(refund.amountPaise/100).toFixed(2));
+      doc.moveDown();
+      }
+      if(!result.invoiceNumber){doc.end();return}
+      doc.text("Original invoice "+result.invoiceNumber).addPage();
+    }
     doc
       .fontSize(18)
       .text("NAVIN BHARATI BOOK HOUSE")
       .fontSize(12)
-      .text("Synthetic cash receipt / " + result.invoiceNumber)
+      .text((process.env.APP_ENV==="production"?"Sales invoice / ":"Test sales invoice / ") + result.invoiceNumber)
       .text(result.receiptId);
+    if(op==="guestBill")doc.text("School event "+result.eventId)
+      .text("Order "+result.orderId).text("Issued "+new Date(result.postedAt).toISOString())
+      .text("Original bill. Check order status for outstanding items.");
+    if(result.statement){
+      const s=result.statement;
+      doc.moveDown().fontSize(11).text("Collection status before separate merchandise returns");
+      for(const line of s.lines)
+        doc.text(line.sku+"    Handed over "+line.issued+"    Pending "+line.pending+"    Refunded "+line.cancelled);
+      doc.text("Handed over INR "+(s.collected/100).toFixed(2))
+        .text("Paid and awaiting pickup INR "+(s.awaiting/100).toFixed(2))
+        .text("Uncollected items refunded INR "+(s.refunded/100).toFixed(2))
+        .moveDown().text("Original purchase").fontSize(12);
+    }
     if (result.fulfilmentStatus === "CANCELLED")
       doc.text("Uncollected items cancelled. Cash refund INR " + (result.refundPaise / 100).toFixed(2) + ". No further pickup.");
     if (result.fulfilmentStatus === "PART_RELEASED")
@@ -395,18 +589,34 @@ export async function sendFile(op: string, result: any, res: Response) {
               : "",
           ].join(" "),
         );
-    for (const t of result.tenders ?? [])
+    if(result.exchange){
+      const x=result.exchange;
+      const amount=(p:number)=>"INR "+(p/100).toFixed(2);
+      doc.moveDown().text("Exchange against invoice "+x.original)
+        .text("Return credit "+amount(x.credit));
+      if(x.difference>0){
+        if(x.tendered!=null)doc.text("Cash tendered "+amount(x.tendered)).text("Change returned "+amount(x.returned));
+        doc.text("Net cash collected "+amount(x.difference));
+      }else if(x.difference<0){
+        doc.text("Cash paid to customer "+amount(-x.difference));
+        if(x.reference)doc.text("Payout reference "+x.reference);
+      }else doc.text("Even exchange. No cash collected or paid.");
+    }else for (const t of result.tenders ?? [])
       doc.text(
-          (t.kind === "CASH" ? "Tendered " : "Paid ") +
+        (t.kind==="CASH"&&result.changePaise?"Tendered ":"Paid ") +
           t.kind +
           " INR " +
           (t.amountPaise / 100).toFixed(2) +
           (t.reference ? " Ref " + t.reference : ""),
       );
-    doc.text("Total INR " + (result.totalPaise / 100).toFixed(2));
-    if (result.tenders?.some((t: any) => t.kind === "CASH") || result.changePaise > 0)
-      doc.text("Change returned INR " + (result.changePaise / 100).toFixed(2));
+    if(result.changePaise)doc.text("Change returned INR "+(result.changePaise/100).toFixed(2));
+    doc.text((result.exchange?"Replacement value INR ":"Total INR ") + (result.totalPaise / 100).toFixed(2));
     doc.end();
+    if (!bytes) return;
+    const disposition = res.req.query.download === "1" ? "attachment" : "inline";
+    res.type("application/pdf")
+      .set("Content-Disposition", disposition + '; filename="receipt-' + result.invoiceNumber + '.pdf"')
+      .send(await bytes);
   } else {
     const wb = new Excel.Workbook(),
       sheet = wb.addWorksheet("Invoices");

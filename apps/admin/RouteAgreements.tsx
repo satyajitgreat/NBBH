@@ -163,7 +163,7 @@ export function RouteAgreements({
         if (e.target === e.currentTarget && e.currentTarget.open) run(load);
       }}
     >
-      <summary>Route agreements and direct payables</summary>
+      <summary data-guide="routeAgreements">Route agreements and direct payables</summary>
       <fieldset disabled={busy} className="stack">
         <button
           onClick={() =>

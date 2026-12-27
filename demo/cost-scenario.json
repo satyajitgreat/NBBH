@@ -1,0 +1,11 @@
+{
+  "inrPerUsd": 95,
+  "snapshotGB": 90,
+  "documentsUSD": 2,
+  "monitoringUSD": 3,
+  "transferOverageUSD": 4,
+  "additionalServicesUSD": 2,
+  "stagingUSD": 0,
+  "separateWorker": false,
+  "month": { "actualUSD": 80, "elapsedDays": 24, "days": 30 }
+}

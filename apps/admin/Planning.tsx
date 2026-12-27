@@ -131,6 +131,7 @@ export function Planning({
             {data.minimum}
             {" · "}Needed by {data.neededBy ? stamp(data.neededBy) : "unset"}
           </p>
+          {data.seasonal&&<p>Active seasonal rule {data.seasonal} · Trigger {data.threshold} · Source {data.source} · Lead {data.leadDays} days. Retire the rule in Administration before editing the base policy.</p>}
           {data.inbound > 0 && <p>Other planned inbound · {data.inbound}</p>}
           {!data.sources.length && (
             <p>No open approved purchases or transfers.</p>
@@ -149,7 +150,7 @@ export function Planning({
             unavailable until received.
           </small>
           {admin && <SubmitRequest key={data.version+"-"+data.history[0]?.revision} plan={data}/>}
-          {admin && (
+          {admin && !data.seasonal && (
             <form
               className="stack"
               key={data.version}

@@ -48,7 +48,7 @@ up|verify)
  tsc
  for site in admin customer; do next build apps/$site --webpack; done
  if [ "$1" = verify ];then
- node --test scripts/release.test.mjs tests/unit.mjs tests/archive-delta.mjs tests/family-order.mjs tests/bookshop-simulation.mjs tests/migration-files.mjs
+ node --test scripts/release.test.mjs tests/unit.mjs tests/archive-delta.mjs tests/family-order.mjs tests/bookshop-simulation.mjs tests/migration-files.mjs tests/opening-review.mjs
  if [ -d .local/test ];then
  test ! -e .local/test/data/postmaster.pid || { echo 'Check running test server before moving previous data';exit 1; }
  mv .local/test "$(mktemp -d .local/prior-XXXXXX)/test"
@@ -91,7 +91,9 @@ up|verify)
  node --test tests/catalogue-intake.mjs
  kill -KILL "${pids[1]}"
  wait "${pids[1]}" || true
- node tests/load.mjs
+ # Exercise distinct devices during the worker-outage drill. The separate
+ # mixed-load drill requires a running worker and an empty opening ledger.
+ node tests/load.mjs --staff
  node dist/apps/worker/main.js & pids[1]=$!
  node scripts/wait-test-outbox.mjs
  node scripts/reconcile.mjs | tee .local/test/control

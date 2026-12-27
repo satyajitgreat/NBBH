@@ -420,11 +420,20 @@ export function PickupWatch() {
           {i.refundStatus && <div className="note">
             <p>Paid on shift {i.paymentShift} · Refund drawer {i.refundShift ?? i.paymentShift}</p>
             <strong>Refund {i.refundStatus} · {i.refundReason}</strong>
-            {i.refundStatus==="REVIEW" && <div className="actions">
-              {[true,false].map(approve=><button type="button" key={String(approve)} onClick={()=>{
+            {i.originalCardPaise>0 && <p>Original card payment {money(i.originalCardPaise)} · {i.exceptionReference?"Cash exception "+i.exceptionReference:"Independent cash exception required"}</p>}
+            {(i.refundStatus==="REVIEW" || (i.originalCardPaise>0 && !i.exceptionReference)) && <div className="actions">
+              {(i.refundStatus==="REVIEW"?[true,false]:[true]).map(approve=><button type="button" key={String(approve)} onClick={()=>{
                 const reason=window.prompt("Record why you "+(approve?"approve":"decline")+" this refund");
                 if(!reason)return;
-                run(async()=>{await call("decideCancellation",{id:i.refundRequest,version:i.pickupVersion,body:{approve,reason}});await refresh()});
+                let cardException:{reference:string;reason:string;noCardRefund:true}|undefined;
+                if(approve && i.originalCardPaise>0){
+                  if(!window.confirm("Have you independently verified no terminal refund or chargeback exists and a cash exception is authorized?"))return;
+                  const reference=window.prompt("Independent cash exception reference")?.trim();
+                  const grounds=window.prompt("Why is cash necessary for this card payment?")?.trim();
+                  if(!reference||!grounds)return;
+                  cardException={reference,reason:grounds,noCardRefund:true};
+                }
+                run(async()=>{await call("decideCancellation",{id:i.refundRequest,version:i.pickupVersion,body:{approve,reason,cardException}});await refresh()});
               }}>{approve?"Approve refund":"Decline refund"}</button>)}
             </div>}
           </div>}

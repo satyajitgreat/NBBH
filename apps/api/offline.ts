@@ -117,9 +117,28 @@ function view(g:any) {
 export async function offline(db:DB,op:string,a:any,b:any,id:string,key:string,approved?:ApprovedRecovery) {
   const {one,all,move,post}=db;
   if(op==="requestRecovery"||op==="decideRecovery")return recovery(db,op,a,b,id);
+  if(op==="resolveOffline"){
+    const row=await one(`select g.uid,g.state,s.invoice from offline_conflicts c
+      join offline_grants g on g.id=c.grant_id
+      left join offline_sales s on s.grant_id=g.id and s.seq=c.seq and s.intent=c.intent
+      where c.id=$1 for update of c,g`,id);
+    check(row,"NOT_FOUND",404);
+    check(row.uid!==a.uid,"INDEPENDENT_REVIEW",403);
+    check(row.invoice || row.state==="CLOSED","RECONCILIATION_REQUIRED");
+    check(await one("insert into offline_resolutions(conflict,reviewer,reason) values($1,$2,$3) on conflict do nothing returning conflict",id,a.uid,b.reason),"ALREADY_RESOLVED");
+    return {id,status:"RESOLVED"};
+  }
   if(op==="offlineReview") {
+    const conflicts=await all(`select c.id,c.grant_id "grantId",c.seq "sequence",c.intent,
+      c.operation,c.code,c.observed,g.shift "shiftId",g.uid "userId",g.loc "locationId",g.state,g.next_seq "nextSequence",
+      s.invoice "invoiceId",r.reviewer,r.reason,r.resolved
+      from offline_conflicts c join offline_grants g on g.id=c.grant_id
+      left join offline_resolutions r on r.conflict=c.id
+      left join offline_sales s on s.grant_id=g.id and s.seq=c.seq and s.intent=c.intent
+      where r.resolved is null or r.resolved>now()-interval '30 days'
+      order by r.resolved nulls first,c.observed desc`);
     const rows=await all("select g.*,case when r.id is not null then jsonb_build_object('id',r.id,'proposer',r.proposer,'evidence',r.evidence) end recovery from offline_grants g left join active_recoveries r on r.grant_id=g.id where g.state<>'CLOSED' order by expires");
-    return {items:rows.map(g=>({...view(g),userId:g.uid,recovery:g.recovery}))};
+    return {conflicts,items:rows.map(g=>({...view(g),userId:g.uid,recovery:g.recovery}))};
   }
   check(a.shift && a.paired,"ENROLLED_SHIFT_REQUIRED",403);
   if(op==="offlineStatus") {

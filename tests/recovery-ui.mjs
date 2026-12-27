@@ -31,7 +31,12 @@ try{
  const reviewer=await make("recoveryadmin","ADMIN");
  const {token,deviceId}=await call("login",{base,body:{userId:cashier.userId,password:cashier.password,otp:cashier.code(0),deviceSecret:randomBytes(32).toString("hex")}});
  const {shiftId}=await call("openShift",{base,token,body:{locationId:"A",deviceId,openingCashPaise:2200}});
- await call("allocateOffline",{base,token,body:{shiftId,loose:[{skuId:"BK6",quantity:2}],bagIds:[]}});
+ const grant=await call("allocateOffline",{base,token,body:{shiftId,loose:[{skuId:"BK6",quantity:2}],bagIds:[]}});
+ const reportId=crypto.randomUUID();
+ const report=await call("recordClaim",{base,token,id:grant.id,key:reportId,body:{claimId:reportId,shiftId,reference:"000123450009",observed:new Date().toISOString(),amountPaise:4500,noHandover:true}});
+ assert.equal(report.state,"UNVERIFIED");
+ await assert.rejects(call("returnOffline",{base,token,id:grant.id,
+   body:{shiftId,sequence:1,remaining:1,counts:[1],countConfirmed:true}}),{code:"COUNT_MISMATCH"});
  await call("manageStaff",{base,token:admin,id:cashier.id,body:{action:"REVOKE",reason:"Counter handset secured"}});
  const click=(p,name)=>p.getByRole("button",{name,exact:true}).click();
  const signIn=async(id,password,code)=>{
@@ -47,6 +52,9 @@ try{
    return p;
  };
  const a=await signIn("admin",users.admin);
+ await a.getByText(/Open .*COUNT_MISMATCH/).click();
+ await a.getByText(/complete supervised recovery first/).waitFor();
+ assert.equal(await a.getByRole("button",{name:"Record resolution"}).count(),0);
  await a.getByLabel(/Private recovery records/).fill("[]");
  await a.getByLabel(/BK6 remaining/).fill("2");
  await a.getByLabel(/₹20\.00 pieces/).fill("1");
@@ -62,7 +70,34 @@ try{
  await b.getByText(/Verified at/).waitFor();
  await click(b,"Approve recovery and close drawer");
  await b.getByText("No outstanding allocations.").waitFor();
+ await b.getByText(/Open .*COUNT_MISMATCH/).click();
+ await b.getByLabel(/How were the receipt/).fill("Verified both returned books and the counted cash");
+ await click(b,"Record resolution");
+ await b.getByText(/Resolved .*COUNT_MISMATCH/).waitFor();
+ await b.getByText(/Offline conflicts .0 open/).waitFor();
+ assert.equal((await db.query("select reviewer from offline_resolutions")).rows[0].reviewer,reviewer.userId);
+ console.log("PASS browser offline conflict blocked before reconciliation and resolved after independent recovery");
  const {rows}=await db.query("select counted,closed from shifts where id=$1",[shiftId]);
  assert.equal(rows[0].counted,"2200");assert(rows[0].closed);
  console.log("PASS browser two-administrator device recovery, fresh authenticator and counted closure");
+ for(const p of [a,b]){
+   await click(p,"Administration");
+   await p.getByText("Unverified counter UPI reports",{exact:true}).click();
+   await click(p,"Refresh UPI reports");
+   await p.getByText(/000123450009/).waitFor();
+   if(p===a){
+     await p.getByLabel("Verified outcome",{exact:true}).selectOption("NO_DEBIT");
+     await p.getByLabel("Independent evidence reference",{exact:true}).fill("BANK-SEARCH-001");
+     await p.getByLabel("Report finding",{exact:true}).fill("Matched customer and statement records");
+     await click(p,"Submit report for review");
+     await p.getByText(/000123450009.*Awaiting review/).waitFor();
+   }else{
+     await click(p,"Confirm report resolution");
+     await p.getByText("0 open reports · 0 shown").waitFor();
+     await p.getByLabel("Include resolved reports").check();
+     await p.getByText(/000123450009.*Resolved/).waitFor();
+   }
+ }
+ assert.equal((await db.query("select count(*) n from receipts where intent=$1",[reportId])).rows[0].n,"0");
+ console.log("PASS browser independent review of an offline UPI report after supervised recovery without a second payment");
 }finally{await browser.close();await db.end()}

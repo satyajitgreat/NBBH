@@ -326,6 +326,16 @@ test("partial issue races, retains balance, rotates code and exports each visit 
   assert.match(text, /3 x BK7/);
   assert.ok(!text.includes(first.proof) && !text.includes(sale.proof));
   const admin = await login("admin");
+  async function outstanding(query){
+    const file=new Excel.Workbook();
+    await file.xlsx.load(await(await admin("schoolExcel",{},{query})).arrayBuffer());
+    return file.getWorksheet("Remaining pickups").getSheetValues().filter(row=>row?.[3]===sale.receiptId);
+  }
+  const waiting=await outstanding({location:"A"});
+  assert.equal(waiting.length,1);
+  assert.deepEqual(waiting[0].slice(6),["Counter",skuId,3,3,0]);
+  assert.equal((await outstanding({location:"B"})).length,0);
+  assert.equal((await outstanding({end:"2000-01-01"})).length,0);
   assert.equal((await admin("report")).reservedPickupPaise, 30000);
   const report = await reconciledPickupReport();
   assert.equal(report.pickup_drift, "0");
@@ -341,6 +351,7 @@ test("partial issue races, retains balance, rotates code and exports each visit 
   );
   assert.equal(final.state, "ISSUED");
   assert.equal(final.releasePaise, 30000);
+  assert.equal((await outstanding({})).length,0);
   assert.equal(final.remainingPaise, 0);
   assert.deepEqual(await state(), {
     units: before.units - 4,
@@ -622,8 +633,11 @@ test("cashier cancels a pending paid pickup, refunds the uncollected balance and
   const { q, body } = await quote([
     { groupId: "C", items: [{ skuId, quantity: 3, disposition: "HAND_OVER" }] },
   ]);
+  body.tenders=[{kind:"CASH",amountPaise:25000},{kind:"CARD",amountPaise:5000,reference:"PICK-SLIP"}];
   const sale = await school("checkout", body, q);
   assert.deepEqual(await inventory(), { units: 4, held: 3 });
+  const replay = await quote([{groupId:"D",items:[{skuId,quantity:1,disposition:"HAND_OVER"}]}]);
+  await assert.rejects(school("checkout",{...replay.body,tenders:[{kind:"CARD",amountPaise:10000,reference:"pick-slip"}]},replay.q),{code:"CARD_SLIP_USED"});
   const first = await packer("inspectPickup", { proof: sale.proof });
   const line = first.groups[0].items[0].pickupLine;
   const part = await packer(
@@ -633,6 +647,11 @@ test("cashier cancels a pending paid pickup, refunds the uncollected balance and
   );
   assert.equal(part.remainingPaise, 20000);
   assert.deepEqual(await inventory(), { units: 3, held: 2 });
+  const lookup = {invoiceId:sale.invoiceId,receiptId:sale.receiptId};
+  const eligibility = () => school("returnEligibility",lookup);
+  assert.equal((await eligibility()).items[0].issued,1);
+  const physical = {...lookup,skuId,reason:"Original book returned",quantity:1};
+  await assert.rejects(school("refund",{...physical,quantity:2}),{code:"OVER_RETURN"});
   const other = await login("staffA");
   const pending = (await school("myPickups")).items.find(
     (x) => x.id === sale.invoiceId,
@@ -650,7 +669,15 @@ test("cashier cancels a pending paid pickup, refunds the uncollected balance and
   await reviewer("decideCancellation",decline,decisionRow);
   await assert.rejects(reviewer("decideCancellation",{...decline,approve:true},decisionRow),{status:412});
   assert.equal((await packer("inspectPickup",{proof:part.proof})).state,"RESERVED");
-  const cancel=await approveRefund(pending,reason);
+  const requested=await school("requestCancellation",{reason},pending);
+  const checker=await login("admin");
+  const review=(reference)=>checker("decideCancellation",{approve:true,reason:"Verified goods and receipt",
+    ...(reference?{cardException:{reference,reason:"Independent terminal check",noCardRefund:true}}:{})},{id:requested.id,version:pending.version});
+  assert.equal((await checker("pickupWatch")).items.find(x=>x.id===sale.invoiceId).originalCardPaise,5000);
+  await assert.rejects(review(),{code:"CARD_EXCEPTION_REQUIRED"});
+  await assert.rejects(review("pick-slip"),{code:"ORIGINAL_SLIP_REUSED"});
+  await review("EX-PICK");
+  const cancel={requestId:requested.id,countConfirmed:true};
   assert.deepEqual(await inventory(),{units:3,held:2});
   await assert.rejects(other("cancelPickup", cancel, pending), { status: 403 });
   await assert.rejects(remote("cancelPickup", cancel, pending), { status: 403 });
@@ -723,6 +750,7 @@ test("cashier cancels a pending paid pickup, refunds the uncollected balance and
   assert.equal(rows[0][9],cancel.requestId);
   assert.equal(rows[0][10],"admin");
   assert.equal(rows[0][12],"Verified goods and receipt");
+  assert.equal(rows[0][15],"EX-PICK");
   assert.equal(rows[0][7], 200);
   const paid = wb
     .getWorksheet("Paid pickups")
@@ -732,6 +760,18 @@ test("cashier cancels a pending paid pickup, refunds the uncollected balance and
   assert.equal(wb.getWorksheet("Pickup review").getSheetValues().find(x=>x?.[1]===sale.invoiceNumber)[5],"CANCELLED");
   const drawer=wb.getWorksheet("Drawer control").getSheetValues().find(x=>x?.[1]===shiftId);
   assert.equal(drawer,undefined,"No expected drawer balance before blind close");
+  const eligible=(await eligibility()).items.find(x=>x.skuId===skuId);
+  assert.equal(eligible.issued,1);
+  assert.equal(eligible.remainingPaise,10000);
+  const returned=await school("refund",physical);
+  assert.equal(returned.refundPaise,10000);
+  const approvePhysical=reference=>admin("authorize",{cardException:{reference,reason:"Checked terminal against original receipt",noCardRefund:true}},returned);
+  await assert.rejects(approvePhysical("ex-pick"),{code:"PROOF_USED"});
+  await approvePhysical("EX-PHYSICAL");
+  assert.equal((await eligibility()).items[0].remainingPaise,0);
+  await assert.rejects(school("refund",physical),{code:"OVER_RETURN"});
+  assert.deepEqual(await inventory(),{units:3,held:0});
+  await school("confirmReturnPayment",{reference:"CANCEL-PHYSICAL",amountPaise:10000,verified:true},returned);
   const report = await reconciledPickupReport();
   assert.equal(report.cancellation_drift, "0");
   assert.equal(report.pickup_drift, "0");
@@ -864,7 +904,7 @@ test("later drawer funds a reviewed pickup refund without rewriting the closed s
   await packer("issuePickup",{proof:paid.proof,confirmed:true},scan);
   const returned={invoiceId:paid.invoiceId,skuId,quantity:1,reason:"Returned for inspection"};
   const {deviceId}=await school("me");
-  const cash=await read(`select (opening+coalesce((select sum(amount) from receipts where shift=s.id),0)
+  const cash=await read(`select (opening+coalesce((select sum(amount-card) from receipts where shift=s.id),0)
     -coalesce((select sum(amount) from pos_cancellations where shift=s.id),0)
     -coalesce((select sum(f.amount) from return_drawers f where f.refund_shift=s.id and f.approved is not null),0))::int n
     from shifts s where id=$1`,shiftId);

@@ -93,12 +93,13 @@ function Recovery({grant:g,run,busy,refresh}:any){
  </form>;
 }
 export function StaffAccess(){
+  const [conflicts,setConflicts]=useState<any[]>([]);
   const [verified,setVerified]=useState('');
   const [staff,setStaff]=useState<any[]>([]),[leases,setLeases]=useState<any[]>([]);
   const {busy,run,alert}=useTask();
   async function refresh(){
     const [s,g]=await Promise.all([call("staffAccess"),call("offlineReview")]);
-    setStaff(s.items);setLeases(g.items);
+    setStaff(s.items);setLeases(g.items);setConflicts(g.conflicts);
   }
   useEffect(()=>{run(refresh)},[]);
   return <section className="stack">
@@ -135,6 +136,25 @@ export function StaffAccess(){
           if(reason)run(async()=>{await call("manageStaff",{id:s.id,body:{action,reason}});await refresh()});
         }}>{action==="REVOKE"?"Revoke access":"Invalidate and requeue"}</button>)}
     </div>)}
+    <h2>Offline conflicts ({conflicts.filter(c=>!c.resolved).length} open)</h2>
+    <button disabled={busy} onClick={()=>run(refresh)}>Refresh allocations and conflicts</button>
+    {conflicts.map(c=><details key={c.id} className="box">
+      <summary>{c.resolved?"Resolved":"Open"} · {c.userId} · {c.locationId} · {c.code} · {stamp(c.observed)}</summary>
+      <p>{c.operation} · Allocation {c.grantId} · {c.state}</p>
+      <p>Drawer {c.shiftId}</p>
+      <p>Reported sequence {c.sequence} · Server expects {c.nextSequence}</p>
+      {c.intent && <p>Sale intent {c.intent}</p>}
+      {c.invoiceId && <p>Matching posted invoice {c.invoiceId}</p>}
+      {c.resolved ? <p>{stamp(c.resolved)} · {c.reviewer} · {c.reason}</p> :
+        c.invoiceId || c.state==="CLOSED" ? <form onSubmit={event=>{
+          event.preventDefault();
+          const reason=new FormData(event.currentTarget).get("reason");
+          run(async()=>{await call("resolveOffline",{id:c.id,body:{reason}});await refresh()});
+        }}>
+          <label>How were the receipt, cash and stock reconciled?<input required name="reason" minLength={8} maxLength={150}/></label>
+          <button disabled={busy}>Record resolution</button>
+        </form> : <p>Verify the original receipt and retry on the paired device. For a lost device, complete supervised recovery first.</p>}
+    </details>)}
     <h2>Outstanding offline stock</h2>
     {!leases.length && <p>No outstanding allocations.</p>}
     {leases.map(g=><div className="box" key={g.id}>

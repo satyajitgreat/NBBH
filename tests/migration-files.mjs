@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { migrationPlan } from "../database/migrations.mjs";
+import { migrationPlan, upgradePlan } from "../database/migrations.mjs";
 
 const hash = (s) => createHash("sha256").update(s).digest("hex");
 const lf = (s) => s.replaceAll("\r\n", "\n");
@@ -84,4 +84,22 @@ test("Only pre-051 receipts may use a legacy Windows checksum", () => {
     migrationPlan(prior, names, () => crlf(query)),
     [],
   );
+});
+
+test("bookshop ledger remaps only a verified prefix and preserves its Windows receipts",()=>{
+  const files=migrationPlan([]);
+  const prior=files.slice(0,65).map(({name,hash})=>({name,hash}));
+  for(let n=0;n<17;n++){
+    const source=files[105+n];
+    prior.push({name:files[65+n].name,hash:n<8?hash(crlf(source.sql)):source.hash});
+  }
+  const {moves,pending}=upgradePlan(prior);
+  assert.equal(moves.length,17);
+  assert.deepEqual(moves.map(m=>m.to),files.slice(105,122).map(x=>x.name));
+  assert.deepEqual(pending,[...files.slice(65,105),...files.slice(122)]);
+  const upgraded=[...prior.slice(0,65),...pending,...moves.map(m=>({name:m.to,hash:m.hash}))].sort((a,b)=>a.name.localeCompare(b.name));
+  assert.deepEqual(migrationPlan(upgraded),[]);
+  assert.throws(()=>upgradePlan(prior.filter((_,i)=>i!==70)));
+  prior[72].hash=hash("unrecognized");
+  assert.throws(()=>upgradePlan(prior));
 });

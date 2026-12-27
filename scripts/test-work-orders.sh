@@ -14,7 +14,14 @@ done
 cd "$work"
 source scripts/db.sh
 source scripts/start.sh
-node tests/work-ui.mjs
-node tests/receivables-ui.mjs
+case "${1:-work}" in
+  ""|work) node tests/work-ui.mjs; node tests/receivables-ui.mjs ;;
+  service) node tests/service-ui.mjs ;;
+  access) node tests/access-ui.mjs ;;
+  finance) node tests/finance-ui.mjs ;;
+  accounting|attribution|custody|profit|routing|shift-control) node "tests/$1-ui.mjs" ;;
+  school-register) node tests/school-register.mjs ;;
+  *) exit 2 ;;
+esac
 node scripts/wait-test-outbox.mjs
 node scripts/reconcile.mjs

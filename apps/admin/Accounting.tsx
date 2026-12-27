@@ -16,7 +16,7 @@ export function Accounting({ user }: { user: string }) {
         if (e.target === e.currentTarget && e.currentTarget.open) run(load);
       }}
     >
-      <summary>School commissions and period close</summary>
+      <summary data-guide="accountingDesk">School commissions and period close</summary>
       <fieldset className="stack" disabled={busy}>
         {alert}
         <button className="light" onClick={() => run(load)}>

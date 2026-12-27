@@ -76,7 +76,8 @@ export async function adjustments(db:DB,op:string,a:any,b:any,id:string,v:number
       const rows=await all("select * from procurement where id=$1 or parent_id=$1 order by sku for update",target);
       await one("select id from publishers where id=$1 for update",p.publisher);
       check(!await one(`select from supplier_entries e left join supplier_decisions d on d.entry=e.id
-        where purchase_id=$1 and d.approved is distinct from false`,target),"RESOLVE_PAYMENTS_FIRST");
+        where purchase_id=$1 and d.approved is distinct from false
+        union all select from active_invoice_advances where purchase_id=$1`,target),"RESOLVE_PAYMENTS_FIRST");
       check(!await one(`select from inspection_decisions d join procurement l on l.id=d.purchase_line
         where coalesce(l.parent_id,l.id)=$1`,target),"LINKED_RETURN");
       check(!await one("select from pending_invoice_corrections where purchase_id=$1",target),"CORRECTION_PENDING");

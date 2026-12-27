@@ -172,6 +172,11 @@ test("rollback after journal failure then V01 competing commands, immutable retr
     'import openpyxl; w=openpyxl.load_workbook(".local/test/controls.xlsx"); assert w["Control"]["B1"].value==20000 and w["Invoices"].max_row==3',
   ]);
 });
+test("counter lookup distinguishes unknown stock references from zero and rejects other locations",async()=>{
+  await assert.rejects(cashier("availability"),{status:422});
+  await assert.rejects(cashier("availability",{query:{skuId:"NO-SUCH-SKU"}}),{status:404});
+  await assert.rejects(cashier("availability",{query:{locationId:"other",skuId:"BK1"}}),{status:403});
+});
 test("J03 two cashiers race and one restock draft", async () => {
   const rs = await Promise.all([cashier, second].map((f) => quote(f, "BK5")));
   await once([cashier, second].map((f, i) => f("checkout", rs[i])));
@@ -182,6 +187,18 @@ test("J03 two cashiers race and one restock draft", async () => {
   assert.equal(draft.length, 1);
   assert.equal(draft[0].transfer, 8);
   assert.equal(draft[0].purchase, 12);
+});
+test("concurrent family drafts respect the three active order limit",async()=>{
+  const family=await session();
+  const attempts=await Promise.allSettled(Array.from({length:5},()=>family("draft",{body:{eventId:"A"}})));
+  const created=attempts.filter(x=>x.status==="fulfilled").map(x=>x.value);
+  assert.equal(created.length,3);
+  assert.equal(new Set(created.map(x=>x.secret)).size,3);
+  for(const r of attempts.filter(x=>x.status==="rejected"))assert.equal(r.reason.code,"LIMIT");
+  for(const draft of created){
+    await assert.rejects(guest("track",{id:draft.id}),{status:403});
+    await family("withdraw",{id:draft.id,version:draft.version,body:{reason:"Family draft cleanup"}});
+  }
 });
 test("P01 P03 P04 P05 P10 P12 guest consent claim cash and two pickups", async () => {
   const r = (await guest("catalogue", { id: "A" })).items;
@@ -248,6 +265,7 @@ test("P01 P03 P04 P05 P10 P12 guest consent claim cash and two pickups", async (
     call(op, { ...opts, base, token: o.token ?? token });
   const token = o.token;
   await assert.rejects(guest("track", { id }), { status: 403 });
+  await assert.rejects(recovered("guestBill",{id}),{status:409});
   await go(recovered, "proof");
   const first = {
     id,
@@ -256,6 +274,10 @@ test("P01 P03 P04 P05 P10 P12 guest consent claim cash and two pickups", async (
   };
   o = await once([packer("handover", first), packer("handover", first)]);
   assert.equal(o.state, "PART_RELEASED");
+  await assert.rejects(guest("guestBill",{id}),{status:403});
+  const bill=await recovered("guestBill",{id});
+  assert.equal(bill.type,"application/pdf");
+  assert.equal(await bill.slice(0,5).text(),"%PDF-");
   const balance = async () =>
     Number(
       (
@@ -318,6 +340,13 @@ test("CSV staging, independent approval, hash duplicate protection", async () =>
     ).join("\n");
   const batch = await warehouse("stage", { body: { csv } });
   await assert.rejects(warehouse("publish", batch), { status: 403 });
+  const [head,...lines]=csv.split("\n");
+  await assert.rejects(warehouse("stage",{body:{csv:[head,...lines.reverse()].join("\r\n")}}),{code:"DUPLICATE_IMPORT"});
+  await assert.rejects(warehouse("stage",{body:{csv:head+"\nSKU,=formula,20,P1"}}),{code:"CHECK_ROWS"});
+  const flagged=await warehouse("stage",{body:{csv:head+"\nBK1,Example,20,NOTKNOWN\nREVIEW1,Example,25,NOTKNOWN"}});
+  const flaggedRows=(await warehouse("importHistory",flagged)).issues;
+  assert.equal(flaggedRows.length,2);
+  assert.ok(flaggedRows[0].existing&&flaggedRows[0].unknown&&flaggedRows[1].similar);
   await assert.rejects(manager("importHistory",batch),{status:403});
   await assert.rejects(warehouse("stage",{body:{csv:"skuId,title,title,pricePaise,publisher\nAA,X,Y,10,P1"}}),{status:422});
   const changed=csv.replace("Book 0,4500","Corrected,4800");

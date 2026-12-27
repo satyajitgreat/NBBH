@@ -126,3 +126,21 @@ Routed exposure estimates custody age by applying remittances and offsets to the
 Reconcile signed collection events by journal date. For older verified instruments lacking a journal, the record date is the available fallback. Exclude pending and declined entries. Net agent collections equal custody plus net remittances plus net publisher set-offs. Each approved reversal posts the opposite pair once. Pending requests reserve reversal capacity. A dispute hold and its resolution make no postings.
 
 The administrator workbook includes Recovery receipts, School trade links and School trade exposure. The filtered workbook includes School supplies and Verified collections. Reconcile the dated journal detail separately from the current debt and custody balances.
+
+## Opening corrections and payout proof in 9.37
+
+| Approved event | Debit | Credit |
+| --- | --- | --- |
+| Increase opening receivable | Receivable | Opening |
+| Decrease opening receivable | Opening | Receivable |
+| Increase opening payable | Opening | Payable |
+| Decrease opening payable | Payable | Opening |
+| Void erroneous unmatched opening payment | Original credit account | Original debit account |
+| Verify an existing cash payout | None | None |
+| Carry a customer deposit | Opening | CustomerDeposit |
+| Carry a supplier prepayment | SupplierPrepayment | Opening |
+| Apply to an opening or current receivable | CustomerDeposit | Receivable |
+| Apply to an opening or current payable | Payable | SupplierPrepayment |
+| Reverse an advance or application | Original credit account | Original debit account |
+
+Revisions post the absolute difference under OPENREV. A void posts the original amount under OPENVOID. Retain the source documents, old balance, original posting and bank evidence. Follow the [operating procedure](service-9.37.md) and verify that a payout has already been handed over before recording confirmation.

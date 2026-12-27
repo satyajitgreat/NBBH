@@ -1,3 +1,91 @@
+# Contract 9.37.0 local measurements
+
+These synthetic observations use Docker on an Intel Core i5-6400 at 2.70 GHz, 4 logical CPUs and 11,921 MiB visible memory. The network is loopback. Other local jobs could overlap. The pilot and burst exercises used different storage and builds during development. Repeat on the target host before promising service levels.
+
+## Fifteen-minute pilot through migration 105
+
+Four schools and 25 devices completed 30 rounds on a two-core, 4 GiB local container. All 240 guest orders and 270 counter sales passed. Reconciliation passed. No monitor alarms were active at the final probe. The 3,595 samples showed a peak of 12 database connections, 1,263 MiB and 30 outstanding jobs. CPU averaged 21% of one core including pauses. All 2,949 jobs finished with a maximum recorded lag of 697 ms.
+
+| Operation | Samples | Median ms | P95 ms | Max ms |
+| --- | ---: | ---: | ---: | ---: |
+| Checkout | 270 | 66 | 124 | 197 |
+| Approval | 240 | 79 | 152 | 470 |
+| Connected reviewer queue | 240 | 1,803 | 2,313 | 2,334 |
+| Guest submission | 240 | 11 | 26 | 72 |
+
+These measurements include scripted pauses and loopback clients. They do not establish hosted capacity.
+
+## Planning through migration 105
+
+The disposable planning drill used 5,000 products, ten active schools, 50,000 school policies and four simultaneous tills with a two-core, 4 GiB limit. It stopped a worker waiting for the planning lock. Four sales then posted without the worker. Starting a new worker drained pending jobs 3,957 ms after those sales began. All 49,976 expected school shortages were present. With the worker running, a second group of four sales drained in 1,728 ms, with all 49,980 expected school shortages present. A repeat took 1,727 ms with no extra revisions. The worker also reported a proposal outside the school set. School counts exclude that proposal.
+
+Eight checkout calls took 41–68 ms. Replaying the same keys returned the original receipt IDs. Eight invoices and eight receipts remained. The independent school comparison found no missing, duplicate or incorrect rows. Reconciliation passed. This is a single synthetic run on a memory-backed database.
+
+## Four mixed bursts through migration 105
+
+One isolated container had a two-core quota and a 4 GiB memory cap. PostgreSQL used the container filesystem. Each cashier posted a sale while an equal number of guests submitted school requests and an administrator fetched a live report. Measurements include client round trips over loopback.
+
+| Cashiers + guests | Search p95 ms | Checkout p95 ms | Guest journey p95 ms | Peak DB connections | Mean cores used |
+|---|---:|---:|---:|---:|---:|
+| 4 + 4 | 70 | 170 | 412 | 11 | 0.67 |
+| 25 + 25 | 151 | 608 | 1,124 | 18 | 1.04 |
+| 50 + 50 | 172 | 1,106 | 2,417 | 18 | 1.27 |
+| 100 + 100 | 233 | 1,841 | 4,986 | 18 | 1.01 |
+
+No failed journeys. All 179 invoices were unique. The last concurrent report returned in 1,364 ms. Peak memory was 733 MiB. All 995 jobs drained with maximum observed lag of 1,002 ms. After an idle PostgreSQL stop, readiness failed and then recovered with identical reconciliation. The guest journey includes session creation, draft, estimate and submission. Its increasing duration warrants hosted testing before approving a peak event. This is a local engineering result only.
+
+## Two-CPU, 4 GiB exercise through migration 093
+
+The 30-round pilot completed 240 guest orders and 270 direct counter sales in 900 seconds with zero observed HTTP errors, 510 receipts and a successful reconciliation. The local Linux container had an aggregate CPU quota of two cores, a 4 GiB memory limit and no additional swap allowance. This includes the test driver, Chromium, the API, web servers, worker and a local memory-backed PostgreSQL cluster. Hosted network, storage, the per-service production quotas and real phones remain untested.
+
+| Operation | Samples | Median ms | P95 ms | Max ms |
+| --- | ---: | ---: | ---: | ---: |
+| Checkout | 270 | 75 | 156 | 293 |
+| Approval | 240 | 83 | 188 | 289 |
+| Connected reviewer queue | 240 | 1813 | 2335 | 2399 |
+| Guest submission | 240 | 10 | 41 | 70 |
+
+At 250 ms intervals the observer collected 3,595 samples. Sampled memory reached 1,278 MiB. Mean CPU use was 21% of one core across the full interval including pauses. The peak database connection count was 12 including the observer. Up to 3 other connections were active at once. The observed backlog peaked at 31 jobs. All 2,949 jobs finished, with a maximum recorded delay of 700 ms. The pilot script checks the sample counts, checkout and approval P95 below 2,000 ms, connected queue P95 below 3,000 ms, outstanding jobs and integrity. A single smoke round cannot establish sustained performance.
+
+## Earlier sustained four-school exercise
+
+Run `APP_ENV=test NBBH_DRILL=disposable bash scripts/pilot-load.sh` in a fresh workspace with Chromium. The 900 second run used a memory-backed database, four connected Chromium reviewer pages, nine cashier sessions, eight family sessions and four packing sessions. It completed 30 rounds with 270 counter sales and 240 closed family orders. It recorded 510 invoices, receipts and cash postings, no failures, no held or negative stock and clean reconciliation. The timer for queue visibility began before submission committed. These are simulated sessions, not 25 hardware devices.
+
+| Operation | Samples | Median ms | P95 ms | Max ms |
+| --- | ---: | ---: | ---: | ---: |
+| Checkout | 270 | 53 | 97 | 136 |
+| Approval | 240 | 69 | 135 | 244 |
+| Connected reviewer queue | 240 | 1806 | 2310 | 2338 |
+| Guest submission | 240 | 11 | 23 | 47 |
+
+## Concurrent bursts
+
+An on-disk run of `scripts/v9-load.sh` after guest admission and product snapshot changes used separate staff sessions across four locations, concurrent guest sessions at one school and a live reporting request. Search measures an exact SKU. Each cell gives median / P95 in milliseconds.
+
+| Cashiers + guests | Search | Checkout | Guest session through submit | Errors |
+| --- | ---: | ---: | ---: | ---: |
+| 4 + 4 | 50 / 57 | 101 / 133 | 316 / 338 | 0 |
+| 25 + 25 | 121 / 171 | 481 / 920 | 1446 / 1492 | 0 |
+| 50 + 50 | 89 / 129 | 574 / 900 | 1691 / 1823 | 0 |
+| 100 + 100 | 118 / 160 | 1041 / 1453 | 2999 / 3477 | 0 |
+
+179 unique invoices, zero duplicate invoice numbers and 995 jobs with maximum observed lag of 918 ms. Readiness and reconciliation recovered after database restart. The historical guest admission trial with four permits had 39 incomplete journeys at 100 + 100. The revised local limit of eight completed the full workload. Another successful run recorded checkout P95 of 2926 ms at 100 + 100, so repeated saturation remains a risk. The smaller hosted pool uses four public session permits and needs its own rehearsal.
+
+# Contract 9.35.0 local bursts
+
+The [verification record](../evidence/v9-verification-9.35.0.txt) covers a disposable local Docker environment with PostgreSQL, API and worker. Each burst used separate synthetic cashier sessions across four locations and the same number of concurrent guest journeys. Each guest session created a draft, received an estimate and submitted it. Search and checkout timings are separate requests. The guest column measures the whole journey.
+
+| Cashiers + guests | Search P95 (ms) | Checkout P95 (ms) | Guest P95 (ms) | Errors |
+| --- | ---: | ---: | ---: | ---: |
+| 4 + 4 | 101 | 272 | 380 | 0 |
+| 25 + 25 | 395 | 1208 | 1859 | 0 |
+| 50 + 50 | 759 | 1268 | 2322 | 0 |
+| 100 + 100 | 1227 | 3443 | 5632 | 0 |
+
+The run ended with 179 invoices, zero duplicate invoice numbers and no unprocessed outbox entries. After a controlled database stop and restart, readiness returned and the reconciliation results matched. The maximum observed outbox completion delay was 713 ms. Connected screen delivery time was not measured.
+
+Checkout exceeded two seconds at the highest concurrency. The 25-cashier burst stayed under two seconds, but pilot acceptance requires a sustained 15-minute test on the target network, including approvals and connected queue display. No payment provider or physical phone participated. The standard verification suite separately exercises distinct staff sessions during a worker outage.
+
 # Contract 9.14.0 local regression
 
 The [synthetic load run](../evidence/v9-regression-9.14.0.txt) used four staff sessions. At concurrency 50, search p95 was 109 ms and checkout p95 was 215 ms. At concurrency 100, search p95 was 151 ms and checkout p95 was 312 ms. Neither stage recorded an error. These timings describe the local fixture and cannot establish hosted capacity.
@@ -97,3 +185,16 @@ After the second burst, PostgreSQL was stopped. Readiness returned 503 and the w
 The run used a local Node 24 test image with the updated scripts and sources mounted read-only. To repeat from source use docker build -f Dockerfile.load -t nbbh-load:ci . then docker run --rm --network none --cpus 2 --memory 4g nbbh-load:ci. The dedicated recipe passed locally on a third run (evidence/v9-load-ci.txt), including the database outage and identical reconciliation. It ran concurrently with a package installation and the Docker rehearsal. At 100 + 100 its search, checkout and guest p95 were 3,126 ms, 3,670 ms and 10,772 ms. Maximum job lag reached 1,206 ms. This variability needs a dedicated-host investigation. The GitHub job has not run.
 
 Capacity remains unknown. Repeat for sustained periods with isolated app resources, a private managed DB and real devices. Include payment callbacks, offline recovery, power loss and failure during commits before sizing.
+
+## 9.37 timed local pilot through 104
+
+The 900-second run used one disposable container with a two-core quota, 4 GiB limit and temporary in-memory PostgreSQL storage. Four browser queues and 21 API sessions at four schools ran 30 rounds. All 240 guest orders closed and all 270 counter sales posted. No journeys failed. Exactly 510 invoices, receipts and cash journal entries were present. Reconciliation passed.
+
+| Operation | Samples | Median ms | p95 ms | Maximum ms |
+|---|---:|---:|---:|---:|
+| Checkout | 270 | 83 | 111 | 182 |
+| Approval | 240 | 78 | 159 | 278 |
+| Queue | 240 | 1810 | 2339 | 2365 |
+| Guest | 240 | 12 | 42 | 74 |
+
+All 2,949 jobs drained with a maximum observed lag of 718 ms. Peak connections reached 12 and peak memory 1,269 MiB. Mean CPU was 21% of one core. The final monitor sample showed no alarms and no slow sales among 340 completed in its last ten minutes. This workload leaves idle time between rounds and excludes network travel, durable disk latency, payment-provider delays and device hardware. It cannot establish peak capacity.

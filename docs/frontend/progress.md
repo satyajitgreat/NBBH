@@ -1,6 +1,12 @@
 # Frontend checkpoint · HOLD
 
-Both Next.js clients and the Expo counter import the same generated API client. Contract 9.34.0 at SHA-256 `495ad2f6819281ef983be3961e9f2f3d1e595904707e2ac295281f22825ae046`. See screens.csv for individual operation coverage. Two browser entry routes, with role-specific views, and one native cashier screen with online and leased offline cash. No third-party analytics or service worker.
+See [service workflows](../ops/service-9.37.md) for the current customer, administrator and mobile counter changes.
+
+Both Next.js clients and the Expo counter import the same generated API client. Contract 9.37.0 at SHA-256 `5b7307af3a95829fc5f52e7380fe1f9367622210fea4879491eab466077765fb`. See screens.csv for individual operation coverage. Two browser entry routes, with role-specific views, and one native cashier screen with online and leased offline cash. No third-party analytics or service worker.
+
+## 9.37.0 keyboard and narrow displays
+
+The school collection and staff desk have distinct page titles, English document language and keyboard links that skip directly to the main content. Signed-in staff can bypass the section buttons. Guest selection announces loading through the busy state. The isolated access suite checks 320 CSS pixels, 150% root font size, keyboard skip targets, a Hindi book selection, family quote, staff sign-in and payment queue refresh. It checks visible controls for names and page-level overflow in these states. Repeat with assistive technology on the actual classroom and counter hardware before rollout.
 
 ## 9.34.0
 

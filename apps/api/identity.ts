@@ -46,13 +46,13 @@ async function derive(password:string,salt:string) {
       {N:131072,r:8,p:1,maxmem:160*1024*1024},(err,v)=>err?reject(err):resolve(v)));
   } finally { inFlight--; }
 }
-export async function throttle(db:DB, bucket:string) {
+export async function throttle(db:DB, bucket:string, maximum=10, seconds=300) {
   const row=await db.one(`insert into auth_limits values($1,now(),1)
     on conflict(bucket) do update set
-    attempts=case when auth_limits.started < now()-interval '5 minutes' then 1 else auth_limits.attempts+1 end,
-    started=case when auth_limits.started < now()-interval '5 minutes' then now() else auth_limits.started end
-    returning attempts`,digest(bucket));
-  check(row.attempts<=10,"RATE_LIMIT",429);
+    attempts=case when auth_limits.started <= now()-make_interval(secs=>$2) then 1 else least(auth_limits.attempts+1,$3+1) end,
+    started=case when auth_limits.started <= now()-make_interval(secs=>$2) then now() else auth_limits.started end
+    returning attempts`,digest(bucket),seconds,maximum);
+  check(row.attempts<=maximum,"RATE_LIMIT",429);
 }
 export async function activate(db:DB,b:any) {
   const i=await db.one("select * from staff_invites where token_hash=$1 and status='SENT' and expires>clock_timestamp() for update",digest(b.invitation));

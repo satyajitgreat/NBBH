@@ -2,6 +2,7 @@ node_modules
 .next
 .expo
 .local
+__pycache__/
 *.log
 .env*
 !.env.example
