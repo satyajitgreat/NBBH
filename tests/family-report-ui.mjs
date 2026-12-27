@@ -93,6 +93,98 @@ try {
     assert.equal(Number(headers["content-length"]), bytes.length);
     checkFamilyReceipt(bytes, summary.receipt.id);
   }
+  // The printed sheet is mostly empty. A full-width but uncropped sheet would
+  // still make the amount too small to read on a phone.
+  await open.click();
+  const preview = page.getByRole("dialog", { name: "Receipt preview" });
+  const canvas = preview.locator("canvas");
+  await canvas.waitFor({ state: "visible" });
+  assert.equal(
+    await preview.getByText("Open original").getAttribute("href"),
+    url.pathname,
+  );
+  assert.equal(
+    await link("Download PDF").getAttribute("href"),
+    url.pathname + "?download=1",
+  );
+  for (const [width, height] of [
+    [390, 844],
+    [540, 597],
+    [1280, 800],
+    [320, 640],
+  ]) {
+    await page.setViewportSize({ width, height });
+    const box = await canvas.boundingBox();
+    assert(
+      box.width >= Math.min(width - 56, height - 180, 490),
+      "receipt should fill the available width",
+    );
+    assert(
+      await canvas.evaluate(
+        (el) => el.clientHeight <= el.parentElement.clientHeight + 1,
+      ),
+      "the family receipt total should be visible without scrolling",
+    );
+    assert(
+      await preview.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    );
+    assert(
+      await canvas.evaluate(
+        (el) =>
+          el.parentElement.scrollWidth <= el.parentElement.clientWidth + 1,
+      ),
+    );
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert(
+    await canvas.evaluate((el) => {
+      const { width, height } = el;
+      const pixels = el.getContext("2d").getImageData(0, 0, width, height).data;
+      // Prove that ink spans the preview, not just the top-left of a white page.
+      const ink = new Set();
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] < 150) ink.add((i / 4) % width);
+      }
+      return ink.size > width * 0.65;
+    }),
+  );
+  const fitted = (await canvas.boundingBox()).width;
+  await click("Zoom in");
+  assert((await canvas.boundingBox()).width > fitted);
+  await click("Fit width");
+  assert.equal((await canvas.boundingBox()).width, fitted);
+  await click("Text view");
+  const receiptText = (await preview.locator("pre").innerText()).replace(
+    /\s+/g,
+    " ",
+  );
+  for (const line of [
+    summary.receipt.id,
+    "Tendered CASH INR 1500.00",
+    "Change returned INR 300.00",
+    "Total INR 1200.00",
+  ]) {
+    assert(receiptText.includes(line), line);
+  }
+  await click("PDF view");
+  await canvas.waitFor({ state: "visible" });
+  await page.keyboard.press("Escape");
+  await preview.waitFor({ state: "detached" });
+  assert(await open.evaluate((el) => document.activeElement === el));
+  const inline = new URL(url.pathname, page.url()).href;
+  await page.route(inline, (route) => route.fulfill({ status: 403 }), {
+    times: 1,
+  });
+  await open.click();
+  await preview.getByRole("alert").waitFor();
+  assert.equal(await canvas.count(), 0);
+  await click("Retry");
+  await canvas.waitFor({ state: "visible" });
+  await click("Close preview");
+  await preview.waitFor({ state: "detached" });
+  console.log(
+    "PASS responsive receipt preview, zoom, change, retry and dismissal",
+  );
   const [downloaded] = await Promise.all([
     page.waitForEvent("download", { timeout: 8000 }),
     save.click(),

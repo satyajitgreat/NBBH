@@ -1,4 +1,5 @@
 import { exchangeCash } from "../../packages/exchange-cash";
+import { ReceiptLink } from "./ReceiptPreview";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
 import { money, useTask } from "../../packages/ui/shared";
@@ -24,9 +25,9 @@ export function ExchangeQueue() {
       {receipt && (
         <p role="status">
           Issued invoice {receipt.invoiceId} ·{" "}
-          <a href={"/api/v1/receipts/" + receipt.receiptId + "/pdf"}>
+          <ReceiptLink href={"/api/v1/receipts/" + receipt.receiptId + "/pdf"}>
             Print replacement receipt
-          </a>
+          </ReceiptLink>
         </p>
       )}
       {rows.map((x) => {
@@ -59,9 +60,9 @@ export function ExchangeQueue() {
                 {x.payoutReference && "Payout " + x.payoutReference + " · "}
                 Issued invoice {x.replacementInvoice}{" "}
                 {x.replacementReceipt && (
-                  <a href={"/api/v1/receipts/" + x.replacementReceipt + "/pdf"}>
+                  <ReceiptLink href={"/api/v1/receipts/" + x.replacementReceipt + "/pdf"}>
                     Reprint receipt
-                  </a>
+                  </ReceiptLink>
                 )}
               </p>
             ) : x.approved === false ? (

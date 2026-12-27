@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
 import { money, useTask } from "../../packages/ui/shared";
+import { ReceiptLink } from "./ReceiptPreview";
 
 export function GuestCashHistory() {
   const { run, busy, alert } = useTask();
@@ -55,7 +56,7 @@ export function GuestCashHistory() {
             Tendered {money(row.tenderPaise)} · Change {money(row.changePaise)}{" "}
             · Receipt {money(row.amountPaise)}
           </p>
-          <a target="_blank" rel="noopener noreferrer" href={"/api/v1/orders/cash-receipt/"+encodeURIComponent(row.orderId)}>Print original cash receipt (PDF)</a>
+          <ReceiptLink href={"/api/v1/orders/cash-receipt/"+encodeURIComponent(row.orderId)}>Print original cash receipt (PDF)</ReceiptLink>
           <strong>Posted guest refunds {money(row.refundedPaise)}</strong>
           <p>
             Returns of collected books appear separately in Return payments and

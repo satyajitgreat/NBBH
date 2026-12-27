@@ -6,6 +6,7 @@ import type {
   FamilyReport,
 } from "../../packages/contracts/family-report";
 import { money, stamp, explain } from "../../packages/ui/shared";
+import { ReceiptLink } from "./ReceiptPreview";
 
 const labels: Record<string, [string, string, string]> = {
   draft: [
@@ -233,14 +234,9 @@ function Report({
             >
               Download receipt PDF
             </a>
-            <a
-              className="button light"
-              href={pdf}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <ReceiptLink className="button light" href={pdf}>
               Open receipt PDF
-            </a>
+            </ReceiptLink>
           </>
         )}
         <button

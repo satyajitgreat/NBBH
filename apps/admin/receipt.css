@@ -1,0 +1,129 @@
+body:has(.receiptPreview[open]) {
+  overflow: hidden;
+}
+.receiptPreview {
+  width: min(558px, 100% - 20px);
+  max-width: none;
+  max-height: calc(100vh - 20px);
+  max-height: calc(100dvh - 20px);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  color: var(--ink);
+  background: white;
+  box-shadow: 0 16px 70px #042c2552;
+}
+.receiptPreview[open] {
+  display: flex;
+  flex-direction: column;
+}
+.receiptPreview::backdrop {
+  background: #072b25b5;
+}
+.receiptTitle,
+.receiptControls,
+.receiptFiles {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 6px 14px;
+  gap: 6px;
+}
+.receiptTitle {
+  background: var(--green);
+  color: white;
+}
+.receiptTitle h2 {
+  font:
+    600 1.28rem/1.25 Georgia,
+    serif;
+  color: inherit;
+  margin: 0;
+}
+.receiptPreview button,
+.receiptFiles .button {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 6px 10px;
+  font-size: 0.94rem;
+  border-radius: 9px;
+}
+.receiptTitle button {
+  border: 1px solid #ffffff80;
+  color: white;
+  background: transparent;
+}
+.receiptTitle button:hover {
+  background: #ffffff24;
+}
+.receiptControls {
+  border-bottom: 1px solid var(--line);
+  justify-content: flex-start;
+  padding: 6px 10px;
+}
+.receiptControls button {
+  color: var(--green);
+  background: #f1f6f2;
+  border: 1px solid var(--line);
+}
+.receiptControls button:enabled:hover {
+  background: #ddece4;
+}
+.receiptControls button:last-child {
+  margin-left: auto;
+}
+.receiptSheet {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: min(90px, 20vh);
+  position: relative;
+  text-align: center;
+}
+.receiptSheet canvas:not([hidden]) {
+  display: block;
+  height: auto;
+  max-width: none;
+  margin: auto;
+}
+.receiptSheet pre {
+  font:
+    1rem/1.65 system-ui,
+    sans-serif;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: left;
+  margin: 16px;
+}
+.receiptSheet .receiptReader {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  top: 0;
+}
+.receiptFiles {
+  border-top: 1px solid var(--line);
+  padding: 10px 14px;
+  font-size: 0.94rem;
+}
+.receiptFiles a:not(.button) {
+  color: var(--green);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+/* Leave room for the payment lines in short windows. Long invoices scroll
+   inside the sheet so the zoom and file controls remain available. */
+@media (max-height: 730px) {
+  .receiptPreview {
+    width: min(100% - 20px, clamp(430px, 100dvh - 166px, 558px));
+  }
+  .receiptTitle,
+  .receiptControls,
+  .receiptFiles {
+    padding-block: 4px;
+  }
+}

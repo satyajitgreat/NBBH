@@ -22,6 +22,7 @@ import { Curriculum } from "../Curriculum";
 import { SchoolSetup } from "../SchoolSetup";
 import { FamilyShop } from "../FamilyShop";
 import { FamilyReplay } from "../FamilyJourney";
+import { ReceiptLink } from "../ReceiptPreview";
 import { Suppliers } from "../Suppliers";
 import { BankReconciliation } from "../BankReconciliation";
 import { Finance } from "../Finance";
@@ -459,7 +460,7 @@ function CounterLookup({locationId}:{locationId:string}){
         <strong>Invoice {result.invoiceNumber} · {money(result.totalPaise)}</strong>
         <p>{result.paymentStatus} · {result.fulfilmentStatus} · {stamp(result.postedAt)}</p>
         <p>Pending {money(result.pendingPaise)} · Refunded {money(result.refundPaise)}</p>
-        <a href={"/api/v1/receipts/"+encodeURIComponent(result.receiptId)+"/pdf"}>Reprint receipt</a>
+        <ReceiptLink href={"/api/v1/receipts/"+encodeURIComponent(result.receiptId)+"/pdf"}>Reprint receipt</ReceiptLink>
       </> : <p>{result.code} · {result.available} free · {result.committed} reserved · {result.usable} usable · {stamp(result.asOf)}</p>}
     </div>}
   </details>
@@ -638,14 +639,14 @@ function Counter({ u }: { u: User }) {
             ))}
           </div>
         )}
-        <a
+        <ReceiptLink
           className="button"
           href={
             "/api/v1/receipts/" + encodeURIComponent(receipt.receiptId) + "/pdf"
           }
         >
           Receipt PDF
-        </a>
+        </ReceiptLink>
         <button className="light" onClick={() => issue(null)}>
           Next sale
         </button>
