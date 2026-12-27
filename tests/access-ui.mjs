@@ -99,9 +99,21 @@ try {
   await staff
     .getByText("Digital payment exceptions", { exact: true })
     .press("Enter");
-  await staff
-    .getByRole("button", { name: "Refresh payment evidence" })
-    .press("Enter");
+  // The parent administration fieldset is disabled during its initial fetch.
+  // A keyboard press on a disabled button can be lost before focus moves.
+  const refresh = staff
+    .getByRole("button", { name: "Refresh payment evidence", exact: true })
+    .and(staff.locator("button:enabled"));
+  await refresh.waitFor();
+  const [evidence] = await Promise.all([
+    staff.waitForResponse(
+      (response) =>
+        response.request().method() === "GET" &&
+        new URL(response.url()).pathname === "/api/v1/admin/payment-cases",
+    ),
+    refresh.press("Enter"),
+  ]);
+  assert.equal(evidence.status(), 200);
   await staff.getByLabel("Payment work queue").waitFor();
   await check(staff, "Digital payment review");
   console.log("PASS browser enlarged payment queue and keyboard-only refresh");
