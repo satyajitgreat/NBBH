@@ -38,6 +38,13 @@ const next: Record<string, string> = {
 export default function Guest() {
   const t=useText();
   const printQuery=usePrintQuery();
+  const [volatile,warn]=useState(false);
+  function store(key:string,value?:string){
+    try {
+      if(value===undefined)sessionStorage.removeItem(key);
+      else sessionStorage.setItem(key,value);
+    } catch {warn(true)}
+  }
   const [attempt,retry]=useState(0);
   const [blocked,block]=useState(false);
   const unknown="Status unknown. Reconnect and check this order.";
@@ -69,28 +76,30 @@ export default function Guest() {
     if(secret && !confirm(t("Save the private restore secret before switching. It will disappear. Continue?")))return false;
     resetChoice();
     setOrder(undefined);
-    sessionStorage.removeItem(ref);
+    store(ref);
     return true;
   }
-  function accept(x: any) {
+  function accept(x: any,replaceFamily=false) {
     pause(false);
     seq.current++;
     const { secret: restoreSecret, proof: pickupProof, ...record } = x;
     setOrder(record);
-    sessionStorage.setItem(ref, x.id);
-    const ids=Array.from(new Set([...storedOrders(),x.id]));
-    sessionStorage.setItem(familyKey,JSON.stringify(ids));
-    setFamily(ids);
+
     choose(x.eventId);
     if (restoreSecret) save(restoreSecret);
     show(pickupProof ?? "");
+    const ids=Array.from(new Set([...(replaceFamily?[]:family.length?family:storedOrders()),x.id]));
+    setFamily(ids);
+    store(ref,x.id);
+    store(familyKey,JSON.stringify(ids));
     fail("");
   }
   useEffect(() => {
     let live = true;
     async function init() {
       setFamily(storedOrders());
-      const id = sessionStorage.getItem(ref);
+      let id:string|null=null;
+      try {id=sessionStorage.getItem(ref)} catch {warn(true)}
       try {
         const all = await call("events");
         if (!live) return;
@@ -228,6 +237,7 @@ export default function Guest() {
       <Header school label={t("School collection")} />
       <main id="main" tabIndex={-1} style={{ maxWidth: 720 }}>
         <LanguageSelect/>
+        {volatile && <p role="alert">{t("Browser storage unavailable. Save your order reference and private restore secret before leaving.")}</p>}
         {uncertain && <button onClick={()=>location.reload()}>{t("Reopen order")}</button>}
         {blocked && <button disabled={!ready} onClick={()=>{start(false);block(false);fail("");retry(n=>n+1)}}>{t("Retry saved order")}</button>}
         <a href="/" className="no-print">{t("Family bookshop")}</a><TaskGuide/>
@@ -282,8 +292,8 @@ export default function Guest() {
                         run(async () => {
                           if(family.length && !confirm(t("Recovery starts a new session. Save all other restore secrets first. Continue?")))return;
                           const recovered=await call("recover",{body});
-                          sessionStorage.removeItem(familyKey);
-                          resetChoice();accept(recovered);
+                          store(familyKey);setFamily([]);
+                          resetChoice();accept(recovered,true);
                         });
                       }}
                     >
@@ -649,8 +659,8 @@ export default function Guest() {
                   )
                     run(async () => {
                       await call("guestSession");
-                      sessionStorage.removeItem(ref);
-                      sessionStorage.removeItem(familyKey);
+                      store(ref);
+                      store(familyKey);
                       location.reload();
                     });
                 }}

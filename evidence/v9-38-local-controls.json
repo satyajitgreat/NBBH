@@ -163,11 +163,13 @@
     ]
   },
   "integration": {
-    "contractDigest": "bfd02c30fcac3bd3b799f84980c7bda1e4ee12b9efc72d3ee1dbe88f28396b7b",
+    "contractDigest": "c78512469e631b3188f0f7340bbd6fe7b717e391dbd8c91d87d71d445e36667f",
+    "priorMergedContract": "bfd02c30fcac3bd3b799f84980c7bda1e4ee12b9efc72d3ee1dbe88f28396b7b",
+    "auditScope": "Current contract includes statement preview binding. Earlier test and recovery counts refer to the prior merged contract or their recorded revisions.",
     "operations": 370,
     "paths": 348,
-    "scope": "Merged 1d01f20 and 44f9f92. Earlier full and load runs above retain their pre-integration contract.",
-    "targetedPassed": 100,
+    "scope": "Audit follow-up on e0ffff0. Earlier full and load runs above retain their pre-integration contract.",
+    "targetedPassed": 105,
     "typescript": [
       "api",
       "admin",

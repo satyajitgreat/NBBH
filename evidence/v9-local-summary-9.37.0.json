@@ -1,7 +1,9 @@
 {
   "candidate": "9.37.0",
   "migration": 124,
-  "contractSha256": "bfd02c30fcac3bd3b799f84980c7bda1e4ee12b9efc72d3ee1dbe88f28396b7b",
+  "contractSha256": "c78512469e631b3188f0f7340bbd6fe7b717e391dbd8c91d87d71d445e36667f",
+  "priorMergedContract": "bfd02c30fcac3bd3b799f84980c7bda1e4ee12b9efc72d3ee1dbe88f28396b7b",
+  "auditScope": "Current contract includes statement preview binding. Earlier test and recovery counts refer to the prior merged contract or their recorded revisions.",
   "familyPickup": {
     "priorContractSha256": "5b7307af3a95829fc5f52e7380fe1f9367622210fea4879491eab466077765fb",
     "unitTestsPassed": 19,

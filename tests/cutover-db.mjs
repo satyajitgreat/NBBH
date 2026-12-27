@@ -17,9 +17,17 @@ function check(strict, status) {
 await db.connect();
 try {
   const clean = check(true, 0);
+  const limit = await db.query("select credit_limit from debtors where id='School-A'");
+  await db.query("update debtors set credit_limit=credit_limit+1 where id='School-A'");
+  assert.notEqual(check(true, 0).controlDigest, clean.controlDigest);
+  await db.query("update debtors set credit_limit=$1 where id='School-A'",[limit.rows[0].credit_limit]);
   assert.equal(clean.noShipments, true);
   assert.equal(clean.cleared, true);
   assert.equal(check(true, 0).controlDigest, clean.controlDigest);
+  await db.query(`insert into service_gate_log(revision,actor,action,mode,prior_mode,reason,evidence,devices,reconciled,devices_checked)
+    values(2,'admin','STOP','HOLD','OPEN','Synthetic pause','AUDIT-STOP','[]',false,false);
+    update service_gate set revision=2,mode='HOLD'`);
+  assert.notEqual(check(true,0).controlDigest,clean.controlDigest);
   await db.query(
     "insert into shifts(id,uid,loc,opening) values(gen_random_uuid(),'cashier','shop',0)",
   );

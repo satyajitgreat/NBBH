@@ -51,7 +51,7 @@ test("linked local results reject stale contracts, missing restores, wrong sampl
     for (const [path, from, to] of [
       ["docs/V9_PRODUCTION_READINESS.md", "v9-queue-pilots-123.json", "missing.json"],
       ["docs/V9_PRODUCTION_READINESS.md", "migration 123 trials", "migration 124 trials"],
-      ["docs/V9_PRODUCTION_READINESS.md", "compares 44", "compares 39"],
+      ["docs/V9_PRODUCTION_READINESS.md", "compares 52", "compares 39"],
       ["docs/ops/service-9.37.md", "070–124", "070–122"],
       ["docs/ops/external-validation.md", "apply through 124", "apply through 122"],
       ["evidence/v9-38-local-controls.json", '"fail": 0', '"fail": 1'],

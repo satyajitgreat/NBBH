@@ -1,3 +1,4 @@
+import {catalogueSkuKey,catalogueText} from "./sku.ts";
 import { parse } from "csv-parse/browser/esm/sync";
 export const fields = ["skuId", "title", "pricePaise", "publisher"] as const;
 export type Mapping = Record<(typeof fields)[number], number>;
@@ -126,13 +127,14 @@ export function mapRows(data: Table, map: Mapping, unit: "paise" | "rupees") {
     const value = price(catalogueAmount(amount), unit),
       issues: string[] = [];
     if (!/^[\w-]{1,60}$/.test(sku)) issues.push("SKU");
-    if (!title || title.length > 200 || /^[=+@-]|[\u0000-\u001f]/.test(title))
+    if (!catalogueText(title,200))
       issues.push("title");
     if (!value) issues.push("price or currency unit");
     if (!/^[\w-]{1,100}$/.test(publisher)) issues.push("publisher code");
-    if (seen.has(sku))
-      issues.push("duplicate SKU from record " + seen.get(sku));
-    seen.set(sku, i + 2);
+    const key = catalogueSkuKey(sku);
+    if (seen.has(key))
+      issues.push("duplicate SKU from record " + seen.get(key));
+    else seen.set(key, i + 2);
     if (issues.length)
       errors.push("Record " + (i + 2) + " · " + issues.join(", "));
     output.push(

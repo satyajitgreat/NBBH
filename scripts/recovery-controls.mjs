@@ -3,6 +3,14 @@ import { createHash } from "node:crypto";
 // Fixed identifiers only. Send row hashes across the connection, never payment
 // bodies or order secrets. Use the caller's consistent reconciliation snapshot.
 const tables = {
+  debtors: 'id collate "C"',
+  publishers: 'id collate "C"',
+  publisher_profiles: 'publisher collate "C"',
+  service_gate: "singleton",
+  service_gate_log: "revision",
+  party_history: 'kind collate "C",code collate "C",revision',
+  control_batches: "id",
+  control_reviews: "batch",
   receipts: "id",
   receipt_tenders: "receipt,seq",
   payment_return_checks: "case_id",
@@ -50,7 +58,7 @@ const tables = {
 };
 export const recoveryTableCount = Object.keys(tables).length;
 export async function recoveryDigest(client, controls) {
-  const digest = createHash("sha256").update("nbbh-recovery-v1\n");
+  const digest = createHash("sha256").update("nbbh-recovery-v2\n");
   const volatile = new Set([
     "overdue_bags",
     "overdue_transfers",

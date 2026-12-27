@@ -6,7 +6,7 @@ import { fulfilmentResponse } from "./fulfilment.ts";
 import { workflowResponse } from "./workflow.ts";
 import { trainingResponse } from "./training.ts";
 import { bookshopResults, publicCatalogue, schoolDirectory, shopDesk } from "./bookshop.ts";
-import {partyStatement,archiveResult,snapshotId} from "./partyStatement.ts";
+import {statementPreview,archiveResult,snapshotId} from "./partyStatement.ts";
 import { familyRegister, familyReport } from "./family-report.ts";
 const id = z.string(),
   qty = z.int().nonnegative(),
@@ -300,7 +300,7 @@ export const responses: Record<string, z.ZodType> = {
   shopLists: bookshopResults,
   shopDesk,
   statementArchive:archiveResult,freezeStatement:snapshotId,verifyStatement:snapshotId,
-  partyStatement,
+  partyStatement:statementPreview,
   familyRegister,
   familyReport,
   publishNotice: z.object({id, version}),

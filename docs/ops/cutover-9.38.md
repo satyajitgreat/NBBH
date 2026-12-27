@@ -14,6 +14,10 @@ This is an operations milestone on API 9.37.0 and SQL 001–124. It introduces n
 
 Pause writes, device sync and background posting after all queues drain. Keep the freeze until final comparison and health checks. The report uses a repeatable-read snapshot. It cannot hold a database-wide freeze across independent processes.
 
+Stop the production Compose ingress, API, worker and report services before capture. The production report rejects outstanding application and migration database sessions. Disable other writers outside this single Compose project separately. The deployment command creates /etc/nbbh/production/deployment.lock, stops the services, checks for running writers before and after the comparisons, and keeps the lock through health and ingress verification. On failure, keep external traffic paused. Confirm no deployment is active, inspect the database and service states, resolve any failed migration and obtain fresh approval before removing the empty lock directory for a retry.
+
+Recovery digest v2 covers the customer and supplier masters, publisher profiles, approved history, batches, decisions and service gate state and history. Regenerate both sides of recovery comparisons and capture fresh signed evidence. A v1 report cannot authorize the revised candidate.
+
 Use the approved, signature-verified report image and the reviewed production Compose environment. Store the result under the release evidence directory with restrictive permissions and a new filename. Never overwrite a prior signed result.
 
 ```bash

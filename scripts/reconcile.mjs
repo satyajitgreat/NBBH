@@ -11,6 +11,11 @@ const c = new pg.Client(target().config);
 await c.connect();
 try {
   await c.query("begin isolation level repeatable read read only");
+  if (cutover && process.env.APP_ENV === "production") {
+    const active = await c.query(`select 1 from pg_stat_activity where datname=current_database()
+      and pid<>pg_backend_pid() and usename in (current_database()||'_app',current_database()||'_migrate') limit 1`);
+    if (active.rowCount) throw Error("Drain business database connections before cutover");
+  }
   // This wide control query runs once per snapshot. Avoid compiling hundreds
   // of expressions on each cold start, even on an empty database.
   await c.query("set local jit = off");

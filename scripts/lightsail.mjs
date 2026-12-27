@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, mkdirSync, rmdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import assert from "node:assert/strict";
 import {healthSignals} from "./health-signals.mjs";
 import {checkIngress,certificateSignals} from "./check-ingress.mjs";
 import {checkShopHosts} from "./shop-hosts.mjs";
-import { applyClose } from "./cutover.mjs";
+import { applyClose, frozenActivation } from "./cutover.mjs";
 import { jobs, validate } from "./release.mjs";
 
 const [, , action, stage, release] = process.argv;
@@ -58,22 +58,36 @@ if (action !== "health") {
   if (stage === "production") {
     const evidence = m.checks.find(c => c.id === "cutover");
     const signed = read(resolve(dirname(file),evidence.path));
-    applyClose({
-      manifest:m, target:t, signed,
-      report:()=>JSON.parse(run("run","--rm","--no-deps","-T","report","scripts/reconcile.mjs","--cutover")),
-      migrate:()=>run("run","--rm","--no-deps","migrate"),
-      revalidate:()=>validate(m,t,dirname(file)),
+    const lock = root + "/deployment.lock";
+    await frozenActivation({
+      acquire:()=>mkdirSync(lock,{mode:0o700}),
+      release:()=>rmdirSync(lock),
+      stop:()=>run("stop","--timeout","45","caddy","api","worker","report"),
+      running:()=>run("ps","--status","running","--services","api","worker","report","caddy").trim(),
+      activate:async()=>{
+        run("up","-d","--no-build","--wait","--wait-timeout","150");
+        await verifyActivation();
+      },
+      close:()=>applyClose({
+        manifest:m, target:t, signed,
+        report:()=>JSON.parse(run("run","--rm","--no-deps","-T","report","scripts/reconcile.mjs","--cutover")),
+        migrate:()=>run("run","--rm","--no-deps","migrate"),
+        revalidate:()=>validate(m,t,dirname(file)),
+      }),
     });
   } else if (action === "deploy") run("run","--rm","--no-deps","migrate");
-  run("up","-d","--no-build","--wait","--wait-timeout","150");
+  if(stage !== "production") run("up","-d","--no-build","--wait","--wait-timeout","150");
 }
-for (const service of [...jobs.filter(x=>x!=="migrate"),"caddy"]) {
-  const row = JSON.parse(run("ps","--format","json",service).trim());
-  assert(row.Health === "healthy" && /^[0-9a-f]{12,64}$/.test(row.ID));
-  const image = execFileSync("docker",["inspect","--format","{{.Config.Image}}",row.ID],{env,encoding:"utf8"}).trim();
-  assert(image === env[service.toUpperCase()+"_IMAGE"]);
+async function verifyActivation(){
+  for (const service of [...jobs.filter(x=>x!=="migrate"),"caddy"]) {
+    const row = JSON.parse(run("ps","--format","json",service).trim());
+    assert(row.Health === "healthy" && /^[0-9a-f]{12,64}$/.test(row.ID));
+    const image = execFileSync("docker",["inspect","--format","{{.Config.Image}}",row.ID],{env,encoding:"utf8"}).trim();
+    assert(image === env[service.toUpperCase()+"_IMAGE"]);
+  }
+  await checkIngress(t.staffHost,t.guestHost);
 }
-await checkIngress(t.staffHost,t.guestHost);
+if(action==="health"||stage!=="production")await verifyActivation();
 if(action==="health"){
  const text=run("exec","-T","api","node","--input-type=module","-e",
    "const r=await fetch('http://127.0.0.1:4100/metrics',{signal:AbortSignal.timeout(10000)});if(!r.ok)process.exit(1);process.stdout.write(await r.text())");

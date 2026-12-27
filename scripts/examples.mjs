@@ -12,7 +12,7 @@ const skuId = "BK1",
   destination = "shop",
   deviceId = "cashier-device";
 export const examples = {
-  freezeStatement:{kind:"CUSTOMER",code:"School-A",end:"2025-03-31",opening:0,closing:100},
+  freezeStatement:{previewDigest:"0".repeat(64),kind:"CUSTOMER",code:"School-A",end:"2025-03-31",opening:0,closing:100},
   verifyStatement:{snapshot:"00000000-0000-4000-8000-000000000001",opening:0,closing:100,evidence:"Control register 31",approve:true},
   changeGate:{action:"STOP",reason,evidence:"INCIDENT-41"},
   requestSweep:{reason},
