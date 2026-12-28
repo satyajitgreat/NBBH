@@ -184,10 +184,21 @@ try {
     prepay,
   );
   await click(a, "Refresh customer balances");
-  for (const p of [a, c])
+  // The refresh reloads the account and temporarily disables its fieldset.
+  // Wait for the new receipt and an interactive desk before expanding returns.
+  await a.getByText(/PREPAID-UI.*POSTED/).waitFor();
+  for (const p of [a, c]) {
+    await p
+      .getByLabel("Settlement account")
+      .and(p.locator("select:enabled"))
+      .waitFor();
     await p
       .getByText("Returns, refunds and reversals", { exact: true })
       .click();
+    await p
+      .locator('details[open] > summary[data-guide="customerActions"]')
+      .waitFor();
+  }
   const review = async (ref, button, state) => {
     await a.getByLabel("Action reference").fill(ref);
     await a.getByLabel("Supporting evidence ID").fill("PROOF-" + ref);
@@ -242,6 +253,7 @@ try {
     await a.getByText(new RegExp(ref + ".*" + state)).waitFor();
   };
   await a.getByLabel("Original transaction").selectOption(sale.id);
+  assert.equal(await a.getByLabel("Original transaction").inputValue(), sale.id);
   await a.getByLabel("Received BK1").fill("1");
   await a.getByLabel("Damaged BK1").fill("1");
   await review("RET-UI", "Accept inspected return", "POSTED");
