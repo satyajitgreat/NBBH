@@ -130,6 +130,32 @@ test("generative study pilot", async (t) => {
     },
   );
   await t.test(
+    "Hindi comparisons agree with समय before में and preserve feminine nouns",
+    async () => {
+      const prompt = {
+        grade: 8,
+        lang: "hi",
+        question: "चमगादड़ को कैसे पता चलता है कि कीड़ा कितनी दूर है?",
+      };
+      for (const [original, expected = original] of [
+        [
+          "आवाज़ जितनी कम समय में लौटेगी, कीड़ा उतना ही पास होगा।",
+          "आवाज़ जितने कम समय में लौटेगी, कीड़ा उतना ही पास होगा।",
+        ],
+        ["उतना अधिक समय में", "उतने अधिक समय में"],
+        ["जितनी कम दूरी में आवाज़ लौटती है, उतनी कम देर लगती है।"],
+        ["आवाज़ जितनी जल्दी लौटेगी, कीड़ा उतना ही पास होगा।"],
+        ["जितना कम समय लगे, कीड़ा उतना ही पास है।"],
+      ]) {
+        const reply = await teach(prompt, generativeModel, async () =>
+          answer(original),
+        );
+        assert.equal(reply.source, "generated");
+        assert.equal(reply.lesson.explanation, expected);
+      }
+    },
+  );
+  await t.test(
     "follow-ups get authenticated prior context, with no database or browser identity",
     async () => {
       const text = "Freezing makes water molecules form a more open structure.";

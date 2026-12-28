@@ -40,12 +40,19 @@ function instructions(q: Question, note?: string) {
   ].join(" ");
 }
 
-// Correct only the direct singular predicate. The oblique form (बड़े शहर में)
-// and feminine nouns (बड़ी राजधानी) must keep their own agreement.
-function cityAgreement(text: string) {
-  return text.replace(
-    /(^|\s)(?:की|का)\s+(सबसे\s+)?ब(?:ड़|ड़)[ीा](?=(?:\s+और\s+(?:सबसे\s+)?(?:महत्वपूर्ण|महत्त्वपूर्ण|प्रमुख|प्रसिद्ध))?\s+(?:शहर|नगर)\s+(?:है|था)(?:[।.!?,\s]|$))/gu,
-    "$1का $2बड़ा",
+function hindiAgreement(text: string) {
+  return (
+    text
+      // Only a direct singular predicate. Leave बड़े शहर में and बड़ी राजधानी alone.
+      .replace(
+        /(^|\s)(?:की|का)\s+(सबसे\s+)?ब(?:ड़|ड़)[ीा](?=(?:\s+और\s+(?:सबसे\s+)?(?:महत्वपूर्ण|महत्त्वपूर्ण|प्रमुख|प्रसिद्ध))?\s+(?:शहर|नगर)\s+(?:है|था)(?:[।.!?,\s]|$))/gu,
+        "$1का $2बड़ा",
+      )
+      // समय is masculine and oblique before में, unlike feminine दूरी or देर.
+      .replace(
+        /(^|\s)(जि|उ)तन[ीा](?=\s+(?:कम|अधिक|ज़्यादा|ज्यादा)\s+समय\s+में(?:[।.!?,\s]|$))/gu,
+        "$1$2तने",
+      )
   );
 }
 
@@ -73,7 +80,7 @@ function safeText(raw: unknown, q: Question) {
     return;
   if (/[\u3400-\u9fff]/.test(text)) return;
   // Sign the same text that the student reads and sends back for follow-ups.
-  return q.lang === "hi" ? cityAgreement(text) : text;
+  return q.lang === "hi" ? hindiAgreement(text) : text;
 }
 
 export async function generateLesson(

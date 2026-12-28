@@ -160,7 +160,10 @@ try {
       if (id === "5:en")
         assert.doesNotMatch(b.text, /overflow|entire lake bottom/i);
       if (id === "8:hi")
-        assert.doesNotMatch(a.text + b.text, /phototropin|प्रकाश संश्लेषण/iu);
+        assert.doesNotMatch(
+          a.text + b.text,
+          /phototropin|प्रकाश संश्लेषण|(?:जितनी|उतनी) कम समय में/iu,
+        );
       await page
         .getByRole("button", {
           name: hi ? "नया सवाल" : "New question",
