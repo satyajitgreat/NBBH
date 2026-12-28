@@ -8,6 +8,7 @@ import * as offline from "../packages/offline.ts";
 import * as counter from "../packages/counter-store.ts";
 import * as mobile from "../packages/mobile-tools.ts";
 import * as checkout from "../packages/checkout.ts";
+import * as recovery from "../packages/checkout-recovery.ts";
 import * as exchangeTender from "../packages/exchange-cash.ts";
 import * as returnSupport from "../packages/counter-return.ts";
 import * as signCheck from "../packages/payee-check.ts";
@@ -291,7 +292,22 @@ async function phone(
             ? { book: JSON.stringify(cached) }
             : null,
     execAsync: async () => {},
-    runAsync: async (sql, _owner, book) => {
+    withTransactionAsync: async (work) => {
+      const original = flow.pending;
+      try { await work(); }
+      catch (error) { flow.pending = original; throw error; }
+    },
+    runAsync: async (sql, _owner, book, third, fourth) => {
+      if (sql.startsWith("update pending set request=")) {
+        if (third !== JSON.stringify(flow.pending)) return { changes: 0 };
+        flow.pending = JSON.parse(_owner);
+        return { changes: 1 };
+      }
+      if (sql === counter.recordReturn) {
+        if (flow.failReturn) throw Error("Interrupted return");
+        flow.returned = { key: book, reason: third, amount: fourth };
+        return { changes: 1 };
+      }
       if (flow?.online && sql.startsWith("insert into pending")) {
         if (flow.serviceSaveFails) throw Error("Device full");
         assert.ok(!flow.pending);
@@ -361,6 +377,7 @@ async function phone(
     "../../packages/api-client/browser": browser,
     "../../packages/mobile-tools": mobile,
     "../../packages/checkout": checkout,
+    "../../packages/checkout-recovery": recovery,
     "../../packages/offline": offline,
     "../../packages/counter-store": counter,
   };
@@ -1003,6 +1020,12 @@ async function payOnPhone(flow = {}) {
   return p;
 }
 const recover = (p) => p.find("Recover original sale").press();
+async function confirmReturned(p, cancel = false) {
+  const action = p.find("Confirm cash returned").press();
+  await render();
+  p.dialogs.at(-1).buttons.at(cancel ? 0 : -1).onPress();
+  await action;
+}
 async function reenter(p) {
   await p.find("Sign out").press();
   p.find("Staff ID").set("demo");
@@ -1018,6 +1041,18 @@ test("Mobile recovery after a definite rejection restores the unpaid cart and or
   await recover(p);
   assert.equal(p.posts().length, 2);
   assert.ok(p.posts().every((x) => x.options.key === original.key));
+  assert.equal(flow.pending.refusal, "QUOTE_EXPIRED");
+  await reenter(p);
+  assert.throws(() => p.find("Review sale"));
+  await confirmReturned(p, true);
+  assert.ok(flow.pending);
+  flow.failReturn = true;
+  await confirmReturned(p);
+  assert.equal(flow.pending.refusal, "QUOTE_EXPIRED");
+  assert.equal(flow.returned, undefined);
+  flow.failReturn = false;
+  await confirmReturned(p);
+  assert.deepEqual(flow.returned, { key: original.key, reason: "QUOTE_EXPIRED", amount: 50000 });
   assert.equal(flow.pending, null);
   assert.throws(() => p.find("Recover original sale"));
   await p.find("Review sale").press();
@@ -1389,6 +1424,7 @@ test("Mobile price review of a refused payment preserves the revised request thr
   const p = await payOnPhone({
     checkoutError: { status: 409, code: "QUOTE_CHANGED" },
   });
+  await confirmReturned(p);
   p.flow.lostQuote = true;
   await p.find("Review sale").press();
   await p.find("Retry price review").press();

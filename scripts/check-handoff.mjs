@@ -49,6 +49,18 @@ assert.equal(current.baseline, "evidence/v9-local-summary-" + baselineVersion + 
 const baseline = JSON.parse(read(current.baseline));
 const baselineEvidence = read("evidence/v9-verification-" + baselineVersion + ".txt");
 const prior = structuredClone(contract);
+const freeze = prior.paths["/reports/statement-archive"].post.requestBody.content["application/json"];
+const preview = prior.paths["/reports/party-statement"].get.responses[200].content["application/json"];
+for (const {schema} of [freeze, preview]) {
+  assert.deepEqual(schema.properties.previewDigest, {type:"string",pattern:"^[a-f0-9]{64}$"});
+  assert.equal(schema.required.filter(k=>k==="previewDigest").length,1);
+  delete schema.properties.previewDigest;
+  schema.required=schema.required.filter(k=>k!=="previewDigest");
+}
+assert.match(freeze.example.previewDigest,/^[a-f0-9]{64}$/);
+delete freeze.example.previewDigest;
+assert.equal(createHash("sha256").update(JSON.stringify(prior,null,2)).digest("hex"),current.returnsContractSha256);
+assert.ok(read(evidence).includes(current.returnsContractSha256));
 // Verify the previous audited contract before reconstructing the earlier
 // quotation and 9.37 contracts. Each step removes only the documented fields.
 const responseBody = op => op.responses[200].content["application/json"].schema.properties;

@@ -9,7 +9,7 @@ import { fulfilmentResponse } from "./fulfilment.ts";
 import { workflowResponse } from "./workflow.ts";
 import { trainingResponse } from "./training.ts";
 import { bookshopResults, publicCatalogue, schoolDirectory, shopDesk } from "./bookshop.ts";
-import {partyStatement,archiveResult,snapshotId} from "./partyStatement.ts";
+import {statementPreview,archiveResult,snapshotId} from "./partyStatement.ts";
 import { familyRegister, familyReport } from "./family-report.ts";
 import { savedOffer } from "./schoolCopy.ts";
 import { quotationResult } from "./quotation.ts";
@@ -307,7 +307,7 @@ export const responses: Record<string, z.ZodType> = {
   shopLists: bookshopResults,
   shopDesk,
   statementArchive:archiveResult,freezeStatement:snapshotId,verifyStatement:snapshotId,
-  partyStatement,
+  partyStatement:statementPreview,
   familyRegister,
   familyReport,
   saveSchoolQuotation:savedOffer,

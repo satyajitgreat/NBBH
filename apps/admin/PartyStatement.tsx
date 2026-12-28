@@ -165,7 +165,7 @@ export function PartyStatements(){
               op: "freezeStatement",
               key: crypto.randomUUID(),
               account: { kind, code },
-              body: { kind, code, ...(start ? {start} : {}), end, opening, closing },
+              body: { kind, code, ...(start ? {start} : {}), end, opening, closing, previewDigest: data.previewDigest },
             });
           })}>Save historical snapshot</button>
         </> : <>

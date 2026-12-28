@@ -348,3 +348,16 @@ test("supplier previews use exact paise, the Indian booking day and API validati
     assert.doesNotMatch(preview.error,/SUNRISE|Ref-0/);
   }
 });
+
+test("preview flags case-only duplicates against the first source record",()=>{
+  const header=["skuId","title","pricePaise","publisher"];
+  const rows=["BK1","bk1","Bk1"].map(s=>[s,"Reader","300","P1"]);
+  const {errors}=mapRows({header,rows,delimiter:","},Object.fromEntries(header.map((k,i)=>[k,i])),"paise");
+  assert.equal(errors.length,2);
+  assert.ok(errors.every(e=>e.includes("duplicate SKU from record 2")));
+  for(const title of ["＝formula","text\u202e","text\u007f"]){
+    const result=mapRows({header,rows:[["BK1",title,"300","P1"]],delimiter:","},
+      Object.fromEntries(header.map((k,i)=>[k,i])),"paise");
+    assert.match(result.errors[0],/title/);
+  }
+});

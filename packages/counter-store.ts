@@ -4,7 +4,10 @@ export const counterSchema=[
   "CREATE TABLE IF NOT EXISTS pending(owner TEXT PRIMARY KEY, request TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS offline(owner TEXT PRIMARY KEY, book TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS offline_ack(owner TEXT NOT NULL, number TEXT NOT NULL, receipt TEXT NOT NULL, PRIMARY KEY(owner,number))",
+  "CREATE TABLE IF NOT EXISTS declined_checkout(owner TEXT NOT NULL, command TEXT PRIMARY KEY, reason TEXT NOT NULL, returned INTEGER NOT NULL, recorded TEXT DEFAULT CURRENT_TIMESTAMP)",
 ];
+export const removeRefusal="delete from pending where owner=? and request=?";
+export const recordReturn="insert into declined_checkout(owner,command,reason,returned) values(?,?,?,?)";
 export const writeLedger="insert into offline(owner,book) values(?,?) on conflict(owner) do update set book=excluded.book";
 export const saveReceipt="insert into offline_ack(owner,number,receipt) values(?,?,?) on conflict(owner,number) do nothing";
 export const protection={requireAuthentication:true,authenticationPrompt:"Unlock assigned offline counter",keychainService:"nbbh_restart_v1"};

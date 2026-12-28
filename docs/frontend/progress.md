@@ -2,7 +2,7 @@
 
 See [service workflows](../ops/service-9.37.md) for the current customer, administrator and mobile counter changes.
 
-Both Next.js clients and the Expo counter import the same generated API client. Contract 9.38.0 at SHA-256 `43acc9838497098a73304a53d72dc32131c164d388126f0e4c786f8d7ff131bd`. See screens.csv for individual operation coverage. Two browser entry routes, with role-specific views, and one native cashier screen with online and leased offline cash. No third-party analytics or service worker.
+Both Next.js clients and the Expo counter import the same generated API client. Contract 9.38.0 at SHA-256 `bebd34b1154f2bd21bd7fb6f97008cf41a3a75be1af12371af6e6318ae5ae753`. See screens.csv for individual operation coverage. Two browser entry routes, with role-specific views, and one native cashier screen with online and leased offline cash. No third-party analytics or service worker.
 
 In Trade, select a settlement account to see physical returns. Find a return by invoice reference or SKU. The list shows twenty invoice choices at once and keeps a selected draft visible during search. When eligibility changes, review the updated transaction before submitting a new count.
 

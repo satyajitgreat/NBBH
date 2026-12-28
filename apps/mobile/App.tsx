@@ -9,6 +9,7 @@ import {
   View,
   Alert,
 } from "react-native";
+import {counterPaise as paise,recoverCheckout} from "../../packages/checkout-recovery";
 import {CounterService} from "./CounterService";
 import {readReturn,returnOutcome,returnRefused,type CounterAction,type SavedReturn} from "../../packages/counter-return";
 import {Scan} from "./Scan";
@@ -22,7 +23,7 @@ import * as Crypto from "expo-crypto";
 import type { Operation, Options } from "../../packages/api-client";
 import { call } from "../../packages/api-client/browser";
 import { checkoutRejected, readMobilePayment, matchesCashQuote, matchesCashReceipt, type MobilePayment } from "../../packages/checkout";
-import {counterSchema,writeLedger,saveReceipt,checkpoint,rememberCounter,forgetCounter,unlockCounter} from "../../packages/counter-store";
+import {counterSchema,removeRefusal,recordReturn,writeLedger,saveReceipt,checkpoint,rememberCounter,forgetCounter,unlockCounter} from "../../packages/counter-store";
 import { queueClaim, acknowledgeClaim, basket, AllocationLine, prepareCash, acknowledge, Ledger, startReturn, refreshAllocation, reconnectLedger, validCashLedger, validPaymentReports } from "../../packages/offline";
 const base = process.env.EXPO_PUBLIC_API || "http://10.0.2.2:4100";
 const restricted=counterRestriction(SecureStore,async()=>{
@@ -36,13 +37,6 @@ const money = (p: number) =>
   Number.isSafeInteger(p)
     ? "₹" + (p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })
     : "Unknown";
-const paise = (s: string) => {
-  if (!/^\d+(\.\d{1,2})?$/.test(s)) throw Error("Check rupees");
-  const [whole, fraction = ""] = s.split(".");
-  const value = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
-  if (!Number.isSafeInteger(value) || value > 1e12) throw Error("Amount exceeds the counter limit.");
-  return value;
-};
 async function vault(restarting=false) {
   let key = await SecureStore.getItemAsync("db_key");
   if(!key && restarting)throw Error("Storage key unavailable. Preserve this phone for recovery.");
@@ -598,30 +592,30 @@ export default function App() {
       show(null);
       changeSearch("");
     };
-    const status = await api("command", { id: key });
-    let result;
-    if (status?.state === "SUCCEEDED") {
-      result = status.result;
-    } else if (status?.state === "NOT_SEEN" && status.result === undefined) {
-      if (body.shiftId !== who.activeShiftId)
-        throw Error("Payment belongs to a different shift. Check the drawer with a supervisor before collecting again.");
-      const row = await store.current!.getFirstAsync<{request:string}>(
-        "select request from pending where owner=?", owner(who),
+    if (entry.refusal) throw Error("Confirm the original cash return first.");
+    const {receipt: result, refusal} = await recoverCheckout(
+      () => api("command", {id:key}),
+      async () => {
+        if (body.shiftId !== who.activeShiftId)
+          throw Error("Payment belongs to a different shift. Check the drawer with a supervisor before collecting again.");
+        const row = await store.current!.getFirstAsync<{request:string}>(
+          "select request from pending where owner=?", owner(who),
+        );
+        if (row?.request !== raw) throw Error(changed);
+        return api("checkout", {key, version, body});
+      },
+    );
+    if (refusal) {
+      const declined = readMobilePayment(JSON.stringify({...request, refusal}));
+      if (!declined.refusal) throw Error(unclear);
+      const saved = await store.current!.runAsync(
+        "update pending set request=? where owner=? and request=?",
+        declined.raw, owner(who), raw,
       );
-      if (row?.request !== raw) throw Error(changed);
-      try {
-        result = await api("checkout", { key, version, body });
-      } catch (error) {
-        // A failed status read, an authorization issue or an unknown outcome
-        // must leave the original request intact. Only a known refusal of
-        // this exact checkout can return the cashier to the unpaid cart.
-        if (!checkoutRejected(error)) throw error;
-        await clear();
-        edit(request.lines ?? []);
-        revisit(request.lines ? {intent: body.saleIntentId, version} : null);
-        throw Error("Checkout refused. Check cash already received with the family before reviewing the sale. Do not collect twice.");
-      }
-    } else throw Error(unclear);
+      if (saved.changes !== 1) throw Error(changed);
+      hold(declined);
+      return;
+    }
     if (!matchesCashReceipt(request, result)) throw Error(unclear);
     await clear();
     bill(result);
@@ -661,6 +655,29 @@ export default function App() {
     if (!(Date.now() < Date.parse(result.expiresAt)))
       throw Error("The recovered price has expired. Review the cart again before collecting cash.");
     show({...result, intent: saleIntentId});
+  }
+  async function acknowledgeReturn() {
+    const entry = pending;
+    if (!entry || "service" in entry || !entry.request || !entry.refusal) return;
+    const {request, refusal, raw} = entry;
+    const tender = request.body.tenders[0].amountPaise;
+    if (!(await confirmCounter("Cash returned and goods accounted for?",
+      "Record " + money(tender) + " returned to the family. Keep the books at the counter.",
+      "Confirm return"))) return;
+    const tx = store.current!;
+    await tx.withTransactionAsync(async () => {
+      const removed = await tx.runAsync(removeRefusal, owner(who), raw);
+      if (removed.changes !== 1) throw Error("Reopen the counter to check the sale.");
+      await tx.runAsync(recordReturn, owner(who), request.key, refusal, tender);
+    });
+    edit(request.lines ?? []);
+    revisit(request.lines ? {intent: request.body.saleIntentId, version: request.version} : null);
+    show(null);
+    cash("");
+    hold(null);
+    changeSearch("");
+    if (request.body.shiftId !== who.activeShiftId || refusal === "SHIFT_REQUIRED")
+      fail("Sign in again to confirm the current shift before quoting.");
   }
   async function submit() {
     checkPaymentDraft();
@@ -822,7 +839,10 @@ export default function App() {
                 </>
               ) : pending ? (
                 <>
-                  {pending.request ? <>
+                  {pending.request && pending.refusal ? <>
+                    <Text accessibilityRole="alert">Sale declined ({pending.refusal}). Return the full tender of {money(pending.request.body.tenders[0].amountPaise)} and retain the books. Ask a supervisor if anything is missing.</Text>
+                    <Button text="Confirm cash returned" press={() => run(acknowledgeReturn)} />
+                  </> : pending.request ? <>
                     <Text>Check the original payment. Do not take money again.</Text>
                     <Button text="Recover original sale" press={() => run(() => send(pending))} />
                   </> : <Text accessibilityRole="alert">Cannot read the saved payment. Preserve this phone and ask a supervisor to verify the last receipt. Do not collect again.</Text>}

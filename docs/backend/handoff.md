@@ -1,6 +1,6 @@
 # Current contract 9.38.0
 
-SHA-256 43acc9838497098a73304a53d72dc32131c164d388126f0e4c786f8d7ff131bd. There are 374 operations on 352 paths. Apply migrations through 125 before starting the matching services. See [operator guidance](../ops/service-9.37.md) for payment evidence, incident delivery, recovery, returns and treasury controls. Reconcile all open holds, offline allocations, posted refunds and pending batches before switching versions.
+SHA-256 bebd34b1154f2bd21bd7fb6f97008cf41a3a75be1af12371af6e6318ae5ae753. There are 374 operations on 352 paths. Apply migrations through 125 before starting the matching services. See [operator guidance](../ops/service-9.37.md) for payment evidence, incident delivery, recovery, returns and treasury controls. Reconcile all open holds, offline allocations, posted refunds and pending batches before switching versions.
 
 GET /customer-actions accepts the exact settlement account in `party`. An empty value returns all action reviews and no eligible titles. Omit the parameter for the previous unfiltered administrator response. A named account limits both lists to that debtor. Only confirmed invoices with positive remaining copies and value are eligible. Review and posting permissions are unchanged.
 

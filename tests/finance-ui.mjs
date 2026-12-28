@@ -131,7 +131,9 @@ try {
     if (request.method() !== "POST") return route.continue();
     const result = await route.fetch();
     assert.equal(result.status(), 200);
-    attempts.push({ id: (await result.json()).id, key: request.headers()["idempotency-key"] });
+    const {previewDigest} = request.postDataJSON();
+    assert.match(previewDigest, /^[a-f0-9]{64}$/);
+    attempts.push({ id: (await result.json()).id, key: request.headers()["idempotency-key"], previewDigest });
     if (attempts.length === 1) return route.abort();
     await route.fulfill({ response:result });
   });

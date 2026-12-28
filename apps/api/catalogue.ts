@@ -1,3 +1,4 @@
+import {catalogueSkuKey,catalogueText as text} from "../../packages/sku.js";
 import { batchPageSize, importSummaryQuery } from "../../packages/contracts/catalogue.js";
 import { parse } from "csv-parse/sync";
 import { check, type DB, digest } from "./core.js";
@@ -74,12 +75,6 @@ export function parseTitles(csv: string, admin: boolean, previous?: Row[]) {
     "KEEP_IMPORT_FORMAT",
     422,
   );
-  const text = (s: string, n: number) =>
-    s.length > 0 &&
-    s.length <= n &&
-    s === s.trim() &&
-    !/^[=+@-]/.test(s.normalize("NFKC")) &&
-    !/[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(s);
   for (const r of rows) {
     check(
       /^[\w-]{1,60}$/.test(r.skuId) &&
@@ -113,7 +108,7 @@ export function parseTitles(csv: string, admin: boolean, previous?: Row[]) {
     }
   }
   check(
-    new Set(rows.map((r) => r.skuId.toUpperCase())).size === rows.length,
+    new Set(rows.map((r) => catalogueSkuKey(r.skuId))).size === rows.length,
     "CHECK_ROWS",
     422,
   );

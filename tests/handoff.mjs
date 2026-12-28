@@ -117,6 +117,7 @@ test("linked local results reject stale contracts, missing restores, wrong sampl
       [summary, '"workContractSha256": "', '"workContractSha256": "stale'],
       [summary, '"staffContractSha256": "', '"staffContractSha256": "stale'],
       [summary, '"migrationDigest": "', '"migrationDigest": "stale'],
+      [summary, '"returnsContractSha256": "', '"returnsContractSha256": "stale'],
       [summary, '"priorContractSha256": "', '"priorContractSha256": "stale'],
       [summary, '"stockContractSha256": "', '"stockContractSha256": "stale'],
       [summary, '"supplierLedgerContractSha256": "', '"supplierLedgerContractSha256": "stale'],

@@ -18,6 +18,7 @@ db = ptr()
 assert api("open", num, text, c.POINTER(ptr))(b"counter.db", c.byref(db)) == 0
 prepare = api("prepare_v2", num, ptr, text, num, c.POINTER(ptr), ptr)
 bind = api("bind_text", num, ptr, num, text, num, ptr)
+bind_integer = api("bind_int64", num, ptr, num, c.c_int64)
 step = api("step", num, ptr)
 columns = api("column_count", num, ptr)
 value = api("column_text", text, ptr, num)
@@ -35,7 +36,10 @@ def execute(sql, args=()):
     rows = []
     try:
         for i, item in enumerate(args, 1):
-            check(bind(stmt, i, item.encode(), -1, ptr(-1)))
+            if isinstance(item, int):
+                check(bind_integer(stmt, i, item))
+            else:
+                check(bind(stmt, i, item.encode(), -1, ptr(-1)))
         while True:
             rc = step(stmt)
             if rc == 101:
@@ -66,5 +70,6 @@ assert execute("PRAGMA integrity_check") == [["ok"]]
 assert not execute("PRAGMA cipher_integrity_check")
 print(json.dumps({"cipher":version[0][0],"books":execute("select owner,book from offline"),
   "receipts":execute("select owner,number,receipt from offline_ack"),
+  "returns":execute("select owner,command,reason,returned from declined_checkout"),
   "online":execute("select owner,request from pending")}))
 check(api("close",num,ptr)(db))

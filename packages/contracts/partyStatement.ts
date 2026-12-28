@@ -19,7 +19,9 @@ export const partyStatement=z.object({
   revisions:z.array(z.object({revision:z.int(),day:z.iso.date(),label:z.string(),reference:z.string()}))
 });
 export const archiveQuery=statementQuery.pick({kind:true,code:true}).extend({snapshot:z.uuid().optional()});
-export const freezeQuery=statementQuery.extend({end:z.iso.date(),opening:z.int(),closing:z.int()});
+const previewDigest=z.string().regex(/^[a-f0-9]{64}$/);
+export const statementPreview=partyStatement.extend({previewDigest});
+export const freezeQuery=statementQuery.extend({previewDigest,end:z.iso.date(),opening:z.int(),closing:z.int()});
 export const verifyQuery=z.strictObject({snapshot:z.uuid(),opening:z.int(),closing:z.int(),
   evidence:z.string().trim().min(3).max(120),approve:z.boolean()});
 export const snapshotId=z.object({id:z.uuid()});
@@ -29,4 +31,4 @@ export const archiveResult=z.object({
   report:partyStatement.nullable()
 });
 export type StatementArchive=z.infer<typeof archiveResult>;
-export type PartyStatement=z.infer<typeof partyStatement>;
+export type PartyStatement=z.infer<typeof partyStatement> & {previewDigest?:string};

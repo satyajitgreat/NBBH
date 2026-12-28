@@ -59,7 +59,12 @@ export type CashCheckout = {
   totalPaise?: number;
   lines?: MobileLine[];
 };
-export type MobilePayment = { raw: string; request: CashCheckout | null };
+export type MobilePayment = { raw: string; request: CashCheckout | null; refusal?: string };
+
+export function cashRefusalCode(code: unknown): code is string {
+  return typeof code === "string" &&
+    (code === "SHIFT_REQUIRED" || (rejectionStatus.has(code) && code !== "CARD_SLIP_USED" && code !== "PROOF_USED"));
+}
 
 function validId(x: unknown) {
   return typeof x === "string" && /^[\w.-]{1,100}$/.test(x);
@@ -79,7 +84,8 @@ function validLine(x: MobileLine) {
 export function readMobilePayment(raw: string): MobilePayment {
   const invalid = { raw, request: null };
   try {
-    const { key, version, body, totalPaise, lines } = JSON.parse(raw);
+    const { key, version, body, totalPaise, lines, refusal } = JSON.parse(raw);
+    if (refusal !== undefined && !cashRefusalCode(refusal)) return invalid;
     if (
       !validId(key) ||
       !Number.isSafeInteger(version) ||
@@ -100,7 +106,8 @@ export function readMobilePayment(raw: string): MobilePayment {
     const request: CashCheckout = { key, version, body };
     // Older phones persisted only the original payment command.
     if (totalPaise !== undefined || lines !== undefined) {
-      checkTender(totalPaise);
+      // Earlier devices stored the basket without its total. Validate it against the receipt.
+      if (totalPaise !== undefined) checkTender(totalPaise);
       if (
         totalPaise > tender ||
         !Array.isArray(lines) ||
@@ -117,7 +124,7 @@ export function readMobilePayment(raw: string): MobilePayment {
         quantity,
       }));
     }
-    return { raw, request };
+    return { raw, request, refusal };
   } catch {
     return invalid;
   }
