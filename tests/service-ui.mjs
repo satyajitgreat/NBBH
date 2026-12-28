@@ -634,16 +634,31 @@ try {
   family.removeAllListeners("dialog");
   const cancel=async d=>{dialogs.push(d.message());await d.dismiss()};
   family.on("dialog",cancel);
-  for(const [lang,problem,refund,check,reason] of [
-    ["hi","जाँच के लिए वितरण रोकें","न लिए गए सामान की धनवापसी माँगें","स्वतंत्र जाँच","कारण लिखें"],
-    ["bn","যাচাইয়ের জন্য সংগ্রহ স্থগিত করুন","না নেওয়া সামগ্রীর টাকা ফেরত চান","আলাদা যাচাই","কারণ লিখুন"]
+  const fundedVersion = async () => {
+    const response = await family.request.get(guest + "/api/v1/guest/orders/" + paid.id);
+    assert.equal(response.status(), 200);
+    const current = await response.json();
+    assert.equal(current.id, paid.id);
+    assert.equal(current.state, "FUNDED");
+    assert.equal(current.receiptId, paid.receiptId);
+    assert.equal(current.totalPaise, paid.totalPaise);
+    assert.ok(!current.dispute && !current.exception);
+    assert.ok(Number.isInteger(current.version));
+    return current.version;
+  };
+  const beforeCancel = await fundedVersion();
+  for(const [lang,problem,refund,check,reason,status] of [
+    ["hi","जाँच के लिए वितरण रोकें","न लिए गए सामान की धनवापसी माँगें","स्वतंत्र जाँच","कारण लिखें","भुगतान मिला"],
+    ["bn","যাচাইয়ের জন্য সংগ্রহ স্থগিত করুন","না নেওয়া সামগ্রীর টাকা ফেরত চান","আলাদা যাচাই","কারণ লিখুন","টাকা পাওয়া গেছে"]
   ]){
     await language.selectOption(lang);
     await click(family,problem);
     assert.ok(dialogs.at(-1).includes(check));
+    assert.equal(await fundedVersion(), beforeCancel);
     await click(family,refund);
     assert.ok(dialogs.at(-1).includes(reason));
-    await family.getByText("FUNDED",{exact:true}).waitFor();
+    await family.getByText(status, { exact: true }).waitFor();
+    assert.equal(await fundedVersion(), beforeCancel);
     const path=await family.locator('a[href*="/receipt?lang="]').getAttribute("href");
     const pdf=await family.request.get(new URL(path,guest).href);
     assert.equal(pdf.headers()["content-language"],lang);
