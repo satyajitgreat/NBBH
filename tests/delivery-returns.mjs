@@ -29,12 +29,16 @@ const [admin, station, school, other, cash] = await Promise.all(
   ["admin", "bags", "warehouse", "buyer", "cashier"].map(login),
 );
 const deny = (p, code) => assert.rejects(p, { code });
-const ids = [uuid(), uuid()];
-for (const [i, recipe] of ["A-5-Hindi", "A-6-Hindi-French"].entries())
-  await db.query(
+async function copyList(recipe) {
+  const id = uuid();
+  const { rowCount } = await db.query(
     "insert into recipes(id,event,detail) select $1,event,detail||jsonb_build_object('recipeId',$1::text) from recipes where id=$2",
-    [ids[i], recipe],
+    [id, recipe],
   );
+  assert.equal(rowCount, 1, "Missing booklist fixture " + recipe);
+  return id;
+}
+const ids = [await copyList("A-5-Hindi"), await copyList("A-6-Hindi-French")];
 const report = () => {
   const child = spawnSync(
     process.execPath,
@@ -790,9 +794,12 @@ test(
           );
         }
       };
+      // The custody test retires ids[1] to verify historical fulfilment.
+      // Exercise a new rejection with a separate active list of the same name.
+      const classSix = await copyList("A-6-Hindi-French");
       for (const kind of ["WRONG_CLASS", "MISSING_BOOKS"]) {
         const wrong = kind === "WRONG_CLASS";
-        const expected = ids[wrong ? 1 : 0];
+        const expected = wrong ? classSix : ids[0];
         const [bag] = (await station("bulkPack", {
           plans: [{ recipeId: ids[0], quantity: 1 }],
           reason: "Mobile class and shortage verification",
@@ -809,6 +816,13 @@ test(
         await campus.getByRole("combobox", { name: "Problem", exact: true }).selectOption(kind);
         if (wrong) {
           const choice = campus.locator('select[name="expected"]');
+          assert.ok(target?.active, "The mobile replacement must be an active booklist");
+          const options = await choice.locator("option").evaluateAll((rows) =>
+            rows.map((row) => row.value),
+          );
+          assert.ok(options.includes(expected));
+          for (const list of lists.filter((list) => !list.active))
+            assert.ok(!options.includes(list.id), "Retired booklists cannot be selected");
           const labels = await choice.locator("option").allTextContents();
           if (new Set(labels).size !== labels.length)
             problems.push("Different active class lists have identical labels");
