@@ -162,6 +162,17 @@
 .family .recoverLink {
   padding-inline: 20px;
 }
+.family .mast nav a.studyLink {
+  display: inline-flex;
+  color: #07564a;
+  border-bottom: 2px solid #e5a238;
+}
+@media (max-width: 740px) {
+  .family .mast .wrap { flex-wrap: wrap; padding-block: 12px; }
+  .family .mast nav { width: 100%; flex-wrap: wrap; justify-content: space-between; }
+  .family .mast nav .recoverLink { flex: 0 1 auto; padding-inline: 9px; }
+  .family .mast nav a.studyLink { min-height: 42px; }
+}
 .family .welcome {
   display: grid;
   grid-template-columns: 1fr 1.03fr;

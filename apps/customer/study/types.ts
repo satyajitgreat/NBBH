@@ -1,0 +1,112 @@
+export type Language = "en" | "hi";
+export type StudyMode = "explain" | "hint" | "quiz";
+export type Context = { text: string; proof: string };
+export type Question = {
+  question: string;
+  grade: number;
+  lang: Language;
+  previous?: string;
+  context?: Context;
+  mode?: StudyMode;
+  practice?: boolean;
+  topic?: string;
+};
+export type Lesson = {
+  hint: string;
+  explanation: string;
+  example: string;
+  check: string;
+  choices: string[];
+  correct: number;
+  reason: string;
+};
+export const references = {
+  usgs: [
+    "USGS · Water density",
+    "https://www.usgs.gov/water-science-school/science/water-density",
+  ],
+  nps: [
+    "National Park Service · Echolocation",
+    "https://www.nps.gov/subjects/bats/echolocation.htm",
+  ],
+  nasa: [
+    "NASA · Planetary orbits",
+    "https://science.nasa.gov/learn/basics-of-space-flight/chapter5-1/",
+  ],
+} as const;
+export type Reference = keyof typeof references;
+export type Reply =
+  | {
+      source: "generated";
+      reference?: Reference;
+      lesson: { explanation: string };
+      proof: string;
+      mode: StudyMode;
+      about?: never;
+    }
+  | {
+      source: "retrieval";
+      lesson: Lesson;
+      topic: string;
+      title?: string;
+      about?: string;
+    }
+  | { source: "library" | "math" | "model"; lesson: Lesson; about?: string }
+  | {
+      source:
+        "privacy" | "safety" | "support" | "unavailable" | "unknown" | "busy";
+    };
+
+export const level = (grade: number) =>
+  grade <= 3 ? 0 : grade <= 6 ? 1 : grade <= 9 ? 2 : 3;
+
+// Keep student examples independent of family orders, identities and school lists.
+export const starters = [
+  [
+    ["Why is the sky blue?", "आसमान नीला क्यों है?"],
+    ["How do I add 8 + 7?", "8 + 7 कैसे जोड़ें?"],
+    ["What is a noun?", "संज्ञा क्या है?"],
+  ],
+  [
+    ["How do plants make food?", "पौधे अपना भोजन कैसे बनाते हैं?"],
+    ["What is 1/2 + 1/4?", "1/2 + 1/4 कितना है?"],
+    ["Why does the Moon change shape?", "चाँद का आकार क्यों बदलता है?"],
+  ],
+  [
+    [
+      "Why do we see lightning before thunder?",
+      "बिजली की चमक पहले क्यों दिखती है और गरज बाद में क्यों सुनाई देती है?",
+    ],
+    ["Solve 3x + 5 = 20", "3x + 5 = 20 हल करो"],
+    ["Why do we have seasons?", "ऋतुएँ क्यों बदलती हैं?"],
+  ],
+  [
+    ["How does a solar cell work?", "सौर सेल कैसे काम करता है?"],
+    ["What does a derivative mean?", "अवकलज का क्या अर्थ है?"],
+    ["How does inflation affect us?", "महँगाई का हम पर क्या असर होता है?"],
+  ],
+] as const;
+
+export const localModel = "multilingual-e5-small";
+export const aiExamples = [
+  ["How is a shadow made?", "परछाई क्यों बनती है?"],
+  ["What is an echo?", "आवाज़ क्यों गूँजती है?"],
+  ["How does a rainbow form?", "इंद्रधनुष कैसे बनता है?"],
+  ["What is Ohm’s law?", "ओम का नियम समझाओ।"],
+] as const;
+
+export const generativeModel = "gemma-4-e2b";
+export const modelNames = {
+  "gemma-4-e2b": "Gemma 4 E2B",
+  "qwen3.5-2b": "Qwen3.5",
+} as const;
+export type GenerativeModel = keyof typeof modelNames;
+export function isGenerative(model: string): model is GenerativeModel {
+  return Object.hasOwn(modelNames, model);
+}
+export const curious = [
+  ["Why do cats have whiskers?", "बिल्ली की मूँछें किस काम आती हैं?"],
+  ["Why does ice float on water?", "बर्फ पानी पर क्यों तैरती है?"],
+  ["How do bats find insects in the dark?", "चमगादड़ अँधेरे में कीड़े कैसे ढूँढते हैं?"],
+  ["Why does a satellite stay in orbit?", "उपग्रह पृथ्वी की परिक्रमा कैसे करते हैं?"],
+] as const;

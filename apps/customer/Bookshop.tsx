@@ -34,17 +34,8 @@ export function Icon({ name }: { name: keyof typeof paths }) {
   );
 }
 
-export function ShopHeader({
-  find,
-  active,
-}: {
-  find?: () => void;
-  active: boolean;
-}) {
-  const t = useText();
+export function BookshopMark({ active = false }: { active?: boolean }) {
   return (
-    <header className="mast">
-      <div className="wrap">
         <a
           className="wordmark"
           href={active ? "#order-detail" : "/"}
@@ -86,8 +77,24 @@ export function ShopHeader({
             Navin Bharati<small>Book House</small>
           </span>
         </a>
+  );
+}
+
+export function ShopHeader({
+  find,
+  active,
+}: {
+  find?: () => void;
+  active: boolean;
+}) {
+  const t = useText();
+  return (
+    <header className="mast">
+      <div className="wrap">
+        <BookshopMark active={active} />
         <nav aria-label="Bookshop">
           <LanguageSelect />
+          {!active && <a href="/teacher" className="studyLink">{t("Study room")}</a>}
           {!active && <a href="/#booklists">{t("Booklists")}</a>}
           <a href="#collection-guide">{t("How it works")}</a>
           {find && (

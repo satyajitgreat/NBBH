@@ -1,0 +1,137 @@
+import { chromium } from "playwright-core";
+import { strict as assert } from "node:assert";
+import { existsSync } from "node:fs";
+const port = Number(process.env.NBBH_TEST_WEB_PORT ?? 4102);
+assert.ok(Number.isInteger(port) && port > 0 && port <= 65535);
+const origin = "http://127.0.0.1:" + port;
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
+  args: process.platform === "linux" ? ["--no-sandbox"] : [],
+});
+try {
+  const page = await browser.newPage({
+    viewport: { width: 1366, height: 920 },
+  });
+  const url = origin + "/teacher",
+    errors = [],
+    requests = [];
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const box = page.getByRole("textbox");
+  const width = async () =>
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth + 1,
+      ),
+    );
+  const snap = async (name) => {
+    if (process.env.NBBH_TUTOR_PREVIEW === "1" && existsSync(".local"))
+      await page.screenshot({
+        path: ".local/study-" + name + ".png",
+        fullPage: true,
+      });
+  };
+  page.setDefaultTimeout(45000);
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("request", (r) => {
+    if (r.url().includes("/api/")) requests.push(r);
+  });
+  await page
+    .context()
+    .addCookies([{ name: "family-test", value: "unrelated", url: origin }]);
+  await page.goto(origin, { timeout: 90000 });
+  const entry = page.getByRole("link", { name: "Study room", exact: true });
+  await entry.waitFor();
+  assert.equal(await entry.getAttribute("href"), "/teacher");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await width();
+  await entry.click();
+  await page.waitForURL(url);
+  await page.setViewportSize({ width: 1366, height: 920 });
+  await page.waitForLoadState("networkidle");
+  requests.length = 0; // Only the tutor's requests are in scope below.
+  assert.equal(
+    await page.locator("select").last().locator("option").count(),
+    12,
+  );
+  await width();
+  await snap("welcome");
+  await button("Hint first").click();
+  await box.fill("What is 1/2 + 1/4?");
+  await button("Ask").click();
+  await page.getByText("A small hint").waitFor();
+  assert.equal(await page.getByText(/= 3\/4/).count(), 0);
+  await button("Show explanation").click();
+  await page.getByText(/= 3\/4/).waitFor();
+  await button("Try a practice question").click();
+  await button("2/9").click();
+  await page.getByText(/Try once more/).waitFor();
+  await button("1/2").click();
+  await page.getByText(/That’s right/).waitFor();
+  await width();
+  await snap("answer");
+  await button("New question").click();
+  await button("Explain").click();
+  await page.getByLabel("Your class").selectOption("12");
+  await page.getByLabel(/Language/).selectOption("hi");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await width();
+  await snap("hindi");
+  await page.getByRole("button", { name: /अवकलज/ }).click();
+  await page.getByText(/f′/).waitFor();
+  await width();
+  await snap("hindi-answer");
+  await button("आसान भाषा में समझाओ").click();
+  await page.getByText(/f′/).waitFor({ state: "detached" });
+  await button("विस्तार से समझाओ").click();
+  await page.getByText(/f′/).waitFor();
+  await page.getByRole("button", { name: "नया सवाल" }).click();
+  await page.getByLabel(/Language/).selectOption("en");
+  await page.setViewportSize({ width: 320, height: 720 });
+  await width();
+  await snap("small");
+  const before = requests.length;
+  await box.fill("My name is Riya");
+  await button("Ask").click();
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "Take out names, contact details" })
+    .waitFor();
+  assert.equal(await box.inputValue(), "");
+  assert.equal(requests.length, before);
+  await button("Quiz me").click();
+  await box.fill("12x + 5 = 65");
+  await button("Ask").click();
+  await button("4").click();
+  await page.getByText(/That’s right/).waitFor();
+  await width();
+  assert.ok(requests.length >= 3);
+  for (const req of requests) {
+    assert.equal(req.url(), origin + "/api/teacher");
+    assert.equal(req.method(), "POST");
+    assert.equal((await req.allHeaders()).cookie, undefined);
+  }
+  const data = { question: "8+7", lang: "en", grade: 1 };
+  const call = (body, from = origin) =>
+    page.request.post(origin + "/api/teacher", {
+      headers: { origin: from },
+      data: body,
+    });
+  assert.equal((await call(data, "https://example.org")).status(), 403);
+  assert.equal((await call({ ...data, orderId: "unrelated" })).status(), 400);
+  assert.equal((await call({ ...data, grade: 13 })).status(), 400);
+  const valid = await call(data);
+  assert.equal(valid.status(), 200);
+  assert.match(valid.headers()["cache-control"], /no-store/);
+  assert.equal((await valid.json()).source, "math");
+  await page.reload({ timeout: 90000 });
+  await box.waitFor();
+  assert.equal(await box.inputValue(), "");
+  assert.equal(await page.getByText("12x + 5 = 65").count(), 0);
+  assert.equal(await page.getByRole("article").count(), 0);
+  assert.deepEqual(errors, []);
+  console.log(
+    "PASS study room hints, exact maths, retry, quiz, Hindi Class 12, narrow screens, privacy and endpoint boundaries",
+  );
+} finally {
+  await browser.close();
+}

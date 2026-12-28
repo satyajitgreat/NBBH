@@ -3,7 +3,7 @@ import { Languages } from "../Language";
 import Head from "next/head";
 import "../../../packages/ui/bookhouse.css";
 import "../family.css";
-export default function App({ Component, pageProps }: AppProps) {
+export default function App({ Component, pageProps, router }: AppProps) {
   return (
     <>
       <Head>
@@ -12,7 +12,7 @@ export default function App({ Component, pageProps }: AppProps) {
         <meta name="description" content="Find your school's class booklist, review your set and track collection with Navin Bharati Book House." />
         <title>School collection | Navin Bharati Book House</title>
       </Head>
-      <Languages><a href="#main" className="skip-link no-print">Skip to school order</a><Component {...pageProps} /></Languages>
+      <Languages><a href="#main" className="skip-link no-print">{router.pathname === "/teacher" ? "Skip to study room" : "Skip to school order"}</a><Component {...pageProps} /></Languages>
     </>
   );
 }
