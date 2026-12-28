@@ -209,7 +209,10 @@ try {
     await g.getByLabel("Second language").selectOption("Hindi");
     await click(g,"Review quote");
     await g.getByText("Accept this quote and submit").waitFor();
+  const firstId=await g.evaluate(()=>sessionStorage.getItem("nbbh:order"));
+  assert.ok(firstId);
   const firstChild=await g.getByRole("button",{name:/^Order 1/}).innerText();
+  assert.equal(firstChild,"Order 1 · "+firstId.slice(-8));
   g.once("dialog",d=>d.accept());
   await click(g,"Add another child");
   await g.getByLabel("Class").selectOption({index:1});
@@ -222,9 +225,7 @@ try {
   const selectedOrder=g.locator('button[aria-current="true"]');
   await selectedOrder.filter({hasText:/^Order 2/}).waitFor();
   const releaseSwitch=Promise.withResolvers();
-  const prefix=firstChild.split(" · ")[1];
-  assert.match(prefix,/^[a-f0-9]{8}$/i);
-  const switching="**/api/v1/guest/orders/"+prefix+"*";
+  const switching="**/api/v1/guest/orders/"+firstId;
   await g.route(switching,async route=>{
     await releaseSwitch.promise;
     await route.continue();

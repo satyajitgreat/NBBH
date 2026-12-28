@@ -8,7 +8,13 @@ Open **Trade → Customer receipts and credit notes → Returns, refunds and rev
 
 The form keeps the original invoice visible while staff search. A change to the eligible units, value or return terms requires a fresh count. Changing accounts clears the draft. The server still checks the invoice, quantities, return policy and independent review.
 
-The portal sends the account on every customer action read. Older clients that leave the filter out retain their previous response. One large account still transfers its complete eligible list. The settlement register and all-account review queue can also grow. Measure the actual response sizes before choosing a paging scheme for those reports. See [ADR 097](ADR-097.md).
+The portal requests the selected account for customer actions and settlement documents. The API matches the debtor exactly on both reads. Older clients that omit the filter still receive global review results. Large accounts can still return many eligible lines. Measure response sizes with seasonal data before setting per-account capacity limits. See [ADR 097](ADR-097.md) and [ADR 100](ADR-100.md).
+
+## Integrated controls
+
+The combined release keeps the statement preview tied to the exact saved report. On the mobile counter, a declined checkout survives a restart until staff verify the status and record the cash return. An uncertain checkout retains the original instruction for retry. The banking rehearsal runs only in the disposable test workspace.
+
+The [family review report](../ops/family-bookshop.md#reviewing-historical-pickups) identifies inconsistent access history and incomplete sibling pickup evidence. Strict reconciliation blocks unresolved cases. No data repair runs automatically. Recovery version 4 covers 86 tables, including child handovers. The earlier 77-table result below describes the original audit. See [ADR 098](ADR-098.md) and [ADR 099](ADR-099.md).
 
 ## Recovery evidence
 

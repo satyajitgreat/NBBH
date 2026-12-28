@@ -5,8 +5,8 @@ select count(*) from guest_access_requests r
  left join guest_access_decisions d on d.request=r.id
  where d.request is null`;
 
-export const familyAccessDriftSQL = `
-select count(distinct bad.id) as count from (
+const familyAccessCasesSQL = `
+select distinct bad.id from (
   -- The order must match its hold or unredeemed approval. Older installations
   -- can have a slightly earlier order cutoff, never a later one.
   select o.id from orders o
@@ -40,6 +40,39 @@ select count(distinct bad.id) as count from (
             select from guest_access_requests n join guest_access_decisions v on v.request=n.id
              where n.order_id=r.order_id and n.original_version>r.original_version and v.approved))
 ) bad`;
+
+
+export const familyAccessDriftSQL = `
+select count(*) from (${familyAccessCasesSQL}) review`;
+
+// A completed one-visit collection never needed a separate child allocation.
+// Check only still-open orders with an issue. A refund alone is not an issue.
+export const siblingReviewSQL = `
+select o.id from orders o
+ where o.state='PART_RELEASED' and o.detail ? 'childGroups'
+ and exists (select from jsonb_array_elements(o.detail->'items') line
+   where coalesce((line->>'issuedQuantity')::int,0)>0
+      or (line->>'released'='true' and coalesce((line->>'refundedQuantity')::int,0)=0))
+ and (
+   not exists (select from child_handovers h where h.order_id=o.id)
+   or exists (
+     select from jsonb_array_elements_text(coalesce(o.detail->'collectedChildren','[]'::jsonb)) child(n)
+     full join (select child_number from child_handovers where order_id=o.id) h
+          on child.n=h.child_number::text
+     where child.n is null or h.child_number is null
+   )
+ )`;
+
+export const familyReviewSQL = `
+select o.event,o.id,case
+  when o.owner is not null and (o.assisted_request is not null or o.assisted_until is not null)
+    then 'OWNER_AND_ASSISTED_ACCESS'
+  when o.detail ? 'accessHold' then 'HOLD_REVISION_OR_REQUEST'
+  else 'ACCESS_HISTORY' end issue
+from orders o join (${familyAccessCasesSQL}) bad on bad.id=o.id
+union all
+select o.event,o.id,'UNASSIGNED_SIBLING_ISSUE'
+from orders o join (${siblingReviewSQL}) bad on bad.id=o.id`;
 
 export const familyQuoteDriftSQL = `
 -- Retain the historical school list after a new edition is approved. Revisions

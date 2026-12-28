@@ -4,8 +4,8 @@ Contract SHA-256 bebd34b1154f2bd21bd7fb6f97008cf41a3a75be1af12371af6e6318ae5ae75
 Current metadata in evidence/v9-local-summary-9.38.0.json
 
 Statement previews bind the complete report on the account-scoped returns contract.
-The handoff check reconstructs that earlier contract. Recovery v3 covers 85 tables.
-Use new matching source and restored reports. See ADR-098.
+The handoff check reconstructs that earlier contract. Recovery v4 covers 86 tables.
+Use new matching source and restored reports. See ADR-098, ADR-099 and ADR-100.
 
 NBBH 9.38.0 | Local returns review | HOLD
 Contract SHA-256 43acc9838497098a73304a53d72dc32131c164d388126f0e4c786f8d7ff131bd

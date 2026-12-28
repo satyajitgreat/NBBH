@@ -38,7 +38,7 @@ try {
     await route.fulfill({ response });
   });
   await click(s, "Offer cash");
-  await s.getByRole("alert").first().waitFor();
+  await s.getByRole("alert").filter({ hasText: /No confirmation received.*Refresh custody/i }).waitFor();
   assert.equal(attempts.length, 1);
   const [retry] = await Promise.all([s.waitForResponse(path), click(s, "Offer cash")]);
   assert.equal(attempts.length, 2);

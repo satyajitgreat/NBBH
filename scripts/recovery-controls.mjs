@@ -42,6 +42,7 @@ const tables = {
   edition_observations: "id",
   edition_decisions: "observation",
   orders: "id",
+  child_handovers: "order_id,child_number",
   payment_evidence: 'event_id collate "C"',
   payment_conflicts: 'event_id collate "C",body_hash collate "C"',
   payment_cases: "id",
@@ -104,7 +105,7 @@ export function sourceRecoveryDigest(report) {
 }
 
 export async function recoveryDigest(client, controls) {
-  const digest = createHash("sha256").update("nbbh-recovery-v3\n");
+  const digest = createHash("sha256").update("nbbh-recovery-v4\n");
   const volatile = new Set([
     "overdue_bags",
     "overdue_transfers",

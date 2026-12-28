@@ -32,6 +32,19 @@ The drawer is shift-wide. This order report does not certify a bank deposit or r
 
 The portal suite exercises the API and a phone-sized staff screen with disposable orders. Run `bash scripts/test-v934.sh portal` in the isolated Linux test workspace.
 
+## Reviewing historical pickups
+
+Use the configured reporting connection. Hosted use requires the report role. Run `node scripts/family-review.mjs` for counts by issue, or `node scripts/family-review.mjs --school EVENT_CODE` for the affected order IDs at one event. Replace `EVENT_CODE` with the exact school event identifier. Keep the output with authorised staff. Both modes run in a read-only transaction.
+
+| Finding | Evidence to check |
+| --- | --- |
+| HOLD_REVISION_OR_REQUEST | Compare the order revision with the original request and independent decision. Keep pickup on hold if they disagree. |
+| OWNER_AND_ASSISTED_ACCESS | Reconcile the current family owner with the assisted transfer and redemption record before issuing access. |
+| ACCESS_HISTORY | Check the sequence, independent reviewer, supporting evidence and expiry of each decision and redemption. |
+| UNASSIGNED_SIBLING_ISSUE | Compare signed pickup evidence, issued titles, refunds and individual child receipts. Do not infer which child received a shared title. |
+
+Have a second operator verify the resolution using original records. Use the approved order and handover workflows for supported corrections. Escalate inconsistent history for controlled repair and preserve the evidence. Rerun the report and strict reconciliation before clearing the hold. An empty report alone does not establish financial clearance.
+
 ## Running the integrated shop
 
 1. Apply the full schema through migration 125 with the normal migration runner before starting the V9.38.0 API and matching clients. Migration 081 computes public search text for existing and new booklists. Migration 082 indexes order, movement, journal and audit lookups. Rehearse the table rewrite, index build and lock times on a staging copy. Keep the staff and family sites on their separate hosts. The family site uses nbbh.shop, with staff.nbbh.shop for staff. Local development uses ports 4102 and 4101 respectively.

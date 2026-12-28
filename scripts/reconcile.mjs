@@ -1,4 +1,4 @@
-import { familyQuoteDriftSQL, familyAccessDriftSQL, openGuestAccessSQL } from "./family-control.mjs";
+import { familyQuoteDriftSQL, familyAccessDriftSQL, openGuestAccessSQL, siblingReviewSQL } from "./family-control.mjs";
 import pg from "pg";
 import { target } from "../database/target.mjs";
 import { closeRecord } from "./cutover.mjs";
@@ -689,6 +689,7 @@ try {
 (${familyQuoteDriftSQL}) family_quote_drift,
 (${familyAccessDriftSQL}) family_access_drift,
 (${openGuestAccessSQL}) open_guest_access_reviews,
+(select count(*) from (${siblingReviewSQL}) unassigned) unassigned_sibling_issues,
 (select count(*) from invoices i left join receipts r using(intent) where r.amount is distinct from i.total) missing_receipts,
 (select count(*) from receipts r left join invoices i using(intent) left join orders o on o.id::text=r.intent where i.id is null and o.state is distinct from 'FUNDED' and not exists(select from guest_refunds f where f.receipt=r.id)) unmatched,
 (select count(*) from guest_refunds f join guest_refund_codes t on t.id=f.code_id

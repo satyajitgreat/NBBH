@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { siblingReviewSQL, familyReviewSQL } from "../scripts/family-control.mjs";
 import { pool, sql } from "../dist/apps/api/core.js";
 import { orders } from "../dist/apps/api/orders.js";
 import { sales } from "../dist/apps/api/sales.js";
@@ -10,6 +11,14 @@ assert.equal(process.env.APP_ENV, "test");
 assert.equal(process.env.NBBH_DRILL, "disposable");
 assert.equal(new URL(process.env.DATABASE_URL).pathname, "/nbbh_test");
 test.after(() => pool.end());
+
+async function checkReview(db, id, expected) {
+  const { found } = await db.one(`select exists(select from (${siblingReviewSQL}) s where s.id=$1) found`, id);
+  assert.equal(found, expected);
+  const reviews = await db.all(`select * from (${familyReviewSQL}) r where id=$1`, id);
+  assert.deepEqual(reviews.map((row) => row.issue), expected ? ["UNASSIGNED_SIBLING_ISSUE"] : []);
+  if (expected) assert.deepEqual(Object.keys(reviews[0]).sort(), ["event", "id", "issue"]);
+}
 
 async function family(run, siblings = true) {
   const client = await pool.connect();
@@ -167,6 +176,7 @@ test("one loose title cannot issue two siblings or remove their individual picku
       assert.equal((await report())[0].full, 0);
       const start = await issue(two.items, 2);
       assert.deepEqual(start.collectedChildren, [2]);
+      await checkReview(db, id, false);
       assert.deepEqual((await report())[0].byClass, [
         { label: "5", full: 1, partial: 0 },
       ]);
@@ -260,15 +270,19 @@ test("single-child and historical unassigned issues can still finish title by ti
     }) => {
       assert.equal((await issue([first])).state, "PART_RELEASED");
       await proof();
+      await checkReview(db, id, false);
       // Backfill an old combined order after the original unassigned title issue.
       await db.all(
         "update orders set detail=jsonb_set(detail,'{childGroups}',$2) where id=$1",
         id,
         JSON.stringify([one, { ...two, items: [second], totalPaise: 10000 }]),
       );
+      await checkReview(db, id, true);
       assert.equal((await issue([common])).state, "PART_RELEASED");
+      await checkReview(db, id, true);
       await proof();
       assert.equal((await issue([second])).state, "CLOSED");
+      await checkReview(db, id, false);
       assert.deepEqual(await stock(), { units: 0, held: 0 });
       assert.equal((await report())[0].cash, 30000);
     },

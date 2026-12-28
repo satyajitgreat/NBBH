@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 [[ "$APP_ENV" == test && ! -e .local/test ]]
+# Only this freshly seeded, isolated workspace is eligible for these drills.
+export NBBH_DRILL=disposable
 export NBBH_TEST_MFA_KEY=$(openssl rand -hex 32)
 export PATH="$PWD/node_modules/.bin:$PATH"
 tsc

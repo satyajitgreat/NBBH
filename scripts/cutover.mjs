@@ -13,6 +13,7 @@ export const counts = [
   "open_guest_disputes",
   "open_guest_refunds",
   "open_guest_access_reviews",
+  "unassigned_sibling_issues",
   "open_counter_returns",
   "open_payment_reviews",
   "protected_payment_holds",

@@ -136,7 +136,8 @@ export async function settlements(
         (x) => x.id,
       ),
       items: await all(
-        "select * from customer_register order by created desc,id",
+        "select * from customer_register where ($1::text is null or debtor=$1) order by created desc,id",
+        party || null,
       ),
     };
   }

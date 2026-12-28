@@ -1120,11 +1120,17 @@ test("returned copies remain tied to the refund across good and damaged inspecti
   const paid = await fund(await claim(true));
   const op = await guest("proof", {}, await packer("pack", pack, paid));
   const skuId = paid.items[0].skuId;
+  await assert.rejects(
+    packer("handover", { skuIds: [skuId], proof: op.proof }, op),
+    { code: "SELECT_COMPLETE_CHILD" },
+  );
   const invoice = await packer(
     "handover",
-    { skuIds: [skuId], proof: op.proof },
+    { skuIds: op.items.map((item) => item.skuId), proof: op.proof },
     op,
   );
+  assert.equal(invoice.state, "CLOSED");
+  assert.equal(invoice.items.find((item) => item.skuId === skuId).issuedQuantity, 2);
   const request = await cash("refund", {
     invoiceId: invoice.invoiceId,
     receiptId: paid.receiptId,

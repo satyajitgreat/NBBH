@@ -81,6 +81,10 @@ const clean = {
   },
   ...Object.fromEntries(counts.map((k) => [k, "0"])),
 };
+test("unassigned sibling issues block strict close until reconciled", () => {
+  assert.ok(counts.includes("unassigned_sibling_issues"));
+  assert.deepEqual(blockers({...clean, unassigned_sibling_issues: "1"}), ["unassigned_sibling_issues"]);
+});
 test("pending independent family access review blocks cutover", () => {
   const key = "open_guest_access_reviews";
   assert.ok(counts.includes(key));

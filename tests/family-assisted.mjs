@@ -205,10 +205,13 @@ test("family access report separates outstanding reviews from broken approvals a
       return [Number(row.drift), Number(row.pending)];
     };
     const valid = async () => assert.deepEqual(await counts(), [0, 0]);
+    const cases = async () =>
+      (await db.all(`select * from (${control.familyReviewSQL}) review where id=$1`, id)).map((row) => row.issue);
     const conflict = async (sql, pending = 0) => {
       await db.all("savepoint bad_history");
       await db.all("update orders set " + sql + " where id=$1", id);
       assert.deepEqual(await counts(), [1, pending]);
+      if (sql === "version=version+1") assert.deepEqual(await cases(), ["HOLD_REVISION_OR_REQUEST"]);
       await db.all("rollback to bad_history");
     };
     await valid();
@@ -225,6 +228,7 @@ test("family access report separates outstanding reviews from broken approvals a
     await conflict("assisted_until=assisted_until+interval '1 hour'");
     await db.all("savepoint transfer");
     await db.all("update orders set owner=$2 where id=$1", id, owner.uid);
+    assert.deepEqual(await cases(), ["OWNER_AND_ASSISTED_ACCESS"]);
     assert.deepEqual(await counts(), [1, 0]);
     await db.all(
       "update orders set assisted_request=null,assisted_until=null where id=$1",

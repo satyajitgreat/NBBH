@@ -115,7 +115,20 @@ test("trade pages do not truncate posted debt, collections or settlement eligibi
       (await list({ account: other, q: "invoice-001" })).items.length,
       0,
     );
-    const bills = (await desk({ party: account })).invoices;
+    const receipt = await settlements(
+      db, "customerReceipt", admin,
+      { debtor: account, reference: "CASH-" + key, proof: "Proof-" + key,
+        reason: "Test a school receipt", amountPaise: 500, allocations: [] },
+      "", 0,
+    );
+    const selected = await desk({ party: account });
+    assert.deepEqual(selected.items.map((row) => row.id), [receipt.id]);
+    assert.deepEqual((await desk({ party: other })).items, []);
+    assert.deepEqual((await desk({ party: "%" })).items, []);
+    for (const filter of [{}, { party: "" }]) {
+      assert.ok((await desk(filter)).items.some((row) => row.id === receipt.id));
+    }
+    const bills = selected.invoices;
     assert.equal(bills.length, 65);
     assert.ok(bills.every((t) => t.debtor === account && t.confirmed_by));
     assert.ok(
