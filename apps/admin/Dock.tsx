@@ -1,6 +1,7 @@
 import {PrintLanguage} from "./PrintLanguage";
-import React, { useEffect, useRef, useState } from "react";
-import { call, type Operation } from "../../packages/api-client";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { call } from "../../packages/api-client";
+import type { Submit } from "./dockSubmission";
 import {
   allocate,
   type Bin,
@@ -55,13 +56,6 @@ type Desk = {
   orders: Order[];
   cartons: Carton[];
 };
-export type Submit = (
-  op: Operation,
-  id: string,
-  version: number | undefined,
-  body: any,
-  done?: () => void,
-) => void;
 function Label({
   value,
   title,
@@ -397,7 +391,7 @@ export function Dock({
             : op === "reviewDockIssue"
               ? res.receipt
                 ? "Accepted and posted · " + res.receipt
-                : body.approve
+                : typeof body === "object" && body !== null && "approve" in body && body.approve === true
                   ? "Handback recorded. Stock has not changed."
                   : "Declined. Waiting for another check."
               : op === "draftShortagePurchase"
@@ -412,7 +406,11 @@ export function Dock({
       pending.current.sig = "";
       done?.();
     });
-  if (!d)
+  const allocation = useMemo(
+    () => d && allocate(d.bins, d.stacks, d.supply, d.today),
+    [d],
+  );
+  if (!d || !allocation)
     return (
       <div>
         {alert}
@@ -423,12 +421,7 @@ export function Dock({
         </p>
       </div>
     );
-  const { routes, needs, surplus, coverage } = allocate(
-    d.bins,
-    d.stacks,
-    d.supply,
-    d.today,
-  );
+  const { routes, needs, surplus, coverage } = allocation;
   const loads = [...new Map(d.cartons.map((c) => [c.loadId, c])).values()];
   const selected = d.cartons.find((c) => c.id === scan);
   const order = d.orders.find((o) => o.id === selected?.purchaseId);

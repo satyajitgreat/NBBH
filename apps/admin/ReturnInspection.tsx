@@ -2,7 +2,7 @@ import {PrintLanguage} from "./PrintLanguage";
 import {schoolPrint} from "./schoolPrint";
 import React, { useEffect, useRef, useState } from "react";
 import type { ReturnTask as Task } from "../../packages/contracts/returns";
-import { call } from "../../packages/api-client";
+import { call } from "../../packages/api-client/browser";
 import { money, stamp, useTask } from "../../packages/ui/shared";
 import { Scanner } from "./Scanner";
 import {
@@ -588,6 +588,10 @@ export function ReturnInspection({
           key: intent.current.key,
         });
       } catch (e: any) {
+        if (e.name === "AbortError" || e instanceof TypeError)
+          throw Error(
+            "No confirmation received. Refresh balances to check the latest status before repeating this action.",
+          );
         if (e.status === 409 || e.status === 412) await load();
         if (e.code === "MATCHED_PURCHASE_REQUIRED")
           throw Error(

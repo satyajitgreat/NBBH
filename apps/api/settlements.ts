@@ -1,3 +1,4 @@
+import { settlementQuery } from "../../packages/contracts/tradeQuery.js";
 import { type DB, check, uuid } from "./core.js";
 
 export const settlementOps = new Set([
@@ -115,8 +116,22 @@ export async function settlements(
   v: number,
 ) {
   const { one, all, post } = db;
-  if (op === "settlementDesk")
+  if (op === "settlementDesk") {
+    const { party } = settlementQuery.parse(b);
+    // Settlements and returns can refer to a paid or older invoice. Never
+    // derive these choices from the paginated trade register.
+    const invoices = party
+      ? await all(
+          `select e.id,e.version,e.debtor,e.reference,e.channel,e.confirmed_by,e.outstanding,t.stock_from,
+        (select jsonb_agg(jsonb_build_object('skuId',l.sku,'quantity',l.quantity,'unitPaise',l.unit_paise)
+          order by l.sku) from trade_lines l where l.trade_id=e.id) lines
+       from exposure e join trade t on t.id=e.id
+       where e.confirmed_by is not null and e.debtor=$1 order by e.reference,e.id`,
+          party,
+        )
+      : [];
     return {
+      invoices,
       parties: (await all("select id from debtors order by id")).map(
         (x) => x.id,
       ),
@@ -124,6 +139,7 @@ export async function settlements(
         "select * from customer_register order by created desc,id",
       ),
     };
+  }
   if (op === "settlementExcel") {
     const row = await one(
       "select * from customer_register where id::text=$1 and state='POSTED'",

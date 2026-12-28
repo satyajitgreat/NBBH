@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { routes } from "../packages/contracts/index.ts";
+import { allocate } from "../packages/sorting.ts";
 import { project, timeline } from "../packages/workflow.ts";
 import { prepareReplay, receiptCells, receiptColumns } from "../packages/training.ts";
 import { trainingResponse } from "../packages/contracts/training.ts";
@@ -167,6 +168,38 @@ test("V07 inbound conversion never doubles demand", () => {
 import { mock } from "../scripts/mock.mjs";
 import { call, fingerprint } from "../packages/api-client/index.ts";
 import { createHash } from "node:crypto";
+test("Sorting carries partial cartons and lots forward while overdue and late copies stay under review", () => {
+  const day = d => "2027-01-0" + d;
+  const bin = (label, due, sets, active = true) => ({
+    id: label, label, due: day(due), active, school: label, sets, variant: "5",
+    items: [{ skuId: "R", title: "Reader", edition: "2027", quantity: 1, placed: 0, sent: 0 }],
+  });
+  const first = bin("A", 2, 4);
+  Object.assign(first.items[0], { quantity: 2, placed: 1, sent: 1 });
+  const bins = [bin("D", 4, 3), bin("C", 3, 6), bin("Z", 1, 30, false), first, bin("B", 3, 5)];
+  const stacks = [
+    { carton: "EC1", skuId: "R", units: 2 },
+    { carton: "EC2", skuId: "R", units: 5 },
+    { carton: "EC3", skuId: "X", units: 3 },
+  ];
+  const supply = [{ skuId: "R", publisher: "P", free: 1, incoming:
+    [[4,4], [1,2], [2,6], [7,2]].map(([d, quantity]) => ({ eta: day(d), quantity })) }];
+  const before = structuredClone({ bins, stacks, supply });
+  const answer = allocate(bins, stacks, supply, day(2));
+  assert.deepEqual(answer.routes.map(r => [r.label, r.carton, r.units]), [
+    ["A","EC1",2], ["A","EC2",4], ["B","EC2",1], ["B","",1],
+  ]);
+  assert.deepEqual(answer.coverage.map(r => [r.label, r.assigned, r.available, r.forecast]), [
+    ["A",1,4,4], ["B",0,2,5], ["C",0,0,3], ["D",0,0,3],
+  ]);
+  assert.deepEqual(answer.needs, [{
+    skuId: "R", publisher: "P", required: 20, dock: 7, loose: 1,
+    timely: 9, review: 5, pending: 0, gap: 3,
+  }]);
+  assert.deepEqual(answer.surplus, [stacks[2]]);
+  assert.deepEqual({ bins, stacks, supply }, before);
+});
+
 test("Eastern Carrier recording matches all 17 checkpoints, 115 receipts and the original report", () => {
   const read = (name) =>
     JSON.parse(readFileSync("apps/api/training/" + name + ".json"));

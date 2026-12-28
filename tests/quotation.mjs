@@ -1,3 +1,4 @@
+import { overlappingCommands } from "./overlap.mjs";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -396,5 +397,42 @@ if (process.env.APP_ENV === "test" && process.env.NBBH_DRILL === "disposable") {
       );
     }
     assert.deepEqual(await business(), before);
+  });
+  test("concurrent quotation retries return one immutable record and one command", async () => {
+    const token = await login("admin"),
+      key = randomUUID();
+    const req = () =>
+      call("saveSchoolQuotation", {
+        base,
+        token,
+        key,
+        body: { terms, expected },
+        signal: AbortSignal.timeout(16000),
+      });
+    const rows = async () =>
+      Number(
+        (await db.query("select count(*) from school_quotation_copies")).rows[0]
+          .count,
+      );
+    const before = await rows();
+    const [first, second] = await overlappingCommands(db, key, req);
+    assert.equal(first.id, second.id);
+    assert.deepEqual(first.offer, second.offer);
+    assert.equal(first.reference, second.reference);
+    assert.equal(await rows(), before + 1);
+    assert.equal(
+      (await db.query("select count(*) from commands where key=$1", [key]))
+        .rows[0].count,
+      "1",
+    );
+    assert.equal(
+      (
+        await db.query(
+          "select count(*) from outbox where resource=$1 and op='saveSchoolQuotation'",
+          [first.id],
+        )
+      ).rows[0].count,
+      "1",
+    );
   });
 }

@@ -8,7 +8,7 @@ For a school intake problem, use **Stock control → School intake**. If transac
 
 ## Routed warehouse deliveries
 
-In Trade choose ROUTED and select **Issue warehouse stock** or **Issue shop stock** for goods you hold. Leave the default for publisher-direct delivery. Check the source before approving a quotation or a delivered order. Each order uses one location. Confirm the cost and delivered quantities against the signed evidence. Release any unneeded reservations after posting deliveries. Return sound copies to the issuing location and separate damaged copies for inspection.
+In Trade choose ROUTED and select **Issue warehouse stock** or **Issue shop stock** for goods you hold. Leave the default for publisher-direct delivery. Check the source before approving a quotation or a delivered order. Each order uses one location. A publisher-direct order reserves only credit. When issuing shop or warehouse stock, the first delivery attempts to reserve the full order. For a shortage, reserve selected copies first. Match the final number on the pick sheet to the revision in Credit quotations, refresh balances and discard older sheets after any allocation or delivery. Confirm the cost and delivered quantities against the signed evidence. Release any unneeded reservations after posting deliveries. Return sound copies to the issuing location and separate damaged copies for inspection.
 
 ## Representative checks and historical publishers
 
@@ -31,7 +31,7 @@ Open **Trade → Representative checks and historical publishers** over HTTPS or
 
 Under **Report settlement**, explicitly choose a permitted method and record an instrument with a unique reference and proof. A second administrator verifies it. For a documented publisher set-off on a direct invoice, check the signed authority, enter the total in INR and divide it among the eligible publishers. The allocations must sum to the total. Each allocation must fit its publisher’s remaining payable. The combined amount cannot exceed custody. Leave unused rows blank. Leave excess funds in custody until separately settled. A set-off does not reduce school debt again.
 
-Use **Open settlement dispute** to hold new reports and verification. A different administrator records findings and proof in **Collection history and reversals**. Refresh collections to see changes. Resolving a case makes no journal entry. Decline an incorrect pending instrument or request a partial or full reversal of a posted amount with fresh reference, evidence and reason. A different administrator checks and approves or declines. Correct remittances and publisher set-offs before reversing the underlying collection if custody is insufficient. The app records adjustments only. Confirm actual funds separately. Investigate missing original journals before correcting legacy entries.
+Use **Open settlement dispute** to hold new reports and verification. A different administrator records findings and proof in **Collection history and reversals**. Refresh collections to see changes. Resolving a case makes no journal entry. Decline an incorrect pending instrument or request a partial or full reversal of a posted amount with fresh reference, evidence and reason. A different administrator checks and approves or declines. The reversal limit is shared across collections on the same invoice. Pending collection reversals reduce the amount available for further requests until reviewed. A reviewer checks current custody again because a remittance or publisher set-off may have posted since the request. Correct remittances and publisher set-offs before reversing the underlying collection if custody is insufficient. If confirmation is lost, use **Retry collection action**. After a confirmed save, use **Refresh collections** to reload the register. The app records adjustments only. Confirm actual funds separately. Investigate missing original journals before correcting legacy entries.
 
 For a reversal spanning several publishers, enter the amount to restore to each affected publisher. Only those payable balances reopen. If terms change before verification, decline the outdated report and submit a fresh reference under the new terms.
 
@@ -182,7 +182,7 @@ Use the [restock procedure](ops/purchasing-and-counts.md#restock-and-incoming-su
 
 Open **Trade → Record delivered order** and select **Prepare quotation before delivery**. Enter the quotation reference, debtor, delivery channel, validity in Indian Standard Time, due date, collection authority and title lines. The due date must be on or after the last valid date. **Commercial terms appear on the customer quotation.** Keep private notes and cost data out of that field.
 
-A second administrator reviews selling rates, costs and the proposed terms in **Credit quotations**. After approval, download the customer Excel quotation. It includes quoted titles, quantities, selling rates, totals and terms. Unit costs and the collection authority are internal. An open quotation can be cancelled before acceptance. Expired offers cannot be accepted.
+A second administrator reviews selling rates, costs and the proposed terms in **Credit quotations**. After approval, download the customer Excel quotation. It includes quoted titles, quantities, selling rates, totals and terms. Unit costs, the collection authority, stock locations and credit review decisions stay in the staff portal. The customer quotation does not grant credit. Check approval in the portal before release. An open quotation can be cancelled before acceptance. Expired offers cannot be accepted.
 
 Record the customer's purchase order reference and evidence before entering delivery proof. The same debtor cannot use that PO twice. Acceptance alone creates no stock or credit hold.
 
@@ -228,8 +228,8 @@ Use this only when the deposit entry itself was wrong. First undo all active mat
 
 Under **Finance → School register**, select a school event and optional inclusive IST dates. Choose **Load school register**, compare the activity and use **Download school register**. Reload after late postings. The export reruns the loaded filters and excludes unrelated ledgers.
 
-- Full and partial counts represent child groups. Loose units are separate. Cash and manual card tenders follow receipt date. Returns use the approving journal date. Cancelled pickup refunds use their payment date.
-- Daily net cash subtracts approved returns and pickup refunds from cash collected. It excludes floats, transfers and business expenses. Use Drawer control for physical reconciliation.
+- Full and partial counts represent child groups. Loose units are separate. Cash and manual card tenders follow receipt date. Returns use the approving journal date. Pickup refunds include counter cancellations and unissued family books on the date the refund was paid. The invoice column is blank if the family applied for the refund before the first handover.
+- Daily net cash subtracts approved returns and pickup refunds from cash collected. It excludes floats, transfers and business expenses. Collections and weekly cash already include negative entries for family refunds. Do not deduct family refunds a second time from these figures. Use Drawer control for physical reconciliation.
 - Sunday activity contributes to daily totals and appears separately from Monday–Saturday totals. Only days in the selected interval contribute to each week. Verified school UPI attribution is still pending. The UPI column stays zero.
 
 ## Bank and UPI reconciliation
@@ -319,6 +319,10 @@ In **Trade → Customer receipts and credit notes**, choose a settlement account
 4. **Submit for settlement review** saves the proposed amounts. Another administrator checks the evidence, split and unused balance, enters a decision reason and approves or rejects. If another payment changed the balance, refresh and check the affected invoices. Reject any stale proposal before submitting a correction with a new reference. Rejected references remain in the audit history.
 5. Download the posted Excel document. The unused amount on a receipt or credit note is the amount at issue. Check the live account for the current balance. The administrator workbook contains **Customer documents**, **Customer allocations**, **Customer credit notes** and updated **Party statements**. Keep internal evidence and review notes private.
 
+For a large account use **Find allocation invoice** to locate a reference. The form displays up to 20 invoices per page. Entries on other pages still count towards the amount and the 100-line limit. Select **Show entered allocations** to check them together. Review the remaining balance before submitting. To use more than 100 allocations, record the bank receipt once and apply the unused balance in a later instruction after approval.
+
+An interrupted submission can require renewed administrator verification. Retry the same instruction on that screen. Once a save is confirmed, **Refresh customer balances** to check the result. After leaving the screen, locate the original reference before starting again.
+
 For example, applying ₹1,20,000 to a ₹5 lakh invoice and ₹80,000 to a ₹3 lakh invoice uses a single ₹2 lakh payment. A ₹50,000 credit note and a new ₹1 lakh invoice leave ₹6.5 lakh in posted debt.
 
 ## Delivered credit sales
@@ -348,7 +352,14 @@ Use Download Excel for invoices, controls, Monday–Saturday registers, full and
 
 Stage a UTF-8 CSV through Import old records with headers skuId,title,pricePaise,publisher. Only new catalogue entries are supported. Use existing publisher P1 through P105. A second ADMIN can publish the entire valid batch. Exact duplicate uploads are rejected. There is no general document import. New rows lack a cost, so receiving and selling them requires a future controlled costing workflow. Keep historical summaries entirely separate. The history command accepts a JSON array, ISO dates and rupees, keeps leading-zero IDs, reports repeated IDs and does not post. Its output includes originals and needs private access.
 
-For an open-shift POS return, compare the original receipt, reason, unit count and tender. Check the payment and refund shift IDs, available funds and the original cashier. If the original shift is closed, use the current refund drawer for cash and leave the earlier shift untouched. The review expires after 15 minutes. Inspect physical units. Approvals posts the cash reversal immediately, so use only in a supervised rehearsal. Approved copies stay in inspection. Do not put them back on sale. No independent external refund evidence is captured. Restock entries are proposals and confer no authority to order. Unknown targets need a human decision.
+For an open-shift POS return, compare the original receipt, reason, unit count and tender. Check the payment and refund shift IDs, available funds and the original cashier. If the original shift is closed, use the current refund drawer for cash and leave the earlier shift untouched. Return approvals expire after 15 minutes. Exchanges follow the shorter checkout quote window. Inspect physical units. Use only in a supervised rehearsal. A cash refund posts to the drawer on approval. An exchange posts when the cashier confirms the replacement. Keep returned copies in inspection until cleared. Restock entries are proposals and confer no authority to order. Unknown targets need a human decision.
+
+### Verify a payout when the cashier is unavailable
+
+1. Open **Approvals → Return payments and vouchers**. Find the invoice, receipt, return or signed payout reference. Check the drawer and original receipt. A posted refund alone does not prove the customer received cash.
+2. If cash was already paid and the cashier is unavailable, enter the signed slip and reason under **Original cashier unavailable**. Verify the actual handover. Use a distinct reference for any terminal exception. A pending slip is reserved until a decision is recorded.
+3. A different administrator checks the original payment evidence and records separate verification findings. Approval records proof without another cash posting. Rejection releases the proposed slip for correction. Investigate any conflict before using the slip elsewhere.
+4. If a confirmation is lost, keep this screen open and retry the same action. Renew verification if requested. If the action is saved, refresh return payments. Never repeat the physical payment to correct a missing acknowledgement.
 
 ## Printable shift sheet
 
@@ -381,6 +392,8 @@ Pause school intake for the selected event only. Verify the event before resumin
 3. A different administrator opens the same recipe and compares the current rate, proposed rate, proposer and reason. Choose Approve discount or Reject change. Only one pending change is allowed per recipe.
 4. Refresh and verify the active rate. A changed approval invalidates earlier bag quotes at checkout. Cashiers must review those carts again. Rules remain active until replaced or disabled. Guest orders and loose items have separate pricing.
 5. For a return, compare the refund request to the net price on the original receipt. When several groups include the same SKU, the current calculation applies the return to units in invoice order. Escalate ambiguous returns before approving them.
+
+Every included copy must retain at least one paise of refund value. If a price change makes the current discount too high, lower it or set it to zero and have a second administrator approve the change. Recheck the sale before collecting money. Escalate any affected past receipts or existing offline allocations for review.
 
 The pricing migration starts with no discounts. The 5% rate is a synthetic test case. Receipt totals use integer paise. For a fractional paise, the full-set discount rounds half up and residual paise go to the largest fractional remainders, with SKU as the tie-breaker.
 
@@ -431,3 +444,9 @@ In Pickup review, inspect the uncollected lines, remaining prepaid amount and re
 Match the Cancellations worksheet to the requester, reviewer, reason, amount, drawer and physical payment record. Drawer control subtracts returns and pickup refunds separately. The original receipts remain gross. The cashier must never pay twice after a timeout. Reconcile partial releases separately. Do not reuse an unpacked bag identifier.
 
 Staff access lists outstanding and quarantined allocations. Check each sealed ID and every opened bag’s remaining components. The server shows only synced activity. Keep intact bags separate from loose copies until the phone syncs and returns its allocation. A revoked device remains a potential source of unsent receipts. Secure physical goods and preserve the encrypted queue. Do not reclaim its stock based on expiry alone. Use [supervised recovery](ops/recovery-and-access.md) for independently verified receipt, stock and drawer evidence. Missing evidence keeps the case open.
+
+## Reviewing a merchant sign
+
+In **Administration → UPI signs and investigations**, refresh payees and verify the bank record independently. Another administrator reviews each proposal. If the approved merchant has changed, decline the older proposal and review a fresh one. Record the correction for each incident and have every till recheck the physical sign.
+
+If confirmation is interrupted, use **Retry merchant sign action** in the same screen. After a saved action, refresh the register without submitting again. If you leave before resolving the request, check the register against the original reference first. These checks do not activate online collection.

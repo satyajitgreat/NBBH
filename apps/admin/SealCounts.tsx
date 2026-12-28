@@ -1,7 +1,7 @@
 import { Scanner } from "./Scanner";
-import React, { useRef, useState } from "react";
+import React, { useState } from "react";
 import { stamp } from "../../packages/ui/shared";
-import { call } from "../../packages/api-client";
+import type { SubmitPosting } from "./useDeskPosting";
 
 function Observation({ title, result }: { title: string; result: any }) {
   return (
@@ -31,17 +31,16 @@ export function SealCounts({
   items,
   user,
   run,
+  post,
   load,
 }: {
   items: any[];
   user: any;
+  post: SubmitPosting;
   run: (job: () => Promise<void>) => void;
   load: () => Promise<void>;
 }) {
   const [notes, set] = useState<Record<string, string>>({});
-  const intents = useRef(
-    new WeakMap<HTMLFormElement, { signature: string; key: string }>(),
-  );
   const admin = user.role === "ADMIN";
   function submit(
     e: React.FormEvent<HTMLFormElement>,
@@ -52,7 +51,8 @@ export function SealCounts({
     const form = e.currentTarget,
       data = new FormData(form);
     const reason = String(data.get("reason") || "").trim();
-    const entries = splitCount(notes[row?.id] ?? "");
+    const key = row ? row.id + ":" + row.version : "";
+    const entries = splitCount(notes[key] ?? "");
     const scanned = entries.map((x) => x[0]);
     const serials = entries.map((x) => x[1] || null);
     const body =
@@ -61,10 +61,7 @@ export function SealCounts({
         : op === "abandonSeals"
           ? { reason }
           : { scanned, serials, checked: true, reason };
-    const signature = JSON.stringify([op, row?.id, row?.version, body]);
-    if (intents.current.get(form)?.signature !== signature)
-      intents.current.set(form, { signature, key: crypto.randomUUID() });
-    run(async () => {
+    post(() => {
       if (op === "countSeals" && new Set(scanned).size !== scanned.length)
         throw Error("Duplicate seal. Check the list before submitting.");
       if (
@@ -85,16 +82,20 @@ export function SealCounts({
         )
       )
         return;
-      await call(op, {
+      return {
+        op,
         id: row?.id,
         version: row?.version,
-        key: intents.current.get(form)!.key,
         body,
-      });
-      form.reset();
-      intents.current.delete(form);
-      if (row) set((prev) => ({ ...prev, [row.id]: "" }));
-      await load();
+        read: load,
+        saved() {
+          form.reset();
+          if (row) set((prev) => ({ ...prev, [key]: "" }));
+        },
+        async rejected(code) {
+          if (code === "STALE_VERSION") await load();
+        },
+      };
     });
   }
   return (
@@ -115,6 +116,7 @@ export function SealCounts({
         </form>
       )}
       {items.map((c) => {
+        const key = c.id + ":" + c.version;
         const observer = c.counter === user.userId;
         const canRead =
           c.state === "OPEN" ? observer : c.state === "RECOUNT" && !observer;
@@ -122,7 +124,7 @@ export function SealCounts({
         return (
           <article
             className="box stack"
-            key={c.id + ":" + c.version}
+            key={key}
             style={{ overflowWrap: "anywhere" }}
           >
             <b>
@@ -146,7 +148,7 @@ export function SealCounts({
                   label="Scan bag for count"
                   onCode={(code) => {
                     if (
-                      splitCount(notes[c.id] ?? "").some((x) => x[0] === code)
+                      splitCount(notes[key] ?? "").some((x) => x[0] === code)
                     ) {
                       run(async () => {
                         throw Error(
@@ -157,14 +159,14 @@ export function SealCounts({
                     }
                     set((prev) => ({
                       ...prev,
-                      [c.id]: [prev[c.id], code].filter(Boolean).join("\n"),
+                      [key]: [prev[key], code].filter(Boolean).join("\n"),
                     }));
                   }}
                 />
                 <Scanner
                   label="Scan serial for last bag"
                   onCode={(code) => {
-                    const rows = splitCount(notes[c.id] ?? "");
+                    const rows = splitCount(notes[key] ?? "");
                     const last = rows[rows.length - 1];
                     if (
                       !last ||
@@ -182,7 +184,7 @@ export function SealCounts({
                     last.push(code);
                     set((prev) => ({
                       ...prev,
-                      [c.id]: rows.map((r) => r.join(" | ")).join("\n"),
+                      [key]: rows.map((r) => r.join(" | ")).join("\n"),
                     }));
                   }}
                 />
@@ -192,13 +194,13 @@ export function SealCounts({
                     rows={5}
                     spellCheck={false}
                     autoComplete="off"
-                    value={notes[c.id] ?? ""}
-                    onChange={(e) => set({ ...notes, [c.id]: e.target.value })}
+                    value={notes[key] ?? ""}
+                    onChange={(e) => set({ ...notes, [key]: e.target.value })}
                     placeholder="BAG01 | SEAL01&#10;BAG02"
                   />
                 </label>
                 <small>
-                  {splitCount(notes[c.id] ?? "").length} entries · One bag per
+                  {splitCount(notes[key] ?? "").length} entries · One bag per
                   line. Leave blank only for zero bags.
                 </small>
                 <label>

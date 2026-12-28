@@ -1,3 +1,4 @@
+import { overlappingCommands } from "./overlap.mjs";
 import Excel from "exceljs";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -10,7 +11,7 @@ const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await db.connect();
 after(() => db.end());
 const users = JSON.parse(readFileSync(".local/test/users.json")),
-  base = "http://127.0.0.1:4100";
+  base = "http://127.0.0.1:" + (process.env.PORT || 4100);
 async function sign(userId) {
   const { token } = await call("login", {
     base,
@@ -1037,4 +1038,39 @@ test("incident stop fences approvals, requires evidence and independent reopenin
  assert.equal(current.history[0].reconciled,true);
  await approve();
  await assert.rejects(db.query("delete from service_gate_log"));
+});
+
+test("Statement snapshot retries preserve the original decision, maker and command", async () => {
+  const code = "SNAP" + randomUUID().slice(0, 8).toUpperCase();
+  await (await stage([{ ...customer, code }]))();
+  const period = { kind: "CUSTOMER", code, end: "2000-01-01", opening: 0, closing: 0 };
+  const count = async (query, param) => Number((await db.query(query, [param])).rows[0].count);
+  const once = async (op, actor, body, other) => {
+    const key = randomUUID();
+    const [one, two] = await overlappingCommands(db, key, () => actor(op, body, undefined, key));
+    assert.equal(one.id, two.id);
+    assert.equal(await count("select count(*) from commands where key=$1", key), 1);
+    const events = await db.query("select 1 from outbox where resource=$1 and op=$2", [one.id, op]);
+    assert.equal(events.rowCount, 1);
+    await assert.rejects(other(op, body, undefined, key), { status: 403 });
+    await assert.rejects(actor(op, { ...body, opening: 1 }, undefined, key), { code: "KEY_REUSED" });
+    const lock = await db.query(
+      "select pg_try_advisory_xact_lock(hashtextextended($1,0)) as free", [key],
+    );
+    assert.equal(lock.rows[0].free, true, "the API must release the session lock after replay and denial");
+    return one.id;
+  };
+  await assert.rejects(call("freezeStatement", {base, body:period}), {status:401});
+  await assert.rejects(staff("freezeStatement", period), {status:403});
+  const id = await once("freezeStatement", a, period, b);
+  assert.equal(await count("select count(*) from statement_snapshots where report->>'code'=$1", code), 1);
+  const decision = { snapshot:id, opening:0, closing:0, evidence:"Independent register 031", approve:true };
+  await assert.rejects(a("verifyStatement", decision), {code:"INDEPENDENT_REVIEW"});
+  assert.equal(await once("verifyStatement", b, decision, a), id);
+  assert.equal(await count("select count(*) from statement_verifications where id=$1", id), 1);
+  const query = {kind:period.kind,code,snapshot:id};
+  const stored = await a("statementArchive", {}, undefined, undefined, query);
+  assert.equal(stored.records[0].approved, true);
+  assert.equal(stored.records[0].own, true);
+  assert.equal(stored.report.closing, 0);
 });

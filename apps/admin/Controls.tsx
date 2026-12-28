@@ -95,7 +95,7 @@ function preview(text: string) {
   }
   return { rows, errors };
 }
-export function Controls() {
+export function Controls({user}:{user:string}) {
   const [desk, set] = useState<any>(),
     [text, put] = useState<string>(columns.CUSTOMER + "\n"),
     [search, find] = useState("");
@@ -141,8 +141,8 @@ export function Controls() {
       <ServiceBacklog/>
       <PaymentCases/>
       <ClaimDesk/>
-      <GuestAccess/>
-      <Payees/>
+      <GuestAccess user={user}/>
+      <Payees user={user}/>
       <Seasonal/>
       <InvoiceReview/>
       <details className="box">

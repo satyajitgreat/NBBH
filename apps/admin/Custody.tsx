@@ -1,6 +1,7 @@
 import { Payouts, ShiftReview, DepositCorrection } from "./ShiftControl";
-import React, { useState, useEffect } from "react";
-import { call, Operation } from "../../packages/api-client";
+import React, { useState, useEffect, useRef } from "react";
+import type { Operation } from "../../packages/api-client";
+import { call } from "../../packages/api-client/browser";
 import { denominations, countTotal, type Piece } from "../../packages/cash";
 import { money, paise, stamp, useTask } from "../../packages/ui/shared";
 
@@ -81,15 +82,53 @@ export function Custody({ u }: { u: any }) {
     { run, alert, busy } = useTask(),
     admin = u.role === "ADMIN";
   const [variance, filter] = useState(false);
-  const sync = async () => show(await call("cashDesk"));
+  // A signature and the refresh that follows it have separate outcomes.
+  // Keep unknown writes in memory only until the matching command succeeds.
+  const waiting = useRef(new Map<string, string>());
+  async function sync() {
+    try {
+      show(await call("cashDesk"));
+    } catch (e) {
+      show(undefined);
+      throw e;
+    }
+  }
   useEffect(() => {
     void run(sync);
   }, [u.userId, u.activeShiftId]);
-  function submit(op: Operation, row: any, body: any, form?: HTMLFormElement) {
+  function submit(
+    op: Operation,
+    row: { id: string; version: number } | null,
+    input: Record<string, unknown> | (() => Record<string, unknown>),
+    form?: HTMLFormElement,
+  ) {
     return run(async () => {
-      await call(op, { body, id: row?.id, version: row?.version });
+      const body = typeof input === "function" ? input() : input;
+      const id = row?.id, version = row?.version;
+      const signature = JSON.stringify([op, id, version, body]);
+      const key = waiting.current.get(signature) ?? crypto.randomUUID();
+      try {
+        await call(op, { body, id, version, key });
+      } catch (e: any) {
+        if (!e.status || e.status >= 500) {
+          waiting.current.set(signature, key);
+          throw Error(
+            "No confirmation received. Refresh custody to check the balance before handing over cash. Retry only the original details.",
+          );
+        }
+        if (e.status === 401 || e.status === 403) show(undefined);
+        if (e.status === 409 || e.status === 412) await sync();
+        throw e;
+      }
+      waiting.current.delete(signature);
       form?.reset();
-      await sync();
+      try {
+        await sync();
+      } catch {
+        throw Error(
+          "Action recorded. Refresh custody to see the latest balances. Do not repeat the action.",
+        );
+      }
     });
   }
   return (
@@ -105,7 +144,7 @@ export function Custody({ u }: { u: any }) {
       </button>
       {alert}
       {data && (
-        <>
+        <fieldset disabled={busy}>
           <Payouts u={u} rows={data.payouts} busy={busy} submit={submit} />
           {!admin && u.activeShiftId && (
             <form
@@ -113,19 +152,18 @@ export function Custody({ u }: { u: any }) {
                 e.preventDefault();
                 const form = e.currentTarget,
                   f = new FormData(form);
-                void run(async () => {
-                  await call("offerCash", {
-                    body: {
-                      shiftId: u.activeShiftId,
-                      recipient: f.get("to") || null,
-                      reference: f.get("reference"),
-                      amountPaise: paise(String(f.get("amount"))),
-                      reason: f.get("reason"),
-                    },
-                  });
-                  form.reset();
-                  await sync();
-                });
+                void submit(
+                  "offerCash",
+                  null,
+                  () => ({
+                    shiftId: u.activeShiftId,
+                    recipient: f.get("to") || null,
+                    reference: f.get("reference"),
+                    amountPaise: paise(String(f.get("amount"))),
+                    reason: f.get("reason"),
+                  }),
+                  form,
+                );
               }}
             >
               <h3>Transfer or safe drop</h3>
@@ -284,7 +322,7 @@ export function Custody({ u }: { u: any }) {
                 <Recount key={s.id + s.version} row={s} submit={submit} />
               ),
             )}
-        </>
+        </fieldset>
       )}
     </section>
   );
@@ -321,12 +359,12 @@ function Deposits({ data, user, submit, busy }: any) {
             submit(
               "depositCash",
               null,
-              {
+              () => ({
                 reference: f.get("reference"),
                 reason: f.get("reason"),
                 amountPaise: paise(raw),
                 moveIds: f.getAll("drop"),
-              },
+              }),
               e.currentTarget,
             );
           }}

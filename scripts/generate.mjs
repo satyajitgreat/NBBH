@@ -1,4 +1,10 @@
+import { guestAccessQuery } from "../packages/contracts/guestAccessQuery.ts";
+import { tradeQuery, settlementQuery, customerActionQuery } from "../packages/contracts/tradeQuery.ts";
+import { workQuery } from "../packages/contracts/workQuery.ts";
+import { staffQuery } from "../packages/contracts/staffQuery.ts";
+import { stockQuery } from "../packages/contracts/stockQuery.ts";
 import { legacyHashes } from "../database/migrations.mjs";
+import { importSummaryQuery } from "../packages/contracts/catalogue.ts";
 import { responses } from "../packages/contracts/responses.ts";
 import { findListsQuery } from "../packages/contracts/bookshop.ts";
 import { statementQuery,archiveQuery } from "../packages/contracts/partyStatement.ts";
@@ -36,6 +42,25 @@ for (const [operationId, [group, path, roles, body, match]] of Object.entries(
   const isDocument=["schoolQuotationPdf","paymentExcel","guestReceipt","stationReceipt","returnVoucher","guestBill","pdf", "excel","profitExcel","schoolExcel","financialExcel","settlementExcel","creditPickExcel","challanExcel","creditQuoteExcel","packingSlipExcel","requisitionPdf","requisitionExcel","purchasePdf","purchaseExcel"].includes(operationId);
   if (isDocument && operationId!=="schoolQuotationPdf")
     parameters.push({name:"lang",in:"query",required:false,schema:{type:"string",enum:["en","hi","bn"],default:"en"}});
+  if (operationId === "tradeList" || operationId === "settlementDesk" || operationId === "guestAccessDesk" || operationId === "customerActions") {
+    const filters = operationId === "customerActions" ? customerActionQuery : operationId === "guestAccessDesk" ? guestAccessQuery : operationId === "tradeList" ? tradeQuery : settlementQuery;
+    for (const [name,schema] of Object.entries(z.toJSONSchema(filters).properties))
+      parameters.push({name,in:"query",required:false,schema});
+  }
+  const workList = operationId === "creditQuotes" || operationId === "packingRequests";
+  if (workList || operationId === "stockDesk" || operationId === "staffAccess") {
+    const filters = workList ? workQuery : operationId === "stockDesk" ? stockQuery : staffQuery;
+    for (const [name,schema] of Object.entries(z.toJSONSchema(filters).properties))
+      parameters.push({name,in:"query",required:false,schema});
+  }
+  if (operationId === "imports") {
+    for (const [name,schema] of Object.entries(z.toJSONSchema(importSummaryQuery).properties)) {
+      const description = name === "after"
+        ? "Requires view=summary. Continue after the final UUID on the previous page."
+        : "Use summary for batch metadata only. Omit both parameters for legacy title lists.";
+      parameters.push({name,in:"query",required:false,schema,description});
+    }
+  }
   if (operationId === "schoolQuotations") parameters.push({name:"before",in:"query",required:false,schema:{type:"string",format:"uuid"}});
   if (operationId === "pdf" || operationId === "schoolQuotationPdf") {
     parameters.push({
@@ -60,8 +85,10 @@ for (const [operationId, [group, path, roles, body, match]] of Object.entries(
   }
   if(operationId==="editionChecks")for(const name of ["scope","skuId","cursor"])
     parameters.push({name,in:"query",required:false,schema:name==="scope"?{type:"string",enum:["pending","all"],default:"pending"}:{type:"string"}});
-  if(operationId==="supplierBank"){
-    for(const name of ["scope","q","page","paymentsPage"]) parameters.push({
+  if(operationId==="supplierBank" || operationId==="supplierDesk"){
+    const keys = ["scope","q","page"];
+    if(operationId==="supplierBank")keys.push("paymentsPage");
+    for(const name of keys) parameters.push({
       name,in:"query",required:false,schema: name==="scope"?{type:"string",enum:["open","all"],default:"all"}:
         name==="q"?{type:"string",maxLength:100}:{type:"string",pattern:"^[1-9][0-9]{0,7}$",default:"1"}
     });
@@ -238,7 +265,7 @@ const screens=[register[0],...rows.slice(1).map(row=>{
   if(["staffGuide","guestGuide"].includes(columns[1]))return [...columns,"Task guide","API-tested","role and location","use standard forms","controls.mjs"].join(",");
   if(columns[1]==="seasonalReport")return [...columns,"Seasonal demand","API-tested","admin","recheck historical coverage","controls.mjs"].join(",");
   if(["payeeDesk","proposePayee","decidePayee","clearPayeeHold","payeeStatus","verifyPayee"].includes(columns[1]))return [...columns,"Physical QR verification","API-tested","cashier or admin","recheck after changes","guest-service.mjs"].join(",");
-  if(["guestAccessDesk","holdGuestAccess","reviewGuestAccess"].includes(columns[1]))return [...columns,"Guest access recovery","API-tested","two independent administrators","verify customer evidence","guest-service.mjs"].join(",");
+  if(["guestAccessDesk","holdGuestAccess","reviewGuestAccess"].includes(columns[1]))return [...columns,"Guest access recovery","browser-exercised","two independent administrators","refresh and verify the original case","guest-access-ui.mjs"].join(",");
   if(["recordClaim","claimDesk","proposeClaim","decideClaim"].includes(columns[1]))return [...columns,"Unverified UPI reports","API-tested","paired device or independent administrator","no handover or tender","identity-offline.mjs"].join(",");
   if(columns[1]==="paymentExcel")return [...columns,"Payment review register","browser-exercised","admin only","refresh payment desk","service-ui.mjs"].join(",");
   if(["paymentDesk","openPaymentCase","decidePaymentCase"].includes(columns[1]))return [...columns,"Payment exceptions","browser-exercised","independent admin","recheck callbacks","service-ui.mjs"].join(",");

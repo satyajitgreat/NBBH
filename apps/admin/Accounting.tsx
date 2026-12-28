@@ -1,3 +1,4 @@
+import type { BankAction } from "./useBankDesk";
 import { Payments, Balance } from "./Commission";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
@@ -16,7 +17,9 @@ export function Accounting({ user }: { user: string }) {
         if (e.target === e.currentTarget && e.currentTarget.open) run(load);
       }}
     >
-      <summary data-guide="accountingDesk">School commissions and period close</summary>
+      <summary data-guide="accountingDesk">
+        School commissions and period close
+      </summary>
       <fieldset className="stack" disabled={busy}>
         {alert}
         <button className="light" onClick={() => run(load)}>
@@ -356,16 +359,30 @@ export function Accounting({ user }: { user: string }) {
   );
 }
 
-export function Settlement({
-  row,
-  entries,
-  reload,
-}: {
+type SettlementProps = {
   row: any;
   entries: any[];
-  reload: () => Promise<void>;
-}) {
-  const { busy, alert, run } = useTask();
+  submit: (action: BankAction) => void;
+};
+export function Settlement(props: SettlementProps) {
+  const [opened, show] = useState(false);
+  if (!props.entries.length) return null;
+  return (
+    <details
+      onToggle={(e) => {
+        if (e.currentTarget.open) show(true);
+      }}
+    >
+      <summary>Match journal entries and fees</summary>
+      {opened && <SettlementFields {...props} />}
+    </details>
+  );
+}
+function SettlementFields({
+  row,
+  entries: available,
+  submit,
+}: SettlementProps) {
   const [ids, set] = useState<string[]>([]);
   const [values, change] = useState<Record<string, string>>({});
   const [fee, setFee] = useState("");
@@ -375,14 +392,6 @@ export function Settlement({
       : /^\d+(\.\d{1,2})?$/.test(fee)
         ? Math.round(Number(fee) * 100)
         : NaN;
-  const available = entries.filter(
-    (j) =>
-      j.direction === row.direction &&
-      !j.reversalOf &&
-      j.account === row.account &&
-      j.rail === row.rail,
-  );
-  if (!available.length) return null;
   const selected = available.filter((j) => ids.includes(j.journalId));
   const portion = (j: any) => {
     const raw = values[j.journalId];
@@ -398,112 +407,105 @@ export function Settlement({
     (row.direction === "IN" ? feePaise : -feePaise) -
     selected.reduce((sum, j) => sum + portion(j), 0);
   return (
-    <details>
-      <summary>Match journal entries and fees</summary>
-      <form
-        className="stack"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const reason = new FormData(e.currentTarget).get("reason");
-          run(async () => {
-            await call(split ? "splitBankMatch" : "matchSettlement", {
-              id: row.id,
-              version: row.version,
-              body: {
-                reason,
-                feePaise,
-                ...(split
-                  ? {
-                      portions: selected.map((j) => ({
-                        journalId: j.journalId,
-                        amountPaise: portion(j),
-                      })),
-                    }
-                  : { journalIds: selected.map((j) => j.journalId) }),
-              },
-            });
-            await reload();
-          });
-        }}
-      >
-        {alert}
-        <small>
-          Check each reference against the settlement advice for {row.account}.
-          Use only entries for this account and payment method.
-        </small>
-        {available.map((j) => (
-          <label key={j.journalId}>
-            <input
-              type="checkbox"
-              checked={ids.includes(j.journalId)}
-              onChange={(e) =>
-                set(
-                  e.target.checked
-                    ? [...ids, j.journalId]
-                    : ids.filter((id) => id !== j.journalId),
-                )
-              }
-            />{" "}
-            {j.reference} · {j.date} · Journal {j.journalId} ·{" "}
-            {money(j.amountPaise)}
-          </label>
-        ))}
-        {selected.map((j) => (
-          <label key={j.journalId}>
-            Apply from journal {j.journalId} (INR)
-            <input
-              type="number"
-              min="0.01"
-              step="0.01"
-              required
-              max={j.amountPaise / 100}
-              value={values[j.journalId] ?? (j.amountPaise / 100).toFixed(2)}
-              onChange={(e) =>
-                change({ ...values, [j.journalId]: e.target.value })
-              }
-            />
-            <small>Left after match {money(j.amountPaise - portion(j))}</small>
-          </label>
-        ))}
-        <label>
-          Bank fee INR
+    <form
+      className="stack"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const reason = new FormData(e.currentTarget).get("reason");
+        submit({
+          op: split ? "splitBankMatch" : "matchSettlement",
+          id: row.id,
+          version: row.version,
+          body: {
+            reason,
+            feePaise,
+            ...(split
+              ? {
+                  portions: selected.map((j) => ({
+                    journalId: j.journalId,
+                    amountPaise: portion(j),
+                  })),
+                }
+              : { journalIds: selected.map((j) => j.journalId) }),
+          },
+        });
+      }}
+    >
+      <small>
+        Check each reference against the settlement advice for {row.account}.
+        Use only entries for this account and payment method.
+      </small>
+      {available.map((j) => (
+        <label key={j.journalId}>
+          <input
+            type="checkbox"
+            checked={ids.includes(j.journalId)}
+            onChange={(e) =>
+              set(
+                e.target.checked
+                  ? [...ids, j.journalId]
+                  : ids.filter((id) => id !== j.journalId),
+              )
+            }
+          />{" "}
+          {j.reference} · {j.date} · Journal {j.journalId} ·{" "}
+          {money(j.amountPaise)}
+        </label>
+      ))}
+      {selected.map((j) => (
+        <label key={j.journalId}>
+          Apply from journal {j.journalId} (INR)
           <input
             type="number"
-            min="0"
-            max="10000000000"
+            min="0.01"
             step="0.01"
-            placeholder="0.00"
-            value={fee}
-            onChange={(e) => setFee(e.target.value)}
+            required
+            max={j.amountPaise / 100}
+            value={values[j.journalId] ?? (j.amountPaise / 100).toFixed(2)}
+            onChange={(e) =>
+              change({ ...values, [j.journalId]: e.target.value })
+            }
           />
+          <small>Left after match {money(j.amountPaise - portion(j))}</small>
         </label>
-        <small>
-          {row.direction === "IN"
-            ? "The fee reduces the deposit."
-            : "The fee increases the withdrawal."}{" "}
-          Verification posts the fee to BankFees once.
-        </small>
-        <strong>
-          {selected.length} selected · Difference {money(remaining)}
-        </strong>
-        <label>
-          Settlement evidence
-          <input required minLength={3} name="reason" />
-        </label>
-        <button
-          disabled={
-            busy ||
-            remaining !== 0 ||
-            selected.some(
-              (j) => !(portion(j) > 0 && portion(j) <= j.amountPaise),
-            ) ||
-            selected.length < (split || feePaise > 0 ? 1 : 2) ||
-            selected.length > 100
-          }
-        >
-          {split ? "Verify split settlement" : "Verify grouped settlement"}
-        </button>
-      </form>
-    </details>
+      ))}
+      <label>
+        Bank fee INR
+        <input
+          type="number"
+          min="0"
+          max="10000000000"
+          step="0.01"
+          placeholder="0.00"
+          value={fee}
+          onChange={(e) => setFee(e.target.value)}
+        />
+      </label>
+      <small>
+        {row.direction === "IN"
+          ? "The fee reduces the deposit."
+          : "The fee increases the withdrawal."}{" "}
+        Verification posts the fee to BankFees once.
+      </small>
+      <strong>
+        {selected.length} selected · Difference {money(remaining)}
+      </strong>
+      <label>
+        Settlement evidence
+        <input required minLength={3} name="reason" />
+      </label>
+      <button
+        disabled={
+          remaining !== 0 ||
+          selected.some(
+            (j) => !(portion(j) > 0 && portion(j) <= j.amountPaise),
+          ) ||
+          selected.length < (split || feePaise > 0 ? 1 : 2) ||
+          selected.length > 100
+        }
+      >
+        {split ? "Verify split settlement" : "Verify grouped settlement"}
+      </button>
+    </form>
   );
 }

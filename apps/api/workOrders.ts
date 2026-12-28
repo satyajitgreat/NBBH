@@ -1,6 +1,7 @@
 import { type DB, check, uuid } from "./core.js";
 import { trade, tradeTerms, checkCredit } from "./trade.js";
 import { packing } from "./packing.js";
+import { workPageSize, workQuery } from "../../packages/contracts/workQuery.js";
 
 const packOps = [
   "packingSlipExcel",
@@ -128,7 +129,8 @@ export async function workOrders(
   if (op === "challanExcel" || op === "creditPickExcel") {
     const pick = op === "creditPickExcel";
     const order = await one(
-      `select w.number,w.customer_order,w.detail,w.state,t.reference,t.proof,d.version,t.confirmed_by
+      `select w.number,w.customer_order,w.detail,w.state,t.reference,t.proof,
+ case when $3 then w.version else d.version end as version
  from current_requests w left join credit_deliveries d on d.request_id=w.id and not $3
  left join trade t on t.id=d.invoice_id
  where w.kind='QUOTE' and w.loc=$2 and (case when $3 then w.id else t.id end)::text=$1`,
@@ -143,20 +145,40 @@ export async function workOrders(
           (order.detail.channel !== "ROUTED"||order.detail.stockFrom),
         "NO_PICK",
       );
+    const lines = await all(
+      pick
+        ? "select sku,available quantity from credit_picks where request_id=$1 and available>0 order by sku"
+        : "select sku,quantity from trade_lines where trade_id=$1 order by sku",
+      id,
+    );
+    if (pick) check(lines.length > 0, "NO_PICK");
+    const { debtor, channel, stockFrom, titles } = order.detail;
+    const bySku = new Map<string, string>(
+      titles.map((p: { sku: string; title: string }) => [p.sku, p.title]),
+    );
+    const cartons = pick
+      ? []
+      : await all(
+          "select reference,lines from delivery_cartons where invoice_id=$1 order by reference",
+          id,
+        );
+    // Neither handover document needs negotiated prices or credit history.
     return {
-      ...order,
-      cartons: pick
-        ? []
-        : await all(
-            "select reference,lines from delivery_cartons where invoice_id=$1 order by reference",
-            id,
-          ),
-      lines: await all(
-        pick
-          ? "select sku,available quantity from credit_picks where request_id=$1 and available>0 order by sku"
-          : "select sku,quantity from trade_lines where trade_id=$1 order by sku",
-        id,
-      ),
+      number: order.number,
+      version: order.version,
+      customerOrder: order.customer_order,
+      reference: order.reference,
+      proof: order.proof,
+      debtor,
+      channel,
+      stockFrom,
+      lines: lines.map(({ sku, quantity }) => ({ sku, title: bySku.get(sku), quantity })),
+      cartons: cartons.map(({ reference, lines }) => ({
+        reference,
+        lines: lines.map(({ skuId, quantity }: { skuId: string; quantity: number }) => ({
+          sku: skuId, title: bySku.get(skuId), quantity,
+        })),
+      })),
     };
   }
   if (op === "creditQuoteExcel" || op === "packingSlipExcel") {
@@ -194,12 +216,37 @@ export async function workOrders(
           id,
         ),
       };
-    return r;
+    // A customer quotation can be reprinted during a private credit review.
+    // Only the agreed commercial fields cross into the document renderer.
+    const titles = new Map<string, string>(
+      r.detail.titles.map((p: { sku: string; title: string }) => [p.sku, p.title]),
+    );
+    const { number, reference, version, created, expires } = r;
+    return {
+      number,
+      reference,
+      version,
+      created,
+      expires,
+      terms: r.reason,
+      debtor: r.detail.debtor,
+      dueDate: r.detail.dueDate,
+      invoice: r.detail.invoice,
+      lines: r.detail.lines.map(
+        ({ skuId, quantity, unitPaise }: { skuId: string; quantity: number; unitPaise: number }) => ({
+          skuId,
+          title: titles.get(skuId),
+          quantity,
+          unitPaise,
+        }),
+      ),
+    };
   }
   if (op === "packingRequests" || op === "creditQuotes") {
-    return {
-      items: await all(
-        `select r.id,r.version,r.loc,r.reference,r.maker,r.reason,r.state,r.expires,r.detail,
+    const { q, scope, before } = workQuery.parse(b);
+    // Select a bounded window before expanding histories, labels and balances.
+    const rows = await all(
+      `select r.id,r.version,r.loc,r.reference,r.maker,r.reason,r.state,r.expires,r.detail,
     r.kind||'-'||r.number "number",r.customer_order "customerOrder",r.invoice_id "invoiceId",
     (select jsonb_build_object('limitPaise',p.credit_limit,
     'usedPaise',coalesce((select sum(balance) from opening_due where code=p.id and kind='AR'),0)+coalesce((select sum(outstanding) from exposure where debtor=p.id and confirmed_by is not null),0)
@@ -217,11 +264,47 @@ export async function workOrders(
     from request_bags x join bags b on b.id=x.bag where x.request_id=r.id and b.loc=r.loc and b.consumed is null),'[]') bags,
     coalesce((select jsonb_agg(jsonb_build_object('actor',d.actor,'reason',d.reason,'posted',d.posted,'state',d.state) order by version)
     from work_decisions d where request_id=r.id),'[]') history
-    from current_requests r where r.kind=$1 and (r.loc=$2 or $3) order by r.number desc`,
-        kind,
-        a.loc,
-        isPack && admin,
-      ),
+    from (
+      select w.* from current_requests w
+      where w.kind=$1 and (w.loc=$2 or $3)
+        and ($4::bigint is null or w.number<$4::bigint)
+        and ($5::boolean or w.state in ('SUBMITTED','APPROVED','ACCEPTED','CREDIT_REVIEW',
+          'CREDIT_APPROVED','CREDIT_DECLINED','RESERVED','PARTIAL')
+          or (w.state='DELIVERED' and exists(
+            select 1 from credit_deliveries cd join trade t on t.id=cd.invoice_id
+            where cd.request_id=w.id and t.confirmed_by is null)))
+        and ($6::text='' or strpos(lower(w.reference),lower($6))>0
+          or strpos(lower(w.kind||'-'||w.number),lower($6))>0
+          or strpos(lower(w.loc),lower($6))>0
+          or strpos(lower(w.customer_order),lower($6))>0
+          or strpos(lower(w.detail->>'debtor'),lower($6))>0
+          or strpos(lower(w.detail->>'recipeId'),lower($6))>0
+          or exists(select 1 from jsonb_array_elements(w.detail->'plans') p
+            where strpos(lower(p->>'recipeId'),lower($6))>0)
+          or exists(select 1 from jsonb_array_elements(coalesce(w.detail->'lines',w.detail->'components')) item
+            where strpos(lower(item->>'skuId'),lower($6))>0)
+          or exists(select 1 from request_bags rb join bags bag on bag.id=rb.bag
+            where rb.request_id=w.id and bag.loc=w.loc and bag.consumed is null
+              and strpos(lower(rb.bag),lower($6))>0)
+          or exists(select 1 from credit_deliveries cd join trade t on t.id=cd.invoice_id
+            left join delivery_cartons c on c.invoice_id=t.id
+            where cd.request_id=w.id and (strpos(lower(t.reference),lower($6))>0
+              or strpos(lower(c.reference),lower($6))>0)))
+      order by w.number desc limit $7
+    ) r order by r.number desc`,
+      kind,
+      a.loc,
+      isPack && admin,
+      before ?? null,
+      scope === "all",
+      q,
+      workPageSize + 1,
+    );
+    const items = rows.slice(0, workPageSize);
+    if (rows.length <= workPageSize) return { items };
+    return {
+      items,
+      nextBefore: items[items.length-1].number.slice(kind.length + 1),
     };
   }
   if (op === "requestPacking" || op === "quoteCredit") {

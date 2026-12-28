@@ -118,8 +118,17 @@ function StatusNotice({online,mode}:{online?:boolean;mode?:string}){
 }
 
 const guidance: Record<string, string> = {
+  ACCOUNT_EXISTS: "Check the staff directory. This ID already belongs to an account or invitation.",
+  EMAIL_EXISTS: "Another assignment uses this email address. Confirm the employee’s details before inviting them.",
+  ACCOUNT_DISABLED: "Refresh access and allocations. This account is no longer active.",
+  INVITATION_REVOKED: "This invitation has been withdrawn. Refresh the staff directory.",
+  ALREADY_USED: "This invitation was already activated. Refresh the directory to review the active account.",
+  FRESH_MFA_REQUIRED: "Verify your administrator session in Staff access with a fresh authenticator code, then try again.",
   FAMILY_PICKUP_UNAVAILABLE: "No single open order matches this code at this school. Check the order and ask the family for their latest code.",
   FAMILY_PICKUP_PAUSED: "Pickup is paused. Check the order with the reviewer before handing out any items.",
+  FUTURE_BANK_DATE: "Check the booking date in India. Future entries cannot be imported or matched. Decline an incorrect row or wait until its booking date.",
+  INVALID_BANK_DATE: "Check the statement year, month and day.",
+  SET_DISCOUNT_TOO_HIGH: "At least one copy would have no refund value. Ask an administrator to lower the full-set discount in Stock control, then review the sale again.",
   PACK_REQUIRED: "Confirm packing in Orders before checking this code again.",
   PROOF_INVALID: "Check the order and ask the family for the latest pickup code.",
   SCAN_ALL_SEALS: "Check the bag labels and scan every required seal in order.",

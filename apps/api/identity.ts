@@ -1,3 +1,4 @@
+import { staffQuery, staffPageSize } from "../../packages/contracts/staffQuery.js";
 import { createHmac, createCipheriv, createDecipheriv, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { type DB, check, digest, hosted, uuid } from "./core.js";
@@ -86,28 +87,64 @@ export async function verifySession(db:DB,user:string,hash:string,value:string){
   check(await db.one("update staff_sessions set authenticated=clock_timestamp() where hash=$1 returning hash",hash),"SESSION_EXPIRED",401);
   return {verified:true};
 }
-export async function staff(db:DB,op:string,a:any,b:any,id:string) {
-  if(op==="staffAccess") return {items:await db.all(`select i.id,i.uid as "userId",i.role,i.loc as "locationId",
-    case when s.revoked_at is not null then 'DISABLED' when i.status='SENT' and i.expires<=now() then 'EXPIRED' else i.status end status,
-    s.binding is not null as paired from staff_invites i left join staff_identity s on s.invitation=i.id
-    order by i.created desc limit 200`)};
+// A delivery failure releases both unique invitation slots. Another invitation
+// may have claimed the employee or the mailbox before a retry. Also check USED
+// here so concurrent activation never opens a gap between those two checks.
+async function checkAssignment(db:DB, uid:string, email:string, except:string|null=null) {
+  check(!(await db.one(`select 1 from users where uid=$1
+    union all select 1 from staff_invites where uid=$1 and id is distinct from $2::uuid
+    and status in ('QUEUED','SENDING','SENT','USED')`,uid,except)), "ACCOUNT_EXISTS");
+  check(!(await db.one(`select 1 from staff_identity where lower(email)=lower($1)
+    union all select 1 from staff_invites where lower(email)=lower($1) and id is distinct from $2::uuid
+    and status in ('QUEUED','SENDING','SENT','USED')`,email,except)), "EMAIL_EXISTS");
+}
+
+export async function staff(db:DB,op:string,a:any,b:any,id:string,query:unknown={}) {
+  check(a.role==="ADMIN","FORBIDDEN",403);
+  if(op==="staffAccess") {
+    const {scope,q,page:rawPage} = staffQuery.parse(query);
+    const page = Number(rawPage);
+    const items = await db.all(`
+      with directory as (
+        select i.id, i.uid as "userId", i.role, i.loc as "locationId", i.created,
+          case when s.revoked_at is not null or (i.status='USED' and u.active=false) then 'DISABLED'
+               when i.status='SENT' and i.expires<=now() then 'EXPIRED'
+               else i.status end status,
+          s.binding is not null as paired
+        from staff_invites i
+        left join staff_identity s on s.invitation=i.id
+        left join users u on u.uid=i.uid
+        where $1='' or strpos(lower(i.uid),lower($1))>0 or strpos(lower(i.loc),lower($1))>0
+          or strpos(lower(i.role),lower($1))>0 or strpos(i.id::text,lower($1))>0
+      )
+      select id,"userId",role,"locationId",status,paired from directory
+      where $2='all' or ($2='active' and status='USED')
+        or ($2='closed' and status in ('DISABLED','REVOKED'))
+        or ($2='pending' and status not in ('USED','DISABLED','REVOKED'))
+      order by created desc,id desc limit $3 offset $4`,
+      q,scope,staffPageSize+1,(page-1)*staffPageSize);
+    return {items:items.slice(0,staffPageSize),page,hasMore:items.length>staffPageSize};
+  }
   if(op==="inviteStaff") {
     await lockSchoolCodes(db);
     check(!(await db.one(`select from school_proposals p where p.code=upper($1)
       and not exists(select from school_decisions d where d.request=p.id)`,b.locationId)), "SCHOOL_REVIEW_PENDING");
     check(!(await db.one("select from registered_schools where code=upper($1) and code<>$1",b.locationId)),
       "USE_EXACT_SCHOOL_CODE",422);
-    check(!(await db.one("select 1 from users where uid=$1",b.userId)),"ACCOUNT_EXISTS");
     const email=b.email.toLowerCase();
-    check(!(await db.one("select 1 from staff_identity where lower(email)=$1 union all select 1 from staff_invites where lower(email)=$1 and status in ('QUEUED','SENDING','SENT')",email)),"EMAIL_EXISTS");
+    await checkAssignment(db,b.userId,email);
     const invite=uuid();
     await db.all("insert into staff_invites(id,uid,email,role,loc,issuer,status) values($1,$2,$3,$4,$5,$6,'QUEUED')",invite,b.userId,email,b.role,b.locationId,a.uid);
     return {id:invite,status:"QUEUED"};
   }
+  if (b.action==="RESEND") await lockSchoolCodes(db);
   const i=await db.one("select * from staff_invites where id=$1 for update",id);
   check(i && i.uid!==a.uid,"FORBIDDEN",403);
   if(i.status==="USED") {
     check(b.action==="REVOKE","ALREADY_USED");
+    const user = await db.one(`select u.active,s.revoked_at from staff_identity s join users u using(uid)
+      where s.uid=$1 and s.invitation=$2 for update of s,u`,i.uid,id);
+    check(user?.active && !user.revoked_at,"ACCOUNT_DISABLED");
     await db.all("update users set active=false where uid=$1",i.uid);
     await db.all("update staff_identity set revoked_at=now() where uid=$1",i.uid);
     await db.all("delete from sessions where uid=$1",i.uid);
@@ -115,7 +152,8 @@ export async function staff(db:DB,op:string,a:any,b:any,id:string) {
     return {id,status:"DISABLED"};
   }
   const status=b.action==="RESEND"?"QUEUED":"REVOKED";
-  check(!(status==="QUEUED" && i.status==="REVOKED"),"INVITATION_REVOKED");
+  check(i.status!=="REVOKED","INVITATION_REVOKED");
+  if (status==="QUEUED") await checkAssignment(db,i.uid,i.email,id);
   await db.all("update staff_invites set status=$2,token_hash=null,expires=null,delivery_id=null,attempt=null,attempted_at=null where id=$1",id,status);
   return {id,status};
 }

@@ -14,6 +14,17 @@ import {
 } from "./core.js";
 import { availableBag } from "./samples.js";
 
+// Pass the merged SKU list, so sibling sets sharing a title use one line.
+export function familyValue(items: any[]) {
+  const value = total(items);
+  check(
+    items.length <= 100 && Number.isSafeInteger(value) && value > 0 && value <= 1e12,
+    "ORDER_SIZE",
+    422,
+  );
+  return value;
+}
+
 export async function familyQuote(db: DB, event: string, b: any) {
   const children = [];
   const combined = new Map<string, any>();
@@ -52,15 +63,10 @@ export async function familyQuote(db: DB, event: string, b: any) {
     children.push({ ...r, items, exclude, omittedItems:r.items.filter((i:any)=>exclude.includes(i.skuId)), totalPaise: total(items) });
   }
   const items = [...combined.values()];
-  check(
-    items.length <= 100 && total(items) > 0 && total(items) <= 1e12,
-    "ORDER_SIZE",
-    422,
-  );
   return {
     ...children[0],
     items,
-    totalPaise: total(items),
+    totalPaise: familyValue(items),
     quoteId: uuid(),
     childGroups: children.length > 1 ? children : undefined,
   };

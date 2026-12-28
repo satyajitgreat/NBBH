@@ -13,6 +13,7 @@ import {
 import { join, dirname, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
+import { recoveryTableCount } from "../scripts/recovery-controls.mjs";
 import { build } from "../apps/api/build.ts";
 import { fingerprint } from "../packages/api-client/index.ts";
 
@@ -24,11 +25,43 @@ test("the API, generated client and operation registers match the 9.38.0 contrac
   assert.equal(build.contract, createHash("sha256").update(source).digest("hex"));
   assert.equal(fingerprint, build.contract);
   const ids = Object.values(paths).flatMap(path => Object.values(path).map(op => op.operationId));
+  assert.match(
+    readFileSync("README.md", "utf8"),
+    new RegExp("\\b" + ids.length + " (?:registered )?(?:API )?operations\\b"),
+    "README operation count",
+  );
   for (const file of ["docs/backend/operations.csv", "docs/frontend/screens.csv"]) {
     const rows = readFileSync(file, "utf8").trimEnd().split(/\r?\n/).slice(1);
     assert.deepEqual(rows.map(row => row.split(",")[1]).sort(), [...ids].sort(), file);
     for (const row of rows) assert.equal(row.split(",")[5], info.version, file);
   }
+});
+
+test("local shop, family and warehouse setup guides agree on the API and migration", () => {
+  const latest = readdirSync("database")
+    .filter((name) => /^\d{3}\.sql$/.test(name))
+    .sort()
+    .at(-1)
+    .slice(0, 3);
+  const guides = [
+    "README.md",
+    "docs/ops/nbbh-shop.md",
+    "docs/ops/family-bookshop.md",
+    "docs/ops/school-fulfilment.md",
+    "docs/ops/carton-sorting.md",
+  ];
+  const stale = [];
+  for (const file of guides) {
+    const body = readFileSync(file, "utf8");
+    // Historical checksum notes can refer to earlier migrations.
+    const targets = Array.from(
+      body.matchAll(/\b(?:schema through migration|migrations through) (\d{3})\b/gi),
+      (match) => match[1],
+    );
+    if (!body.includes(build.version) || !targets.length || targets.some((n) => n !== latest))
+      stale.push(file);
+  }
+  assert.deepEqual(stale, [], "Setup requires API " + build.version + " through migration " + latest);
 });
 
 test("linked local results reject stale contracts, missing restores, wrong sample counts and duplicate proposals", () => {
@@ -72,15 +105,24 @@ test("linked local results reject stale contracts, missing restores, wrong sampl
     for (const [path, from, to] of [
       ["docs/V9_PRODUCTION_READINESS.md", "v9-queue-pilots-123.json", "missing.json"],
       ["docs/V9_PRODUCTION_READINESS.md", "migration 123 trials", "migration 124 trials"],
-      ["docs/V9_PRODUCTION_READINESS.md", "compares 45", "compares 39"],
+      ["docs/V9_PRODUCTION_READINESS.md", "compares " + recoveryTableCount + " financial", "compares 0 financial"],
       ["docs/ops/service-9.37.md", "070–125", "070–122"],
       ["docs/ops/external-validation.md", "apply through 125", "apply through 122"],
       ["evidence/v9-38-local-controls.json", '"fail": 0', '"fail": 1'],
       ["evidence/v9-38-local-controls.json", '"milestone": "9.38"', '"milestone": "9.37"'],
       ["evidence/v9-38-local-controls.json", '"contractDigest": "', '"contractDigest": "stale'],
       [summary, '"contractSha256": "', '"contractSha256": "stale'],
+      [summary, '"familyAccessContractSha256": "', '"familyAccessContractSha256": "stale'],
+      [summary, '"tradeContractSha256": "', '"tradeContractSha256": "stale'],
+      [summary, '"workContractSha256": "', '"workContractSha256": "stale'],
+      [summary, '"staffContractSha256": "', '"staffContractSha256": "stale'],
       [summary, '"migrationDigest": "', '"migrationDigest": "stale'],
       [summary, '"priorContractSha256": "', '"priorContractSha256": "stale'],
+      [summary, '"stockContractSha256": "', '"stockContractSha256": "stale'],
+      [summary, '"supplierLedgerContractSha256": "', '"supplierLedgerContractSha256": "stale'],
+      [summary, '"supplierBankContractSha256": "', '"supplierBankContractSha256": "stale'],
+      [summary, '"catalogueContractSha256": "', '"catalogueContractSha256": "stale'],
+      [summary, '"quotationContractSha256": "', '"quotationContractSha256": "stale'],
       [summary, '"migration": 125', '"migration": 123'],
       [summary, baseline, "missing.json"],
       ["evidence/v9-queue-smoke-124.json", '"contract": "9.37.0"', '"contract": "9.38.0"'],

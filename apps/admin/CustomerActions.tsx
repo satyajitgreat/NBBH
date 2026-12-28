@@ -1,6 +1,22 @@
-import React, { useState } from "react";
-import { call, Operation } from "../../packages/api-client";
-import { money, paise, stamp, useTask } from "../../packages/ui/shared";
+import React, { useMemo, useState } from "react";
+import { money, paise, stamp } from "../../packages/ui/shared";
+
+export type SettlementAction = {
+  op:
+    | "customerReceipt"
+    | "applyCustomerBalance"
+    | "customerCreditNote"
+    | "reviewSettlement"
+    | "receiveCustomerReturn"
+    | "requestDisbursement"
+    | "requestSettlementReversal"
+    | "reviewCustomerAction"
+    | "finishCustomerRefund";
+  body: unknown;
+  id?: string;
+  version?: number;
+  after?: () => void;
+};
 
 function Replacement() {
   const [n, set] = useState(0);
@@ -89,52 +105,230 @@ function exchangeDetails(f: FormData) {
       }
     : {};
 }
+type ReturnLine = {
+  skuId: string;
+  invoiceId: string;
+  units: number;
+  netPaise: number;
+  policy: string | null;
+  deadline: string | null;
+  expired: boolean;
+  allowException: boolean;
+};
+
+type Source = {
+  id: string;
+  version: number;
+  reference: string;
+  kind?: string;
+  stock_from?: string | null;
+  outstanding?: number | string;
+  remainingPaise?: number;
+  principalPaise?: number;
+};
+
+type Selection = {
+  document: Source;
+  lines: ReturnLine[];
+  revision: number;
+};
+
+function changedSelection(
+  original: Selection,
+  latest: Source | undefined,
+  lines: ReturnLine[],
+) {
+  const previous = original.document;
+  if (
+    !latest ||
+    latest.version !== previous.version ||
+    latest.remainingPaise !== previous.remainingPaise ||
+    latest.principalPaise !== previous.principalPaise ||
+    latest.outstanding !== previous.outstanding ||
+    latest.stock_from !== previous.stock_from ||
+    original.lines.length !== lines.length
+  )
+    return true;
+  // Server ordering may change even if eligibility is identical.
+  const current = new Map(lines.map((line) => [line.skuId, line]));
+  return original.lines.some((line) => {
+    const item = current.get(line.skuId);
+    return (
+      !item ||
+      item.units !== line.units ||
+      item.netPaise !== line.netPaise ||
+      item.policy !== line.policy ||
+      item.deadline !== line.deadline ||
+      item.expired !== line.expired ||
+      item.allowException !== line.allowException
+    );
+  });
+}
+
+type SettlementRow = {
+  reference: string;
+  state: string;
+  source: string | null;
+  invoice: string | null;
+  allocations: { reference: string }[];
+};
+type Activity = {
+  id: string;
+  original: string;
+  state: string;
+  kind: string;
+  creditNote: string | null;
+  appliedPaise: number;
+};
+
+// Only explain dependencies visible in the two registers. The service checks
+// them again under lock at proposal and at independent review.
+function dependencies(documents: SettlementRow[], actions: Activity[]) {
+  const pending = new Map<string, string>();
+  const blocked = new Map<string, string>();
+  const returned = new Set<string>();
+  const credited = new Set<string>();
+  for (const a of actions) {
+    if (a.kind === "RETURN") {
+      if (a.state === "PENDING") pending.set(a.original, "Pending inspection");
+      if (a.state === "POSTED") {
+        returned.add(a.original);
+        if (a.creditNote)
+          blocked.set(a.creditNote, "Linked to a physical return");
+        // Exchange applications use the return action ID as their unique reference.
+        if (a.appliedPaise > 0)
+          blocked.set("EX-" + a.id.toUpperCase(), "Linked to an exchange");
+      }
+    } else if (
+      a.kind === "REFUND" &&
+      (a.state === "AUTHORIZED" || a.state === "PAID")
+    ) {
+      blocked.set(a.original, "Linked to an authorized or paid refund");
+    }
+  }
+  for (const d of documents) {
+    if (d.state !== "POSTED") continue;
+    if (d.source && !blocked.has(d.source))
+      blocked.set(d.source, "Reverse the linked application first");
+    if (d.invoice) {
+      credited.add(d.invoice);
+      if (returned.has(d.invoice))
+        blocked.set(d.reference, "Linked to a physical return");
+    }
+  }
+  for (const d of documents) {
+    if (d.state !== "POSTED" || d.invoice || blocked.has(d.reference)) continue;
+    if (d.allocations.some((row) => credited.has(row.reference))) {
+      blocked.set(d.reference, "Linked invoice has a posted credit note");
+    }
+  }
+  return { pending, blocked };
+}
+
 export function CustomerActions({
   user,
   party,
   bills,
   documents,
   desk,
-  sync,
+  submit,
 }: {
   user: string;
   party: string;
   bills: any[];
   documents: any[];
   desk: any;
-  sync: () => Promise<void>;
+  submit: (build: () => SettlementAction) => void;
 }) {
   const [mode, select] = useState("RETURN"),
-    [target, choose] = useState("");
-  const { run, busy, alert } = useTask();
+    [selection, choose] = useState<Selection>(),
+    [query, setQuery] = useState(""),
+    [page, setPage] = useState(1);
+  const target = selection?.document.id ?? "";
+  const eligible = useMemo(() => {
+    const index = new Map<string, ReturnLine[]>();
+    for (const line of desk.eligible as ReturnLine[]) {
+      const rows = index.get(line.invoiceId);
+      if (rows) rows.push(line);
+      else index.set(line.invoiceId, [line]);
+    }
+    return index;
+  }, [desk.eligible]);
   const physical = mode === "RETURN",
     refund = mode === "REFUND";
-  const items = desk.items.filter((d: any) => !party || d.debtor === party);
-  const documentsWithReturns = new Set(
-    desk.items.filter((a: any) => a.creditNote).map((a: any) => a.creditNote),
+  const items = useMemo(
+    () => desk.items.filter((d: any) => !party || d.debtor === party),
+    [desk.items, party],
   );
-  const possible = physical
-    ? bills.filter((t) => desk.eligible.some((l: any) => l.invoiceId === t.id))
-    : documents.filter(
-        (d) =>
-          d.state === "POSTED" &&
-          (refund
-            ? d.remainingPaise > 0
-            : !documentsWithReturns.has(d.reference)),
-      );
-  const current = possible.find((t) => t.id === target);
-  const lines = desk.eligible.filter((l: any) => l.invoiceId === target);
-  const submit = (op: Operation, row: any, body: any) =>
-    run(async () => {
-      await call(op, { body, id: row.id, version: row.version });
-      choose("");
-      await sync();
-    });
+  const { pending, blocked } = useMemo(
+    () => dependencies(documents, items),
+    [documents, items],
+  );
+  const restrictions = physical ? pending : refund ? undefined : blocked;
+  const possible = useMemo(
+    () =>
+      physical
+        ? bills.filter((t) => eligible.has(t.id))
+        : documents.filter(
+            (d) => d.state === "POSTED" && (!refund || d.remainingPaise > 0),
+          ),
+    [physical, bills, eligible, documents, refund],
+  );
+  const latest = possible.find((t) => t.id === target);
+  // Filter only the choices. A search must never change a draft's invoice
+  // or make it appear ineligible when the original is on another page.
+  const pageSize = 20;
+  const matches = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    if (!physical || !term) return possible;
+    return possible.filter(
+      (bill) =>
+        bill.reference.toLowerCase().includes(term) ||
+        eligible.get(bill.id)?.some((line) => line.skuId.toLowerCase().includes(term)),
+    );
+  }, [eligible, physical, possible, query]);
+  const pages = Math.max(1, Math.ceil(matches.length / pageSize));
+  const currentPage = Math.min(page, pages);
+  const visible = physical
+    ? matches.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+    : possible;
+  const pinned = latest && !visible.includes(latest);
+  const reason = latest && restrictions?.get(latest.reference);
+  const current = selection?.document;
+  const lines = selection?.lines ?? [];
+  const capacity = (id: string) => (physical ? (eligible.get(id) ?? []) : []);
+  const changed =
+    selection &&
+    (!!reason || changedSelection(selection, latest, capacity(target)));
+  function selectTransaction(id: string) {
+    const document = possible.find((t) => t.id === id);
+    choose(
+      document && !restrictions?.has(document.reference)
+        ? {
+            document,
+            lines: capacity(id),
+            revision: (selection?.revision ?? 0) + 1,
+          }
+        : undefined,
+    );
+  }
+  const action = (
+    op: SettlementAction["op"],
+    row: { id: string; version: number },
+    body: unknown,
+  ): SettlementAction => ({
+    op,
+    body,
+    id: row.id,
+    version: row.version,
+    after: () => choose(undefined),
+  });
   return (
     <details className="box">
-      <summary data-guide="customerActions">Returns, refunds and reversals</summary>
-      <fieldset className="stack" disabled={busy}>
-        {alert}
+      <summary data-guide="customerActions">
+        Returns, refunds and reversals
+      </summary>
+      <fieldset className="stack">
         {!party ? (
           <small>Select a settlement account to submit a request.</small>
         ) : (
@@ -145,7 +339,9 @@ export function CustomerActions({
                 value={mode}
                 onChange={(e) => {
                   select(e.target.value);
-                  choose("");
+                  setQuery("");
+                  setPage(1);
+                  choose(undefined);
                 }}
               >
                 <option value="RETURN">Inspect a physical return</option>
@@ -153,171 +349,290 @@ export function CustomerActions({
                 <option value="REVERSE">Reverse a customer document</option>
               </select>
             </label>
+            {physical && (possible.length > pageSize || query) && (
+              <div className="stack">
+                <label>
+                  Find return invoice or SKU
+                  <input
+                    type="search"
+                    maxLength={100}
+                    value={query}
+                    onChange={(e) => {
+                      setQuery(e.target.value);
+                      setPage(1);
+                    }}
+                  />
+                </label>
+                <div role="status">
+                  <small>
+                    {matches.length === 0
+                      ? "No matching invoices."
+                      : matches.length === 1
+                        ? "1 matching invoice."
+                        : `${matches.length} matching invoices.`}
+                    {pages > 1 && ` Page ${currentPage} of ${pages}.`}
+                  </small>
+                  {pinned && <div><strong>Still editing {latest.reference}.</strong></div>}
+                </div>
+                {pages > 1 && (
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="light"
+                      disabled={currentPage === 1}
+                      onClick={() => setPage(currentPage - 1)}
+                    >
+                      Previous return page
+                    </button>
+                    <button
+                      type="button"
+                      className="light"
+                      disabled={currentPage === pages}
+                      onClick={() => setPage(currentPage + 1)}
+                    >
+                      Next return page
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             <label>
               Original transaction
-              <select value={target} onChange={(e) => choose(e.target.value)}>
+              <select
+                value={target}
+                onChange={(e) => selectTransaction(e.target.value)}
+              >
                 <option value="">Choose original transaction</option>
-                {possible.map((d) => (
-                  <option key={d.id} value={d.id}>
+                {current && !latest && (
+                  <option value={target} disabled>
+                    {current.reference} · No longer available
+                  </option>
+                )}
+                {(pinned ? [latest, ...visible] : visible).map((d) => (
+                  <option
+                    key={d.id}
+                    value={d.id}
+                    disabled={restrictions?.has(d.reference)}
+                  >
                     {d.reference} ·{" "}
                     {physical
                       ? d.channel
                       : refund
                         ? "Available " + money(d.remainingPaise)
-                        : d.kind + " " + money(d.amountPaise)}
+                        : d.kind + " " + money(d.principalPaise)}
+                    {restrictions?.has(d.reference) &&
+                      " · " + restrictions.get(d.reference)}
                   </option>
                 ))}
               </select>
             </label>
+            {current && changed && (
+              <div className="error stack" role="alert">
+                <span>
+                  {current.reference}{" "}
+                  {reason
+                    ? "is unavailable. " + reason + "."
+                    : latest
+                      ? physical
+                        ? "has changed. Check the eligible books and recount the copies before submitting."
+                        : "has changed. Review the available balance and enter the amount again."
+                      : "is no longer available. Check the transaction history before continuing."}
+                </span>
+                {latest &&
+                  !physical &&
+                  latest.remainingPaise !== current.remainingPaise && (
+                    <span>
+                      Available balance changed from{" "}
+                      {money(current.remainingPaise ?? 0)} to{" "}
+                      {money(latest.remainingPaise)}.
+                    </span>
+                  )}
+                <button
+                  type="button"
+                  className="light"
+                  onClick={() => selectTransaction(target)}
+                >
+                  {latest && !reason
+                    ? "Review updated transaction"
+                    : "Clear unavailable transaction"}
+                </button>
+              </div>
+            )}
             {current && (
               <form
                 className="stack"
-                key={mode + target}
+                key={JSON.stringify([mode, target, selection?.revision])}
                 onSubmit={(e) => {
                   e.preventDefault();
+                  if (changed) return;
                   const f = new FormData(e.currentTarget);
-                  const base = {
-                    reference: f.get("reference"),
-                    reason: f.get("reason"),
-                    proof: f.get("proof"),
-                  };
-                  if (physical) {
-                    const rows = lines.map((l: any, i: number) => ({
-                      skuId: l.skuId,
-                      quantity: Number(f.get("qty" + i)),
-                      damaged: Number(f.get("bad" + i)),
-                    }));
-                    if (
-                      rows.some((l: any) => l.damaged > l.quantity) ||
-                      !rows.some((l: any) => l.quantity)
-                    )
-                      return run(async () => {
+                  submit(() => {
+                    const base = {
+                      reference: f.get("reference"),
+                      reason: f.get("reason"),
+                      proof: f.get("proof"),
+                    };
+                    if (physical) {
+                      const rows = lines.map((l: any, i: number) => ({
+                        skuId: l.skuId,
+                        quantity: Number(f.get("qty" + i)),
+                        damaged: Number(f.get("bad" + i)),
+                      }));
+                      if (
+                        rows.some((l: any) => l.damaged > l.quantity) ||
+                        !rows.some((l: any) => l.quantity)
+                      )
                         throw Error(
                           "Enter the total received and include damaged copies in that total.",
                         );
+                      return action("receiveCustomerReturn", current, {
+                        ...base,
+                        ...exchangeDetails(f),
+                        ...(f.get("exception")
+                          ? { exception: f.get("exception") }
+                          : {}),
+                        lines: rows.filter((l: any) => l.quantity > 0),
                       });
-                    submit("receiveCustomerReturn", current, {
+                    }
+                    if (refund)
+                      return action("requestDisbursement", current, {
+                        ...base,
+                        amountPaise: paise(String(f.get("amount"))),
+                      });
+                    return action("requestSettlementReversal", current, {
                       ...base,
-                      ...exchangeDetails(f),
-                      ...(f.get("exception")
-                        ? { exception: f.get("exception") }
+                      ...(current.kind === "RECEIPT"
+                        ? { amountPaise: paise(String(f.get("principal"))) }
                         : {}),
-                      lines: rows.filter((l: any) => l.quantity > 0),
                     });
-                  } else if (refund)
-                    submit("requestDisbursement", current, {
-                      ...base,
-                      amountPaise: paise(String(f.get("amount"))),
-                    });
-                  else submit("requestSettlementReversal", current, {...base,...(current.kind==="RECEIPT"?{amountPaise:paise(String(f.get("principal")))}:{})});
+                  });
                 }}
               >
-                {physical ? (
-                  <>
-                    <small>
-                      Keep all copies separate until independent inspection.
-                      Approved returns credit the remaining net value. Damaged
-                      copies stay in Inspection.
-                    </small>
-                    {lines[0]?.deadline ? (
-                      <strong>
-                        {lines[0].policy} · Return by {lines[0].deadline} IST
-                      </strong>
-                    ) : (
+                <fieldset className="stack" disabled={changed}>
+                  {physical ? (
+                    <>
                       <small>
-                        Check the original agreement. No dated policy is
-                        configured.
+                        Keep all copies separate until independent inspection.
+                        Approved returns credit the remaining net value. Damaged
+                        copies stay in Inspection.
                       </small>
-                    )}
-                    {lines[0]?.expired &&
-                      (lines[0].allowException ? (
-                        <label>
-                          Late return justification
-                          <input name="exception" required minLength={3} />
-                        </label>
-                      ) : (
+                      {lines[0]?.deadline ? (
                         <strong>
-                          Return window closed. Late returns are disabled.
+                          {lines[0].policy} · Return by {lines[0].deadline} IST
                         </strong>
+                      ) : (
+                        <small>
+                          Check the original agreement. No dated policy is
+                          configured.
+                        </small>
+                      )}
+                      {lines[0]?.expired &&
+                        (lines[0].allowException ? (
+                          <label>
+                            Late return justification
+                            <input name="exception" required minLength={3} />
+                          </label>
+                        ) : (
+                          <strong>
+                            Return window closed. Late returns are disabled.
+                          </strong>
+                        ))}
+                      {lines.map((l: any, i: number) => (
+                        <fieldset key={l.skuId} className="stack">
+                          <legend>
+                            {l.skuId} · {l.units} eligible · {money(l.netPaise)}{" "}
+                            remaining value
+                          </legend>
+                          <label>
+                            Received {l.skuId}
+                            <input
+                              name={"qty" + i}
+                              type="number"
+                              min="0"
+                              max={l.units}
+                              defaultValue={0}
+                              required
+                            />
+                          </label>
+                          <label>
+                            Damaged {l.skuId}
+                            <input
+                              name={"bad" + i}
+                              type="number"
+                              min="0"
+                              max={l.units}
+                              defaultValue={0}
+                              required
+                            />
+                          </label>
+                        </fieldset>
                       ))}
-                    {lines.map((l: any, i: number) => (
-                      <fieldset key={l.skuId} className="stack">
-                        <legend>
-                          {l.skuId} · {l.units} eligible · {money(l.netPaise)}{" "}
-                          remaining value
-                        </legend>
-                        <label>
-                          Received {l.skuId}
-                          <input
-                            name={"qty" + i}
-                            type="number"
-                            min="0"
-                            max={l.units}
-                            defaultValue={0}
-                            required
-                          />
-                        </label>
-                        <label>
-                          Damaged {l.skuId}
-                          <input
-                            name={"bad" + i}
-                            type="number"
-                            min="0"
-                            max={l.units}
-                            defaultValue={0}
-                            required
-                          />
-                        </label>
-                      </fieldset>
-                    ))}
-                    {current?.stock_from && (
-                      <p>
-                        Replacement stock will be issued from {current.stock_from} under the original route.
-                      </p>
-                    )}
-                    <Replacement />
-                  </>
-                ) : refund ? (
+                      {current?.stock_from && (
+                        <p>
+                          Replacement stock will be issued from{" "}
+                          {current.stock_from} under the original route.
+                        </p>
+                      )}
+                      <Replacement />
+                    </>
+                  ) : refund ? (
+                    <label>
+                      Refund amount (INR)
+                      <input
+                        name="amount"
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        max={(current.remainingPaise ?? 0) / 100}
+                        required
+                      />
+                    </label>
+                  ) : current.kind === "RECEIPT" ? (
+                    <label>
+                      Principal to reverse (INR)
+                      <input
+                        key={current.id}
+                        type="number"
+                        name="principal"
+                        min="0.01"
+                        step="0.01"
+                        required
+                        max={(current.principalPaise ?? 0) / 100}
+                        defaultValue={(current.principalPaise ?? 0) / 100}
+                      />
+                      <small>
+                        Uses unapplied funds first, then reopens invoices in
+                        reference order. Reverse dependent applications first.
+                        No money is sent.
+                      </small>
+                    </label>
+                  ) : (
+                    <small>
+                      Reverse the full posted document only to correct an error.
+                      Reverse dependent applications first. A reversal does not
+                      send a refund.
+                    </small>
+                  )}
                   <label>
-                    Refund amount (INR)
-                    <input
-                      name="amount"
-                      type="number"
-                      step="0.01"
-                      min="0.01"
-                      max={current.remainingPaise / 100}
-                      required
-                    />
+                    Action reference
+                    <input name="reference" required />
                   </label>
-                ) : current.kind==="RECEIPT" ? <label>Principal to reverse (INR)
-                  <input key={current.id} type="number" name="principal" min="0.01" step="0.01" required max={current.principalPaise/100} defaultValue={current.principalPaise/100}/>
-                  <small>Uses unapplied funds first, then reopens invoices in reference order. Reverse dependent applications first. No money is sent.</small>
-                </label> : (
-                  <small>
-                    Reverse the full posted document only to correct an error.
-                    Reverse dependent applications first. A reversal does not
-                    send a refund.
-                  </small>
-                )}
-                <label>
-                  Action reference
-                  <input name="reference" required />
-                </label>
-                <label>
-                  Supporting evidence ID
-                  <input name="proof" required />
-                </label>
-                <label>
-                  Action reason
-                  <input name="reason" minLength={3} required />
-                </label>
-                <button
-                  disabled={
-                    physical && lines[0]?.expired && !lines[0]?.allowException
-                  }
-                >
-                  Submit customer action
-                </button>
+                  <label>
+                    Supporting evidence ID
+                    <input name="proof" required />
+                  </label>
+                  <label>
+                    Action reason
+                    <input name="reason" minLength={3} required />
+                  </label>
+                  <button
+                    disabled={
+                      physical && lines[0]?.expired && !lines[0]?.allowException
+                    }
+                  >
+                    Submit customer action
+                  </button>
+                </fieldset>
               </form>
             )}
           </>
@@ -387,10 +702,10 @@ export function CustomerActions({
                     (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
                       "value",
                     ) === "approve";
-                  submit("reviewCustomerAction", x, {
-                    approve,
-                    reason: new FormData(e.currentTarget).get("reason"),
-                  });
+                  const reason = new FormData(e.currentTarget).get("reason");
+                  submit(() =>
+                    action("reviewCustomerAction", x, { approve, reason }),
+                  );
                 }}
               >
                 <label>
@@ -428,11 +743,13 @@ export function CustomerActions({
                         : "Have you verified that no money was transferred?",
                     )
                   )
-                    submit("finishCustomerRefund", x, {
-                      paid,
-                      reference: f.get("reference"),
-                      reason: f.get("reason"),
-                    });
+                    submit(() =>
+                      action("finishCustomerRefund", x, {
+                        paid,
+                        reference: f.get("reference"),
+                        reason: f.get("reason"),
+                      }),
+                    );
                 }}
               >
                 <small>

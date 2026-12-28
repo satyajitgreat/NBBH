@@ -1,6 +1,7 @@
 import { permit,gate } from "./gate.js";
 import { build } from "./build.js";
 import { compatible } from "./readiness.js";
+import { transactionPolicy } from "./transactionPolicy.js";
 import { directProbe,recorder,resources } from "./telemetry.js";
 const traffic=recorder();
 import {serviceBacklog} from "./backlog.js";
@@ -22,10 +23,10 @@ import {shiftControl} from "./shiftControl.js";
 import {custody} from "./custody.js";
 import {costOps,costing} from "./costing.js";
 import { activate, authenticate, staff, throttle, verifySession } from "./identity.js";
-import { offline } from "./offline.js";
+import { deviceEligible, offline } from "./offline.js";
 import { pickup, pickupOps } from "./pickup.js";
 import { responses } from "../../packages/contracts/responses.js";
-import {sampleOps,samples} from "./samples.js";
+import {mayReadSampleSeal,sampleOps,samples} from "./samples.js";
 import {sealCounts,sealOps} from "./sealCounts.js";
 import {adjustments,adjustmentOps} from "./adjustments.js";
 import {packing,packingOps} from "./packing.js";
@@ -63,7 +64,7 @@ import type { Request, Response } from "express";
 import { scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { routes } from "../../packages/contracts/index.js";
-import { hosted, pool, releaseConnection, sql, uuid, secret, digest, check } from "./core.js";
+import { hosted, pool, releaseConnection, beginStatementCommand, sql, uuid, secret, digest, check } from "./core.js";
 import { sales } from "./sales.js";
 import { orders } from "./orders.js";
 import {controls} from "./control.js";
@@ -209,11 +210,9 @@ async function handler(req: Request, res: Response) {
     if (op === "activate" || (op==="login" && (hosted || b.otp || b.deviceSecret))) {
       await throttle(db,op==="login" ? "account:"+b.userId : "activate:"+req.ip);
     }
-    await all(
-      // Product reads use the same snapshot for staff authorization and stock.
-      // No queued row lock or mutable business data on a cashier lookup.
-      ["saveSchoolQuotation","statementArchive","freezeStatement","verifyStatement","partyStatement","products","paymentExcel","gateStatus","controlDesk","dockDesk","schoolFulfilment","schoolWorkflow","deliveryDesk","returnInventory","routeChecks","routeAgreements","collectionDesk","saleCosts","tradeSchools","schoolDirectory","schoolProfit","profitExcel","accountingDesk","attributionDesk","schoolRegister","schoolExcel","excel","financialExcel","settlementExcel","creditPickExcel","challanExcel","creditQuoteExcel","packingSlipExcel","requisitionPdf","requisitionExcel","purchasePdf","purchaseExcel","supplierDesk","editionHistory","stockHistory","packingDesk","supplyPlan","supplierBank","dockDesk","schoolFulfilment","schoolRoutes","schoolSetup","checkImport","publisherDirectory","schoolWorkflow","deliveryDesk","returnInventory","routeChecks","routeAgreements","collectionDesk","saleCosts","tradeSchools","schoolDirectory","schoolProfit","accountingDesk","attributionDesk","familyRegister","familyReport"].includes(op) ? "begin isolation level repeatable read" : "begin",
-    );
+    const policy = transactionPolicy(op, !!schema);
+    if (policy === "lockedSnapshot") await beginStatementCommand(c, key, digest(token));
+    else await all(policy === "snapshot" ? "begin isolation level repeatable read" : "begin");
     let result: any;
     let sessionCookie: string | undefined;
     const session = async (uid: string) => {
@@ -242,10 +241,7 @@ async function handler(req: Request, res: Response) {
     if(token&&(op==="guestSession"||op==="recover"))
       await all("delete from sessions s using users u where s.hash=$1 and s.uid=u.uid and u.role='GUEST'",digest(token));
     if(op==="deviceCheck"){
-      const row=await one(`select 1 from offline_grants g join staff_identity i using(uid) join users u using(uid)
-        join shifts s on s.id=g.shift where g.id=$1 and g.state='OPEN' and g.expires>now()
-        and s.closed is null and i.binding=$2 and i.revoked_at is null and u.active and exists(select from service_gate where singleton and mode='OPEN')`,b.grantId,digest(b.deviceSecret));
-      result={active:!!row};
+      result={active:await deviceEligible(db,b.grantId,digest(b.deviceSecret))};
     } else if (op==="activate") {
       a=await activate(db,b);
       ref=a.uid;
@@ -288,28 +284,9 @@ async function handler(req: Request, res: Response) {
           "insert into users values($1,'GUEST','guest','browser','') returning *",
           uid,
         );
-        if (op === "recover") {
-          const o = await one(
-            "update orders set owner=$1,secret=$2,proof=null,version=version+1,assisted_until=null where id=$3 and secret=$4 and not (detail ? 'accessHold') and (assisted_until is null or assisted_until>clock_timestamp()) returning *",
-            uid,
-            digest(key + uid),
-            b.id,
-            digest(b.secret),
-          );
-          check(o, "INVALID_RECOVERY", 403);
-          if(o.assisted_request)await all("insert into guest_access_redemptions(request) values($1)",o.assisted_request);
-          await all("insert into outbox(loc,op,resource,actor) values($1,'recover',$2,$3)",o.event,b.id,uid);
-          const rotated = secret();
-          await all(
-            "update orders set secret=$2,assisted_request=null where id=$1",
-            b.id,
-            digest(rotated),
-          );
-          result = {
-            ...(await orders(db, "track", a, {}, b.id, 0)),
-            secret: rotated,
-          };
-        }
+        // A new session and an existing family use one recovery policy.
+        result = await orders(db, "recover", a, b, "", 0);
+        await all("insert into outbox(loc,op,resource,actor) values($1,'recover',$2,$3)",result.eventId,result.id,uid);
       }
       if(a.role!=="GUEST")a.shift = (
         await one(
@@ -353,7 +330,7 @@ async function handler(req: Request, res: Response) {
       }else{
       const fingerprint = digest(JSON.stringify([op, id, v, op==='stepUp'?digest(token):b]));
       if (schema) {
-        await all("select pg_advisory_xact_lock(hashtextextended($1,0))", key);
+        if (policy !== "lockedSnapshot") await all("select pg_advisory_xact_lock(hashtextextended($1,0))", key);
         const prev = await one("select * from commands where key=$1", key);
         if (prev) {
           check(
@@ -372,7 +349,10 @@ async function handler(req: Request, res: Response) {
               403,
             );
           check(prev.digest === fingerprint, "KEY_REUSED");
-          result = prev.result;
+          // Earlier stored cancellations may predate the inspection privacy rule.
+          result = sampleOps.has(op) && !mayReadSampleSeal(a.role)
+            ? { ...prev.result, seal: null }
+            : prev.result;
         }
       }
       if (!result) {
@@ -387,7 +367,7 @@ async function handler(req: Request, res: Response) {
         }else if(op==="gateStatus"||op==="changeGate")result=await gate(db,op,a.uid,id,v,b);
         else if(op==="stepUp") result=await verifySession(db,a.uid,digest(token),b.otp);
         else if(op==="serviceBacklog")result=await serviceBacklog(db);
-        else if (["guestAccessDesk","holdGuestAccess","reviewGuestAccess"].includes(op))result=await guestAccess(db,op,a.uid,id,b);
+        else if (["guestAccessDesk","holdGuestAccess","reviewGuestAccess"].includes(op))result=await guestAccess(db,op,a.uid,id,op==="guestAccessDesk"?req.query:b);
         else if (["payeeDesk","proposePayee","decidePayee","clearPayeeHold","verifyPayee","payeeStatus"].includes(op))result=await payee(db,op,a,id,b);
         else if(["claimDesk","recordClaim","proposeClaim","decideClaim"].includes(op)) result=await claims(db,op,a,id,b,v,key);
         else if(op==="paymentExcel"){
@@ -403,7 +383,7 @@ async function handler(req: Request, res: Response) {
           res.clearCookie(cookie, { path: "/api/v1" });
           result = { signedOut: true };
         } else if (["inviteStaff","staffAccess","manageStaff"].includes(op)) {
-          result=await staff(db,op,a,b,id);
+          result=await staff(db,op,a,b,id,req.query);
         } else if (["allocateOffline","offlineStatus","syncOffline","returnOffline","escalateOffline","resolveOffline","offlineReview","requestRecovery","decideRecovery"].includes(op)) {
           result=await offline(db,op,a,b,id,key);
         } else if (["correctDeposit","decideDepositCorrection","requestPayout","reviewPayout","finishPayout","investigateShift","signShift"].includes(op)) result=await shiftControl(db,op,a,b,id,v);
@@ -427,10 +407,10 @@ async function handler(req: Request, res: Response) {
         else if(sealOps.has(op))result=await sealCounts(db,op,a,b,id,v);
         else if(adjustmentOps.has(op))result=await adjustments(db,op,a,b,id,v);
         else if(bankOps.has(op))result=await bank(db,op,a.uid,b,id,v,req.query);
-        else if(supplierOps.has(op))result=await suppliers(db,op,a,b,id,v);
+        else if(supplierOps.has(op))result=await suppliers(db,op,a,b,id,v,req.query);
         else if(inspectionOps.has(op))result=await inspection(db,op,a,b,id,v);
         else if (dockOps.has(op)) result = await dock(db, op, a, b, id, v);
-        else if (deskOps.has(op)) result = await stockDesk(db, op, a, b, id, v);
+        else if (deskOps.has(op)) result = await stockDesk(db, op, a, op === "stockDesk" ? req.query : b, id, v);
         else if(["saleCosts","requestSaleCost","reviewSaleCost"].includes(op))result=await saleCosts(db,op,a.uid,b,id,v);
         else if(["tradeSchools","proposeTradeLink","reviewTradeLink"].includes(op))result=await tradeLinks(db,op,a.uid,b,id,v);
         else if(["changeCommission","decideCommissionChange","schoolDirectory","linkSchool","decideSchoolLink"].includes(op))result=await commissionControl(db,op,a.uid,b,id,v);
@@ -444,15 +424,15 @@ async function handler(req: Request, res: Response) {
         else if(costOps.has(op))result=await costing(db,op,a,b,id,v);
         else if(accountingOps.has(op))result=await accounting(db,op,a,b,id,v);
         else if(financeOps.has(op))result=await finance(db,op,a,b,id,v);
-        else if(actionOps.has(op))result=await customerActions(db,op,a,b,id,v);
-        else if(settlementOps.has(op))result=await settlements(db,op,a,b,id,v);
-        else if(workOps.has(op))result=await workOrders(db,op,a,b,id,v);
+        else if(actionOps.has(op))result=await customerActions(db,op,a,op==="customerActions"?req.query:b,id,v);
+        else if(settlementOps.has(op))result=await settlements(db,op,a,op==="settlementDesk"?req.query:b,id,v);
+        else if(workOps.has(op))result=await workOrders(db,op,a,op==="packingRequests"||op==="creditQuotes"?req.query:b,id,v);
         else if (group==="A05"&&op.toLowerCase().includes("requisition"))result=await requisition(db,op,a,b,id,v);
         else if(["routeChecks","checkRepresentative","mapRoutePublisher","reviewRouteCheck"].includes(op))result=await routeCheck(db,op,a.uid,b,id,v);
         else if(["routeAgreements","proposeRouteTerms","reviewRouteTerms"].includes(op))result=await routeAgreement(db,op,a.uid,b,id,v);
         else if(["disputeRoute","resolveRoute","collectionDesk","declineCollection","reverseCollection","reviewCollectionReversal"].includes(op))result=await collectionChange(db,op,a.uid,b,id,v);
         else if (["A09", "A10"].includes(group))
-          result = await trade(db, op, a, b, id, v);
+          result = await trade(db, op, a, op==="tradeList"?req.query:b, id, v);
         else if (
           [
             "report",
@@ -467,7 +447,7 @@ async function handler(req: Request, res: Response) {
             "authorize",
           ].includes(op)
         )
-          result = await office(db, op, a, b, id, v);
+          result = await office(db, op, a, b, id, v, req.query);
         else result = await sales(db, op, a, b, id, v, key, req.query);
         if (schema) {
           ref = id || result.invoiceId || result.id || key;

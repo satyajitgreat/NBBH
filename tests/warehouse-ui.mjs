@@ -325,7 +325,9 @@ try {
   await click(admin,"Supplier ledger");
   await admin.getByLabel("Publisher ID").fill("P41");
   await admin.getByLabel("Bank transaction reference").fill("DEPOSIT-UI95");
+  await admin.getByLabel("Amount unit").selectOption("paise");
   await admin.getByLabel("Amount in paise").fill("2500");
+  await admin.getByText(/Recording ₹25\.00/).waitFor();
   await admin.getByLabel("Evidence note").fill("Test bank advice");
   await click(admin,"Submit supplier entry");
   await admin.getByText(/DEPOSIT-UI95.*PENDING/).waitFor();

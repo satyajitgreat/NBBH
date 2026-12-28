@@ -546,6 +546,11 @@ const reportLabels:Record<string,readonly [string,string]> = {
   "Partial groups": ["आंशिक समूह","আংশিক দল"],
   "Loose units": ["खुली इकाइयाँ","খোলা একক"],
   "Pickup refunds": ["संग्रह की धनवापसी","পণ্য সংগ্রহের অর্থফেরত"],
+  "Family refund case": ["परिवार की धनवापसी का मामला","পরিবারের অর্থফেরতের বিষয়"],
+  "Daily cash shows gross receipts. The Pickup refunds sheet includes counter and family refunds. Collections and weekly cash already include negative family refunds. Do not subtract them twice.": [
+    "दैनिक नकद में सकल प्राप्तियाँ हैं। संग्रह की धनवापसी शीट में काउंटर और परिवार दोनों की धनवापसी हैं। वसूली और साप्ताहिक नकद से परिवार की धनवापसी पहले ही घटाई गई है। इसे दोबारा न घटाएँ।",
+    "দৈনিক নগদে মোট প্রাপ্তি দেখানো হয়েছে। পণ্য সংগ্রহের অর্থফেরত শিটে কাউন্টার ও পরিবারের অর্থফেরত দেখানো হয়েছে। আদায় ও সাপ্তাহিক নগদ থেকে পরিবারের ফেরত দেওয়া টাকা আগেই বাদ দেওয়া হয়েছে। তা আবার বিয়োগ করবেন না।"
+  ],
   "Net cash": ["शुद्ध नकद","নিট নগদ"],
   "Remaining pickups": ["बाकी संग्रह","বাকি সংগ্রহ"],
   "Payment date": ["भुगतान तारीख","পেমেন্টের তারিখ"],
@@ -603,7 +608,8 @@ export function reportLanguage(book:Excel.Workbook,lang:PrintLanguage){
       if(sheet.columnCount===2)sheet.eachRow(row=>row.eachCell(translate));
       if(sheet.columnCount===3){
         sheet.getRow(1).eachCell(translate);
-        for(const n of [3,4,5,6])translate(sheet.getCell(n,1));
+        // School scope has a selection in row 2, then guidance and snapshot labels.
+        sheet.eachRow((row,n)=>{if(n>=3)translate(row.getCell(1))});
         for(const n of [2,3])translate(sheet.getCell(2,n));
       }
       sheet.eachRow(row=>row.eachCell(cell=>{cell.alignment={wrapText:true}}));

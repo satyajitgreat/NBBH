@@ -1,6 +1,12 @@
 # Current contract 9.38.0
 
-SHA-256 6c3fc3f4013d73d9e7cadbc705a46be0d7664c0678ffb1d46e459821630ed582. There are 374 operations on 352 paths. Apply migrations through 125 before starting the matching services. See [operator guidance](../ops/service-9.37.md) for payment evidence, incident delivery, recovery, returns and treasury controls. Reconcile all open holds, offline allocations, posted refunds and pending batches before switching versions.
+SHA-256 43acc9838497098a73304a53d72dc32131c164d388126f0e4c786f8d7ff131bd. There are 374 operations on 352 paths. Apply migrations through 125 before starting the matching services. See [operator guidance](../ops/service-9.37.md) for payment evidence, incident delivery, recovery, returns and treasury controls. Reconcile all open holds, offline allocations, posted refunds and pending batches before switching versions.
+
+GET /customer-actions accepts the exact settlement account in `party`. An empty value returns all action reviews and no eligible titles. Omit the parameter for the previous unfiltered administrator response. A named account limits both lists to that debtor. Only confirmed invoices with positive remaining copies and value are eligible. Review and posting permissions are unchanged.
+
+The administrator's shift report retains counted and shortage for the first count. Use latest for the current drawer total and status for sign-off. GET /imports?view=summary pages through up to 25 pending batch headers visible to the operator. Send the returned nextCursor as the after parameter. A request with no parameters retains the original response. The [local audit](../quality/NBBH-AUDIT.md) records the verification scope. Deployment remains on hold.
+
+The family recovery desk lists 30 cases at a time. Search by school, order or request reference. Open requests appear oldest first and the independent review filter excludes the maker. See [ADR 092](../quality/ADR-092.md).
 
 Only ADMIN can call `simulateQuotation`. It uses the standard staff authentication, request headers and access audit. The POST accepts assumptions in the body to keep financial terms out of URLs. Each request computes a fresh projection without creating a command, school agreement, reservation, sale or journal. See [quotation assumptions](../ops/quotation.md).
 
@@ -247,6 +253,8 @@ Pause writes before migration. Retain a consistent backup and reconcile queued c
 See [Booklists and packing](../ops/booklists-and-packing.md) for operator steps.
 
 ## Purchasing and stock control
+
+The stock desk GET supports optional `transferQuery`, `purchaseQuery` and `countQuery` filters of up to 100 characters. Each prefix also accepts `Scope` (all or open) and `Page` (a positive integer of up to eight digits). Each list has a 200-record limit and its own `page` and `hasMore` under `pages.transfers`, `pages.purchases` or `pages.checks`. Search is case-insensitive and treats wildcard characters literally. One response uses one database snapshot. Pages may move after writes.
 
 Read the [operating procedure](../ops/purchasing-and-counts.md) before rehearsal. Do not run an old writer with new multi-line orders. It could treat internal lines as independent purchases. Pause writes and retain a consistent pre-upgrade backup.
 

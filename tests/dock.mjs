@@ -555,3 +555,66 @@ test("School shortages produce one draft per request, never an automatic order o
     0,
   );
 });
+
+test("Closing a purchase draft clears every open line and preserves original quantities", async () => {
+  const { default: Excel } = await import("exceljs");
+  const [admin, review, warehouse] = await Promise.all(
+    ["admin", "controller", "warehouse"].map(login),
+  );
+  const lines = [
+    { skuId: "BK5", quantity: 4 },
+    { skuId: "BK110", quantity: 7 },
+  ];
+  for (const [state, close] of [
+    ["WITHDRAWN", admin],
+    ["DECLINED", review],
+  ]) {
+    const order = await admin("purchase", undefined, {
+      reference: ref + "-" + state,
+      publisher: "P6",
+      destination: "shop",
+      expectedAt: eta,
+      lines,
+    });
+    assert.deepEqual(
+      order.lines.map((row) => row.remaining),
+      [4, 7],
+    );
+    const closed = await close(
+      "closePurchaseDraft",
+      order.id,
+      { reason: "Synthetic duplicate order" },
+      order.version,
+    );
+    const listed = (await admin("stockDesk")).purchases.find(
+      (row) => row.id === order.id,
+    );
+    for (const row of [closed, listed]) {
+      assert.equal(row.state, state);
+      assert.equal(row.remaining, 0);
+      assert.deepEqual(
+        row.lines.map((l) => [l.quantity, l.received, l.remaining]),
+        [
+          [4, 0, 0],
+          [7, 0, 0],
+        ],
+      );
+    }
+    const book = new Excel.Workbook();
+    await book.xlsx.load(
+      Buffer.from(await (await admin("purchaseExcel", order.id)).arrayBuffer()),
+    );
+    assert.deepEqual(
+      book.worksheets[0]
+        .getSheetValues()
+        .slice(4)
+        .map((row) => row.slice(1, 5)),
+      [
+        ["BK5", 4, 0, 0],
+        ["BK110", 7, 0, 0],
+      ],
+    );
+    for (const op of ["purchaseExcel", "purchasePdf"])
+      await assert.rejects(warehouse(op, order.id), { status: 403 });
+  }
+});

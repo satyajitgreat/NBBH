@@ -1,76 +1,13 @@
-import { parse } from "csv-parse/sync";
-import { z } from "zod";
+import { supplierBankQuery } from "./supplierQuery.js";
+import { readStatement } from "../../packages/supplierStatement.js";
 import { type DB, check, uuid } from "./core.js";
 
-const header =
-  "date_ist,reference,counterparty,direction,amount_paise,currency,invoice";
-const code = z.string().regex(/^[\w.-]{1,100}$/);
-const row = z.tuple([
-  z.iso.date(),
-  code,
-  code,
-  z.literal("DEBIT"),
-  z.string().regex(/^[1-9]\d{0,11}$/),
-  z.literal("INR"),
-  z
-    .string()
-    .max(500)
-    .regex(/^(?:[\w.-]+(?:, [\w.-]+)*)?$/),
-]);
-
-export function readStatement(csv: string) {
-  let parsed: string[][] = [];
-  try {
-    parsed = parse(csv, {
-      bom: true,
-      trim: true,
-      skip_empty_lines: true,
-      max_record_size: 1200,
-    });
-  } catch {
-    check(false, "INVALID_STATEMENT_CSV", 422);
-  }
-  check(
-    parsed.length >= 2 &&
-      parsed.length <= 201 &&
-      parsed[0].length === 7 &&
-      parsed[0].join(",") === header,
-    "STATEMENT_TEMPLATE_REQUIRED",
-    422,
-  );
-  const seen = new Set<string>();
-  return parsed.slice(1).map((r, i) => {
-    const result = row.safeParse(r);
-    check(result.success, "INVALID_DEBIT_ROW_" + (i + 2), 422);
-    const [date, raw, publisher, , amount, , invoice] = r;
-    const reference = raw.toUpperCase();
-    check(!seen.has(reference), "DUPLICATE_BANK_REFERENCE", 409);
-    seen.add(reference);
-    return {
-      date,
-      reference,
-      publisher,
-      amount: Number(amount),
-      invoice: invoice || null,
-    };
-  });
-}
+export {readStatement};
 export const bankOps = new Set([
   "supplierBank",
   "importSupplierStatement",
   "reviewBankDebit",
 ]);
-const page = z
-  .string()
-  .regex(/^[1-9]\d{0,7}$/)
-  .default("1")
-  .transform(Number);
-const filters = z.strictObject({
-  page,
-  paymentsPage: page,
-  scope: z.enum(["open", "all"]).default("all"),
-  q: z.string().trim().max(100).default(""),
-});
 const pageSize = 50;
 export const bankTotals = ({ one }: DB) =>
   one(`select statement_paise::float8 "statementPaise",bank_paise::float8 "bankPaise",
@@ -92,9 +29,10 @@ export async function bank(
   const { one, all } = db;
   if (op === "supplierBank") {
     const control = await bankTotals(db);
-    const { q, scope, page, paymentsPage } = filters.parse(query);
+    const { q, scope, page, paymentsPage } = supplierBankQuery.parse(query);
     const lines = await all(
-      `select id,statement_ref "statement",reference,importer,
+      `select id,case when reviewer is null then 1 else 2 end version,
+      statement_ref "statement",reference,importer,
       to_char(value_date,'YYYY-MM-DD') "valueDate",publisher,invoice,amount::float8 "amountPaise",state,
       candidate_id "entryId",ledger_publisher "entryPublisher",ledger_invoice "entryInvoice",
       posted_amount::float8 "entryPaise",proposer,approver,reviewer,reviewed,reason,

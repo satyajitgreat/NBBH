@@ -1,19 +1,59 @@
-import { exchangeCash } from "../../packages/exchange-cash";
-import React, { useState } from "react";
-import { Alert, Button, Text, TextInput, View } from "react-native";
+import {
+  exchangeCash,
+  exchangeDeadline,
+  timeLeft,
+  validExchangeAmounts,
+  type ExchangeDeadline,
+} from "../../packages/exchange-cash";
+import React, { useEffect, useRef, useState } from "react";
+import { Alert, AppState, Button, Text, TextInput, View } from "react-native";
 import type { Operation, Options } from "../../packages/api-client";
 import { Scan } from "./Scan";
+import {
+  type CounterAction,
+  documentId,
+  checkReturnItems,
+  returnableCopies,
+  validReturnInput,
+} from "../../packages/counter-return";
+import {
+  currentSign,
+  signResult,
+  validSignAddress,
+  type SignStatus,
+} from "../../packages/payee-check";
+function remaining(x: ExchangeDeadline) {
+  return timeLeft(x, Date.now(), performance.now());
+}
+function confirmAction(title: string, message: string, accept = "Confirm") {
+  return new Promise<boolean>((resolve) =>
+    Alert.alert(
+      title,
+      message,
+      [
+        { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
+        { text: accept, onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) },
+    ),
+  );
+}
+
 export function CounterService({
   api,
   run,
   money,
+  submitReturn,
 }: {
+  submitReturn: (action: CounterAction) => Promise<void>;
   api: (op: Operation, o?: Options) => Promise<any>;
   run: (fn: () => Promise<void>) => Promise<void>;
   money: (amount: number) => string;
 }) {
   const [open, toggle] = useState(false),
-    [payee, merchant] = useState<any>(),
+    [payee, merchant] = useState<SignStatus>(),
+    [signUnavailable, unavailable] = useState(false),
+    uncertain = useRef<string | null>(null),
     [address, enter] = useState(""),
     [invoice, select] = useState(""),
     [receipt, proof] = useState(""),
@@ -22,20 +62,41 @@ export function CounterService({
     [units, qty] = useState("1"),
     [reason, note] = useState(""),
     [replacement, swap] = useState(""),
-    [message, show] = useState(""),
     [payments, history] = useState<any[]>([]),
     [records, references] = useState<Record<string, string>>({}),
     [lookup, find] = useState(""),
     [activeLookup, searched] = useState(""),
     [notes, enterCash] = useState<Record<string, string>>({}),
+    [stale, requireRefresh] = useState(false),
     [exchanges, list] = useState<any[]>([]);
+  async function signCheck(proposal?: string) {
+    merchant(undefined);
+    enter("");
+    unavailable(false);
+    try {
+      if (!proposal) {
+        merchant(currentSign(await api("payeeStatus"), uncertain.current));
+        return;
+      }
+      uncertain.current = proposal;
+      const result = await api("verifyPayee", {
+        body: { proposal, address: address.trim() },
+      });
+      merchant(signResult(result, proposal));
+      uncertain.current = null;
+    } catch (error) {
+      unavailable(true);
+      throw error;
+    }
+  }
+  const saleLookup = useRef(0);
   function reset() {
+    saleLookup.current++;
     set(undefined);
     pick("");
     qty("1");
     note("");
     swap("");
-    show("");
   }
   function field(label: string, value: string, change: (v: string) => void) {
     return (
@@ -52,16 +113,85 @@ export function CounterService({
       </View>
     );
   }
+  function clearQueue() {
+    history([]);
+    list([]);
+    searched("");
+  }
+  function expireQuotes() {
+    list((current) =>
+      current.map((x) =>
+        x.expired || remaining(x) > 0 ? x : { ...x, expired: true },
+      ),
+    );
+  }
+  useEffect(() => {
+    const openQuotes = exchanges.filter(
+      (x) => !x.expired && !x.replacementInvoice && x.approved !== false,
+    );
+    if (!openQuotes.length) return;
+    const delay = Math.min(2147483647, ...openQuotes.map(remaining));
+    const timer = setTimeout(expireQuotes, Math.max(1, Math.ceil(delay)));
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state === "active") expireQuotes();
+    });
+    return () => {
+      clearTimeout(timer);
+      listener.remove();
+    };
+  }, [exchanges]);
   const refresh = async (code = "") => {
-    const result = code
-      ? await api("lookupReturn", { id: code })
-      : await api("returnHistory");
-    history(result.items);
-    searched(code);
-    references({});
-    list((await api("myExchanges")).items);
+    clearQueue();
+    try {
+      const result = code
+        ? await api("lookupReturn", { id: code })
+        : await api("returnHistory");
+      const matched = new Set(result.items.map((x: any) => x.id));
+      const started = Date.now(),
+        tick = performance.now();
+      const latest = await api("myExchanges");
+      const rows = latest.items
+        .filter((x: any) => !code || matched.has(x.id))
+        .map((x: any) => {
+          const row = {
+            ...x,
+            ...exchangeDeadline(x.expires, latest.serverTime, started, tick),
+          };
+          return { ...row, expired: !(remaining(row) > 0) };
+        });
+      // Only expose controls after both reads. Recheck the selected return
+      // when a lookup matches a previous exchange in an invoice chain.
+      history(result.items);
+      list(rows);
+      searched(code);
+      find(code);
+      references({});
+      requireRefresh(false);
+    } catch (error) {
+      requireRefresh(true);
+      throw error;
+    }
   };
-  const body = { invoiceId: invoice.trim(), receiptId: receipt.trim() };
+  function checkTime(x: ExchangeDeadline) {
+    if (!(remaining(x) > 0)) {
+      expireQuotes();
+      throw Error(
+        "Exchange quote expired. Refresh before accepting cash or handing over books.",
+      );
+    }
+  }
+  const body = {
+    invoiceId: invoice.trim().toLowerCase(),
+    receiptId: receipt.trim().toLowerCase(),
+  };
+  const documentsReady =
+    documentId(body.invoiceId) && documentId(body.receiptId);
+  const available = returnableCopies(
+    sale,
+    sale?.items.find((x: any) => x.skuId === product),
+  );
+  const canSubmit =
+    documentsReady && validReturnInput(units, available, reason, replacement);
   return (
     <View style={{ gap: 10 }}>
       <Button
@@ -77,11 +207,12 @@ export function CounterService({
           merchant(undefined);
           list([]);
           enterCash({});
+          requireRefresh(false);
           history([]);
           references({});
           find("");
           searched("");
-          if (!open) run(async () => merchant(await api("payeeStatus")));
+          if (!open) run(() => signCheck());
         }}
       />
       {open && (
@@ -92,11 +223,20 @@ export function CounterService({
           </Text>
           <Button
             title="Refresh sign status"
-            onPress={() => run(async () => merchant(await api("payeeStatus")))}
+            onPress={() => run(() => signCheck())}
           />
+          {signUnavailable && (
+            <Text accessibilityRole="alert">
+              Sign check unavailable. Keep the sign out of use. Refresh and
+              check the physical address again.
+            </Text>
+          )}
           {payee && (
             <Text>
-              {payee.label} · {payee.status}
+              {payee.label} ·{" "}
+              {address && payee.status === "VERIFIED"
+                ? "CHECK_REQUIRED"
+                : payee.status}
             </Text>
           )}
           {payee?.status === "BLOCKED" ? (
@@ -111,18 +251,11 @@ export function CounterService({
                 {field("Address on sign", address, enter)}
                 <Button
                   title="Verify merchant"
-                  onPress={() =>
-                    run(async () => {
-                      const result = await api("verifyPayee", {
-                        body: {
-                          proposal: payee.proposal,
-                          address: address.trim(),
-                        },
-                      });
-                      enter("");
-                      merchant(result);
-                    })
-                  }
+                  disabled={!validSignAddress(address)}
+                  onPress={() => {
+                    if (validSignAddress(address))
+                      return run(() => signCheck(payee.proposal));
+                  }}
                 />
               </>
             )
@@ -141,10 +274,16 @@ export function CounterService({
           })}
           <Button
             title="Look up issued titles"
+            disabled={!documentsReady}
             onPress={() =>
               run(async () => {
+                if (!documentsReady) return;
                 reset();
-                set(await api("returnEligibility", { body }));
+                const requested = saleLookup.current;
+                const result = await api("returnEligibility", { body });
+                if (requested !== saleLookup.current) return;
+                checkReturnItems(result, body.invoiceId);
+                set(result);
               })
             }
           />
@@ -167,7 +306,7 @@ export function CounterService({
           {sale?.items.map((x: any) => (
             <Button
               key={x.skuId}
-              disabled={x.pending || x.issued <= x.returned}
+              disabled={!returnableCopies(sale, x)}
               title={
                 x.skuId +
                 " · " +
@@ -179,22 +318,30 @@ export function CounterService({
                     money(x.remainingPaise))
               }
               onPress={() => {
+                if (!returnableCopies(sale, x) || product === x.skuId) return;
                 pick(x.skuId);
                 qty("1");
+                note("");
+                swap("");
               }}
             />
           ))}
           {!!product && (
             <>
-              <Text>Return {product}</Text>
+              <Text>
+                Return {product} · Up to {available} copies
+              </Text>
               {field("Quantity", units, qty)}
               {field("Reason", reason, note)}
               {field("Replacement SKU (optional)", replacement, swap)}
               <Button
                 title="Request independent approval"
+                disabled={!canSubmit}
                 onPress={() =>
-                  run(async () => {
-                    const x = await api("refund", {
+                  canSubmit &&
+                  run(() =>
+                    submitReturn({
+                      op: "refund",
                       body: {
                         ...body,
                         skuId: product,
@@ -204,22 +351,12 @@ export function CounterService({
                           ? { replacementSkuId: replacement.trim() }
                           : {}),
                       },
-                    });
-                    reset();
-                    show(
-                      "Request " +
-                        x.id +
-                        " · " +
-                        money(x.refundPaise) +
-                        " · confirm independent approval before payout.",
-                    );
-                    await refresh();
-                  })
+                    }),
+                  )
                 }
               />
             </>
           )}
-          {!!message && <Text selectable>{message}</Text>}
           <Button
             title="Refresh returns and exchanges"
             onPress={() => run(refresh)}
@@ -231,13 +368,23 @@ export function CounterService({
           {field(
             "Exact receipt, invoice, return ID or payout reference",
             lookup,
-            find,
+            (value) => {
+              clearQueue();
+              enterCash({});
+              references({});
+              find(value);
+            },
           )}
           <Button
             title="Find historical refund"
             disabled={!/^[\w.-]{1,100}$/.test(lookup.trim())}
             onPress={() => run(() => refresh(lookup.trim()))}
           />
+          {stale && (
+            <Text accessibilityRole="alert">
+              Refresh returns and exchanges before any cash or book handover.
+            </Text>
+          )}
           {activeLookup !== "" && (
             <Text>
               Returns for {activeLookup} · {payments.length}. Refresh to reset
@@ -268,28 +415,27 @@ export function CounterService({
                       disabled={record.trim().length < 3}
                       title="Withdraw request"
                       onPress={() =>
-                        Alert.alert(
-                          "Withdraw request?",
-                          "Confirm no cash or goods changed hands.",
-                          [
-                            { text: "Cancel", style: "cancel" },
-                            {
-                              text: "Withdraw",
-                              onPress: () =>
-                                run(async () => {
-                                  await api("withdrawReturn", {
-                                    id: x.id,
-                                    version: x.state === "AUTHORIZED" ? 2 : 1,
-                                    body: {
-                                      reason: record.trim(),
-                                      noHandover: true,
-                                    },
-                                  });
-                                  await refresh(activeLookup);
-                                }),
-                            },
-                          ],
-                        )
+                        run(async () => {
+                          if (
+                            !(await confirmAction(
+                              "Withdraw request?",
+                              x.invoice +
+                                " · " +
+                                x.qty +
+                                " × " +
+                                x.sku +
+                                ". Confirm no cash or goods changed hands.",
+                              "Withdraw",
+                            ))
+                          )
+                            return;
+                          await submitReturn({
+                            op: "withdrawReturn",
+                            id: x.id,
+                            version: x.state === "AUTHORIZED" ? 2 : 1,
+                            body: { reason: record.trim(), noHandover: true },
+                          });
+                        })
                       }
                     />
                   </>
@@ -313,34 +459,29 @@ export function CounterService({
                         disabled={!/^[\w.-]{1,100}$/.test(record.trim())}
                         title="Record completed payout"
                         onPress={() =>
-                          Alert.alert(
-                            "Record proof",
-                            money(x.refundPaise) +
-                              " paid for " +
-                              x.invoice +
-                              " under " +
-                              record +
-                              "?",
-                            [
-                              { text: "Cancel" },
-                              {
-                                text: "Confirm",
-                                onPress: () =>
-                                  run(async () => {
-                                    await api("confirmReturnPayment", {
-                                      id: x.id,
-                                      body: {
-                                        verified: true,
-                                        amountPaise: x.refundPaise,
-                                        reference: record.trim(),
-                                      },
-                                    });
-                                    references({});
-                                    await refresh(activeLookup);
-                                  }),
+                          run(async () => {
+                            if (
+                              !(await confirmAction(
+                                "Record proof",
+                                money(x.refundPaise) +
+                                  " paid for " +
+                                  x.invoice +
+                                  " under " +
+                                  record +
+                                  "?",
+                              ))
+                            )
+                              return;
+                            await submitReturn({
+                              op: "confirmReturnPayment",
+                              id: x.id,
+                              body: {
+                                verified: true,
+                                amountPaise: x.refundPaise,
+                                reference: record.trim(),
                               },
-                            ],
-                          )
+                            });
+                          })
                         }
                       />
                     </>
@@ -361,7 +502,9 @@ export function CounterService({
             return (
               <View key={x.id}>
                 <Text selectable>
-                  {x.invoice} · {x.qty} × {x.sku} for {x.replacement}
+                  {x.invoice} · {x.qty} × {x.sku} for {x.replacement} · Returned
+                  value {money(x.refundPaise)} · Replacement{" "}
+                  {money(x.replacementPaise)}
                 </Text>
                 {x.replacementInvoice ? (
                   <Text selectable>
@@ -375,7 +518,19 @@ export function CounterService({
                     Issued invoice {x.replacementInvoice} · Receipt{" "}
                     {x.replacementReceipt}
                   </Text>
-                ) : x.approved ? (
+                ) : x.approved === false ? (
+                  <Text>Declined · {x.reason}</Text>
+                ) : !validExchangeAmounts(x) ? (
+                  <Text accessibilityRole="alert">
+                    Inconsistent exchange amounts. Check the original receipt
+                    before handover.
+                  </Text>
+                ) : x.expired || !(remaining(x) > 0) ? (
+                  <Text accessibilityRole="alert">
+                    Exchange quote expired. Refresh before accepting cash or
+                    handing over books.
+                  </Text>
+                ) : x.approved === true ? (
                   <>
                     {x.differencePaise > 0 &&
                       field(
@@ -400,50 +555,51 @@ export function CounterService({
                       }
                       title={due + " · Finish exchange"}
                       onPress={() =>
-                        Alert.alert(
-                          "Confirm physical handover",
-                          due +
-                            (tender
-                              ? " · Return " +
-                                money(tender.changePaise) +
-                                " change"
-                              : "") +
-                            " · Check receipt, returned goods and replacement.",
-                          [
-                            { text: "Cancel" },
-                            {
-                              text: "Confirm",
-                              onPress: () =>
-                                run(async () => {
-                                  const issued = await api("completeExchange", {
-                                    id: x.id,
-                                    version: x.version,
-                                    body: {
-                                      verified: true,
-                                      differencePaise: x.differencePaise,
-                                      payoutReference,
-                                      cashReceivedPaise:
-                                        tender?.cashReceivedPaise,
-                                    },
-                                  });
-                                  enterCash({});
-                                  show(
-                                    "Replacement invoice " + issued.invoiceId,
-                                  );
-                                  await refresh();
-                                }),
+                        run(async () => {
+                          checkTime(x);
+                          if (
+                            !(await confirmAction(
+                              "Confirm physical handover",
+                              "Invoice " +
+                                x.invoice +
+                                " · " +
+                                x.qty +
+                                " × " +
+                                x.sku +
+                                " for " +
+                                x.replacement +
+                                " · " +
+                                due +
+                                (tender
+                                  ? " · Return " +
+                                    money(tender.changePaise) +
+                                    " change"
+                                  : "") +
+                                (payoutReference
+                                  ? " · Payout " + payoutReference
+                                  : "") +
+                                " · Check receipt, returned goods and replacement.",
+                            ))
+                          )
+                            return;
+                          checkTime(x);
+                          await submitReturn({
+                            op: "completeExchange",
+                            id: x.id,
+                            version: x.version,
+                            body: {
+                              verified: true,
+                              differencePaise: x.differencePaise,
+                              payoutReference,
+                              cashReceivedPaise: tender?.cashReceivedPaise,
                             },
-                          ],
-                        )
+                          });
+                        })
                       }
                     />
                   </>
                 ) : (
-                  <Text>
-                    {x.approved === false
-                      ? "Declined · " + x.reason
-                      : "Awaiting approval"}
-                  </Text>
+                  <Text>Awaiting approval</Text>
                 )}
               </View>
             );

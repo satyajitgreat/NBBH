@@ -43,12 +43,186 @@ assert.equal(current.decision, "HOLD");
 assert.equal(current.migrationDigest, candidateDigests().migrationDigest);
 
 // Keep the recorded load, recovery and control results on the build that ran them.
-// Prove that only the three admin quotation routes were added to 9.38.0.
+// Verify the audited projections, then the three original admin quotation routes.
 const baselineVersion = "9.37.0";
 assert.equal(current.baseline, "evidence/v9-local-summary-" + baselineVersion + ".json");
 const baseline = JSON.parse(read(current.baseline));
 const baselineEvidence = read("evidence/v9-verification-" + baselineVersion + ".txt");
 const prior = structuredClone(contract);
+// Verify the previous audited contract before reconstructing the earlier
+// quotation and 9.37 contracts. Each step removes only the documented fields.
+const responseBody = op => op.responses[200].content["application/json"].schema.properties;
+const actions = prior.paths["/customer-actions"].get;
+assert.equal(actions.operationId,"customerActions");
+assert.deepEqual(actions.parameters.filter(p=>p.in==="query"),[
+  {name:"party",in:"query",required:false,schema:{type:"string",maxLength:100}},
+]);
+actions.parameters=actions.parameters.filter(p=>p.in!=="query");
+const familyAccessHash=createHash("sha256").update(JSON.stringify(prior,null,2)).digest("hex");
+assert.equal(familyAccessHash,current.familyAccessContractSha256,"Unexpected change outside the return account filter");
+assert.ok(read(evidence).includes(familyAccessHash));
+const access = prior.paths["/admin/guest-access"].get;
+assert.equal(access.operationId,"guestAccessDesk");
+assert.deepEqual(access.parameters.filter(p=>p.in==="query"),[
+  {name:"q",in:"query",required:false,schema:{type:"string",default:"",maxLength:100}},
+  {name:"scope",in:"query",required:false,schema:{type:"string",default:"all",enum:["all","open","ready"]}},
+  {name:"page",in:"query",required:false,schema:{type:"string",default:"1",pattern:"^[1-9][0-9]{0,7}$"}}
+]);
+access.parameters=access.parameters.filter(p=>p.in!=="query");
+const accessBody=access.responses[200].content["application/json"];
+assert.deepEqual(accessBody.example,{items:[],hasMore:false});
+assert.deepEqual(accessBody.schema.required,["items","hasMore"]);
+assert.deepEqual(accessBody.schema.properties.hasMore,{type:"boolean"});
+delete accessBody.schema.properties.hasMore;
+accessBody.schema.required=["items"];
+accessBody.example={items:[]};
+const tradeHash=createHash("sha256").update(JSON.stringify(prior,null,2)).digest("hex");
+assert.equal(tradeHash,current.tradeContractSha256,"Unexpected change outside family access pagination");
+assert.ok(read(evidence).includes(tradeHash));
+for (const [path,id] of [["/trade","tradeList"],["/customer-settlements","settlementDesk"]]) {
+  const op = prior.paths[path].get;
+  assert.equal(op.operationId,id);
+  const isTrade = id === "tradeList";
+  const text = {type:"string",default:"",maxLength:100};
+  const page = {type:"string",default:"1",pattern:"^[1-9][0-9]{0,7}$"};
+  const scope = {type:"string",default:"all",enum:["all","review","outstanding","overdue"]};
+  const fields = isTrade ? {account:text,q:text,scope,page,pendingPage:page} : {party:text};
+  assert.deepEqual(op.parameters.filter(p=>p.in==="query"),
+    Object.entries(fields).map(([name,schema])=>({name,in:"query",required:false,schema})));
+  op.parameters=op.parameters.filter(p=>p.in!=="query");
+  const body = op.responses[200].content["application/json"];
+  const schema = body.schema;
+  if(isTrade) {
+    assert.deepEqual(body.example,{items:[],pending:[],accounts:[],hasMore:false,pendingMore:false});
+    body.example={items:[],pending:[]};
+    assert.deepEqual(schema.properties.accounts.items.required,["debtor","postedPaise","overduePaise"]);
+    for(const field of ["hasMore","pendingMore"])assert.deepEqual(schema.properties[field],{type:"boolean"});
+  } else {
+    const invoice = schema.properties.invoices.items;
+    assert.deepEqual(invoice.required,["id","version","debtor","reference","channel","confirmed_by","outstanding","stock_from","lines"]);
+    assert.deepEqual(Object.keys(invoice.properties.lines.items.properties),["skuId","quantity","unitPaise"]);
+  }
+  for(const field of isTrade?["accounts","hasMore","pendingMore"]:["invoices"]) {
+    assert.ok(schema.required.includes(field));
+    schema.required=schema.required.filter(k=>k!==field);
+    delete schema.properties[field];
+  }
+}
+const workHash = createHash("sha256").update(JSON.stringify(prior,null,2)).digest("hex");
+assert.equal(workHash,current.workContractSha256,"Unexpected change outside trade and settlement pagination");
+assert.ok(read(evidence).includes(workHash));
+for(const [path,id] of [["/credit-quotes","creditQuotes"],["/packing-requests","packingRequests"]]){
+  const op = prior.paths[path].get;
+  assert.equal(op.operationId,id);
+  const cursor = {type:"string", pattern:"^[1-9][0-9]{0,18}$"};
+  assert.deepEqual(op.parameters.filter(p=>p.in==="query"),[
+    {name:"q",in:"query",required:false,schema:{type:"string",maxLength:100,default:""}},
+    {name:"scope",in:"query",required:false,schema:{type:"string",enum:["all","open"],default:"all"}},
+    {name:"before",in:"query",required:false,schema:cursor},
+  ]);
+  const reply = op.responses[200].content["application/json"].schema;
+  assert.deepEqual(reply.required, ["items"]);
+  assert.deepEqual(reply.properties.nextBefore, cursor);
+  op.parameters=op.parameters.filter(p=>p.in!=="query");
+  delete reply.properties.nextBefore;
+}
+const staffHash = createHash("sha256").update(JSON.stringify(prior,null,2)).digest("hex");
+assert.equal(staffHash,current.staffContractSha256,"Unexpected change outside work queue pagination");
+assert.ok(read(evidence).includes(staffHash));
+const supplier = prior.paths["/admin/supplier-bank"].get;
+assert.equal(supplier.operationId, "supplierBank");
+const directory = prior.paths["/admin/staff"].get;
+assert.equal(directory.operationId,"staffAccess");
+assert.deepEqual(directory.parameters.filter(p => p.in==="query"),[
+  {name:"q",in:"query",required:false,schema:{type:"string",maxLength:100,default:""}},
+  {name:"scope",in:"query",required:false,schema:{type:"string",enum:["all","active","pending","closed"],default:"all"}},
+  {name:"page",in:"query",required:false,schema:{type:"string",pattern:"^[1-9][0-9]{0,7}$",default:"1"}}
+]);
+directory.parameters = directory.parameters.filter(p => p.in!=="query");
+const directorySchema = directory.responses[200].content["application/json"].schema;
+for(const field of ["page","hasMore"]){
+  assert.ok(directorySchema.required.includes(field));
+  assert.deepEqual(directorySchema.properties[field],responseBody(supplier)[field]);
+  directorySchema.required = directorySchema.required.filter(k => k !== field);
+  delete directorySchema.properties[field];
+}
+const stockHash = createHash("sha256").update(JSON.stringify(prior, null, 2)).digest("hex");
+assert.equal(stockHash,current.stockContractSha256,"Unexpected change outside staff pagination");
+assert.ok(read(evidence).includes(stockHash));
+const inventory = prior.paths["/inventory/desk"].get;
+assert.equal(inventory.operationId,"stockDesk");
+const inventoryQuery = inventory.parameters.filter(p => p.in === "query");
+assert.equal(inventoryQuery.length,9);
+const inventorySchema = inventory.responses[200].content["application/json"].schema;
+const queues = inventorySchema.properties.pages;
+assert.ok(inventorySchema.required.includes("pages"));
+for (const [prefix, key] of [["transfer","transfers"],["purchase","purchases"],["count","checks"]]) {
+  for(const suffix of ["Query","Scope","Page"]){
+    const input = inventoryQuery.find(p => p.name === prefix + suffix);
+    assert.equal(input.required,false);
+    assert.deepEqual(input.schema, suffix === "Query" ? { type:"string", default:"", maxLength:100 }
+      : suffix === "Scope" ? { type:"string", default:"all", enum:["open","all"] }
+      : { type:"string", default:"1", pattern:"^[1-9][0-9]{0,7}$" });
+  }
+  assert.ok(queues.required.includes(key));
+  const meta = queues.properties[key];
+  assert.deepEqual(meta.required, ["page","hasMore"]);
+  for (const field of meta.required)
+    assert.deepEqual(meta.properties[field], responseBody(supplier)[field]);
+}
+inventory.parameters = inventory.parameters.filter(p => p.in !== "query");
+delete inventorySchema.properties.pages;
+inventorySchema.required = inventorySchema.required.filter(k => k !== "pages");
+const ledgerHash = createHash("sha256").update(JSON.stringify(prior, null, 2)).digest("hex");
+assert.equal(ledgerHash, current.supplierLedgerContractSha256, "Unexpected change outside stock pagination");
+assert.ok(read(evidence).includes(ledgerHash));
+const ledger = prior.paths["/admin/supplier-ledger"].get;
+assert.equal(ledger.operationId, "supplierDesk");
+assert.deepEqual(ledger.parameters.filter(p => p.in === "query"),
+  supplier.parameters.filter(p => p.in === "query" && p.name !== "paymentsPage"));
+ledger.parameters = ledger.parameters.filter(p => p.in !== "query");
+const ledgerSchema = ledger.responses[200].content["application/json"].schema;
+for (const field of ["page", "hasMore"]) {
+  assert.deepEqual(ledgerSchema.properties[field], responseBody(supplier)[field]);
+  assert.ok(ledgerSchema.required.includes(field));
+  delete ledgerSchema.properties[field];
+  ledgerSchema.required = ledgerSchema.required.filter(name => name !== field);
+}
+const supplierHash = createHash("sha256").update(JSON.stringify(prior, null, 2)).digest("hex");
+assert.equal(supplierHash, current.supplierBankContractSha256, "Unexpected change outside ledger pagination");
+assert.ok(read(evidence).includes(supplierHash));
+const debit = responseBody(supplier).lines.items;
+assert.deepEqual(debit.properties.version, responseBody(supplier).page);
+assert.ok(debit.required.includes("version"));
+delete debit.properties.version;
+debit.required = debit.required.filter(field => field !== "version");
+const catalogueHash = createHash("sha256").update(JSON.stringify(prior, null, 2)).digest("hex");
+assert.equal(catalogueHash, current.catalogueContractSha256, "Unexpected change outside supplier debit revision");
+assert.ok(read(evidence).includes(catalogueHash));
+const importList = prior.paths["/imports"].get;
+assert.equal(importList.operationId, "imports");
+assert.deepEqual(importList.parameters.filter(p => p.in === "query").map(p => p.name), ["view","after"]);
+importList.parameters = importList.parameters.filter(p => p.in !== "query");
+const list = responseBody(importList);
+const formats = list.items.anyOf;
+assert.equal(formats.length, 2);
+assert.equal(formats[0].maxItems, 25);
+assert.deepEqual(formats[0].items.required, ["id","uid","version","titleCount"]);
+assert.equal(formats[0].items.additionalProperties, false);
+assert.deepEqual(Object.keys(formats[0].items.properties), formats[0].items.required);
+assert.ok(list.nextCursor);
+list.items = formats[1];
+delete list.nextCursor;
+const drawer = responseBody(prior.paths["/reports/shift-control"].get).counts.items;
+for (const name of ["latest","attempt","discrepancy","status"]) {
+  assert.ok(Object.hasOwn(drawer.properties, name));
+  assert.ok(drawer.required.includes(name));
+  delete drawer.properties[name];
+  drawer.required = drawer.required.filter(field => field !== name);
+}
+const archiveHash = createHash("sha256").update(JSON.stringify(prior, null, 2)).digest("hex");
+assert.equal(archiveHash, current.quotationContractSha256, "Unexpected change outside the two reviewed GET projections");
+assert.ok(read(evidence).includes(archiveHash));
 const additions = [
   ["/admin/school-quotations", "get", "schoolQuotations"],
   ["/admin/school-quotations/save", "post", "saveSchoolQuotation"],

@@ -1,3 +1,6 @@
+import { initialExclusions, selectionTotals } from "../../packages/booklistTotals.ts";
+export { initialExclusions, selectionTotals };
+
 export interface Item {
   skuId: string;
   title: string;
@@ -29,31 +32,22 @@ export const classChoices = (rows: Booklist[]) =>
     a.localeCompare(b, "en-IN", { numeric: true }),
   );
 
+type SelectedSet = { recipeId: string; exclude: string[] };
+
+// The API numbers the leading set first, then the siblings in array order.
+// Only these two fields are accepted, even when the picker adds display labels.
+export function familySelection(earlier: SelectedSet[], current: SelectedSet) {
+  const [first, ...siblings] = [...earlier, current].map(({ recipeId, exclude }) => ({
+    recipeId,
+    exclude: [...exclude],
+  }));
+  return siblings.length ? { ...first, siblings } : first;
+}
+
 export function removedTitles(ids: string[], list?: Booklist) {
   return ids
     .map((id) => list?.items.find((item) => item.skuId === id)?.title || id)
     .join(", ");
-}
-
-export function selectionTotals(items: Item[], excluded: string[]) {
-  const omit = new Set(excluded);
-  let copies = 0,
-    optionalCopies = 0,
-    skipped = 0,
-    total = 0,
-    skippedPaise = 0;
-  for (const item of items) {
-    const price = item.pricePaise * item.quantity;
-    if (omit.has(item.skuId)) {
-      skipped += item.quantity;
-      skippedPaise += price;
-    } else {
-      copies += item.quantity;
-      total += price;
-      if (item.optional) optionalCopies += item.quantity;
-    }
-  }
-  return { copies, optionalCopies, skipped, total, skippedPaise };
 }
 
 const variantsOf = (rows: Booklist[], language: "language2" | "language3") =>
@@ -145,9 +139,6 @@ export const stage = (state?: string) => {
   return 3;
 };
 
-export function initialExclusions(list?: Booklist) {
-  return list?.items.filter((i) => i.optional).map((i) => i.skuId) ?? [];
-}
 function fingerprint(list: Booklist) {
   return JSON.stringify(
     list.items.map(

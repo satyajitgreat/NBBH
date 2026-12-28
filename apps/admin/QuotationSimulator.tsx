@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import type { SavedOffer } from "../../packages/contracts/schoolCopy";
-import { SaveOffer, SavedOffers } from "./SchoolOffer";
-import { call } from "../../packages/api-client";
+import { SaveOffer, SavedOffers, useQuotationSave } from "./SchoolOffer";
+import { call } from "../../packages/api-client/browser";
 import type {
   BookshopResults,
   ShopSchool,
@@ -114,9 +114,9 @@ function Forecast({
   q,
   rows,
   choose,
-  onSaved,
+  command,
 }: {
-  onSaved:(value:SavedOffer)=>void;
+  command: ReturnType<typeof useQuotationSave>;
   q: QuotationInput;
   rows: Selection[];
   choose: (bps: number) => void;
@@ -199,7 +199,7 @@ function Forecast({
           </span>
         </div>
       </div>
-      <SaveOffer q={q} result={r} onSaved={onSaved} />
+      <SaveOffer q={q} result={r} command={command} />
       <div className="qsCard">
         <h3>How much can we offer?</h3>
         {r.eligiblePaise === 0 ? (
@@ -354,11 +354,14 @@ function Forecast({
 }
 
 export function QuotationSimulator() {
-  const [latest,remember]=useState<SavedOffer>();
+  const [latest, remember] = useState<SavedOffer>();
+  const command = useQuotationSave(remember);
+  const [reviewing, review] = useState(false);
   const [schools, setSchools] = useState<ShopSchool[]>([]);
   const [school, schoolId] = useState("");
   const [lists, setLists] = useState<List[]>([]);
   const [page, turn] = useState(1);
+  const [attempt, retryPage] = useState(0);
   const [more, hasMore] = useState(false);
   const [rows, select] = useState<Selection[]>([]);
   const [f, set] = useState(defaults);
@@ -390,13 +393,19 @@ export function QuotationSimulator() {
     if (!school) return;
     const ac = new AbortController();
     loading(true);
+    notice("");
     call("shopLists", {
       query: { school, page: String(page) },
       signal: ac.signal,
     })
       .then((data: BookshopResults) => {
         if (ac.signal.aborted) return;
-        setLists((old) => (page === 1 ? data.items : [...old, ...data.items]));
+        setLists((old) => {
+          if (page === 1) return data.items;
+          // A new publication can shift an existing list onto the next page.
+          const seen = new Set(old.map((l) => l.recipeId));
+          return [...old, ...data.items.filter((l) => !seen.has(l.recipeId))];
+        });
         hasMore(data.hasMore);
         if (page === 1 && data.items.length)
           select([{ list: data.items[0], sets: "100", includeOptional: true }]);
@@ -404,12 +413,12 @@ export function QuotationSimulator() {
       })
       .catch(() => {
         if (!ac.signal.aborted) {
-          notice("Cannot load this school's lists. Refresh and try again.");
+          notice("Cannot load this school's lists. Retry this page to continue.");
           loading(false);
         }
       });
     return () => ac.abort();
-  }, [school, page]);
+  }, [school, page, attempt]);
   function switchSchool(id: string) {
     select([]);
     setLists([]);
@@ -434,6 +443,12 @@ export function QuotationSimulator() {
       />
     </label>
   );
+  const names = new Map<string, number>();
+  for (const l of lists) {
+    const name = listName(l);
+    names.set(name, (names.get(name) ?? 0) + 1);
+  }
+  const isAmbiguous = (l: List) => (names.get(listName(l)) ?? 0) > 1;
   const choose = (bps: number) => update("commission", String(bps / 100));
   let request: QuotationInput | undefined,
     message = "";
@@ -449,15 +464,20 @@ export function QuotationSimulator() {
         <span className="qsTag">Admin only</span>
       </div>
       <p>
-        Estimate NBBH’s profit before offering a school commission. These
-        scenarios do not change agreements, stock or accounts.
+        {reviewing
+          ? "Review the saved terms and download the school copy. Your current calculation is hidden."
+          : "Estimate NBBH’s profit before offering a school commission. These scenarios do not change agreements, stock or accounts."}
       </p>
-      <SavedOffers latest={latest} />
-      <nav className="qsJump" aria-label="Quotation sections">
+      <SavedOffers latest={latest} open={reviewing} setOpen={review} />
+      <nav
+        className="qsJump"
+        aria-label="Quotation sections"
+        hidden={reviewing}
+      >
         <a href="#quote-input">Edit offer</a>
         <a href="#quote-profit">View profit ↓</a>
       </nav>
-      <div className="qsGrid">
+      <div className="qsGrid" hidden={reviewing}>
         <div className="qsStack" id="quote-input">
           <div className="qsCard">
             <div className="qsLine">
@@ -542,11 +562,14 @@ export function QuotationSimulator() {
                                   r !== row && r.list.recipeId === l.recipeId,
                               )}
                             >
-                              {listName(l)}
+                              {listName(l)}{isAmbiguous(l) ? " · " + l.recipeId : ""}
                             </option>
                           ))}
                         </select>
                       </label>
+                      {isAmbiguous(row.list) && (
+                        <small className="qsListId">Booklist ID · {row.list.recipeId}</small>
+                      )}
                       <div className="qsPair">
                         <label>
                           Expected sets
@@ -594,14 +617,17 @@ export function QuotationSimulator() {
                     </div>
                   );
                 })}
-                {more && (
+                {(more || problem) && (
                   <button
                     type="button"
                     className="light"
                     disabled={pending}
-                    onClick={() => turn(page + 1)}
+                    onClick={() => {
+                      if (problem) retryPage((n) => n + 1);
+                      else turn(page + 1);
+                    }}
                   >
-                    Load more lists
+                    {problem ? "Retry lists" : "Load more lists"}
                   </button>
                 )}
                 {rows.length < Math.min(100, lists.length) && (
@@ -686,7 +712,7 @@ export function QuotationSimulator() {
               q={request}
               rows={rows}
               choose={choose}
-              onSaved={remember}
+              command={command}
             />
           ) : (
             <div role="status" className="qsEmpty">

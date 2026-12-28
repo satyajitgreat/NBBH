@@ -5,7 +5,8 @@ import {recordCount,clearHandovers} from "./custody.js";
 import {commission} from "./accounting.js";
 import {availableBag,queuePacking} from "./samples.js";
 import { reserve } from "./pickup.js";
-import { priceCounter, priceSet } from "../../packages/discount.js";
+import { checkReturnableSet, priceSaleSet } from "./setPricing.js";
+import { priceCounter } from "../../packages/discount.js";
 import { type DB, check, uuid, total, sort } from "./core.js";
 import { aliasKey, validISBN, lockCatalogue } from "./catalogue.js";
 // Call only after acquiring the intent lock. A single statement keeps draft,
@@ -16,6 +17,33 @@ async function cartState(db:DB,intent:string){
    left join lateral (select * from quotes where intent=k.intent order by version desc limit 1) q on true
    left join counter_drafts d on d.intent=k.intent`,intent);
 }
+// Only call with bags already checked for membership at this counter.
+// The same title can be sold loose and from several distinct sealed bags.
+type QuoteGroup = { bagId?: string; items: { skuId: string }[] };
+async function quoteStock(db: DB, location: string, groups: QuoteGroup[]) {
+  const stockLocation = (g: QuoteGroup) => g.bagId ? location + "#" + g.bagId : location;
+  const locations: string[] = [], skus: string[] = [];
+  for (const group of groups) {
+    for (const { skuId } of group.items) {
+      locations.push(stockLocation(group));
+      skus.push(skuId);
+    }
+  }
+  const rows = await db.all(
+    `with requested as (
+       select distinct loc,sku from unnest($1::text[], $2::text[]) as lines(loc,sku)
+     )
+     select r.loc, r.sku, p.title, p.price::int "pricePaise",
+            coalesce(s.units-s.held,0) available, p.cost is not null as costed
+       from requested r join products p on p.sku=r.sku
+       left join stock s on s.sku=r.sku and s.loc=r.loc`,
+    locations, skus,
+  );
+  const key = (loc: string, sku: string) => JSON.stringify([loc, sku]);
+  const stock = new Map(rows.map(row => [key(row.loc, row.sku), row]));
+  return (group: QuoteGroup, sku: string) => stock.get(key(stockLocation(group), sku));
+}
+
 export async function sales(
   db: DB,
   op: string,
@@ -139,34 +167,51 @@ export async function sales(
       return decision;
     }
     case "products": {
+      const { q: query = "", cursor = "0" } = q;
       check(
-        typeof (q.q ?? "") === "string" &&
-          (q.q ?? "").length < 200 &&
-          /^\d{1,7}$/.test(q.cursor ?? "0"),
+        typeof query === "string" && query.length < 200 &&
+          typeof cursor === "string" && /^\d{1,7}$/.test(cursor),
         "INVALID_QUERY",
         422,
       );
-      if (q.q) {
+      const text = query.trim(), name = aliasKey(text), offset = Number(cursor);
+      const fields = `p.sku "skuId",p.title,p.price::int "pricePaise",
+        coalesce(s.units-s.held,0) available,p.barcode`;
+      const products = `select ${fields} from products p
+        left join stock s on p.sku=s.sku and s.loc=$1`;
+      if (text) {
         const exact = await all(
-          `select p.sku "skuId",title,price::int "pricePaise",coalesce(units-held,0) available,barcode from products p left join stock s on p.sku=s.sku and loc=$1 where upper(p.sku)=upper($2) or barcode=$2 order by p.sku`,
-          l,
-          q.q,
+          `${products} where upper(p.sku)=upper($2) or p.barcode=$2 order by p.sku`,
+          l, text,
         );
-        if (exact.length) return { items: Number(q.cursor) ? [] : exact, nextCursor: null };
-        const alias=await one(`select p.sku "skuId",title,price::int "pricePaise",coalesce(units-held,0) available,barcode
-          from catalogue_aliases a join products p on a.sku=p.sku left join stock s on s.sku=p.sku and s.loc=a.loc
-          where a.loc=$1 and a.lookup=$2 and retired_by is null`,l,aliasKey(q.q));
-        if(alias)return {items:Number(q.cursor)?[]:[alias],nextCursor:null};
+        if (exact.length) return { items: offset ? [] : exact, nextCursor: null };
+        // Preserve a literal code even if it resembles a hyphenated ISBN.
+        if ((name !== text || name.endsWith("x")) && validISBN(name)) {
+          const byISBN = await all(
+            `${products} where p.barcode=any($2::text[]) order by p.sku`,
+            l, [name, name.toUpperCase()],
+          );
+          if (byISBN.length) return { items: offset ? [] : byISBN, nextCursor: null };
+        }
+        const alias = await one(
+          `select ${fields} from catalogue_aliases a join products p on a.sku=p.sku
+            left join stock s on s.sku=p.sku and s.loc=a.loc
+            where a.loc=$1 and a.lookup=$2 and a.retired_by is null`,
+          l, name,
+        );
+        if (alias) return { items: offset ? [] : [alias], nextCursor: null };
       }
+      // Exact codes were handled above. A nullable barcode comparison sorted
+      // descending here would put unbarcoded, fully held books first.
       let items = await all(
-        `select p.sku "skuId",title,price::int "pricePaise",coalesce(units-held,0) available,barcode from products p left join stock s on p.sku=s.sku and loc=$1 where (strpos(lower(title),lower($2))>0 or strpos(lower(p.sku),lower($2))>0 or barcode=$2 or p.sku in
-          (select sku from catalogue_aliases where loc=$1 and retired_by is null and strpos(lookup,$4)>0 and $4<>'')) order by (p.sku=upper($2) or barcode=$2) desc,coalesce(units-held,0) desc,length(p.sku),p.sku limit 51 offset $3`,
-        l,
-        q.q ?? "",
-        Number(q.cursor ?? 0),aliasKey(q.q??""),
+        `${products} where strpos(lower(p.title),lower($2))>0
+          or strpos(lower(p.sku),lower($2))>0 or p.sku in
+          (select sku from catalogue_aliases where loc=$1 and retired_by is null
+            and strpos(lookup,$4)>0 and $4<>'')
+          order by available desc,length(p.sku),p.sku limit 51 offset $3`,
+        l, text, offset, name,
       );
-      // Only suggest names when there are no literal results, including on later pages.
-      const name = aliasKey(q.q ?? "");
+      // Only suggest names when there are no literal results on any page.
       if (!items.length && /^[\p{L}\p{M} .'-]{5,80}$/u.test(name) && /\p{L}/u.test(name)) {
         items = await all(
           `with needle as (select title_grams($2) grams),
@@ -182,20 +227,19 @@ export async function sales(
                  / (cardinality(c.grams)+cardinality(n.grams))) score
              from candidates c cross join needle n group by sku
            )
-           select p.sku "skuId",title,price::int "pricePaise",coalesce(units-held,0) available,
-             barcode,true suggestion
+           select ${fields},true suggestion
            from scored join products p using(sku) left join stock s on p.sku=s.sku and loc=$1
-           where score>=0.45 and not exists (
-             select 1 from products where strpos(lower(title),lower($2))>0 or strpos(lower(sku),lower($2))>0
-             union all select 1 from catalogue_aliases where loc=$1 and retired_by is null and strpos(lookup,$2)>0)
+           where score>=0.45 and ($3::int=0 or not exists (
+             select 1 from products where strpos(lower(title),lower($4))>0 or strpos(lower(sku),lower($4))>0
+             union all select 1 from catalogue_aliases where loc=$1 and retired_by is null and strpos(lookup,$2)>0))
            order by score desc,p.sku limit 51 offset $3`,
-          l, name, Number(q.cursor ?? 0),
+          l, name, offset, text,
         );
       }
       return {
         items: items.slice(0, 50),
         nextCursor:
-          items.length > 50 ? String(Number(q.cursor ?? 0) + 50) : null,
+          items.length > 50 ? String(offset + 50) : null,
       };
     }
     case "availability": {
@@ -501,6 +545,9 @@ export async function sales(
             if(item.edition)Object.assign(line,{edition:item.edition,recipeVersion:item.recipeVersion});
           }
         }
+      }
+      const productAt = await quoteStock(db, l, groups);
+      for (const g of groups) {
         for (const i of g.items) {
           if (i.disposition === "LATER")
             check(
@@ -508,15 +555,12 @@ export async function sales(
               "BACKORDER_REQUIRES_LOOSE_PICKUP",
               422,
             );
-          const p = await one(
-            'select title,price::int "pricePaise",coalesce(units-held,0) available,cost is not null as costed from products left join stock on stock.sku=products.sku and loc=$2 where products.sku=$1',
-            i.skuId,
-            g.bagId ? l + "#" + g.bagId : l,
-          );
+          const p = productAt(g, i.skuId);
           check(p, "UNKNOWN_SKU", 422);
           check(p.costed, "COST_MISSING", 422);
-          delete p.costed;
-          Object.assign(i, p);
+          i.title = p.title;
+          i.pricePaise = p.pricePaise;
+          i.available = p.available;
           if (i.disposition === "HAND_OVER") {
             const need=i.quantity+(g.bagId ? 0 : looseDemand.get(i.skuId) ?? 0);
             check(p.available >= need, "STOCK_CONFLICT");
@@ -530,7 +574,7 @@ export async function sales(
           );
           g.pricing = {
             ruleId: rule?.id ?? null,
-            ...priceSet(g.items, rule?.rate_bps ?? 0),
+            ...priceSaleSet(g.items, rule?.rate_bps ?? 0),
           };
         }
       }
@@ -674,6 +718,7 @@ export async function sales(
         if (g.bagId) {
           await availableBag(db,g.bagId,l);
           check(g.pricing, "QUOTE_CHANGED");
+          checkReturnableSet(g.items);
           await one("select id from recipes where id=$1 for share", g.recipeId);
           const active = await one(
             "select id from set_prices where recipe=$1 and exists(select from recipes where id=$1 and event=$2) and approved order by decided desc limit 1",
@@ -822,19 +867,32 @@ export async function sales(
           left join exchange_tenders e on e.request=p.request left join counter_payment_proofs h on h.request=p.request
           where p.invoice=$1`,row.invoiceId);
       }
-      if(op==="pdf"&&!row.groups[0]?.items){
-        const guest=await one(`select o.detail->'items' items,o.state,
-          (select coalesce(sum(f.amount),0)::float8 from guest_cases c join guest_refunds f on f.case_id=c.id where c.order_id=o.id) refunded
-          from orders o join invoices i on i.intent=o.id::text and i.loc=o.event where i.id=$1 and o.detail->>'invoiceId'=i.id::text`,row.invoiceId);
-        if(guest)row.statement=orderStatement(guest.items,guest.state,row.totalPaise,guest.refunded);
+      // Family invoices use the current child handovers and paid cases.
+      // The invoice's original flat lines alone do not show later pickups.
+      let statement: ReturnType<typeof orderStatement> | undefined;
+      if (!row.groups[0]?.items) {
+        const guest = await one(
+          `select o.detail->'items' items, o.state,
+            (select coalesce(sum(f.amount),0)::float8
+               from guest_cases c join guest_refunds f on f.case_id=c.id and f.receipt=c.receipt
+              where c.order_id=o.id and c.receipt=$2::uuid) refunded
+            from orders o join invoices i on i.intent=o.id::text and i.loc=o.event
+            where i.id=$1 and o.detail->>'invoiceId'=i.id::text
+              and o.detail->>'receiptId'=($2::uuid)::text`,
+          row.invoiceId, row.receiptId,
+        );
+        if (guest) {
+          statement = orderStatement(guest.items, guest.state, row.totalPaise, guest.refunded);
+          if (op === "pdf") row.statement = statement;
+        }
       }
-      const balance = await one(
+      const balance = statement ? undefined : await one(
         "select outstanding::float8 amount,partial,complete,cancelled,c.amount::float8 refund,o.items from pickup_balances left join pos_cancellations c using(invoice) left join pos_outstanding_lines o using(invoice) where invoice=$1",
         row.invoiceId,
       );
       return {
-        refundPaise: balance?.refund ?? 0,
-        pendingPaise: balance?.amount ?? 0,
+        refundPaise: statement?.refunded ?? balance?.refund ?? 0,
+        pendingPaise: statement?.awaiting ?? balance?.amount ?? 0,
         outstandingLines: balance?.items ?? [],
         ...row,
         tenders,

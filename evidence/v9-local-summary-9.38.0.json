@@ -1,12 +1,21 @@
 {
   "candidate": "9.38.0",
   "migration": 125,
-  "contractSha256": "6c3fc3f4013d73d9e7cadbc705a46be0d7664c0678ffb1d46e459821630ed582",
   "operations": 374,
   "paths": 352,
   "decision": "HOLD",
-  "scope": "Admin quotation archive and school PDF added to the simulator. Historical load and recovery measurements belong to the original contracts.",
+  "scope": "Local account-scoped returns, family access, trade, work queue, staff, stock and supplier ledger pagination, debit revisions, catalogue list and drawer report additions. Prior school quotation and recovery results remain linked to their original contracts.",
   "baseline": "evidence/v9-local-summary-9.37.0.json",
   "priorContractSha256": "20ff99de301db799b162fe8836a11f201b9fc0155bab7cb91425bd3212f3c4af",
-  "migrationDigest": "230ca0617d02a17e63ec178923eea85d70cbb3cca2ec327577b37c9b6cc510db"
+  "migrationDigest": "230ca0617d02a17e63ec178923eea85d70cbb3cca2ec327577b37c9b6cc510db",
+  "contractSha256": "43acc9838497098a73304a53d72dc32131c164d388126f0e4c786f8d7ff131bd",
+  "familyAccessContractSha256": "681d0811dc5733c196b5d2f5f63e7b90c3354fd2f088dbecd86d3defe29a56ba",
+  "tradeContractSha256": "11a07b43626d8fa0632a884f1319f904afc7080895bedc0a639c85ee4bd9bb81",
+  "workContractSha256": "6307b0b16d5959b1041c94c11ad060a4c1f8f1cf6327b9c123b77c53a3cf4d80",
+  "staffContractSha256": "e4a839452665e58549ec378824e0de0f6d0d4baa20ed8a4082174bc8a2f971c4",
+  "stockContractSha256": "82a4236330fe92bdb27187dac447eb36b914a4956a61274bcdd106a0c66c9f07",
+  "supplierLedgerContractSha256": "51765c530eda046bee78afbd734d5bc159ec7dcd652822629361164e1ed2b061",
+  "supplierBankContractSha256": "283bc200bed892214ac74a93c83054cbb63467f135e149a222f7f4f7300ad7d2",
+  "catalogueContractSha256": "579e3f4659dd267d64ab2a103cbd7fa091c6441c143b1fda0bdf3cc7f4f46e9e",
+  "quotationContractSha256": "6c3fc3f4013d73d9e7cadbc705a46be0d7664c0678ffb1d46e459821630ed582"
 }

@@ -1,5 +1,7 @@
+import { interrupt } from "./interrupted-post.mjs";
 import { chromium } from "playwright-core";
 import fs from "node:fs";
+import Excel from "exceljs";
 import assert from "node:assert/strict";
 if (process.env.APP_ENV !== "test") throw Error("isolated test only");
 const users = JSON.parse(fs.readFileSync(".local/test/users.json"));
@@ -8,6 +10,13 @@ const browser = await chromium.launch({
   args: ["--no-sandbox"],
 });
 const click = (p, name) => p.getByRole("button", { name, exact: true }).click();
+const recover = (page, path, label, desk) =>
+  interrupt(
+    page,
+    path,
+    page.getByRole("button", { name: label, exact: true }),
+    "Retry " + desk + " action",
+  );
 async function sign(id) {
   const p = await browser.newPage({ viewport: { width: 1200, height: 900 } });
   p.setDefaultTimeout(10000);
@@ -54,7 +63,7 @@ try {
   await a.getByLabel(/Revised total for BK20/).fill("9");
   await a.getByLabel("Supplier amendment reference").fill("AMEND-UI");
   await a.getByLabel("Amendment reason").fill("Supplier confirmed nine copies");
-  await click(a, "Submit amendment");
+  await recover(a, "procurement/*/amend", "Submit amendment", "stock");
   await a.getByText("Amendment awaiting independent review.").waitFor();
   await click(c, "Stock control");
   await c.getByText(/Supplier adjustments.*1 awaiting/).click();
@@ -79,15 +88,15 @@ try {
   await b.getByLabel("Batch request reference").fill("BATCH-UI");
   await b.getByLabel("Pack before (IST)").fill(local(2));
   await b.getByLabel("Batch justification").fill("School opening");
-  await click(b, "Request packing");
+  await recover(b, "packing-requests", "Request packing", "packing");
   await b.getByText(/BATCH-UI.*SUBMITTED/).waitFor();
   await c.getByText("Packing requests", { exact: true }).click();
   await click(c, "Refresh packing requests");
   await c.getByLabel("Review note").fill("Checked assembly");
-  await click(c, "Approve packing");
+  await recover(c, "packing-requests/*/review", "Approve packing", "stock");
   await c.getByText(/BATCH-UI.*APPROVED/).waitFor();
   await click(b, "Refresh packing requests");
-  await click(b, "Seal approved batch");
+  await recover(b, "packing-requests/*/seal", "Seal approved batch", "packing");
   await b.getByText(/BATCH-UI.*PACKED/).waitFor();
   const [slip] = await Promise.all([
     b.waitForEvent("download"),
@@ -125,21 +134,65 @@ try {
   await click(c, "Trade");
   await c.getByText("Credit quotations", { exact: true }).click();
   await c.getByLabel("Review note").fill("Terms checked");
-  await click(c, "Approve quotation");
+  await recover(
+    c,
+    "credit-quotes/*/review",
+    "Approve quotation",
+    "credit quotation",
+  );
   const [quote] = await Promise.all([
     c.waitForEvent("download"),
     c.getByRole("link", { name: "Download customer quotation" }).click(),
   ]);
   assert.match(quote.suggestedFilename(), /^QUOTE-\d+\.xlsx$/);
+  const workbook = new Excel.Workbook();
+  await workbook.xlsx.readFile(await quote.path());
+  assert.equal(workbook.worksheets.length, 1);
+  const [customer] = workbook.worksheets;
+  assert.equal(customer.state, "visible");
+  const cells = customer.getSheetValues().filter(Boolean);
+  assert.deepEqual(cells.find((row) => row[1] === "BK2").slice(1, 5), [
+    "BK2",
+    2,
+    120,
+    240,
+  ]);
+  assert.equal(cells.find((row) => row[1] === "Total INR")[2], 240);
+  assert.ok(cells.flat().includes("Delivered to school"));
+  assert.ok(
+    !cells.flat().some((value) => [80, 160, 8000, 16000].includes(value)),
+  );
+  assert.doesNotMatch(
+    JSON.stringify(cells),
+    /cost|profit|margin|terms checked|NONE/i,
+  );
+  console.log(
+    "PASS downloaded customer quotation includes the sales total and omits unit cost and internal review notes",
+  );
   await c.getByLabel("Customer PO reference").fill("BUY-UI");
   await c.getByLabel("Acceptance evidence").fill("Customer signed");
-  await click(c, "Record customer PO");
-  await click(c, "Reserve order");
+  await recover(
+    c,
+    "credit-quotes/*/accept",
+    "Record customer PO",
+    "credit quotation",
+  );
+  await recover(
+    c,
+    "credit-quotes/*/reserve",
+    "Reserve order",
+    "credit quotation",
+  );
   await c.getByText(/Q-UI.*RESERVED/).waitFor();
   await c.getByLabel(/Deliver BK2/).fill("1");
   await c.getByLabel("Delivered invoice reference").fill("DEL-UI");
   await c.getByLabel("Delivery proof reference").fill("POD-UI");
-  await click(c, "Prepare delivery for independent posting");
+  await recover(
+    c,
+    "credit-quotes/*/delivery",
+    "Prepare delivery for independent posting",
+    "credit quotation",
+  );
   await c.getByText(/Q-UI.*PARTIAL/).waitFor();
   await c.getByLabel(/Deliver BK2 · 1 remaining/).waitFor();
   const [dc] = await Promise.all([
@@ -183,10 +236,18 @@ try {
   const maker = order(a),
     reviewer = order(c);
   await maker.getByText("Request credit exception", { exact: true }).click();
-  await maker.getByLabel(/Additional credit limit/).fill("10100");
   await maker.getByLabel("Exception expiry (IST)").fill(local(1));
   await maker.getByLabel("Exception justification").fill(reason);
+  await maker.getByLabel(/Additional credit limit/).fill("10100.000");
   await click(maker, "Submit exception");
+  await a.getByText("Enter rupees with up to two decimal places.").waitFor();
+  await maker.getByLabel(/Additional credit limit/).fill("10100");
+  await recover(
+    a,
+    "credit-quotes/*/exceptions",
+    "Submit exception",
+    "credit quotation",
+  );
   await maker.getByText(/WHO-UI.*CREDIT_REVIEW/).waitFor();
   await click(c, "Refresh credit quotations");
   await reviewer

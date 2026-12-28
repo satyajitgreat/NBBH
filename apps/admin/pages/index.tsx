@@ -1,3 +1,6 @@
+import { useDeskPosting } from "../useDeskPosting";
+import { LookupPanel } from "../LookupPanel";
+import { useFamilyCashRecovery, type FamilyCashAction } from "../FamilyCashRecovery";
 import {PrintLink} from "../PrintLanguage";
 import {RouteAgreements,SettlementForm} from "../RouteAgreements";
 import {RouteChecks} from "../RouteChecks";
@@ -9,12 +12,13 @@ import {countTotal,type Piece} from "../../../packages/cash";
 import {CheckPayee} from "../Payee";
 import {TaskGuide} from "../../../packages/ui/TaskGuide";
 import {GuestCashHistory} from "../GuestCashHistory";
-import {ReturnHistory} from "../ReturnHistory";
-import {ExchangeQueue} from "../ExchangeQueue";
+import {DirectEntry} from "../DirectEntry";
+import {ReturnApprovals} from "../ReturnApprovals";
 import {Controls} from "../Controls";
 import { FinanceOverview } from "../FinanceOverview";
 import { Settlements } from "../Settlements";
 import { WorkOrders } from "../WorkOrders";
+import { useTradeRegister } from "../TradeQueue";
 import { Requisitions } from "../Requisitions";
 import { Planning, Forecast } from "../Planning";
 import { Scanner } from "../Scanner";
@@ -33,6 +37,7 @@ import { Aliases } from "../Aliases";
 import { Imports } from "../Imports";
 import { Enrollment, StaffAccess } from "../Access";
 import { PaidPickups, PickupWatch, Handover } from "../Pickup";
+import { useHandoverRecovery, type ReleaseAction } from "../HandoverRecovery";
 import { FamilyRelease } from "../FamilyRelease";
 import { familyGroups, remainingItems } from "../../../packages/family-pickup";
 import { StockDesk } from "../StockDesk";
@@ -43,8 +48,10 @@ import { DeliveryExceptions } from "../DeliveryExceptions";
 import { ReturnInspection } from "../ReturnInspection";
 import { Workflow } from "../Workflow";
 import { EasternCarrier } from "../EasternCarrier";
-import React, { useEffect, useState, useRef } from "react";
-import { call, Operation } from "../../../packages/api-client";
+import React, { useCallback, useEffect, useState, useRef } from "react";
+import type { Operation } from "../../../packages/api-client";
+import { call as browserCall } from "../../../packages/api-client/browser";
+import { checkTender, checkoutRejected, claimCheckout, clearCheckout, readPending, type PendingCheckout } from "../pendingCheckout";
 import {
   Header,
   Amount,
@@ -73,15 +80,37 @@ type Line = Product & { quantity: number; later?: boolean };
 const uid = () => crypto.randomUUID();
 const loc = (u: User) => u.locations[0];
 const pendingKey = (u: User) => "nbbh:pending:" + u.userId + ":" + u.deviceId;
-const getPending = (u: User) =>
-  JSON.parse(localStorage.getItem(pendingKey(u)) || "null");
+const getPending = (u: User) => readPending(pendingKey(u));
+const staffScope = (u: User) =>
+  JSON.stringify([u.userId, u.role, u.deviceId, u.locations]);
 export default function Staff() {
   const [u, user] = useState<User | null>(),
     { run, alert, busy } = useTask();
+  const check = useRef(0);
+  // An old shift refresh or visibility check must never replace a newer
+  // session, even if the next operator has the same staff ID.
+  const refresh = useCallback(async () => {
+    const request = ++check.current;
+    try {
+      const next: User = await browserCall("me");
+      if (request !== check.current) return;
+      user((current) => {
+        if (current !== u) return current;
+        if (current && staffScope(current) === staffScope(next) &&
+            current.activeShiftId === next.activeShiftId) return current;
+        return next;
+      });
+    } catch (error) {
+      if (request !== check.current) return;
+      user((current) => current === u ? null : current);
+      throw error;
+    }
+  }, [u]);
   useEffect(() => {
-    call("me")
-      .then(user)
-      .catch(() => user(null));
+    const ac = new AbortController();
+    browserCall("me", { signal: ac.signal })
+      .then((current) => { if (!ac.signal.aborted) user(current); })
+      .catch(() => { if (!ac.signal.aborted) user(null); });
     const reset = (e: PageTransitionEvent) => {
       if (e.persisted) location.reload();
     };
@@ -93,28 +122,26 @@ export default function Staff() {
     window.addEventListener("pagehide",hide);
     window.addEventListener("pageshow", reset);
     return () => {
+      ac.abort();
       window.removeEventListener("storage",changed);
       window.removeEventListener("pagehide",hide);
       window.removeEventListener("pageshow", reset);
     };
   }, []);
   useEffect(() => {
-    if (!u) return;
+    if (!u || busy) return;
     const verify = () => {
-      if (!document.hidden)
-        call("me")
-          .then((m) => {
-            if (m.userId !== u.userId) location.reload();
-          })
-          .catch(() => user(null));
+      // The refresh already clears the desk if the current check fails.
+      if (!document.hidden) void refresh().catch(() => {});
     };
     const t = setInterval(verify, 30000);
     document.addEventListener("visibilitychange", verify);
     return () => {
+      ++check.current;
       clearInterval(t);
       document.removeEventListener("visibilitychange", verify);
     };
-  }, [u]);
+  }, [u, busy, refresh]);
   return (
     <>
       <Header label="Staff desk">
@@ -128,7 +155,8 @@ export default function Staff() {
               disabled={busy}
               onClick={() =>
                 run(async () => {
-                  await call("logout");
+                  ++check.current;
+                  await browserCall("logout");
                   user(null);
                   localStorage.setItem("nbbh:session-change",uid());
                 })
@@ -152,9 +180,10 @@ export default function Staff() {
               const f = new FormData(e.currentTarget);
               run(async () => {
                 if (!f.get("otp")) f.delete("otp");
-                await call("login", { body: Object.fromEntries(f) });
+                ++check.current;
+                await browserCall("login", { body: Object.fromEntries(f) });
                 localStorage.setItem("nbbh:session-change",uid());
-                user(await call("me"));
+                user(await browserCall("me"));
               });
             }}
           >
@@ -179,17 +208,41 @@ export default function Staff() {
             <button disabled={busy}>Sign in</button>
           </form>
         ) : (
-          <Desk key={JSON.stringify([u.userId,u.role,u.deviceId,u.locations])} u={u} refresh={async () => user(await call("me"))} />
+          <Desk key={staffScope(u)} u={u} refresh={refresh} />
         )}
       </main>
     </>
   );
 }
-function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
+type DeskProps = { u: User; refresh: () => Promise<void> };
+function Desk({ u, refresh }: DeskProps) {
+  const [closed, close] = useState(false);
+  useEffect(() => {
+    if (u.activeShiftId) close(false);
+  }, [u.activeShiftId]);
+  // A second tab can replace the active shift without changing the staff ID.
+  // Keep only the closing notice when the counter is recreated.
+  return (
+    <ShiftDesk key={u.activeShiftId ?? "off"} u={u} refresh={refresh}
+      closed={closed} onClosed={() => close(true)} />
+  );
+}
+function ShiftDesk({ u, refresh, closed, onClosed }: DeskProps & {
+  closed: boolean; onClosed: () => void;
+}) {
   const [float, setFloat] = useState(""),
-    [pieces,setPieces]=useState<Piece[]>([]),
-    [closed, close] = useState(false);
-  const { run, alert, busy } = useTask();
+    [pieces,setPieces]=useState<Piece[]>([]);
+  const { busy, locked, pending, feedback, submit, refresh: reload } = useDeskPosting("shift");
+  const familyCash = useFamilyCashRecovery();
+  const blocked = busy || locked || familyCash.sending;
+  const status = (
+    <>
+      {feedback}
+      {locked && !pending && !busy && (
+        <button type="button" onClick={() => reload(refresh)}>Refresh shift status</button>
+      )}
+    </>
+  );
   const cashier = u.role === "CASHIER",
     admin = u.role === "ADMIN",
     warehouse = u.role === "WAREHOUSE";
@@ -207,24 +260,27 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
             : "Restock",
   );
   const [problem, setProblem] = useState("");
+  const handover = useHandoverRecovery();
   const [returnId, focusReturn] = useState("");
   const reportDelivery = (bag:string) => {setProblem(bag); tab("Delivery exceptions")};
-  if (cashier && !u.activeShiftId && !getPending(u))
+  if (cashier && !u.activeShiftId && getPending(u) === null)
     return (
-      <><form
+      <>{status}
+      <fieldset disabled={blocked} style={{display:"contents"}}>
+      <form
         className="box narrow"
         onSubmit={(e) => {
           e.preventDefault();
-          run(async () => {
-            await call("openShift", {
-              body: {
-                locationId: loc(u),
-                deviceId: u.deviceId,
-                openingCashPaise: paise(float),
-              },
-            });
-            await refresh();
-          });
+          submit(() => ({
+            op: "openShift",
+            body: {
+              locationId: loc(u),
+              deviceId: u.deviceId,
+              openingCashPaise: paise(float),
+            },
+            saved: () => {},
+            read: refresh,
+          }));
         }}
       >
         {closed && (
@@ -235,14 +291,13 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
         <h1>Open shift</h1>
         <p>Location · {loc(u)}</p>
         <Amount label="Opening cash" value={float} set={setFloat} />
-        {alert}
-        <button disabled={busy}>Open shift</button>
+        <button disabled={blocked}>Open shift</button>
       </form>
       {queue && <details className="box">
         <summary>Practise family pickup without opening a shift</summary>
         <FamilyReplay navigate={tab}/>
       </details>}
-      <Custody u={u}/></>
+      <Custody u={u}/></fieldset></>
     );
   const tabs = [
     ...(admin || warehouse || u.role === "MANAGER" ? ["Mobile handover","Delivery exceptions","Return inspection"] : []),
@@ -279,6 +334,8 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
   ];
   return (
     <>
+      {cashier && status}
+      <fieldset style={{display:"contents"}} disabled={blocked}>
       <div className="deskFrame">
       <a className="skip-link no-print" href="#active-section">Skip desk navigation</a>
       <StaffNavigation tabs={tabs} view={view} select={v=>{setProblem("");focusReturn("");tab(v)}}/>
@@ -289,32 +346,29 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       </div>
       <TaskGuide tabs={tabs} open={v=>{setProblem("");focusReturn("");tab(v)}}/>
             <span id="active-section" tabIndex={-1} className="section-anchor no-print" aria-live="polite">Current section · {view}</span>
-      {alert}
       {cashier && (
         <div hidden={view !== "Checkout"}>
-          {u.activeShiftId&&<CheckPayee key={u.activeShiftId}/>}
-          <Counter u={u} />
+          {u.activeShiftId&&view==="Checkout"&&<CheckPayee key={u.activeShiftId}/>}
+          <Counter u={u} active={view === "Checkout"} />
         </div>
       )}
       {view==="Cash custody"&&<Custody u={u}/>}
-      {view === "Close shift" && cashier && (
+      {view === "Close shift" && cashier && (familyCash.panel ??
         <form
           className="box"
           onSubmit={(e) => {
             e.preventDefault();
-            run(async () => {
-              if (getPending(u))
+            submit(() => {
+              if (getPending(u) !== null)
                 throw Error("Resolve the pending checkout first.");
-              await call("closeShift", {
+              return {
+                op: "closeShift",
                 id: u.activeShiftId,
                 version: 1,
-                body: { countPaise: countTotal(pieces),pieces },
-              });
-              setPieces([]);
-              setFloat("");
-              close(true);
-              tab("Checkout");
-              await refresh();
+                body: { countPaise: countTotal(pieces), pieces },
+                saved: onClosed,
+                read: refresh,
+              };
             });
           }}
         >
@@ -323,7 +377,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
           <button disabled={busy}>Submit count and close</button>
         </form>
       )}
-      {view === "Orders" && queue && <Queue u={u} />}
+      {view === "Orders" && queue && (familyCash.panel ?? handover.panel ?? <Queue u={u} submit={handover.submit} pay={familyCash.submit} />)}
       {view==="Packing bench"&&warehouse&&<Packing location={loc(u)} user={u}/>}
       {view === "School setup" && admin && <SchoolSetup user={u.userId} navigate={tab}/>}
       {view === "Quotation simulator" && admin && <QuotationSimulator key={u.userId}/>}
@@ -354,20 +408,24 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       {(view === "Packing & dispatch" || view === "School receiving") && (
         <Fulfilment key={view} user={u} receiving={view === "School receiving"} onProblem={reportDelivery} />
       )}
-      {view === "Hand over" && <Handover familyAllowed={u.role === "PACKER"} />}
+      {view === "Hand over" && (handover.panel ?? <Handover familyAllowed={u.role === "PACKER"} submit={handover.submit} />)}
       {view === "Paid pickups" && <PaidPickups />}
       {view === "Pickup review" && admin && <PickupWatch />}
-      {view==="Administration" && admin && <Controls/>}
+      {view==="Administration" && admin && <Controls user={u.userId}/>}
       {view === "Staff access" && admin && <StaffAccess userId={u.userId}/>}
       {["Imports","Import old records"].includes(view) && <Imports admin={admin} user={u.userId}/>}
       {view==="Search names"&&admin&&<Aliases location={loc(u)}/>}
-      {(Object.hasOwn(lists,view) || Object.hasOwn(forms,view)) && <Tools key={view} view={view} u={u} navigate={tab}/>}
+      {view==="Approvals" && admin && <ReturnApprovals userId={u.userId}/>}
+      {view==="Return" && cashier && <DirectEntry key={view} view="Return"/>}
+      {(view==="Receive" || view==="Seal") && warehouse && <DirectEntry key={view} view={view}/>}
+      {Object.hasOwn(lists,view) && <Tools key={view} view={view} u={u} navigate={tab}/>}
       <small className="no-print">
         Web checkout accepts cash and manual card tenders. Live UPI is disabled. Task guidance opens existing screens.
         Local invoice review is available in Administration.
       </small>
       </div>
       </div>
+      </fieldset>
     </>
   );
 }
@@ -429,11 +487,10 @@ function CounterDiscount({ c, groups }: { c: any; groups?: any[] }) {
     </div>
   );
 }
-function CounterLookup({locationId}:{locationId:string}){
+function CounterLookup({locationId,signal}:{locationId:string;signal:AbortSignal}){
   const [result,setResult]=useState<any>();
   const {busy,run,alert}=useTask();
-  return <details className="box" onToggle={e=>{if(!e.currentTarget.open)setResult(undefined)}}>
-    <summary>Check stock or find a receipt</summary>
+  return <>
     <form onChange={()=>setResult(undefined)} onSubmit={e=>{
       e.preventDefault();
       const data=new FormData(e.currentTarget);
@@ -443,8 +500,8 @@ function CounterLookup({locationId}:{locationId:string}){
       run(async()=>{
         if(!code)throw Error("Enter a reference");
         const data=lookup==="stock"
-          ?await call("availability",{query:{skuId:code,locationId}})
-          :await call(lookup==="intent"?"recovery":"invoice",{id:code});
+          ?await browserCall("availability",{query:{skuId:code,locationId},signal})
+          :await browserCall(lookup==="intent"?"recovery":"invoice",{id:code,signal});
         setResult({...data,code});
       });
     }}>
@@ -467,9 +524,16 @@ function CounterLookup({locationId}:{locationId:string}){
         <ReceiptLink href={"/api/v1/receipts/"+encodeURIComponent(result.receiptId)+"/pdf"}>Reprint receipt</ReceiptLink>
       </> : <p>{result.code} · {result.available} free · {result.committed} reserved · {result.usable} usable · {stamp(result.asOf)}</p>}
     </div>}
-  </details>
+  </>
 }
-function Counter({ u }: { u: User }) {
+type CartAction = {
+  op: "quote" | "holdCart" | "cancelCart";
+  key: string;
+  body: unknown;
+  id?: string;
+  version?: number;
+};
+function Counter({ u, active }: { u: User; active: boolean }) {
   const [term, search] = useState(""),
     [cursor,page]=useState<string|null>(null),
     [loaded, set] = useState<Product[]>(),
@@ -479,6 +543,7 @@ function Counter({ u }: { u: User }) {
     [method, setMethod] = useState<"CASH" | "CARD" | "SPLIT">("CASH"),
     [card, setCard] = useState(""),
     [cardRef, setCardRef] = useState(""),
+    [confirmed, setConfirmed] = useState(false),
     [receipt, issue] = useState<any>(),
     [pending, hold] = useState(() => getPending(u)),
     [error, fail] = useState("");
@@ -491,13 +556,14 @@ function Counter({ u }: { u: User }) {
   const searchRevision = useRef(0);
   useEffect(() => {
     const revision = ++searchRevision.current;
+    const controller = new AbortController();
     let live = true;
     set(undefined);
     page(null);
     fail("");
     const t = setTimeout(
       () =>
-        call("products", { query: { locationId: loc(u), q: term } })
+        browserCall("products", { query: { locationId: loc(u), q: term }, signal: controller.signal })
           .then((x) => {
             if (live){set(x.items);page(x.nextCursor)}
           })
@@ -508,11 +574,13 @@ function Counter({ u }: { u: User }) {
     );
     return () => {
       live = false;
+      controller.abort();
       if (searchRevision.current === revision) searchRevision.current++;
       clearTimeout(t);
     };
   }, [term, receipt]);
   function clearPay() {
+    setConfirmed(false);
     tender("");
     setCard("");
     setCardRef("");
@@ -526,9 +594,61 @@ function Counter({ u }: { u: User }) {
       ...(n > 0 ? [{ ...p, quantity: n }] : []),
     ]);
   }
-  const [saved,setSaved]=useState<any[]>([]);
-  const refreshCarts=async()=>setSaved((await call("heldCarts")).items);
-  useEffect(()=>{refreshCarts().catch(e=>setError(explain(e)))},[u.activeShiftId,receipt]);
+  const [saved, setSaved] = useState<any[]>([]);
+  const [cartNotice, setCartNotice] = useState("");
+  const [retryDraft, setRetryDraft] = useState<CartAction>();
+  const cartRead = useRef(0);
+  async function refreshCarts(confirmed = "") {
+    const read = ++cartRead.current;
+    try {
+      const data = await browserCall("heldCarts");
+      if (read !== cartRead.current) return;
+      setSaved(data.items);
+      setCartNotice("");
+    } catch {
+      if (read !== cartRead.current) return;
+      setSaved([]);
+      setCartNotice(confirmed + "Refresh held carts to see the latest saved drafts.");
+    }
+  }
+  useEffect(() => {
+    void refreshCarts();
+    return () => { cartRead.current++; };
+  }, [u.activeShiftId, receipt]);
+
+  async function sendDraft(action: CartAction) {
+    const { op, ...request } = action;
+    let result;
+    try {
+      result = await browserCall(op, request);
+    } catch (e: any) {
+      if (!e.status || e.status >= 500 || e.status === 408 || e.status === 429) {
+        setRetryDraft(action);
+        throw Error("No confirmation received. Retry the original cart action before collecting payment.");
+      }
+      setRetryDraft(undefined);
+      throw e;
+    }
+    setRetryDraft(undefined);
+    if (op === "quote") {
+      rev.current = result.version;
+      setSaved(list => list.map(d => d.id === intent ? { ...d, version: result.version } : d));
+      if (Date.parse(result.expiresAt) <= Date.parse(result.serverTime)) {
+        price(null);
+        clearPay();
+        throw Error("The quote expired. Review the sale again before collecting payment.");
+      }
+      price(result);
+      return;
+    }
+    resetDraft();
+    await refreshCarts(op === "holdCart" ? "Cart saved. " : "Cart cancelled. ");
+  }
+  function cancelHeld(id: string, version: number) {
+    return sendDraft({
+      op: "cancelCart", key: uid(), id, version, body: { shiftId: u.activeShiftId },
+    });
+  }
   function draftBody(){
     return {saleIntentId:intent,shiftId:u.activeShiftId,cartRevision:rev.current+1,
       fulfilmentMode:separate?"SEPARATE":"IMMEDIATE",
@@ -549,52 +669,62 @@ function Counter({ u }: { u: User }) {
     renew(d.id);rev.current=d.version;mode(d.fulfilmentMode==="SEPARATE");
     price(null);clearPay();scan("");search("");
   }
-  function finish(r: any) {
+  async function finish(r: any, key: string) {
+    await clearCheckout(pendingKey(u), key);
     setBags([]);
     mode(false);
     issue(r);
     hold(null);
-    localStorage.removeItem(pendingKey(u));
     update([]);
     price(null);
     clearPay();
     renew(uid());
     rev.current = 0;
   }
-  async function post(req: any) {
+  async function post(req: PendingCheckout) {
     try {
-      finish(await call("checkout", req));
+      await finish(await browserCall("checkout", req), req.key);
     } catch (e: any) {
-      if (
-        [
-          "STOCK_CONFLICT",
-          "BAG_CONFLICT",
-          "SHORT_STOCK",
-          "QUOTE_CHANGED",
-          "STALE_VERSION",
-          "QUOTE_EXPIRED",
-          "NO_PICKUP_STAFF",
-          "MODE_MISMATCH",
-        ].includes(e.code)
-      ) {
+      if (checkoutRejected(e)) {
+        if (!(await clearCheckout(pendingKey(u), req.key))) {
+          throw Error("Checkout changed in another tab. Reload and verify the latest receipt.");
+        }
+        // After a reload the editor starts empty, even for a held cart.
+        // Preserve the intent to let the server check its original version.
+        renew(req.body.saleIntentId);
+        rev.current = req.version;
         hold(null);
-        localStorage.removeItem(pendingKey(u));
         price(null);
-        if (!cart.length) update(req.lines || []);
+        clearPay();
+        update(req.lines ?? []);
         mode(!!req.body.reservationConfirmed);
-        setBags(req.bags || []);
+        setBags(req.bags ?? []);
+        if (e.code === "CARD_SLIP_USED" || e.code === "PROOF_USED") {
+          throw Error("This reference was already recorded. Do not collect payment again. Compare the terminal slip with the existing receipt and ask a supervisor to verify the sale.");
+        }
       }
       throw e;
     }
   }
   useEffect(() => {
     if (!pending || busy) return;
-    call("command", { id: pending.key })
+    browserCall("command", { id: pending.key })
       .then((c) => {
-        if (c.result && getPending(u)?.key === pending.key) finish(c.result);
+        if (c.result && getPending(u)?.key === pending.key) return finish(c.result, pending.key);
       })
       .catch((e) => setError(explain(e)));
   }, [pending]);
+  if (pending === undefined)
+    return (
+      <div className="box stack" role="alert">
+        <h2>Check the last payment</h2>
+        <p>
+          This counter cannot read the checkout recovery record. Do not take
+          payment again or clear browser data. Ask a supervisor to compare
+          the last receipt with the drawer and verify this device.
+        </p>
+      </div>
+    );
   if (receipt)
     return (
       <div className="box stack" role="status">
@@ -669,13 +799,29 @@ function Counter({ u }: { u: User }) {
           disabled={busy}
           onClick={() =>
             run(async () => {
-              const c = await call("command", { id: pending.key });
-              if (c.result) finish(c.result);
-              else await post(pending);
+              const c = await browserCall("command", { id: pending.key });
+              if (c.result) await finish(c.result, pending.key);
+              else if (getPending(u)?.key === pending.key) await post(pending);
+              else throw Error("Checkout changed in another tab. Reload and verify the latest receipt.");
             })
           }
         >
           Recover receipt
+        </button>
+      </div>
+    );
+  if (retryDraft)
+    return (
+      <div className="box stack">
+        <h2>Check the cart</h2>
+        <p>
+          {retryDraft.op === "quote" ? "Price review" :
+            retryDraft.op === "holdCart" ? "Save held cart" : "Cancel held cart"}
+          {" · "}Do not collect payment until the cart is confirmed.
+        </p>
+        {alert}
+        <button disabled={busy} onClick={() => run(() => sendDraft(retryDraft))}>
+          Retry cart action
         </button>
       </div>
     );
@@ -690,15 +836,25 @@ function Counter({ u }: { u: User }) {
       );
   return (
     <fieldset disabled={busy}>
-      <CounterLookup locationId={loc(u)}/>
+      {active && (
+        <LookupPanel title="Check stock or find a receipt">
+          {(signal) => <CounterLookup locationId={loc(u)} signal={signal} />}
+        </LookupPanel>
+      )}
+      {cartNotice && (
+        <div className="note">
+          <p role="alert">{cartNotice}</p>
+          <button onClick={() => run(() => refreshCarts())}>Refresh held carts</button>
+        </div>
+      )}
       {!!(bags.length||cart.length)&&<div className="actions">
         <button onClick={()=>run(async()=>{
-          await call("holdCart",{body:draftBody()});resetDraft();await refreshCarts();
+          await sendDraft({op:"holdCart",key:uid(),body:draftBody()});
         })}>Hold cart</button>
         <button className="light" onClick={()=>run(async()=>{
           if(!confirm("Cancel this draft?"))return;
           if(saved.some(d=>d.id===intent))
-            await call("cancelCart",{id:intent,version:rev.current,body:{shiftId:u.activeShiftId}});
+            return cancelHeld(intent,rev.current);
           resetDraft();await refreshCarts();
         })}>Cancel draft</button>
       </div>}
@@ -709,8 +865,7 @@ function Counter({ u }: { u: User }) {
           <button onClick={()=>resume(d)}>Resume {d.groups[0].items[0].title} · {d.id.slice(0,6)}</button>
           <button className="light" onClick={()=>run(async()=>{
             if(!confirm("Cancel this held cart?"))return;
-            await call("cancelCart",{id:d.id,version:d.version,body:{shiftId:u.activeShiftId}});
-            await refreshCarts();
+            await cancelHeld(d.id,d.version);
           })}>Cancel held cart</button>
         </div>)}
       </div>}
@@ -722,7 +877,7 @@ function Counter({ u }: { u: User }) {
               run(async () => {
                 if (bags.some((b) => b.id === code))
                   throw Error("Already in this cart");
-                const bag = await call("bag", { id: code });
+                const bag = await browserCall("bag", { id: code });
                 if (bag.used) throw Error("Bag already sold");
                 setBags([
                   ...bags,
@@ -796,7 +951,7 @@ function Counter({ u }: { u: User }) {
               ))}
               {cursor&&<button className="light" onClick={()=>run(async()=>{
                 const revision = searchRevision.current;
-                const next=await call("products",{query:{locationId:loc(u),q:term,cursor}});
+                const next=await browserCall("products",{query:{locationId:loc(u),q:term,cursor}});
                 if (revision !== searchRevision.current) return;
                 set([...loaded,...next.items.filter((p:Product)=>!loaded.some(x=>x.skuId===p.skuId))]);page(next.nextCursor);
               })}>More products</button>}
@@ -946,9 +1101,7 @@ function Counter({ u }: { u: User }) {
                 <button
                   onClick={() =>
                     run(async () => {
-                      const next=await call("quote",{body:draftBody()});
-                      rev.current=next.version;price(next);
-                      setSaved(list=>list.map(d=>d.id===intent?{...d,version:next.version}:d));
+                      await sendDraft({op:"quote",key:uid(),body:draftBody()});
                     })
                   }
                 >
@@ -988,6 +1141,7 @@ function Counter({ u }: { u: User }) {
                           ];
                         }
                       }
+                      for (const payment of tenders) checkTender(payment.amountPaise, payment.reference);
                       const req = {
                         version: quote.version,
                         key: uid(),
@@ -1008,7 +1162,13 @@ function Counter({ u }: { u: User }) {
                         lines: cart,
                         bags,
                       };
-                      localStorage.setItem(pendingKey(u), JSON.stringify(req));
+                      if (!(await claimCheckout(pendingKey(u), req))) {
+                        price(null);
+                        clearPay();
+                        throw Error(
+                          "Another checkout needs verification on this counter. Do not collect again. Recover its receipt in the original tab or reload this page.",
+                        );
+                      }
                       hold(req);
                       await post(req);
                     });
@@ -1030,9 +1190,10 @@ function Counter({ u }: { u: User }) {
                     Payment method
                     <select
                       value={method}
-                      onChange={(e) =>
-                        setMethod(e.target.value as "CASH" | "CARD" | "SPLIT")
-                      }
+                      onChange={(e) => {
+                        clearPay();
+                        setMethod(e.target.value as "CASH" | "CARD" | "SPLIT");
+                      }}
                     >
                       <option value="CASH">Cash</option>
                       <option value="CARD">Card</option>
@@ -1041,12 +1202,12 @@ function Counter({ u }: { u: User }) {
                   </label>
                   {method !== "CASH" && (
                     <>
-                      <Amount label="Card amount" value={card} set={setCard} />
+                      <Amount label="Card amount" value={card} set={value => { setConfirmed(false); setCard(value); }} />
                       <label>
                         Card reference
                         <input
                           value={cardRef}
-                          onChange={(e) => setCardRef(e.target.value)}
+                          onChange={(e) => { setConfirmed(false); setCardRef(e.target.value); }}
                           required
                           maxLength={100}
                         />
@@ -1054,7 +1215,7 @@ function Counter({ u }: { u: User }) {
                     </>
                   )}
                   {method !== "CARD" && (
-                    <Amount label="Cash received" value={cash} set={tender} />
+                    <Amount label="Cash received" value={cash} set={value => { setConfirmed(false); tender(value); }} />
                   )}
                   {method !== "CARD" &&
                     (() => {
@@ -1077,7 +1238,8 @@ function Counter({ u }: { u: User }) {
                       ) : null;
                     })()}
                   <label className="actions">
-                    <input type="checkbox" required />
+                    <input type="checkbox" required checked={confirmed}
+                      onChange={(e) => setConfirmed(e.target.checked)} />
                     {method === "CASH"
                       ? quote.warnings.length
                         ? "I confirm cash received and available items set aside"
@@ -1106,7 +1268,7 @@ function Counter({ u }: { u: User }) {
     </fieldset>
   );
 }
-function Queue({ u }: { u: User }) {
+function Queue({ u, submit, pay }: { u: User; submit: ReleaseAction; pay: FamilyCashAction }) {
   const [board, set] = useState<{
       items: any[]; ready: number; matched: number; grades: string[]; nextCursor: string | null;
     }>(),
@@ -1117,14 +1279,14 @@ function Queue({ u }: { u: User }) {
     [error, fail] = useState(""),
     [result, done] = useState("");
   const items = board?.items;
-  const { run, busy, alert, lock } = useTask();
+  const { run, busy, alert, lock, setError } = useTask();
   const seq = useRef(0);
   const inFlight=useRef(0);
   const load = async () => {
     const n = ++seq.current;
     inFlight.current=n;
     try {
-      const data = await call("queue", {
+      const data = await browserCall("queue", {
         id: loc(u), query: { scope, grade, q, page: String(page) },
       });
       if (n === seq.current) {
@@ -1216,11 +1378,11 @@ function Queue({ u }: { u: User }) {
                 run(async () => {
                   done("");
                   try {
-                    const x = await call(op, {
-                      id: o.id,
-                      body,
-                      version: o.version,
-                    });
+                    const x = op === "handover"
+                      ? await submit(op, o, body)
+                      : op === "cash" || op === "payGuestRefund"
+                      ? await pay(op, o, body)
+                      : await browserCall(op, { id: o.id, body, version: o.version });
                     done(
                       o.id +
                         " · " +
@@ -1284,13 +1446,20 @@ function Queue({ u }: { u: User }) {
                         if(reason)act("decideGuestRefund",{approve,reason});
                       }}>{approve?"Authorize cash refund":"Decline refund"}</button>)}
                     {!o.accessHold && u.role==="CASHIER" && o.exception.state==="AUTHORIZED" && !o.refundCodeReady && <p>Ask the guest to generate a fresh refund code. Wait for the verification form before paying.</p>}
-                    {!o.accessHold && u.role==="CASHIER" && o.exception.state==="AUTHORIZED" && o.refundCodeReady && <form onSubmit={e=>{
-                      e.preventDefault();act("payGuestRefund",{recipientCode:new FormData(e.currentTarget).get("recipientCode"),reference:new FormData(e.currentTarget).get("reference"),amountPaise:o.exception.amountPaise,verified:true});
+                    {!error && !o.accessHold && !o.dispute && o.action==="CASH" && u.role==="CASHIER" && o.exception.state==="AUTHORIZED" && o.refundCodeReady && <form autoComplete="off" onChange={e=>{
+                      const verified = e.currentTarget.elements.namedItem("verified");
+                      if (verified instanceof HTMLInputElement && e.nativeEvent.target !== verified)
+                        verified.checked = false;
+                    }} onSubmit={e=>{
+                      e.preventDefault();
+                      const form = new FormData(e.currentTarget);
+                      act("payGuestRefund",{recipientCode:form.get("recipientCode"),reference:form.get("reference"),amountPaise:o.exception.amountPaise,verified:true});
+                      e.currentTarget.reset();
                     }}>
                       <p>Post once before paying. If the response is lost, check Guest cash history before handing over money.</p>
                       <label>Guest refund code<input name="recipientCode" autoComplete="off" maxLength={12} pattern="[A-Fa-f0-9]{12}" required/></label>
                       <label>Disbursement reference<input name="reference" required/></label>
-                      <label><input type="checkbox" required/>Receipt and recipient verified</label>
+                      <label><input type="checkbox" name="verified" required/>Receipt and recipient verified</label>
                       <button>Record cash refund {money(o.exception.amountPaise)}</button>
                     </form>}
                   </div>}
@@ -1369,18 +1538,17 @@ function Queue({ u }: { u: User }) {
                       )
                     ))}
                   {u.role === "CASHIER" &&
-                    o.state === "APPROVED" && !o.paymentReview && o.remainingSeconds>0 &&
-                    (o.cashDue ? (
+                    o.state === "APPROVED" && !o.paymentReview && !o.accessHold && !o.dispute &&
+                    !o.exception && !error && o.remainingSeconds>0 &&
+                    (o.cashDue && o.action === "CASH" ? (
                       <form
                         onSubmit={(e) => {
                           e.preventDefault();
-                          act("cash", {
-                            amountPaise: paise(
-                              new FormData(e.currentTarget).get(
-                                "paid",
-                              ) as string,
-                            ),
-                          });
+                          try {
+                            act("cash", { amountPaise: paise(String(new FormData(e.currentTarget).get("paid"))) });
+                          } catch (error) {
+                            setError(explain(error));
+                          }
                         }}
                       >
                         <b>Due {money(o.totalPaise)}</b>
@@ -1452,13 +1620,7 @@ const lists: Record<string, Operation> = {
   Finance: "report",
   Restock: "restock",
   Economics: "economics",
-  Approvals: "requests",
   Audit: "audit",
-};
-const forms: Record<string, [Operation, string[]]> = {
-  Receive: ["receive", ["skuId", "quantity", "reference"]],
-  Seal: ["seal", ["recipeId", "bagId"]],
-  Return: ["refund", ["invoiceId", "skuId", "quantity", "reason"]],
 };
 function RecordFields({ row }: { row: any }) {
   return (
@@ -1491,158 +1653,105 @@ function RecordFields({ row }: { row: any }) {
   );
 }
 function Tools({ view,u,navigate }: { view: string;u:User;navigate:(name:string)=>void }) {
-  const [eligibility,previewReturn]=useState<any>();
-  const role=u.role, source=role==="WAREHOUSE"&&loc(u)==="warehouse";
-  const [data, set] = useState<any>(),
-    { run, busy, alert } = useTask();
-  async function load() {
-    set(await call(lists[view]));
-  }
+  const role = u.role, source = role === "WAREHOUSE" && loc(u) === "warehouse";
+  const economics = view === "Economics" && role === "ADMIN";
+  const [{ data, desk }, set] = useState<{ data?: any; desk?: any }>({});
+  const [status, change] = useState<"loading" | "ready" | "failed">("loading");
+  const pending = useRef<AbortController | null>(null);
+  const active = useRef(false);
+  const load = useCallback(async () => {
+    // A save in a nested form may finish after the user changes desks.
+    if (!active.current) return;
+    pending.current?.abort();
+    const request = new AbortController();
+    pending.current = request;
+    const signal = request.signal;
+    change("loading");
+    try {
+      const [report, allocation] = await Promise.all([
+        browserCall(lists[view], { signal }),
+        economics ? browserCall("attributionDesk", { signal }) : undefined,
+      ]);
+      if (signal.aborted) return;
+      set({ data: report, desk: allocation });
+      change("ready");
+    } catch {
+      if (signal.aborted) return;
+      request.abort();
+      // A report error after a successful save is not a failed posting.
+      change("failed");
+    } finally {
+      if (pending.current === request) pending.current = null;
+    }
+  }, [view, economics]);
   useEffect(() => {
-    if (lists[view]) run(load);
-  }, []);
-  if (forms[view]) {
-    const [op, fields] = forms[view];
-    return (
-      <form
-        className="box"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const form = e.currentTarget;
-          const body: any = Object.fromEntries(new FormData(form));
-          if (body.quantity) body.quantity = +body.quantity;
-          previewReturn(undefined);
-          if(op==="refund")for(const name of ["receiptId","replacementSkuId"])if(!body[name])delete body[name];
-          run(async () => {
-            set(null);
-            set(await call(op, { body }));
-            form.reset();
-          });
-        }}
-      >
-        <h2>{view}</h2>
-        {fields.map((f) => (
-          <label key={f}>
-            {f.replace(/[A-Z]/g, " $&")}
-            <input onChange={()=>{if(f==="invoiceId")previewReturn(undefined)}} name={f} type={f==="quantity"?"number":"text"} min={1} required/>
-          </label>
-        ))}
-        {alert}
-        {op==="refund"&&<>
-          <p>Verify the original sale at this location. Check the receipt and keep returned books in inspection. An administrator must approve before payout. Returns expire after 15 minutes and exchanges after 5 minutes.</p>
-          <label>Original receipt ID for guest orders and sales by another cashier<input name="receiptId" onChange={()=>previewReturn(undefined)}/></label>
-          <button type="button" disabled={busy} onClick={e=>{
-            const form=e.currentTarget.form!,f=new FormData(form);
-            const body={invoiceId:f.get("invoiceId"),receiptId:f.get("receiptId")};
-            previewReturn(undefined);
-            run(async()=>{
-              const result=await call("returnEligibility",{body});
-              const current=new FormData(form);
-              if(current.get("invoiceId")===body.invoiceId&&current.get("receiptId")===body.receiptId)previewReturn(result)
-            });
-          }}>Check receipt and eligible items</button>
-          {eligibility&&<section className="box">
-            <p>Sold {new Date(eligibility.postedAt).toLocaleString()} · {eligibility.originalCashier?"Your sale":"Another cashier at this location"}</p>
-            {eligibility.window&&<p>Policy {eligibility.window.policy} · Through {eligibility.window.deadline} IST · {eligibility.window.late?(eligibility.window.mode==="BLOCK"?"Window closed":"Late return requires a waiver"):"Within return window"}</p>}
-            {eligibility.originalCardPaise>0&&<p role="status">Original card payment {money(eligibility.originalCardPaise)}. Any cash payout needs a verified exception. Check the terminal before requesting a return.</p>}
-            {eligibility.items.map((x:any)=><p key={x.skuId}>{x.skuId} · Issued {x.issued} · Returned {x.returned} · Remaining value {money(x.remainingPaise)}{" "}
-              {x.pending?"Under review":x.issued>x.returned?<button type="button" onClick={e=>{
-                const fields=e.currentTarget.form!.elements;
-                (fields.namedItem("skuId") as HTMLInputElement).value=x.skuId;
-                (fields.namedItem("quantity") as HTMLInputElement).value="1";
-              }}>Select {x.skuId}</button>:"Fully returned"}</p>)}</section>}
-          <label>Replacement SKU for an exchange (same quantity)<input name="replacementSkuId"/></label>
-        </>}
-        <button disabled={busy}>
-          {op === "refund"
-            ? "Request approval"
-            : "Confirm " + view.toLowerCase()}
-        </button>
-        {data && (
-          <div role="status">
-            <b>Recorded</b>
-            <RecordFields row={data} />
-          </div>
-        )}
-        {op==="refund"&&<><ReturnHistory/><ExchangeQueue/></>}
-      </form>
-    );
-  }
+    active.current = true;
+    void load();
+    return () => {
+      active.current = false;
+      pending.current?.abort();
+    };
+  }, [load]);
+  const current = status === "ready";
   const { items, nextCursor, requestId, serverTime, ...summary } = data || {};
   return (
-    <fieldset disabled={busy}>
+    <fieldset>
       <div className="row">
         <h2>{view}</h2>
-        <button className="soft" onClick={() => run(load)}>
+        <button className="soft" disabled={status === "loading"} onClick={load}>
           Refresh
         </button>
-        {view === "Finance" && (
+        {current && view === "Finance" && (
           <PrintLink className="button" href="/api/v1/reports/shift-control.xlsx">
             Download Excel
           </PrintLink>
         )}
       </div>
-      {alert}
-      {view==="Finance"&&role==="ADMIN"&&<SchoolRegister/>}
-      {view==="Economics"&&role==="ADMIN"&&<Attribution user={u.userId} refresh={load} results={items}/>}
-            {data && view === "Finance" && <FinanceOverview report={data} navigate={navigate}/>}
-      {data && view !== "Finance" && !!Object.keys(summary).length && (
-        <div className="box">
-          <RecordFields row={summary} />
-        </div>
+      {status === "loading" && <p role="status">Refreshing {view}…</p>}
+      {status === "failed" && (
+        <p role="alert" className="error">
+          Report unavailable. Refresh {view} to check the latest figures before taking another action.
+        </p>
       )}
+      {view === "Finance" && role === "ADMIN" && <SchoolRegister />}
       {view === "Restock" && (
-        <><p className="note">Draft quantities do not reserve stock. Review existing supply before conversion.</p>{(role==="ADMIN"||source)&&<Requisitions user={u.userId} source={source} reload={load}/>}{["ADMIN","MANAGER"].includes(role)&&<Forecast/>}</>
+        <>
+          <p className="note">Draft quantities do not reserve stock. Review existing supply before conversion.</p>
+          {(role === "ADMIN" || source) && <Requisitions user={u.userId} source={source} reload={load} />}
+          {["ADMIN", "MANAGER"].includes(role) && <Forecast />}
+        </>
       )}
-      {view==="Approvals"&&<><GuestCashHistory/><ReturnHistory admin/></>}
-      {["Finance","Economics"].includes(view) ? null : items?.length === 0
-        ? "No records"
-        : items?.map((r: any, i: number) => (
-            <div key={r.id??i} className="box stack">
-              <RecordFields row={r} />
-              {view==="Restock"&&["ADMIN","MANAGER"].includes(role)&&<Planning id={r.id} admin={role==="ADMIN"} reload={load}/>}
-              {view==="Approvals"&&<button className="soft" onClick={()=>{const reason=prompt("Reason for declining this return");if(reason)run(async()=>{await call("declineReturn",{id:r.id,version:r.version,body:{reason}});await load()})}}>Decline return</button>}
-              {view === "Approvals" && (
-                <button
-                  onClick={() =>
-                    run(async () => {
-                      if (confirm("Confirm this exact revision?")) {
-                        let body:any={};
-                        if(r.late){const waiver=prompt("Record independent grounds to accept a late return under "+r.policy+" (deadline "+r.deadline+")")?.trim();if(!waiver)return;body.waiver=waiver}
-                        if(r.originalCardPaise>0 && (!r.replacement||r.differencePaise<0)){
-                          if(!confirm("Original card payment "+money(r.originalCardPaise)+". Have you independently verified no terminal refund or chargeback exists and cash is authorized?"))return;
-                          const reference=prompt("Independent cash exception reference (not the original card slip)")?.trim();
-                          if(!reference)return;
-                          const reason=prompt("Why is a cash payout necessary?")?.trim();
-                          if(!reason)return;
-                          body.cardException={reference,reason,noCardRefund:true};
-                        }
-                        await call(
-                          "authorize",
-                          { id: r.id, version: r.version, body },
-                        );
-                        await load();
-                      }
-                    })
-                  }
-                >
-                  {r.replacement?"Authorize exchange":"Approve return"}
-                </button>
-              )}
-            </div>
-          ))}
+      {/* Keep draft inputs on retry, without displaying the previous snapshot. */}
+      <div hidden={!current}>
+        {economics && <Attribution user={u.userId} refresh={load} results={items} desk={desk} />}
+        {data && view === "Finance" && <FinanceOverview report={data} navigate={navigate} />}
+        {data && view !== "Finance" && !!Object.keys(summary).length && (
+          <div className="box">
+            <RecordFields row={summary} />
+          </div>
+        )}
+        {["Finance", "Economics"].includes(view) ? null : items?.length === 0
+          ? "No records"
+          : items?.map((r: any, i: number) => (
+              <div key={r.id ?? i} className="box stack">
+                <RecordFields row={r} />
+                {view === "Restock" && ["ADMIN", "MANAGER"].includes(role) && (
+                  <Planning id={r.id} revision={r.revision} admin={role === "ADMIN"} reload={load} />
+                )}
+              </div>
+            ))}
+      </div>
     </fieldset>
   );
 }
 
 function Trade({ user }: { user: string }) {
   const [quotation,quoteMode]=useState(false),[sequence,refreshQuotes]=useState(0);
-  const [party,choose]=useState("");
+  const [channel,setChannel]=useState("ROUTED");
   const [rows, setRows]=useState([0]);
   const nextRow=useRef(1);
-  const [data, set] = useState<any>(),
-    { run, alert, busy } = useTask();
-  const load = async () => set(await call("tradeList"));
+  const { run, submit, feedback, busy, pending, locked, refresh } = useDeskPosting("trade");
+  const {data,load,reset,party,accountPanel,collectionPanel,invoicePanel,pendingRows,invoices}=useTradeRegister(run);
   useEffect(() => {
     run(load);
   }, []);
@@ -1651,32 +1760,29 @@ function Trade({ user }: { user: string }) {
     id: string,
     version: number,
   ) =>
-    run(async () => {
-      if (
-        confirm(
-          "Have you independently verified the evidence and amount? This posts to the ledger.",
-        )
-      ) {
-        await call(op, { id, version });
-        await load();
-      }
+    submit(() => {
+      if (!confirm("Have you independently verified the evidence and amount? This posts to the ledger.")) return;
+      return {
+        op, id, version, body: {}, saved: () => {}, read: load,
+        async rejected(code) {
+          if (code === "STALE_VERSION") await load();
+        },
+      };
     });
   return (
     <fieldset className="stack" disabled={busy}>
       <div className="row">
         <h2>Trade and custody</h2>
-        <button onClick={() => run(load)}>Refresh</button>
+        <button disabled={pending} onClick={() => refresh(load)}>Refresh</button>
       </div>
-      {alert}
-      {data&&<><label>Credit account<select value={party} onChange={e=>choose(e.target.value)}><option value="">All accounts</option>
-        {Array.from(new Set<string>(data.items.map((x:any)=>x.debtor))).sort().map(id=><option key={id}>{id}</option>)}
-      </select></label>
-      {party&&<p>Posted debt {money(data.items.filter((x:any)=>x.debtor===party&&x.confirmed_by).reduce((sum:number,x:any)=>sum+Number(x.outstanding),0))} · Overdue {money(data.items.filter((x:any)=>x.debtor===party&&x.overdue_days>0).reduce((sum:number,x:any)=>sum+Number(x.outstanding),0))}</p>}</>}
+      {feedback}
+      <fieldset disabled={locked} className="stack">
+      {accountPanel}
       <Finance user={user} />
       <RouteChecks user={user} refresh={load}/>
       <RouteAgreements user={user} refresh={load}/>
       <CollectionHistory user={user} party={party} refresh={load}/>
-      {data&&<Settlements user={user} invoices={data.items} reload={load}/>}
+      {data&&<Settlements user={user} revision={data} reload={load}/>}
       <WorkOrders user={user} reload={load} revision={sequence}/>
       <details className="box">
         <summary>Record delivered order</summary>
@@ -1684,7 +1790,7 @@ function Trade({ user }: { user: string }) {
           onSubmit={(e) => {
             e.preventDefault();
             const f = e.currentTarget;
-            run(async () => {
+            submit(() => {
               const body: any = Object.fromEntries(new FormData(f));
               if(!body.stockFrom)delete body.stockFrom;
               body.lines=rows.map(i=>{
@@ -1692,14 +1798,21 @@ function Trade({ user }: { user: string }) {
                 for(const prefix of ["sku","qty","price","cost"])delete body[prefix+i];
                 return line;
               });
-              if(quotation){
-                body.expires=new Date(body.expires+"+05:30").toISOString();
-                await call("quoteCredit",{body});
-                refreshQuotes(n=>n+1);quoteMode(false);
-              }else await call("tradeDraft", { body });
-              setRows([0]);choose("");
-              f.reset();
-              await load();
+              if(quotation) body.expires=new Date(body.expires+"+05:30").toISOString();
+              return {
+                op: quotation ? "quoteCredit" : "tradeDraft",
+                body,
+                saved(){
+                  if (quotation) {
+                    refreshQuotes(n => n+1);
+                    quoteMode(false);
+                  }
+                  setRows([0]);
+                  setChannel("ROUTED");
+                  f.reset();
+                },
+                read:reset,
+              };
             });
           }}
         >
@@ -1712,19 +1825,20 @@ function Trade({ user }: { user: string }) {
           </label>
           {quotation&&<>
             <label>Quote valid until (IST)<input type="datetime-local" required name="expires"/></label>
-            <label>Commercial terms<input name="reason" minLength={3} required/></label>
+            <label>Commercial terms<input name="reason" minLength={3} required aria-describedby="quote-terms-audience"/></label>
+            <small id="quote-terms-audience">These terms appear on the customer quotation. Keep purchase costs, margins and internal notes out of this field.</small>
             <small>Quotation approval does not reserve copies or grant credit.</small>
           </>}
           <label>
             Channel
-            <select name="channel">
+            <select name="channel" value={channel} onChange={e=>setChannel(e.target.value)}>
               <option>ROUTED</option>
               <option>SCHOOL</option>
               <option>WHOLESALE</option>
             </select>
           </label>
           <label>Routed fulfilment
-            <select name="stockFrom"><option value="">Default · publisher direct for routed sales</option><option value="warehouse">Issue warehouse stock</option><option value="shop">Issue shop stock</option></select>
+            <select name="stockFrom" key={channel} disabled={channel!=="ROUTED"}><option value="">{channel==="ROUTED"?"Default · publisher direct for routed sales":"Issue shop stock"}</option><option value="warehouse">Issue warehouse stock</option><option value="shop">Issue shop stock</option></select>
           </label>
           {Object.entries({
             debtor: "Debtor ID",
@@ -1754,7 +1868,8 @@ function Trade({ user }: { user: string }) {
           <button>{quotation?"Submit credit quotation":"Submit for review"}</button>
         </form>
       </details>
-      {data?.pending.filter((c:any)=>!party||data.items.some((x:any)=>x.id===c.trade_id&&x.debtor===party)).map((c: any) => (
+      {collectionPanel}
+      {pendingRows.map((c: any) => (
         <div className="box" key={c.id}>
           <h3>
             {c.kind} · {money(Number(c.amount))}
@@ -1767,8 +1882,8 @@ function Trade({ user }: { user: string }) {
           )}
         </div>
       ))}
-      {data?.items.length === 0 && <p>No trade documents.</p>}
-      {data?.items.filter((x:any)=>!party||x.debtor===party).map((x: any) => (
+      {invoicePanel}
+      {invoices.map((x: any) => (
         <div className="box stack" key={x.id}>
           <h3>
             {x.debtor} · {x.reference}
@@ -1799,16 +1914,20 @@ function Trade({ user }: { user: string }) {
                 {money(Number(x.custody))} · Remitted{" "}
                 {money(Number(x.remitted))} · Publisher set-off {money(Number(x.offset_amount))}
               </p>
-              {x.channel==="ROUTED"&&!x.dispute&&<details><summary>Open settlement dispute</summary><form className="row" onSubmit={e=>{e.preventDefault();const body=Object.fromEntries(new FormData(e.currentTarget));run(async()=>{await call("disputeRoute",{body,id:x.id,version:x.version});await load();});}}><label>Case reference<input required name="reference"/></label><label>Dispute reason<input required minLength={3} name="reason"/></label><label>Dispute proof<input required name="proof"/></label><button>Hold settlements</button></form></details>}
+              {x.channel==="ROUTED"&&!x.dispute&&<details><summary>Open settlement dispute</summary><form className="row" onSubmit={e=>{e.preventDefault();const body=Object.fromEntries(new FormData(e.currentTarget));submit(()=>({
+                op:"disputeRoute",body,id:x.id,version:x.version,saved:()=>{},read:load,
+                async rejected(code){if(code==="STALE_VERSION")await load();}
+              }));}}><label>Case reference<input required name="reference"/></label><label>Dispute reason<input required minLength={3} name="reason"/></label><label>Dispute proof<input required name="proof"/></label><button>Hold settlements</button></form></details>}
               {x.channel==="ROUTED"&&<p>{x.terms?x.terms.reference+" · "+x.terms.representative+" · "+(!x.terms.valid?"Expired":x.terms.methods.join(", ")||"Suspended"):"Agent collection requires approved terms."}</p>}
               {x.dispute?<p>Settlement held · {x.dispute}. Review under Collection history and reversals.</p>:x.channel==="ROUTED"&&x.authority!=="NONE"&&(!x.terms?.valid||!x.terms.methods.some((m:string)=>m!=="SETOFF"||!x.stock_from))?null:<details>
                 <summary>Report settlement</summary>
-                <SettlementForm key={x.terms?.reference??"direct"} x={x} load={load} run={run}/>
+                <SettlementForm key={x.terms?.reference??"direct"} x={x} load={load} submit={submit}/>
               </details>}
             </>
           )}
         </div>
       ))}
+      </fieldset>
     </fieldset>
   );
 }

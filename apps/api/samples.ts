@@ -18,14 +18,17 @@ export async function availableBag(db:DB,bag:string,loc:string,dispatchTo?:strin
   check(!pending||dispatchTo===pending.destination,"WRONG_REPLACEMENT_ROUTE");
   return row;
 }
-const listing=`select s.id,s.loc,s.stage,s.selected "bagId",s.requester,s.destination,s.state,s.version,s.created,
- s.reviewer,s.recorded,s.seal,s.reason,s.observed,b.items,b.recipe "recipeId",
+// A warehouse user must scan the physical seal. Keep the same projection on
+// the register and on command responses, including cancellation after review.
+export const mayReadSampleSeal = (role: string) => role === "ADMIN" || role === "MANAGER";
+const listing=(role: string)=>`select s.id,s.loc,s.stage,s.selected "bagId",s.requester,s.destination,s.state,s.version,s.created,
+ s.reviewer,s.recorded,${mayReadSampleSeal(role) ? "s.seal" : "null::text"} as seal,s.reason,s.observed,b.items,b.recipe "recipeId",
  (select array_agg(bag order by bag) from sample_members where sample=s.id) members
  from sample_status s join bags b on b.id=s.selected`;
 
 export async function samples(db:DB,op:string,a:any,b:any,id:string,v:number){
   const {one,all}=db,admin=a.role==="ADMIN";
-  if(op==="sampleDesk")return {items:await all((a.role==="WAREHOUSE"?listing.replace('s.seal,','null::text seal,'):listing)+` where $1 or s.loc=$2
+  if(op==="sampleDesk")return {items:await all(listing(a.role)+` where $1 or s.loc=$2
     order by (s.state in ('PENDING','INVESTIGATE') or (stage='DISPATCH' and state='PASSED')) desc,s.created desc`,admin,a.loc)};
   if(op==="requestOpening"){
     const bag=await availableBag(db,b.bagId,a.loc,b.destination);
@@ -59,6 +62,6 @@ export async function samples(db:DB,op:string,a:any,b:any,id:string,v:number){
         values($1,$2,$3,$4,$5,$6,$7,$8)`,id,v,a.uid,JSON.stringify(b.observed),b.intact,passed,passed?b.seal.toUpperCase():null,b.reason);
     }
   }
-  return one(listing+" where s.id=$1",id);
+  return one(listing(a.role)+" where s.id=$1",id);
 }
 

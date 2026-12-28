@@ -1,7 +1,8 @@
 import { PublisherAmounts, publisherAmounts } from "./RouteAgreements";
 import React, { useState } from "react";
-import { call } from "../../packages/api-client";
-import { money, paise, useTask } from "../../packages/ui/shared";
+import { call } from "../../packages/api-client/browser";
+import { money, paise } from "../../packages/ui/shared";
+import { useDeskPosting } from "./useDeskPosting";
 export function CollectionHistory({
   user,
   party,
@@ -12,40 +13,72 @@ export function CollectionHistory({
   refresh: () => Promise<void>;
 }) {
   const [data, set] = useState<any>();
-  const { busy, run, alert } = useTask();
+  const {
+    busy,
+    locked,
+    pending,
+    submit,
+    feedback,
+    refresh: reload,
+  } = useDeskPosting("collection");
   const load = async () => set(await call("collectionDesk"));
-  async function update(
+  async function sync() {
+    await refresh();
+    await load();
+  }
+  function update(
     op:
       | "resolveRoute"
       | "reverseCollection"
       | "declineCollection"
       | "reviewCollectionReversal",
     row: any,
-    body: any,
+    body: () => unknown,
+    saved = () => {},
   ) {
-    await call(op, { id: row.id, version: row.version, body });
-    await refresh();
-    await load();
+    submit(() => ({
+      op,
+      id: row.id,
+      version: row.version,
+      body: body(),
+      saved,
+      read: sync,
+      async rejected(code) {
+        if (
+          [
+            "STALE_VERSION",
+            "REVERSE_REMITTANCE_FIRST",
+            "OVER_REVERSAL",
+            "OVER_PUBLISHER_REVERSAL",
+          ].includes(code)
+        )
+          await sync();
+      },
+    }));
   }
   const items = (data?.items ?? []).filter(
     (x: any) => !party || x.debtor === party,
   );
+  const references = new Set(items.map((x: any) => x.reference));
   return (
     <details
       className="box"
       onToggle={(e) => {
-        if (e.target === e.currentTarget && e.currentTarget.open) run(load);
+        if (e.target === e.currentTarget && e.currentTarget.open && !locked)
+          reload(load);
       }}
     >
       <summary>Collection history and reversals</summary>
-      <fieldset disabled={busy} className="stack">
-        <button onClick={() => run(load)}>Refresh collections</button>
+      {feedback}
+      <button disabled={busy || pending} onClick={() => reload(load)}>
+        Refresh collections
+      </button>
+      <fieldset disabled={busy || locked} className="stack">
         <p>
           Decline an unverified instrument or document an actual reversal. For
           money already remitted, reverse the remittance first. Approval records
           a journal only. It does not send funds.
         </p>
-        {alert}
         {data && !items.length && (
           <p>No collection records for this selection.</p>
         )}
@@ -73,7 +106,7 @@ export function CollectionHistory({
                       const body = Object.fromEntries(
                         new FormData(e.currentTarget),
                       );
-                      run(() => update("resolveRoute", d, body));
+                      update("resolveRoute", d, () => body);
                     }}
                   >
                     <label>
@@ -91,9 +124,7 @@ export function CollectionHistory({
             </article>
           ))}
         {data?.changes
-          .filter((r: any) =>
-            items.some((x: any) => x.reference === r.original),
-          )
+          .filter((r: any) => references.has(r.original))
           .map((r: any) => (
             <article className="box" key={r.id}>
               <strong>
@@ -120,12 +151,10 @@ export function CollectionHistory({
                         (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
                           "value",
                         ) === "yes";
-                    run(() =>
-                      update("reviewCollectionReversal", r, {
-                        reason,
-                        approve,
-                      }),
-                    );
+                    update("reviewCollectionReversal", r, () => ({
+                      reason,
+                      approve,
+                    }));
                   }}
                 >
                   <label>
@@ -163,7 +192,7 @@ export function CollectionHistory({
                 onSubmit={(e) => {
                   e.preventDefault();
                   const reason = new FormData(e.currentTarget).get("reason");
-                  run(() => update("declineCollection", x, { reason }));
+                  update("declineCollection", x, () => ({ reason }));
                 }}
               >
                 <label>
@@ -177,6 +206,13 @@ export function CollectionHistory({
               <p>
                 Net verified {money(x.remaining)} · Available for reversal{" "}
                 {money(x.available)}
+                {x.kind === "COLLECT" && x.available < x.remaining && (
+                  <small>
+                    {" "}
+                    · Check the remaining custody and pending reversals on this
+                    invoice.
+                  </small>
+                )}
               </p>
             )}
             {x.available > 0 && (
@@ -188,8 +224,10 @@ export function CollectionHistory({
                     e.preventDefault();
                     const f = new FormData(e.currentTarget),
                       el = e.currentTarget;
-                    run(async () => {
-                      await update("reverseCollection", x, {
+                    update(
+                      "reverseCollection",
+                      x,
+                      () => ({
                         ...(x.allocations.length > 1
                           ? { allocations: publisherAmounts(f) }
                           : {}),
@@ -197,9 +235,9 @@ export function CollectionHistory({
                         reference: f.get("reference"),
                         reason: f.get("reason"),
                         proof: f.get("proof"),
-                      });
-                      el.reset();
-                    });
+                      }),
+                      () => el.reset(),
+                    );
                   }}
                 >
                   <label>

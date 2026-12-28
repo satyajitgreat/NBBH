@@ -84,6 +84,15 @@ export async function finance(
       "DUPLICATE_BANK_REFERENCE",
       422,
     );
+    // Booking dates are validated as ISO text by the shared request schema.
+    // Use the database clock once for the batch before writing any evidence.
+    const { today } = await one(
+      "select to_char(now() at time zone 'Asia/Kolkata','YYYY-MM-DD') today",
+    );
+    for (const row of rows) {
+      check(!row.date.startsWith("0000-"), "INVALID_BANK_DATE", 422);
+      check(row.date <= today, "FUTURE_BANK_DATE", 422);
+    }
     // Serialize imports for the same account, including retries with a different batch name.
     await one("select pg_advisory_xact_lock(hashtext($1))", "bank:" + account);
     check(
@@ -160,10 +169,16 @@ export async function finance(
       b.reason,
     );
   } else {
-    await one("select id from bank_rows where id=$1 for update", id);
+    const booking = await one(
+      "select booked <= (now() at time zone 'Asia/Kolkata')::date eligible from bank_rows where id=$1 for update",
+      id,
+    );
     const row = await one("select * from bank_register where id=$1", id);
     check(row && row.version === v && v === 1, "STALE_VERSION", 412);
     check(row.maker !== a.uid, "INDEPENDENT_REVIEW", 403);
+    // A previously imported future row may still be declined.
+    if (op !== "reviewBankRow" || b.approve)
+      check(booking?.eligible, "FUTURE_BANK_DATE", 422);
     if (op === "matchSettlement" || op === "splitBankMatch")
       return settle(db, row, b, a.uid);
     if (!row.reversalOf || !b.approve)

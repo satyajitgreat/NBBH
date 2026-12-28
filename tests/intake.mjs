@@ -299,3 +299,52 @@ test("statement review preserves zeroes and ties out Indian grouping, split colu
     125,
   );
 });
+
+test("statement preview uses India midnight and flags the affected record", () => {
+  const data = table(
+    "Txn Date,UTR,Debit,Credit\n02/01/2026,CURRENT,10,\n03/01/2026,NEXT,,10",
+  );
+  const opts = { ...bankColumns(data.header), date: "DMY", rail: "BANK", unit: "rupees" };
+  assert.throws(
+    () => readStatement(data, opts, new Date("2026-01-02T18:29:59.999Z")),
+    /record 2.*future/i,
+  );
+  assert.equal(readStatement(data, opts, new Date("2026-01-02T18:30:00Z")).length, 2);
+  for (const date of ["0000-01-01", "9999-12-31"])
+    assert.throws(
+      () => standardStatement(
+        "date,rail,direction,reference,amountINR,reversalOf\n" +
+        date + ",BANK,IN,CHECK,1.20,",
+      ),
+      /record 1.*date/i,
+    );
+});
+
+import { previewSupplierDebits, readStatement as supplierDebits, supplierHeader } from "../packages/supplierStatement.ts";
+test("supplier previews use exact paise, the Indian booking day and API validation", () => {
+  const debit = (index, amount = "1") =>
+    '2026-01-02,Ref-' + index + ',SUNRISE,DEBIT,' + amount + ',INR,"ONE, TWO"';
+  const sample = (...rows) => ["\uFEFF" + supplierHeader, ...rows].join("\r\n");
+  const csv = sample(debit(0, "19000"),debit(1));
+  const midnight = new Date("2026-01-01T18:30:00Z");
+  assert.match(previewSupplierDebits(csv,new Date(+midnight-1)).error,/Future debit date/);
+  assert.deepEqual(previewSupplierDebits(csv,midnight),{count:2,total:19001,period:"2026-01-02"});
+  assert.equal(supplierDebits(csv)[0].invoice,"ONE, TWO");
+  const maxRows=Array.from({length:200},(_,i)=>debit(i,"999999999999"));
+  assert.equal(previewSupplierDebits(sample(...maxRows),midnight).total,199999999999800);
+  for (const [source,code,status=422] of [
+    [sample(...maxRows,debit(200)),"STATEMENT_TEMPLATE_REQUIRED"],
+    [sample(debit(0),debit(0).toUpperCase()),"DUPLICATE_BANK_REFERENCE",409],
+    [sample(debit(0,"1.25")),"INVALID_DEBIT_ROW_2"],
+    [sample(debit(0,"0")),"INVALID_DEBIT_ROW_2"],
+    [sample(debit(0).replace("DEBIT","CREDIT")),"INVALID_DEBIT_ROW_2"],
+    [sample(debit(0).replace("2026-01","0000-01")),"INVALID_DEBIT_ROW_2"],
+    [sample(debit(0).replace("2026-01-02","2026-02-29")),"INVALID_DEBIT_ROW_2"],
+    [sample(debit(0).slice(0,-1)),"INVALID_STATEMENT_CSV"],
+  ]){
+    assert.throws(()=>supplierDebits(source),{code,status});
+    const preview=previewSupplierDebits(source,midnight);
+    assert.ok(preview.error);
+    assert.doesNotMatch(preview.error,/SUNRISE|Ref-0/);
+  }
+});

@@ -1,4 +1,4 @@
-import { familyQuoteDriftSQL } from "./family-control.mjs";
+import { familyQuoteDriftSQL, familyAccessDriftSQL, openGuestAccessSQL } from "./family-control.mjs";
 import pg from "pg";
 import { target } from "../database/target.mjs";
 import { closeRecord } from "./cutover.mjs";
@@ -499,6 +499,15 @@ try {
 (select coalesce(sum(balance),0) from available_advances) supplier_advances,
 (select coalesce(sum(case when debit='SupplierAdvances' then amount when credit='SupplierAdvances' then -amount else 0 end),0) from journal) supplier_ledger,
 (select count(*) from available_advances where balance<0) overallocated_advances,
+(select count(*) from bank_rows b
+ where not exists(select from bank_reviews r where r.row_id=b.id)) open_merchant_statements,
+-- A reviewed supplier debit covers that exact journal. A partly allocated
+-- merchant entry still has a residual even if the supplier desk matched it.
+(select count(*) from bank_remaining j
+ where j.available>0 and not exists(
+   select from supplier_bank_status s
+    where j.available=j.amount and s.state='MATCHED' and s.journal_id=j.id
+ )) unmatched_bank_entries,
 (select statement_paise from supplier_bank_control) supplier_statement_paise,
 (select bank_paise from supplier_bank_control) supplier_bank_paise,
 (select statement_paise-bank_paise from supplier_bank_control) supplier_bank_difference_paise,
@@ -673,6 +682,8 @@ try {
 (select coalesce(sum(total),0) from invoices) billed,
 (select count(*) from stock full join (select loc,sku,sum(units) u,sum(held) h from moves group by loc,sku) m using(loc,sku) where stock.units is distinct from u or stock.held is distinct from h) stock_drift,
 (${familyQuoteDriftSQL}) family_quote_drift,
+(${familyAccessDriftSQL}) family_access_drift,
+(${openGuestAccessSQL}) open_guest_access_reviews,
 (select count(*) from invoices i left join receipts r using(intent) where r.amount is distinct from i.total) missing_receipts,
 (select count(*) from receipts r left join invoices i using(intent) left join orders o on o.id::text=r.intent where i.id is null and o.state is distinct from 'FUNDED' and not exists(select from guest_refunds f where f.receipt=r.id)) unmatched,
 (select count(*) from guest_refunds f join guest_refund_codes t on t.id=f.code_id
@@ -834,6 +845,7 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
 (select count(*) from shift_control where latest<>expected) cash_differences`);
   const bank_reconciled = Number(r.supplier_bank_drift)===0 && Number(r.bank_match_drift)===0 &&
     Number(r.unresolved_bank_debits)===0 && Number(r.unreconciled_supplier_payments)===0 &&
+    Number(r.open_merchant_statements)===0 && Number(r.unmatched_bank_entries)===0 &&
     r.supplier_statement_paise===r.supplier_bank_paise;
   const [physical] = await q("select * from physical_control");
   const ok = physical.consistentCounts && Number(r.supplier_bank_drift)===0 && Number(r.bank_match_drift)===0 &&
@@ -845,7 +857,7 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
       "dock_sort_drift",
       "pickup_drift","cancellation_drift","allocation_drift","offline_drift","offline_return_drift",
       "price_drift",
-    "family_quote_drift",
+      "family_quote_drift","family_access_drift",
       "refund_drift","return_window_drift","route_exception_drift","return_proof_drift","exchange_tender_drift","withdrawal_drift","gate_drift","exchange_cash_drift","pickup_card_drift","pickup_return_drift","refund_code_drift","counter_intake_drift","counter_exchange_drift","payment_review_drift","claim_drift","advance_drift","opening_balance_drift","opening_revision_drift","opening_payment_drift","opening_void_drift","treasury_drift",
       "stock_drift",
       "transit_drift","seal_drift","seal_check_drift","return_drift","orphan_return_inspections",

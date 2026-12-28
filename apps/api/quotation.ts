@@ -103,6 +103,21 @@ export function estimate(q: QuotationInput, lines: Basis[]): QuotationResult {
 
 export async function simulateQuotation(db: DB, q: QuotationInput) {
   if (q.source.kind === "manual") return estimate(q, []);
+  return (await publishedQuotation(db, q)).forecast;
+}
+
+type CatalogueLabel = {
+  school: string;
+  year: string | null;
+  label: string;
+  extras: boolean;
+};
+
+// Fetch the facts for the school copy in the same statement as the price and
+// stock cost. The HTTP simulator returns only forecast, never the working rows.
+export async function publishedQuotation(db: DB, q: QuotationInput) {
+  if (q.source.kind !== "lists")
+    throw new Error("Published booklists required");
   const { school, lines } = q.source;
   const ids = lines.map((x) => x.recipeId);
   requireValue(new Set(ids).size === ids.length, "QUOTE_DUPLICATE_LIST");
@@ -110,7 +125,10 @@ export async function simulateQuotation(db: DB, q: QuotationInput) {
   // prices. Unit costs are the product costs used at family handover.
   const rows = await db.all(
     `
-    select r.id, r.detail->>'academicYear' as year,
+    select r.id, e.name as school, r.detail->>'academicYear' as year,
+           r.shop_index->>'grade' as grade, r.detail->>'section' as section,
+           r.detail->>'language2' as second_language, r.detail->>'language3' as third_language,
+           r.detail->>'kind' as kind,
            (item->>'quantity')::int as units, (item->>'pricePaise')::bigint as price,
            coalesce((item->>'optional')::boolean,false) as optional,
            p.category,p.cost
@@ -121,11 +139,29 @@ export async function simulateQuotation(db: DB, q: QuotationInput) {
     school,
     ids,
   );
+  const labels = new Map<string, CatalogueLabel>();
   const selected = new Map<string, Basis>();
   const options = new Map(lines.map((x) => [x.recipeId, x]));
   const years = new Set<string>();
   for (const r of rows) {
     const line = options.get(r.id)!;
+    if (!labels.has(r.id)) {
+      labels.set(r.id, {
+        school: r.school,
+        year: r.year,
+        label: [
+          "Class " + r.grade,
+          r.section,
+          r.second_language,
+          r.third_language,
+          r.kind,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        extras: false,
+      });
+    }
+    if (r.optional) labels.get(r.id)!.extras = true;
     if (r.optional && !line.includeOptional) continue;
     years.add(r.year);
     requireValue(r.cost != null && r.category != null, "QUOTE_COST_MISSING");
@@ -145,8 +181,11 @@ export async function simulateQuotation(db: DB, q: QuotationInput) {
   }
   requireValue(selected.size === lines.length, "QUOTE_LIST_UNAVAILABLE");
   requireValue(years.size === 1, "QUOTE_MIXED_YEARS");
-  return estimate(
-    q,
-    ids.map((id) => selected.get(id)!),
-  );
+  return {
+    forecast: estimate(
+      q,
+      ids.map((id) => selected.get(id)!),
+    ),
+    labels,
+  };
 }

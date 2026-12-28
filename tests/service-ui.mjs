@@ -574,7 +574,7 @@ try {
     orderId: paid.id,
     receiptId: paid.receiptId,
     eventId: "A",
-    amountPaise: String(paid.totalPaise),
+    amountRupees: (paid.totalPaise / 100).toFixed(2),
     evidence: "EVIDENCE01",
     reason: "Restore code unavailable",
   }))

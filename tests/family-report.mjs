@@ -19,6 +19,11 @@ const [family, reviewer, cashier, packer, admin] = await Promise.all(
   [null, "reviewer", "school", "packer", "admin"].map(login),
 );
 const school = { id: "A" };
+async function checkFamilyBill(row, receiptId) {
+  const bill = await family("guestBill", {}, row);
+  assert.equal(bill.type, "application/pdf");
+  checkFamilyReceipt(Buffer.from(await bill.arrayBuffer()), receiptId);
+}
 async function start() {
   const draft = await family("draft", { eventId: "A" });
   return family(
@@ -130,6 +135,7 @@ assert.equal(
   partial.items.reduce((n, i) => n + i.held, 0),
   4,
 );
+await checkFamilyBill(row, paid.receipt.id);
 const second = await family("proof", {}, row);
 const nextTicket = await inspect(second.proof);
 const rest = nextTicket.groups[0].items.map((i) => i.skuId);
@@ -182,6 +188,8 @@ assert.equal(
 );
 const pdf = await admin("pdf", {}, { id: final.receipt.id });
 checkFamilyReceipt(Buffer.from(await pdf.arrayBuffer()), final.receipt.id);
+await checkFamilyBill(row, final.receipt.id);
+console.log("PASS family invoices at partial and final pickup agree with staff cash tender and change");
 // Inline and attachment requests must have identical access controls.
 for (const query of [{}, { download: "1" }]) {
   await assert.rejects(reviewer("pdf", {}, { id: final.receipt.id }, query), {
@@ -251,5 +259,6 @@ assert.equal(settled.result,"Reconciled",JSON.stringify(settled.checks));
 assert.equal(settled.returns[0].cashPaise,-50000);
 assert.equal(settled.returns[0].reconciliation,"Match");
 assert.deepEqual(settled.ledger,final.ledger);
+await checkFamilyBill(row, final.receipt.id);
 assert.deepEqual(settled.adjusted,{merchandiseCredits:50000,replacementSales:0,netCash:70000,netSales:70000});
 console.log("PASS post-handover return needs payment evidence, signed payout shift and completed inspection");

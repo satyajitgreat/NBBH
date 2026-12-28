@@ -1,13 +1,15 @@
-# NBBH
+# Navin Bharati Book House ERP
 
-ERP solution for NBBH
+**[Local audit and release review](docs/quality/NBBH-REVIEW.md)** · [Investigation log](docs/quality/NBBH-AUDIT.md)
+
+Use API 9.38.0 with the full schema through migration 125. Build the worker, staff portal, family bookshop and mobile counter from the same reviewed checkout. Check the [contract and current release evidence](docs/backend/handoff.md) before starting a rehearsal.
 
 **9.38.0 local candidate · Production on hold.** [Release decision](docs/V9_PRODUCTION_READINESS.md) · [Verification](evidence/v9-verification-9.38.0.txt) · [Family guide](docs/family-guide.md) · [Counter guide](docs/employee-guide.md) · [Payment review](docs/ops/service-9.37.md) · [Incident pause](docs/ops/incidents.md)
 **[Google Cloud deployment guide](docs/ops/gce.md)** covers the offline plan, private startup, backup verification, staff invitations and eventual cutover. Cloud spending and DNS changes are on hold.
 
-**[nbbh.shop pilot](docs/ops/nbbh-shop.md)** · School registration and intake, family orders for siblings, carrier updates, carton exceptions, school shortages, draft purchasing, approved school receiving points, offline bag returns and supplier bank checks. Run migrations through 079 before starting this build. Finance shows school receipts, returns and dock status alongside supplier balances. Public launch remains on hold.
+**[nbbh.shop pilot](docs/ops/nbbh-shop.md)** · School registration and intake, family orders for siblings, carrier updates, carton exceptions, school shortages, draft purchasing, approved school receiving points, offline bag returns and supplier bank checks. Finance shows school receipts, returns and dock status alongside supplier balances. Public launch remains on hold.
 
-**[Carton sorting and procurement](docs/ops/carton-sorting.md)** · After migration 062, open **Carton sorting** in the staff web app to plan school and class bins, check incoming cartons against approved orders and review shortages. Use synthetic data for the pilot.
+**[Carton sorting and procurement](docs/ops/carton-sorting.md)** · Open **Carton sorting** in the staff web app to plan school and class bins, check incoming cartons against approved orders and review shortages. Use synthetic data for the pilot.
 
 **[Packing, dispatch and school receiving](docs/ops/school-fulfilment.md)** · Open **Packing & dispatch** or **School receiving** in the staff portal for class booklists, QR labels, independent checks, manifests, seal verification and receipts.
 
@@ -16,12 +18,11 @@ ERP solution for NBBH
 **[Live workflow and replay](docs/ops/live-workflow.md)** · Follow carton arrivals, bin placements, packing checks, dispatches and school acknowledgements. Replay the saved history by school and class, search the activity log and export receipts.
 
 > **V9 continuation · contract 9.38.0 · production HOLD**
-> [Post-merge gap assessment](docs/V9_POST_MERGE_GAPS.md) · [Family billing, opening balances and controls](docs/ops/controls-9.36.md) · [Offline conflicts, family orders and receipt lookups](docs/ops/reconciliation-9.35.md) · [Progress and evidence](NBBH-Progress-V9.md) · [Booklists and packing](docs/ops/booklists-and-packing.md) · [Purchasing and counts](docs/ops/purchasing-and-counts.md) · [Lightsail staging](docs/V9_DEPLOYMENT_GUIDE.md) · [Release gates](docs/V9_PRODUCTION_READINESS.md) · [Android and staging tests](docs/ops/staging-and-android-tests.md). The original V8 notes below remain applicable to local use. Existing ECS deployment steps refer to the optional profile.
+> [Post-merge gap assessment](docs/V9_POST_MERGE_GAPS.md) · [Family billing, opening balances and controls](docs/ops/controls-9.36.md) · [Offline conflicts, family orders and receipt lookups](docs/ops/reconciliation-9.35.md) · [Progress and evidence](NBBH-Progress-V9.md) · [Booklists and packing](docs/ops/booklists-and-packing.md) · [Purchasing and counts](docs/ops/purchasing-and-counts.md) · [Lightsail staging](docs/V9_DEPLOYMENT_GUIDE.md) · [Release gates](docs/V9_PRODUCTION_READINESS.md) · [Android and staging tests](docs/ops/staging-and-android-tests.md). Older V8 records are historical. Use the current release gates and verification instructions.
 
-# NAVIN BHARATI BOOK HOUSE ERP V8
+## Before starting
 
-**HOLD · Synthetic rehearsal only**  
-This repository contains working local workflows and a partial implementation of V8. Do not use it for actual billing, production data, cloud rollout or external messages. Read docs/backend/progress.md and docs/ops/release-status.md first.
+Use synthetic records only. Keep production billing, live customer data, deployment and external messages on hold.
 
 Read NBBH-Progress-V9.md for current evidence. On Windows use WINDOWS-START-HERE.txt. Before upgrading, stop services and back up both the original folder including hidden files and its Docker volumes. Keep the original .local directory private.
 
@@ -47,28 +48,28 @@ Look up the required temporary password privately in .local/local/users.json. Us
 export CHROMIUM=/usr/bin/chromium
 APP_ENV=test bash scripts/identity-test.sh
 ./ops verify --env test
-./ops restore-drill --env recovery --release v1.6.0-local
+./ops restore-drill --env recovery --release v9.38.0-local
 node scripts/history.mjs demo/legacy.json .local/history-review.json
 ```
 
-Use a working executable for CHROMIUM. The test harness runs a dedicated browser without its internal sandbox, so run in an isolated disposable runner with no sensitive access. Test data is separate on port 55432. Run identity-test.sh on a fresh test environment before ops verify; it seeds staff invitations, MFA and leased offline cash cases. Verification moves the stopped prior test directory aside, restarts the API after browser checkout, injects a database error and kills the worker during the load test. A P0001 diagnostic and worker termination line are intentional. Check test counts and final reconciliation. The web Staff access view and the mobile Offline cash section use contract 9.3.0. Use synthetic accounts only and keep unencrypted device data out of shared computers. The recovery command copies the last stopped test cluster into a new isolated directory on port 55433 and compares independent totals. It never targets a live ledger. Review disk usage in .local after repeated runs.
+Use a working executable for CHROMIUM. The test harness runs a dedicated browser without its internal sandbox, so run in an isolated disposable runner with no sensitive access. Test data is separate on port 55432. Run identity-test.sh on a fresh test environment before ops verify; it seeds staff invitations, MFA and leased offline cash cases. Verification moves the stopped prior test directory aside, restarts the API after browser checkout, injects a database error and kills the worker during the load test. A P0001 diagnostic and worker termination line are intentional. Check test counts and final reconciliation. Build the web Staff access view and mobile Offline cash section against the same current API. Use synthetic accounts only and keep unencrypted device data out of shared computers. The recovery command copies the last stopped test cluster into a new isolated directory on port 55433 and compares independent totals. It never targets a live ledger. Review disk usage in .local after repeated runs.
 
-For a clean build with revision tracking, clone the repository in a new location.
+For a clean build with revision tracking, use the reviewed revision in a new checkout. A fresh clone of the remote does not include local edits or untracked files. Use a fresh release ID for each rehearsal.
 
 ```sh
 git clone https://github.com/satyajitgreat/NBBH.git rehearsal
 cd rehearsal
 npm ci
 (cd apps/mobile && npm ci)
-./ops build --release v1.6.0-local
+./ops build --release v9.38.0-local
 ```
 
-Build requires a clean Git checkout and a new release directory. The Docker stage fails closed without a daemon. Local archives in release/v1.6.0-local contain compiled web, server and Android Hermes development output and CycloneDX inventories. They omit dependencies. Use the exact lockfiles. Hermes output requires a compatible SQLCipher-enabled native runtime. No APK, AAB, iOS binary or signed image was produced. The mobile readme is docs/frontend/progress.md.
+Build requires a clean Git checkout and a new release directory. The Docker stage fails closed without a daemon. Local archives in release/v9.38.0-local contain compiled web, server and Android Hermes development output and CycloneDX inventories. They omit dependencies. Use the exact lockfiles. Hermes output requires a compatible SQLCipher-enabled native runtime. No APK, AAB, iOS binary or signed image was produced. The mobile readme is docs/frontend/progress.md.
 
 ## Map
 
 - apps/api contains NestJS bootstrap, request authorization and domain handlers. apps/worker drains PostgreSQL events and expires holds.
 - database contains ordered checksum migrations and disposable fixture generation. packages/contracts and packages/api-client are tied by node scripts/generate.mjs --check.
-- docs/backend/operations.csv lists the 90 registered operations. docs/frontend/screens.csv maps screens. docs/backend/handoff.md records the contract and the staff identity and offline grant rules.
+- [The operation register](docs/backend/operations.csv) lists 374 operations. [The screen register](docs/frontend/screens.csv) maps their user interfaces. [The backend handoff](docs/backend/handoff.md) covers staff identity and offline grants.
 - infra, compose.yaml, Dockerfile, .github/workflows, scripts/release.mjs and docs/ops contain the deployment design and fail-closed controls. No active cloud target exists.
-- Consult the supplied V8 documents alongside the acceptance matrix. An unlisted or untested flow has no acceptance claim.
+- Check the release evidence against the exact candidate revision. Older acceptance evidence applies only to the scenarios and versions it records.

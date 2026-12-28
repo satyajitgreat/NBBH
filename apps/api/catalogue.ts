@@ -1,3 +1,4 @@
+import { batchPageSize, importSummaryQuery } from "../../packages/contracts/catalogue.js";
 import { parse } from "csv-parse/sync";
 import { check, type DB, digest } from "./core.js";
 
@@ -311,4 +312,32 @@ export async function publishTitles(
     plan.completed,
     actor,
   );
+}
+
+// The selector only needs metadata. Avoid transferring every unposted
+// revision's titles, barcodes and purchase costs to a staff browser.
+export async function batchSummaries(
+  db: DB,
+  uid: string,
+  admin: boolean,
+  query: unknown,
+) {
+  const { after } = importSummaryQuery.parse(query);
+  const rows = await db.all(
+    `select i.id, i.uid, r.version, jsonb_array_length(r.items) "titleCount"
+       from imports i
+       cross join lateral (
+         select version, items from import_revisions
+          where batch=i.id order by version desc limit 1
+       ) r
+      where i.posted is null and (i.uid=$1 or $2)
+        and ($3::uuid is null or i.id > $3)
+      order by i.id limit $4`,
+    uid, admin, after ?? null, batchPageSize + 1,
+  );
+  const items = rows.slice(0, batchPageSize);
+  return {
+    items,
+    nextCursor: rows.length > batchPageSize ? items.at(-1).id : null,
+  };
 }

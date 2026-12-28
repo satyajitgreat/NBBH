@@ -28,6 +28,40 @@ export function releaseConnection(client:pg.PoolClient){
 }
 // pg removes disconnected idle clients. Let the next checkout reconnect.
 pool.on("error", () => console.error({ event: "db_idle_disconnect" }));
+// These commands build a financial report from several queries. Take the
+// repeatable-read snapshot only after any earlier writer of this key commits.
+// The pool pins this direct PostgreSQL connection through the handoff.
+export async function beginStatementCommand(
+  client: pg.PoolClient,
+  key: string,
+  sessionHash: string,
+) {
+  let reserved = false;
+  try {
+    const gate = await client.query(
+      `select pg_advisory_lock(hashtextextended($1,0))
+       from sessions where hash=$2 and expires>now()`,
+      [key, sessionHash],
+    );
+    if (gate.rowCount) {
+      reserved = true;
+      await client.query("begin isolation level repeatable read");
+      await client.query("select pg_advisory_xact_lock(hashtextextended($1,0))", [key]);
+      const released = await client.query(
+        "select pg_advisory_unlock(hashtextextended($1,0)) as ok", [key],
+      );
+      check(released.rows[0]?.ok, "STATEMENT_LOCK_HANDOFF", 500);
+    }
+  } catch (error) {
+    // A connection error could hide a successful lock acquisition. Never
+    // put that session back in the pool. Normal transaction cleanup still runs.
+    disconnected.add(client);
+    throw error;
+  }
+  // The regular in-transaction session, MFA, role and payload checks still apply.
+  check(reserved, "UNAUTHENTICATED", 401);
+}
+
 export const uuid = randomUUID,
   secret = () => randomBytes(24).toString("hex"),
   digest = (v: string) => createHash("sha256").update(v).digest("hex");

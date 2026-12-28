@@ -43,8 +43,25 @@ try {
     .getByLabel("Payment or cancellation details")
     .fill("Received by courier");
   await s.getByLabel("Signed receipt reference").fill("SIGNED-12");
+  const payments = [];
+  await s.route("**/api/v1/cash-payouts/*/result", async (route) => {
+    const result = await route.fetch();
+    assert.ok(result.ok());
+    payments.push({
+      key: route.request().headers()["idempotency-key"],
+      id: (await result.json()).id,
+    });
+    if (payments.length === 1) return route.abort();
+    await route.fulfill({ response: result });
+  });
+  await click(s, "Record cash paid");
+  await s.getByText(/No confirmation received/).waitFor();
+  assert.equal(payments.length, 1);
   await click(s, "Record cash paid");
   await s.getByText(/POSTAGE1 .*PAID/).waitFor();
+  assert.equal(payments.length, 2);
+  assert.ok(payments[0].key && payments[0].id);
+  assert.deepEqual(payments[1], payments[0]);
   console.log("PASS browser independently authorized payout with receipt");
   await click(s, "Close shift");
   await s.getByLabel(/₹100\.00 pieces/).fill("3");
@@ -55,11 +72,12 @@ try {
     p.locator("summary").filter({ hasText: /cashier .*First count/ });
   await summary(a).press("Enter");
   const review = async (p, button) => {
-    await p.getByLabel("Shift evidence ID").fill("REVIEW-11");
-    await p
+    const shift = summary(p).locator("..");
+    await shift.getByLabel("Shift evidence ID").fill("REVIEW-11");
+    await shift
       .getByLabel("Review notes")
       .fill("Drawer recounted and vouchers checked");
-    await click(p, button);
+    await click(shift, button);
   };
   await review(a, "Take investigation");
   await a.getByText(/Investigator · admin/).waitFor();
@@ -85,6 +103,31 @@ try {
   await click(s, "Refresh custody");
   await s.getByText(/Recount shift closed/).waitFor({ state: "detached" });
   console.log("PASS browser independent shift sign-off locks cashier recounts");
+  const [report] = await Promise.all([
+    c.waitForResponse("**/api/v1/reports/shift-control"),
+    click(c, "Finance"),
+  ]);
+  assert.equal(report.status(), 200);
+  const record = (await report.json()).counts.find(
+    (row) => row.cashier === "cashier" && row.loc === "shop",
+  );
+  assert.equal(record.counted, 30000);
+  assert.equal(record.shortage, 10000);
+  const drawer = c.locator(".drawer").filter({ hasText: "shop · cashier" }).first();
+  const showAll = c.getByLabel("Show every count");
+  await c.getByRole("heading", { name: "Cash drawer counts" }).waitFor();
+  if (await showAll.count()) await showAll.check();
+  await drawer.waitFor();
+  const rendered = await drawer.innerText();
+  assert.match(rendered, /Latest count\s*₹400\.00/, rendered);
+  assert.match(rendered, /First count ₹300\.00/);
+  assert.match(rendered, /Balanced/);
+  assert.match(rendered, /Signed off/);
+  assert.doesNotMatch(rendered, /Short ₹100\.00/);
+  assert.equal(record.latest, 40000);
+  assert.equal(record.status, "SIGNED");
+  assert.equal(record.discrepancy, true);
+  console.log("PASS finance reflects the signed recount and retains the first count");
 } finally {
   await browser.close();
 }

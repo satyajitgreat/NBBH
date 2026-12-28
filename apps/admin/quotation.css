@@ -78,6 +78,7 @@
   border-radius: 12px;
   gap: 12px;
 }
+.qsListId { overflow-wrap: anywhere; }
 .qsList .qsPair span {
   font-size: 0.91rem;
 }
@@ -262,3 +263,7 @@
 .qs .offerSave{border-color:#aac7b4;gap:12px}
 .qs .offerSave button{justify-content:center;min-height:46px}
 .qs .offerRecord .qsLine{flex-wrap:wrap}
+.qs .qsJump[hidden], .qs .qsGrid[hidden], .qs .offerList[hidden] { display: none; }
+.qs .offerList { display: grid; gap: 16px; min-width: 0; }
+.qs .offerHistory:focus-visible { outline: 3px solid #176b57; outline-offset: 3px; }
+.qs .offerRecord .qsLine > span, .qs .offerRecord h3 { overflow-wrap: anywhere; }

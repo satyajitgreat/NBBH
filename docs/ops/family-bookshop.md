@@ -8,6 +8,8 @@ Select English, Hindi or Bengali on the bookshop or collection page. If an order
 
 Use the order reference and private restore secret if the session has ended. Keep the recovery slip separate from pickup codes. The slip check compares the handwritten details on the device. Clear the family session before handing over a shared device.
 
+If the family has lost both forms of access, follow the [independent recovery procedure](service-9.37.md#guest-service). Use the receipt total in rupees. A cashier or packer cannot issue a replacement restore code.
+
 Local verification uses `bash scripts/test-work-orders.sh collection` after a verified test build. It simulates lost replies after the server commits, an older tab trying to submit and failed retrieval on the family bookshop. The standard browser run also covers language persistence and interrupted updates on the collection page.
 
 ## School pickup and reconciliation
@@ -32,7 +34,7 @@ The portal suite exercises the API and a phone-sized staff screen with disposabl
 
 ## Running the integrated shop
 
-1. Apply migrations through 082 with the normal migration runner before starting the new API. Migration 081 computes public search text for existing and new booklists. Migration 082 indexes order, movement, journal and audit lookups. Rehearse the table rewrite, index build and lock times on a staging copy. Keep the staff and family sites on their separate hosts. The family site uses nbbh.shop, with staff.nbbh.shop for staff. Local development uses ports 4102 and 4101 respectively.
+1. Apply the full schema through migration 125 with the normal migration runner before starting the V9.38.0 API and matching clients. Migration 081 computes public search text for existing and new booklists. Migration 082 indexes order, movement, journal and audit lookups. Rehearse the table rewrite, index build and lock times on a staging copy. Keep the staff and family sites on their separate hosts. The family site uses nbbh.shop, with staff.nbbh.shop for staff. Local development uses ports 4102 and 4101 respectively.
 2. Sign in as an administrator. Under **Schools → Family bookshop**, choose a school. Review its queue counts and confirm the public collection point, dates, opening hours and institutional help number. Publish only information intended for customers. Older editors must refresh after another administrator saves a change. Unpublishing removes the notice from subsequent directory reads.
 3. Check school staffing, intake and independently approved lists. A closed school has no public link on this screen. Select a published class and language. Check the set in **Open family view** or copy the school link. A local QR code points at the local computer. Use the hosted code only after the intended domain is live.
 4. Families can switch the main shopping controls, guide and order actions between English, Hindi and Bengali. The device remembers the language. School data, item names, technical statuses and some recovery or error messages retain their original text. Confirm translations with local speakers before rollout.
@@ -55,6 +57,7 @@ The example schools, prices and stock in the local database are synthetic. They 
 | Returning to an outdated basket | A tab stores a selection tied to its list version and exact item details. A changed edition or price invalidates that selection. A missing or mismatched total blocks acceptance. | Selection tests cover changes to the version, price, edition, title, optional flag, quantities and exclusions. |
 | Losing order access on a poor connection | Existing orders can reopen independently of the directory. Requests have a timeout. Interrupted order changes prompt a status read. When the state cannot be confirmed, the page pauses changes. | Session isolation, secret replacement, logout and concurrent draft limits passed. Further network fault testing is required. |
 | Reporting stock and cash as reconciled despite a bad family order | The read-only report includes `family_quote_drift` and fails if it is nonzero. It checks the historical school list, selected lines, pricing, exclusions, total and payment record. Revised prices are allowed for a prior quote reference. | Synthetic mismatches were detected. The strict local report passed after a verified school handover. |
+| Transferring a paid order during an independent access review | Both recovery paths wait for the review. The report counts unresolved requests under `open_guest_access_reviews`. Finish these before strict close. `family_access_drift` counts orders with conflicting holds, ownership or approval history. | On any mismatch, keep the handover paused and have an independent reviewer compare the original request, decision, redemption and order version. Never edit evidence or issue a replacement code to clear a report. |
 | Returning staff-only details in public discovery | The catalogue, school directory and search results have separate public response schemas. No staff login is required for discovery. | Public API tests check returned fields, malformed filters, pagination and consistency with the catalogue. |
 
 ## What the local results cover

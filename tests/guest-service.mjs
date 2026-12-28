@@ -186,6 +186,8 @@ test("partial pickup freezes during review, restores after denial and refunds on
     .reduce((sum, i) => sum + i.pricePaise * i.quantity, 0);
   o = await guest("proof", {}, o);
   const display=await statement();
+  assert.ok(display.replace(/\s+/g, " ").includes("Paid CASH INR "+(paid.totalPaise/100).toFixed(2)));
+  assert.ok(!display.includes("Change returned"));
   assert.ok(display.includes("Paid and awaiting pickup INR "+(remaining/100).toFixed(2)));
   for(const [lang,label] of [["hi","मूल"],["bn","মূল"]]){
     const issued=await localizedPDF(guest,"guestBill",o,lang,label);

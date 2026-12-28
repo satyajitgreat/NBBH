@@ -44,6 +44,17 @@ test("Independent samples gate the batch, preserve failures and bind dispatch to
   const req=()=>bags("requestOpening",{bagId:sibling.id,destination:"shop"});
   const first=await req();
   await bags("cancelOpening",{reason},first);
+  const second=await req();
+  const released=await controller("checkOpening",evidence(second),second);
+  assert.ok(released.seal);
+  const cancelKey=uuid();
+  for(let i=0;i<2;i++){
+    const cancelled=await bags("cancelOpening",{reason},released,cancelKey);
+    assert.equal(cancelled.state,"CANCELLED");
+    assert.equal(cancelled.seal,null);
+  }
+  const stored=await db.query("select result->>'seal' as seal from commands where key=$1",[cancelKey]);
+  assert.equal(stored.rows[0].seal,null);
   const dispatch=await req();
   const issue=await admin("checkOpening",{...evidence(dispatch),intact:false},dispatch);
   await assert.rejects(bags("cancelOpening",{reason},issue),{code:"CHECK_FAILED"});

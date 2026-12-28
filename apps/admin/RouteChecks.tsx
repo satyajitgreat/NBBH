@@ -1,6 +1,7 @@
 import React, { useState } from "react";
-import { call } from "../../packages/api-client";
-import { money, useTask } from "../../packages/ui/shared";
+import { call } from "../../packages/api-client/browser";
+import { money } from "../../packages/ui/shared";
+import { useDeskPosting, type SubmitPosting } from "./useDeskPosting";
 
 export async function documentFingerprint(f: FormData) {
   const file = f.get("document");
@@ -39,31 +40,44 @@ export function Evidence({ label }: { label: string }) {
 }
 export function ReviewEvidence({
   label,
+  op,
+  row,
   submit,
+  read,
 }: {
   label: string;
-  submit: (body: any) => Promise<void>;
+  op: "reviewRouteCheck" | "reviewRouteTerms";
+  row: { id: string; version: number };
+  submit: SubmitPosting;
+  read: () => Promise<void>;
 }) {
-  const { run, busy, alert } = useTask();
   return (
     <form
       className="stack"
       onSubmit={(e) => {
         e.preventDefault();
-        const f = new FormData(e.currentTarget),
-          approve =
-            (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ===
-            "yes";
-        run(async () =>
-          submit({
+        const form = e.currentTarget;
+        const f = new FormData(form);
+        const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
+          "value",
+        );
+        if (decision !== "yes" && decision !== "no") return;
+        const approve = decision === "yes";
+        submit(async () => ({
+          op,
+          id: row.id,
+          version: row.version,
+          read,
+          saved: () => form.reset(),
+          body: {
             approve,
             reason: f.get("reason"),
             ...(approve ? { fingerprint: await documentFingerprint(f) } : {}),
-          }),
-        );
+          },
+        }));
       }}
     >
-      <fieldset disabled={busy}>
+      <fieldset>
         <label>
           Review {label}
           <input required name="reason" minLength={3} />
@@ -82,7 +96,6 @@ export function ReviewEvidence({
         <button value="no" className="soft">
           Decline {label.replace(/^agreement /, "terms ")}
         </button>
-        {alert}
       </fieldset>
     </form>
   );
@@ -94,10 +107,21 @@ export function RouteChecks({
   user: string;
   refresh: () => Promise<void>;
 }) {
-  const { run, busy, alert } = useTask();
+  const {
+    submit: post,
+    busy,
+    pending,
+    locked,
+    feedback,
+    refresh: reload,
+  } = useDeskPosting("representative");
   const [data, set] = useState<any>(),
     [query, search] = useState("");
   const load = async () => set(await call("routeChecks"));
+  async function sync() {
+    await load();
+    await refresh();
+  }
   const match = (x: any) =>
     [
       x.reference,
@@ -114,7 +138,7 @@ export function RouteChecks({
     e.preventDefault();
     const el = e.currentTarget,
       f = new FormData(el);
-    run(async () => {
+    post(async () => {
       const fingerprint = await documentFingerprint(f);
       f.delete("document");
       const body: any = {
@@ -126,9 +150,12 @@ export function RouteChecks({
         body.invoice = line.invoice;
         body.sku = line.sku;
       } else body.disabled = f.has("disabled");
-      await call(line ? "mapRoutePublisher" : "checkRepresentative", { body });
-      el.reset();
-      await load();
+      return {
+        op: line ? "mapRoutePublisher" : "checkRepresentative",
+        body,
+        saved: () => el.reset(),
+        read: load,
+      };
     });
   }
   const fields = (
@@ -151,12 +178,16 @@ export function RouteChecks({
     <details
       className="box"
       onToggle={(e) => {
-        if (e.target === e.currentTarget && e.currentTarget.open) run(load);
+        if (e.target === e.currentTarget && e.currentTarget.open && !locked)
+          reload(load);
       }}
     >
       <summary>Representative checks and historical publishers</summary>
-      <fieldset disabled={busy} className="stack">
-        <button onClick={() => run(load)}>Refresh checks</button>
+      {feedback}
+      <button disabled={busy || pending} onClick={() => reload(load)}>
+        Refresh checks
+      </button>
+      <fieldset disabled={busy || locked} className="stack">
         <details>
           <summary>Verify, renew or disable a representative</summary>
           <form className="stack" onSubmit={(e) => submit(e)}>
@@ -198,7 +229,6 @@ export function RouteChecks({
             <button>Submit identity check</button>
           </form>
         </details>
-        {alert}
         <label>
           Search checks and invoice lines
           <input
@@ -243,15 +273,10 @@ export function RouteChecks({
             {x.state === "PENDING" && x.maker !== user && (
               <ReviewEvidence
                 label={"check " + x.reference}
-                submit={async (body) => {
-                  await call("reviewRouteCheck", {
-                    body,
-                    id: x.id,
-                    version: x.version,
-                  });
-                  await load();
-                  await refresh();
-                }}
+                op="reviewRouteCheck"
+                row={x}
+                submit={post}
+                read={sync}
               />
             )}
           </article>

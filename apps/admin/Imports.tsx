@@ -1,6 +1,7 @@
-import {ColumnMap} from "./ColumnMap";
-import React, { useEffect, useState } from "react";
-import { call } from "../../packages/api-client";
+import { ColumnMap } from "./ColumnMap";
+import React, { useEffect, useRef, useState } from "react";
+import { call } from "../../packages/api-client/browser";
+import type { ImportSummary } from "../../packages/contracts/catalogue";
 import { useTask } from "../../packages/ui/shared";
 import {
   CatalogueCheck,
@@ -11,6 +12,7 @@ import {
   type Check,
 } from "./CatalogueCheck";
 
+type Saved = { id: string; version: number };
 type Revision = {
   version: number;
   original: string;
@@ -20,9 +22,7 @@ type Revision = {
 };
 type Review = { id: string; posted: boolean; items: Revision[] };
 export function Imports({ user, admin }: { user: string; admin: boolean }) {
-  const [list, setList] = useState<
-    { id: string; uid: string; version: number; items: unknown[] }[]
-  >([]);
+  const [list, setList] = useState<ImportSummary[]>([]);
   const [review, show] = useState<Review>(),
     [csv, setCsv] = useState(""),
     [reason, setReason] = useState("");
@@ -32,7 +32,77 @@ export function Imports({ user, admin }: { user: string; admin: boolean }) {
     [confirmed, confirmTerms] = useState(false);
   const [generation, refreshDirectory] = useState(0);
   const { busy, run, alert } = useTask();
-  const load = async () => setList((await call("imports")).items);
+  const [after, setAfter] = useState<string | null>(null);
+  const [reopen, setReopen] = useState<Saved>();
+  const pending = useRef<{ input: string; key: string } | null>(null);
+
+  async function load(cursor?: string) {
+    const query: Record<string, string> = { view: "summary" };
+    if (cursor) query.after = cursor;
+    const page = await call("imports", { query });
+    const rows: ImportSummary[] = page.items.map((row: any) => ({
+      id: row.id,
+      uid: row.uid,
+      version: row.version,
+      // An older API can still return title rows during an upgrade.
+      titleCount: row.titleCount ?? row.items.length,
+    }));
+    setList((current) => (cursor ? [...current, ...rows] : rows));
+    setAfter(page.nextCursor ?? null);
+  }
+
+  async function refreshAfterWrite() {
+    try {
+      await load();
+    } catch {
+      setList([]);
+      setAfter(null);
+      throw Error(
+        "The batch list is unavailable. Refresh batches to see the latest revisions.",
+      );
+    }
+  }
+
+  async function submit(
+    op: "stage" | "reviseImport" | "publish",
+    options: { id?: string; version?: number; body: object },
+  ) {
+    // Keep only the current request in this editor. Never write the CSV,
+    // barcodes or purchase costs to browser storage.
+    const input = JSON.stringify([op, options]);
+    if (pending.current?.input !== input) {
+      pending.current = { input, key: crypto.randomUUID() };
+    }
+    try {
+      const result = await call(op, { ...options, key: pending.current.key });
+      pending.current = null;
+      return result;
+    } catch (error: any) {
+      if (!error.status || error.status >= 500) {
+        throw Error(
+          "No confirmation received. Retry the same action without changing the batch, or refresh batches to check its status.",
+        );
+      }
+      pending.current = null;
+      throw error;
+    }
+  }
+
+  async function openSaved(saved: Saved) {
+    try {
+      await open(saved.id);
+    } catch {
+      setReopen(saved);
+      notify(
+        "Revision " +
+          saved.version +
+          " was saved. Open the saved revision to reload the catalogue checks.",
+      );
+      return;
+    }
+    notify("Saved revision " + saved.version);
+    await refreshAfterWrite();
+  }
   useEffect(() => {
     run(load);
   }, []);
@@ -41,9 +111,10 @@ export function Imports({ user, admin }: { user: string; admin: boolean }) {
     ? csv !== review.items.find((x) => x.version === base)?.original
     : !!csv;
   async function open(id: string, retain = false) {
-    const data: Review = await call("importHistory", { id });
     check(undefined);
     confirmTerms(false);
+    const data: Review = await call("importHistory", { id });
+    setReopen(undefined);
     notify("");
     show(data);
     if (!retain) {
@@ -83,6 +154,7 @@ export function Imports({ user, admin }: { user: string; admin: boolean }) {
           onClick={() => {
             if (discard()) {
               show(undefined);
+              setReopen(undefined);
               check(undefined);
               confirmTerms(false);
               setCsv("");
@@ -132,10 +204,15 @@ export function Imports({ user, admin }: { user: string; admin: boolean }) {
             if (discard()) run(() => open(x.id));
           }}
         >
-          Review {x.uid} · {x.items.length} titles · v{x.version} ·{" "}
+          Review {x.uid} · {x.titleCount} titles · v{x.version} ·{" "}
           {x.id.slice(0, 8)}
         </button>
       ))}
+      {after && (
+        <button className="light" onClick={() => run(() => load(after))}>
+          More batches
+        </button>
+      )}
       {review && latest && (
         <>
           <h3>
@@ -157,8 +234,18 @@ export function Imports({ user, admin }: { user: string; admin: boolean }) {
           ))}
         </>
       )}
-      {!review?.posted && <ColumnMap key={review?.id??"new"} apply={value=>{if(discard()){confirmTerms(false);setCsv(value)}}}/>}
-      {!review?.posted && (
+      {!reopen && !review?.posted && (
+        <ColumnMap
+          key={review?.id ?? "new"}
+          apply={(value) => {
+            if (discard()) {
+              confirmTerms(false);
+              setCsv(value);
+            }
+          }}
+        />
+      )}
+      {!reopen && !review?.posted && (
         <label>
           Choose a CSV file
           <input
@@ -195,7 +282,7 @@ export function Imports({ user, admin }: { user: string; admin: boolean }) {
         Catalogue CSV
         <textarea
           rows={8}
-          readOnly={review?.posted}
+          readOnly={review?.posted || !!reopen}
           placeholder={admin ? full : basic}
           value={csv}
           onChange={(e) => {
@@ -204,7 +291,7 @@ export function Imports({ user, admin }: { user: string; admin: boolean }) {
           }}
         />
       </label>
-      {review && !review.posted && (
+      {!reopen && review && !review.posted && (
         <label>
           Revision reason
           <input value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -212,9 +299,15 @@ export function Imports({ user, admin }: { user: string; admin: boolean }) {
       )}
       {alert}
       {message && <p role="status">{message}</p>}
+      {reopen && (
+        <button onClick={() => run(() => openSaved(reopen))}>
+          Open saved revision
+        </button>
+      )}
       {!review?.posted && (
         <button
           disabled={
+            !!reopen ||
             !csv ||
             !dirty ||
             (!!review && (reason.trim().length < 3 || base !== latest?.version))
@@ -222,17 +315,15 @@ export function Imports({ user, admin }: { user: string; admin: boolean }) {
           onClick={() =>
             run(async () => {
               notify("");
+              let saved: Saved;
               try {
-                const saved = review
-                  ? await call("reviseImport", {
+                saved = review
+                  ? await submit("reviseImport", {
                       id: review.id,
                       version: base,
                       body: { csv, reason },
                     })
-                  : await call("stage", { body: { csv } });
-                await open(saved.id);
-                await load();
-                notify("Saved revision " + saved.version);
+                  : await submit("stage", { body: { csv } });
               } catch (e: any) {
                 if (review && e.status === 412) {
                   await open(review.id, true);
@@ -244,29 +335,35 @@ export function Imports({ user, admin }: { user: string; admin: boolean }) {
                 if (advice[e.code]) throw Error(advice[e.code]);
                 throw e;
               }
+              await openSaved(saved);
             })
           }
         >
           {review ? "Save revision" : "Stage for review"}
         </button>
       )}
-      {review && latest && !review.posted && base !== latest.version && (
-        <button
-          onClick={() => {
-            if (
-              confirm(
-                "Use your draft as a correction to revision " +
-                  latest.version +
-                  "?",
+      {!reopen &&
+        review &&
+        latest &&
+        !review.posted &&
+        base !== latest.version && (
+          <button
+            onClick={() => {
+              if (
+                confirm(
+                  "Use your draft as a correction to revision " +
+                    latest.version +
+                    "?",
+                )
               )
-            )
-              setBase(latest.version);
-          }}
-        >
-          Reapply my draft to latest revision
-        </button>
-      )}
+                setBase(latest.version);
+            }}
+          >
+            Reapply my draft to latest revision
+          </button>
+        )}
       {admin &&
+        !reopen &&
         review &&
         latest &&
         !review.posted &&
@@ -314,7 +411,7 @@ export function Imports({ user, admin }: { user: string; admin: boolean }) {
                             )
                               return;
                             try {
-                              const result = await call("publish", {
+                              const result = await submit("publish", {
                                 id: review.id,
                                 version: latest.version,
                                 body: { reviewKey: plan.reviewKey },
@@ -327,10 +424,13 @@ export function Imports({ user, admin }: { user: string; admin: boolean }) {
                               notify(
                                 "Published " +
                                   result.posted +
-                                  " titles. No stock has been received.",
+                                  (result.posted === 1
+                                    ? " title."
+                                    : " titles.") +
+                                  " No stock has been received.",
                               );
                               refreshDirectory((n) => n + 1);
-                              await load();
+                              await refreshAfterWrite();
                             } catch (e: any) {
                               confirmTerms(false);
                               if (advice[e.code]) throw Error(advice[e.code]);

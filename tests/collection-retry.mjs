@@ -4,6 +4,73 @@ assert.equal(process.env.APP_ENV,"test");
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM||"/usr/bin/chromium",args:["--no-sandbox"]});
 const home="http://127.0.0.1:4102/collection?event=A";
 try{
+  // Isolated catalogue fixtures exercise both entry points without changing stock.
+  const standard = {
+    recipeId: "H5", recipeVersion: 1, classLabel: "5", language2: "Hindi",
+    items: [
+      { skuId: "READ", title: "Required reader", category: "Books", quantity: 1, pricePaise: 19000 },
+      { skuId: "EXTRA", title: "Optional atlas", category: "Books", optional: true, quantity: 2, pricePaise: 8000 },
+    ],
+  };
+  for (const path of ["/", "/collection"]) {
+    const page = await browser.newPage({ viewport: { width: 360, height: 760 } });
+    const collection = path === "/collection";
+    const button = name => page.getByRole("button", { name, exact: true });
+    await page.route("**/public/events/A/catalogue", route => route.fulfill({
+      json: { items: [
+        standard,
+        { ...standard, recipeId: "B5", language2: "Bengali" },
+        { ...standard, recipeId: "C5", language2: "Bengali" },
+      ] },
+    }));
+    await page.goto(new URL(path + "?event=A", home).href);
+    await page.getByRole("combobox", { name: "Class", exact: true }).selectOption("5");
+    const languages = page.getByRole("combobox", { name: "Second language", exact: true });
+    await languages.selectOption("Bengali");
+    await page.getByText(/More than one list matches/).waitFor();
+    const action = button("Add Optional atlas");
+    assert.equal(await action.count(), 0);
+    await languages.selectOption("Hindi");
+    await action.waitFor();
+    const amount = page.locator(collection ? ".total b" : "#basket-summary .summary-lines b").first();
+    assert.equal(await amount.innerText(), "₹190.00");
+    await action.click();
+    assert.equal(await amount.innerText(), "₹350.00");
+    await button("Remove Optional atlas").click();
+    await button("Remove Required reader").click();
+    await page.getByText("Include at least one item to continue.").waitFor();
+    if (collection) {
+      const sibling = button("Include this set and choose another child");
+      assert.ok(await sibling.isDisabled());
+      assert.ok(await button("Review quote").isDisabled());
+      await action.click();
+      await sibling.click();
+      await page.getByRole("combobox", { name: "Class", exact: true }).selectOption("5");
+      await languages.selectOption("Hindi");
+      await action.waitFor();
+      assert.equal(await amount.innerText(), "₹190.00");
+      const id = "11111111-1111-4111-8111-111111111111";
+      const draft = { id, eventId: "A", state: "DRAFT", version: 1 };
+      await page.route("**/guest/orders", route => route.fulfill({ json: draft }));
+      await page.route("**/guest/orders/" + id, route => route.fulfill({ json: draft }));
+      await page.route("**/guest/updates*", route => route.fulfill({ json: { items: [] } }));
+      let sent;
+      await page.route("**/guest/orders/" + id + "/quotes", route => {
+        sent = route.request().postDataJSON();
+        return route.fulfill({ status: 409, json: { code: "RECIPE_REPLACED" } });
+      });
+      await button("Review quote").click();
+      await page.getByText(/The school published a new booklist/).waitFor();
+      assert.deepEqual(sent.exclude, ["READ"]);
+      assert.deepEqual(sent.siblings, [{recipeId: "H5", exclude: ["EXTRA"]}]);
+      assert.equal(await page.getByText("Choose set for child 2").count(), 0);
+      assert.equal(await page.getByRole("combobox", { name: "Class", exact: true }).inputValue(), "");
+      assert.equal(await button("Review quote").count(), 0);
+      console.log("PASS list replacement requires both children to be reviewed again");
+    }
+    await page.close();
+    console.log("PASS " + path + " ambiguous choices, optional copies and empty basket");
+  }
   const context=await browser.newContext({viewport:{width:320,height:740}});
   const p=await context.newPage();
   p.setDefaultTimeout(15000);
@@ -28,10 +95,36 @@ try{
     await p.getByText(/Status unknown/).waitFor({state:"hidden"});
     assert.equal(attempts,1);
   };
+  const drafts = [];
+  const sessions = [];
+  p.on("request", request => {
+    if (request.url().endsWith("/guest/sessions")) sessions.push(request.method());
+  });
+  await p.route("**/guest/orders", async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    const result = await route.fetch();
+    if (!result.ok()) return route.fulfill({ response: result });
+    drafts.push({ id: (await result.json()).id, key: route.request().headers()["idempotency-key"] });
+    if (drafts.length === 1) return route.abort();
+    await route.fulfill({ response: result });
+  });
+  await p.getByRole("button",{name:"Review quote"}).click();
+  await p.locator('fieldset p.error[role="alert"]').waitFor();
+  assert.equal(drafts.length, 1);
+  assert.ok(drafts[0].id && drafts[0].key);
   await drop("quotes",()=>p.getByRole("button",{name:"Review quote"}).click());
   await consent(p).waitFor();
   const id=await p.evaluate(()=>sessionStorage.getItem("nbbh:order"));
   assert.ok(id);
+  assert.deepEqual(drafts, [drafts[0], drafts[0]]);
+  assert.equal(id, drafts[0].id);
+  assert.deepEqual(sessions, ["POST"]);
+  console.log("PASS interrupted draft retry reused one guest session, command key and order ID");
+  const grade = p.getByRole("combobox", { name: "Class", exact: true });
+  await grade.selectOption("6");
+  assert.equal(await consent(p).count(), 0, "An old quote must not be accepted while editing another selection");
+  await grade.selectOption("");
+  await consent(p).waitFor();
   const [other]=await Promise.all([context.waitForEvent("page"),p.evaluate(()=>{window.open(location.href,"_blank")})]);
   other.setDefaultTimeout(15000);
   let resume;
@@ -71,4 +164,47 @@ try{
   }
   console.log("PASS interrupted quote and submit responses with one write each and stale tab recovery",rejected?"version checked":"feed refreshed");
 
+  // The other tab is still at collection. Clearing there must also sign the
+  // main shop out, including session storage copied when a new tab opens.
+  await picker.selectOption("en");
+  await other.getByRole("combobox", {name: /^Language/}).selectOption("en");
+  for (const tab of [p,other]) {
+    await tab.evaluate(() => {
+      sessionStorage.setItem("nbbh:selection", "a previous basket");
+      sessionStorage.setItem("unrelated", "keep");
+    });
+  }
+  other.once("dialog", dialog => dialog.accept());
+  const [signedOut] = await Promise.all([
+    other.waitForResponse(r => r.request().method() === "POST" && /guest\/(logout|sessions)$/.test(r.url())),
+    other.getByRole("button", {name:"Clear family session", exact:true}).click(),
+  ]);
+  assert.ok(signedOut.url().endsWith("/guest/logout"), "Clearing should revoke the current session");
+  assert.equal(signedOut.status(), 200);
+  for (const tab of [p,other]) {
+    await tab.waitForFunction(() => !sessionStorage.getItem("nbbh:order") && location.pathname === "/");
+    assert.deepEqual(await tab.evaluate(() => [
+      sessionStorage.getItem("nbbh:familyOrders"),
+      sessionStorage.getItem("nbbh:selection"),
+      sessionStorage.getItem("unrelated"),
+    ]), [null, null, "keep"]);
+    await tab.getByText(id, {exact:true}).first().waitFor({state:"hidden"});
+  }
+  assert.equal(await p.evaluate(async () => (await fetch("/api/v1/guest/orders")).status), 401);
+  console.log("PASS sign out at collection clears both tabs and revokes the family session");
+
+  const privateTab = await browser.newPage();
+  await privateTab.addInitScript(() => {
+    Object.defineProperty(window, "sessionStorage", {
+      get: () => { throw new DOMException("Storage disabled", "SecurityError"); },
+    });
+  });
+  await privateTab.goto(home);
+  await privateTab.getByText(/This browser cannot remember orders/).waitFor();
+  await privateTab.getByRole("combobox", {name:"Class", exact:true}).selectOption("5");
+  await privateTab.getByRole("combobox", {name:"Second language", exact:true}).selectOption("Hindi");
+  await privateTab.getByRole("button", {name:"Review quote", exact:true}).click();
+  await consent(privateTab).waitFor();
+  await privateTab.getByText("Save your private restore secret", {exact:true}).first().waitFor();
+  console.log("PASS private browsing supports a quote and private restore slip without session storage");
 }finally{await browser.close()}

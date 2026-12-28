@@ -1,12 +1,28 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { target } from "../database/target.mjs";
+import { sourceRecoveryDigest } from "../scripts/recovery-controls.mjs";
 import {
   counts,
   closeRecord,
   checkClose,
   blockers,
 } from "../scripts/cutover.mjs";
+test("a local restore requires a successful, drained source with record evidence", () => {
+  const report = { ok: true, pending: "0", controlDigest: "a".repeat(64) };
+  assert.equal(sourceRecoveryDigest(report), report.controlDigest);
+  for (const change of [
+    { ok: false },
+    { pending: "1" },
+    { pending: undefined },
+    { controlDigest: undefined },
+    { controlDigest: ["a".repeat(64)] },
+    { controlDigest: "g".repeat(64) },
+    { controlDigest: "0".repeat(63) },
+  ]) {
+    assert.throws(() => sourceRecoveryDigest({ ...report, ...change }), /Rerun/);
+  }
+});
 const env = {
   APP_ENV: "production",
   NODE_ENV: "production",
@@ -64,6 +80,18 @@ const clean = {
   },
   ...Object.fromEntries(counts.map((k) => [k, "0"])),
 };
+test("pending independent family access review blocks cutover", () => {
+  const key = "open_guest_access_reviews";
+  assert.ok(counts.includes(key));
+  assert.deepEqual(blockers({ ...clean, [key]: "1" }), [key]);
+  const record = closeRecord(
+    { ...clean, [key]: "1" },
+    new Date().toISOString(),
+    env,
+  );
+  assert.equal(record.cleared, false);
+  assert.deepEqual(record.blocked, [key]);
+});
 test("strict close rejects each unresolved condition and incomplete reports", () => {
   assert.deepEqual(blockers(clean), []);
   for (const key of counts) {

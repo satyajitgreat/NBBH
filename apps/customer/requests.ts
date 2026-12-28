@@ -1,21 +1,24 @@
-import {
-  call as request,
-  type Operation,
-  type Options,
-} from "../../packages/api-client";
+import { call } from "../../packages/api-client/browser.ts";
 
-// Bound stalled reads and writes on mobile connections. A cancelled HTTP request
-// can still commit, so the caller must check the order before another change.
-export async function call(op: Operation, options: Options = {}) {
-  const controller = new AbortController();
-  const cancel = () => controller.abort();
-  const deadline = setTimeout(cancel, 15000);
-  if (options.signal?.aborted) cancel();
-  else options.signal?.addEventListener("abort", cancel, { once: true });
-  try {
-    return await request(op, { ...options, signal: controller.signal });
-  } finally {
-    clearTimeout(deadline);
-    options.signal?.removeEventListener("abort", cancel);
+export { call };
+export type PendingDraft = { school: string; key: string } | null;
+
+// The key stays in this tab until the caller receives a draft. A lost
+// response may already have created the order. Only a 401 allows bootstrap.
+export async function requestDraft(
+  pending: { current: PendingDraft },
+  eventId: string,
+  knownFamily = false,
+) {
+  if (pending.current?.school !== eventId) {
+    pending.current = { school: eventId, key: crypto.randomUUID() };
   }
+  const request = { key: pending.current.key, body: { eventId } };
+  const result = await call("draft", request).catch(async (error) => {
+    if (knownFamily || error?.status !== 401) throw error;
+    await call("guestSession");
+    return call("draft", request);
+  });
+  pending.current = null;
+  return result;
 }

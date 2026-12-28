@@ -2,6 +2,18 @@ import { offsetUndo } from "./routeAgreements.js";
 import { checkCredit } from "./trade.js";
 import { type DB, uuid, check } from "./core.js";
 
+// Receipts on one invoice draw from the same custody balance. Only open
+// requests need a separate deduction. Approved reversals are in exposure.
+const custodyForReversals = `select e.id, e.custody,
+ greatest(0, e.custody - coalesce(p.pending,0)) as available
+ from exposure e left join (
+   select c.trade_id,sum(r.amount) pending
+   from collection_reversals r join collections c on c.id=r.collection
+   where c.kind='COLLECT' and not exists(
+     select from collection_reviews v where v.request=r.id
+   ) group by c.trade_id
+ ) p on p.trade_id=e.id`;
+
 export async function collectionData(db: DB) {
   const items =
     await db.all(`select c.id,(select reference from route_terms where id=c.terms_id) terms,(select representative from route_terms where id=c.terms_id) representative,
@@ -10,9 +22,12 @@ export async function collectionData(db: DB) {
  case when d.collection is not null then 'DECLINED' when c.verifier is null then 'PENDING'
  when x.used=c.amount then 'REVERSED' when x.used>0 then 'PARTIAL' else 'POSTED' end state,
  case when c.verifier is null then 0 else (c.amount-x.used)::float8 end remaining,
- case when c.verifier is null or not exists(select from journal j where j.source=c.id::text and j.amount=c.amount and j.loc='trade/'||t.debtor) then 0 else greatest(0,c.amount-x.reserved)::float8 end available,
+ case when c.verifier is null or not exists(select from journal j where j.source=c.id::text and j.amount=c.amount and j.loc='trade/'||t.debtor) then 0
+ when c.kind='COLLECT' then greatest(0,least(c.amount-x.reserved,coalesce(f.available,0)))::float8
+ else greatest(0,c.amount-x.reserved)::float8 end available,
  1+x.n version
  from collections c join trade t on t.id=c.trade_id left join collection_declines d on d.collection=c.id
+ left join (${custodyForReversals}) f on c.kind='COLLECT' and f.id=c.trade_id
  cross join lateral(select coalesce(sum(r.amount) filter(where v.approved),0) used,
  coalesce(sum(r.amount) filter(where v.approved is not false),0) reserved,count(*)::int n
  from collection_reversals r left join collection_reviews v on v.request=r.id where r.collection=c.id)x order by c.at desc,c.id`);
@@ -130,9 +145,15 @@ export async function collectionChange(
     );
     if (!review) check(v === prior.n + 1, "STALE_VERSION", 412);
     check(amount <= Number(c.amount) - Number(prior.used), "OVER_REVERSAL");
-    const e = await one("select * from exposure where id=$1", t.id);
-    if (c.kind === "COLLECT")
-      check(amount <= Number(e.custody), "REVERSE_REMITTANCE_FIRST");
+    if (c.kind === "COLLECT") {
+      // New proposals reserve room under the invoice lock. When reviewing,
+      // check actual funds again, without deducting the proposal itself.
+      const e = await one(custodyForReversals + " where e.id=$1", t.id);
+      check(
+        amount <= Number(review ? e.custody : e.available),
+        "REVERSE_REMITTANCE_FIRST",
+      );
+    }
     const original = await one(
       "select * from journal where source=$1 and amount=$2 and loc=$3",
       c.id,

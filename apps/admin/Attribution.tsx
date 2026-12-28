@@ -1,5 +1,5 @@
 import { SchoolLinks } from "./SchoolLinks";
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { call, Operation } from "../../packages/api-client";
 import { money, paise, stamp, useTask } from "../../packages/ui/shared";
 const margin = (x: number | null) => (x == null ? "Undefined" : x + "%");
@@ -7,22 +7,17 @@ export function Attribution({
   user,
   refresh,
   results,
+  desk: d,
 }: {
   user: string;
   refresh: () => Promise<void>;
   results?: any[];
+  desk?: any;
 }) {
-  const [d, set] = useState<any>(),
-    [source, select] = useState(""),
+  const [source, select] = useState(""),
     [basis, choose] = useState("MANUAL"),
     [lines, edit] = useState<any[]>([]);
   const { run, busy, alert } = useTask();
-  async function sync() {
-    set(await call("attributionDesk"));
-  }
-  useEffect(() => {
-    if (results) void run(sync);
-  }, [results]);
   const row = d?.sources.find((x: any) => x.id === source);
   const name = (id: string) => {
     const p = d.purchases.find((g: any) => g.id === id);

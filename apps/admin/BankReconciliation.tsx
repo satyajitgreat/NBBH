@@ -1,6 +1,11 @@
-import React, { useEffect, useState } from "react";
-import { call } from "../../packages/api-client";
-import { money, stamp, useTask } from "../../packages/ui/shared";
+import {
+  previewSupplierDebits,
+  supplierHeader as heading,
+} from "../../packages/supplierStatement";
+import React, { useEffect, useMemo, useState } from "react";
+import { call } from "../../packages/api-client/browser";
+import { useDeskPosting } from "./useDeskPosting";
+import { money, stamp } from "../../packages/ui/shared";
 
 type Payment = {
   reference: string;
@@ -10,6 +15,7 @@ type Payment = {
 };
 type Debit = Payment & {
   id: string;
+  version: number;
   statement: string;
   importer: string;
   valueDate: string;
@@ -41,8 +47,6 @@ type Desk = {
   hasMore: boolean;
   morePayments: boolean;
 };
-const heading =
-  "date_ist,reference,counterparty,direction,amount_paise,currency,invoice";
 const explanation: Record<string, string> = {
   NO_ENTRY: "No supplier transaction uses this reference.",
   NOT_BANK: "An advance allocation does not move money through Bank.",
@@ -61,8 +65,15 @@ export function BankReconciliation({ user }: { user: string }) {
     [filter, search] = useState(""),
     [notice, say] = useState(""),
     [showAll, includeAll] = useState(false),
-    [csv, setCsv] = useState("");
-  const { busy, run, alert } = useTask();
+    [csv, setCsv] = useState(""),
+    [checked, confirmExtract] = useState(false);
+  const preview = useMemo(
+    () => (csv ? previewSupplierDebits(csv) : undefined),
+    [csv],
+  );
+  const validExtract = !!preview && !preview.error;
+  const { run, busy, locked, pending, submit, refresh, feedback } =
+    useDeskPosting("bank");
   const [active, setActive] = useState({ q: "", scope: "open" });
   const load = async (page = 1, paymentsPage = 1, criteria = active) => {
     const result = await call("supplierBank", {
@@ -79,6 +90,7 @@ export function BankReconciliation({ user }: { user: string }) {
     run(load);
   }, []);
   function send(form: HTMLFormElement, d?: Debit) {
+    if (locked || (!d && (!validExtract || !checked))) return;
     const fields = new FormData(form);
     const decision = fields.get("decision");
     const body = d
@@ -96,38 +108,34 @@ export function BankReconciliation({ user }: { user: string }) {
           reason: fields.get("reason"),
           checked: fields.has("checked"),
         };
-    const intent = JSON.stringify([d?.id, body]);
-    if (form.dataset.intent !== intent) {
-      form.dataset.intent = intent;
-      form.dataset.key = crypto.randomUUID();
-    }
     say("");
-    run(async () => {
-      const x = await call(d ? "reviewBankDebit" : "importSupplierStatement", {
-        body,
-        id: d?.id,
-        version: d ? 1 : undefined,
-        key: form.dataset.key,
-      });
-      delete form.dataset.intent;
-      form.reset();
-      if (!d) {
-        setCsv("");
-        includeAll(false);
-        search("");
-      }
-      say(
-        d
-          ? d.reference + " · " + x.state
-          : "Imported " +
-              x.count +
-              (x.count === 1 ? " debit" : " debits") +
-              " totalling " +
-              money(x.amountPaise) +
-              ". Review each line separately.",
-      );
-      await load(1, 1, d ? active : { q: "", scope: "open" });
-    });
+    const criteria = d ? active : { q: "", scope: "open" };
+    submit(() => ({
+      op: d ? "reviewBankDebit" : "importSupplierStatement",
+      body,
+      id: d?.id,
+      version: d?.version,
+      saved: (result) => {
+        form.reset();
+        if (!d) {
+          setCsv("");
+          confirmExtract(false);
+          includeAll(false);
+          search("");
+        }
+        say(
+          d
+            ? d.reference + " · " + result.state
+            : "Imported " +
+                result.count +
+                (result.count === 1 ? " debit" : " debits") +
+                " totalling " +
+                money(result.amountPaise) +
+                ". Review each line separately.",
+        );
+      },
+      read: () => load(1, 1, criteria),
+    }));
   }
   const c = data?.control;
   const closed =
@@ -150,7 +158,11 @@ export function BankReconciliation({ user }: { user: string }) {
     <fieldset disabled={busy} className="stack">
       <div className="row">
         <h2>Bank reconciliation</h2>
-        <button className="light" onClick={() => run(load)}>
+        <button
+          className="light"
+          disabled={pending}
+          onClick={() => refresh(load)}
+        >
           Refresh bank records
         </button>
       </div>
@@ -159,14 +171,14 @@ export function BankReconciliation({ user }: { user: string }) {
         Matching records evidence only. No funds are sent and no new journal is
         posted.
       </p>
-      {alert}
+      {feedback}
       {notice && (
         <p role="status" className="status">
           {notice}
         </p>
       )}
       {c && (
-        <>
+        <fieldset className="stack" disabled={locked}>
           <section className="box stack">
             <div className="row">
               <h3>Supplier bank control</h3>
@@ -209,6 +221,13 @@ export function BankReconciliation({ user }: { user: string }) {
           <details className="box">
             <summary>Import statement debits</summary>
             <form
+              onChange={(event) => {
+                if (!(
+                  event.target instanceof HTMLInputElement &&
+                  event.target.name === "checked"
+                ))
+                  confirmExtract(false);
+              }}
               onSubmit={(e) => {
                 e.preventDefault();
                 send(e.currentTarget);
@@ -219,7 +238,7 @@ export function BankReconciliation({ user }: { user: string }) {
                 below. Do not include account numbers, passwords or personal
                 details.
               </p>
-              <code>{heading}</code>
+              <code style={{ overflowWrap: "anywhere" }}>{heading}</code>
               <small>
                 Use YYYY-MM-DD in India time, a unique transaction reference,
                 publisher ID, DEBIT, integer paise, INR and the matched invoice.
@@ -269,11 +288,31 @@ export function BankReconciliation({ user }: { user: string }) {
                 Import evidence
                 <input name="reason" required minLength={3} maxLength={300} />
               </label>
+              {preview &&
+                (preview.error ? (
+                  <p role="alert" className="error">
+                    {preview.error}
+                  </p>
+                ) : (
+                  <p role="status" className="note">
+                    {preview.count} {preview.count === 1 ? "debit" : "debits"} ·{" "}
+                    {money(preview.total)} · {preview.period} IST
+                  </p>
+                ))}
               <label className="actions">
-                <input type="checkbox" name="checked" required />I checked this
-                extract against the source statement.
+                <input
+                  type="checkbox"
+                  name="checked"
+                  required
+                  checked={checked}
+                  disabled={!validExtract}
+                  onChange={(event) => confirmExtract(event.target.checked)}
+                />
+                I checked this extract and total against the source statement.
               </label>
-              <button>Import bank debits</button>
+              <button disabled={!validExtract || !checked}>
+                Import bank debits
+              </button>
             </form>
           </details>
           {data && (data.unmatched.length > 0 || data.paymentsPage > 1) && (
@@ -392,7 +431,19 @@ export function BankReconciliation({ user }: { user: string }) {
               d.state === "READY" && d.postedDate !== d.valueDate;
             const canMatch = d.state === "READY" && user !== d.proposer;
             return (
-              <section className="box stack" key={d.id + ":" + d.state}>
+              <section
+                className="box stack"
+                key={JSON.stringify([
+                  d.id,
+                  d.version,
+                  d.state,
+                  d.entryId,
+                  d.postedDate,
+                  d.entryPaise,
+                  d.entryInvoice,
+                  d.entryPublisher,
+                ])}
+              >
                 <div className="row">
                   <h3>{d.reference}</h3>
                   <span className="status">{d.state.replaceAll("_", " ")}</span>
@@ -435,6 +486,17 @@ export function BankReconciliation({ user }: { user: string }) {
                   </p>
                 ) : (
                   <form
+                    onChange={(event) => {
+                      if (
+                        event.target instanceof HTMLInputElement &&
+                        event.target.name === "checked"
+                      )
+                        return;
+                      const attestation =
+                        event.currentTarget.elements.namedItem("checked");
+                      if (attestation instanceof HTMLInputElement)
+                        attestation.checked = false;
+                    }}
                     onSubmit={(e) => {
                       e.preventDefault();
                       send(e.currentTarget, d);
@@ -484,7 +546,7 @@ export function BankReconciliation({ user }: { user: string }) {
               </section>
             );
           })}
-        </>
+        </fieldset>
       )}
     </fieldset>
   );

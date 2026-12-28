@@ -46,7 +46,12 @@ export function bankFields(opts: BankOptions): Column[] {
   return fields;
 }
 const valid = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/;
-export function readStatement(data: Table, opts: BankOptions) {
+export function readStatement(data: Table, opts: BankOptions, now = new Date()) {
+  const calendar = new Intl.DateTimeFormat("en-IN", {
+    year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Kolkata",
+  });
+  const parts = Object.fromEntries(calendar.formatToParts(now).map((p) => [p.type, p.value]));
+  const today = [parts.year, parts.month, parts.day].join("-");
   const { columns, unit } = opts;
   if (data.rows.length < 1 || data.rows.length > 500)
     throw Error("Use 1 to 500 statement rows");
@@ -73,7 +78,8 @@ export function readStatement(data: Table, opts: BankOptions) {
         : dmy
           ? dmy[4] + "-" + dmy[3] + "-" + dmy[1]
           : "";
-    if (!z.iso.date().safeParse(date).success) bad("date");
+    if (date.startsWith("0000-") || !z.iso.date().safeParse(date).success) bad("date");
+    if (date > today) bad("booking date. Future dates are not accepted (IST).");
     const rail = opts.rail === "column" ? get("rail").toUpperCase() : opts.rail;
     if (!["BANK", "UPI"].includes(rail)) bad("rail");
     const reference = get("reference").toUpperCase(),

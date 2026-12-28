@@ -8,6 +8,7 @@ import { stockDesk } from "./stock.js";
 // decision in the approval queue and both document formats.
 const changedTerms = `(r.kind='PURCHASE' and (
   r.publisher is distinct from x.publisher
+  or (p.ceiling is not null and r.unit_cost::numeric * r.quantity > p.ceiling)
   or coalesce((r.evidence#>>'{pricing,standard}')::bigint,r.unit_cost) is distinct from x.cost
   or ((r.evidence ? 'pricing') and (r.evidence#>>'{pricing,list}')::bigint is distinct from x.price)
   or (r.evidence#>>'{pricing,term}')::uuid is distinct from (
@@ -219,6 +220,13 @@ export async function requisition(
         (saved ? saved.term === pricing.term && saved.standard === pricing.standard &&
           saved.list === pricing.list : !pricing.term),
         "REQUISITION_PRICE_CHANGED", 412,
+      );
+    }
+    // The agreed rate can exceed the standard cost used to value stock.
+    if (live!.row.seasonal) {
+      check(
+        BigInt(pricing.amount) * BigInt(quantity) <= BigInt(live!.row.ceiling),
+        "PURCHASE_LIMIT",
       );
     }
   }

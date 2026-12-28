@@ -36,6 +36,20 @@ try {
     /^(Booklist|Commission applies|Quotation source)/.test(name)
       ? p.getByRole("combobox", { name, exact: true })
       : p.getByLabel(name, { exact: true });
+  async function chooseBooklist(name, recipeId) {
+    const field = byLabel(name);
+    await field.waitFor();
+    const options = field.locator("option");
+    const more = p.getByRole("button", { name: "Load more lists", exact: true });
+    // Earlier classes can fill the first page of a published school catalogue.
+    while (!(await field.evaluate((select,id) => [...select.options].some(option => option.value === id),recipeId))) {
+      assert.ok(await more.isVisible(), "Missing published list " + recipeId);
+      const count = await options.count();
+      await more.click();
+      await options.nth(count).waitFor({ state: "attached" });
+    }
+    await field.selectOption(recipeId);
+  }
   const hero = p.locator(".qsProfit");
   const checkProfit = async (amount) =>
     hero.getByText(amount, { exact: true }).waitFor();
@@ -51,13 +65,13 @@ try {
       writes.push(r.url());
   });
   await simulator(p).click();
-  await byLabel("Booklist 1").selectOption("A-5-Hindi");
+  await chooseBooklist("Booklist 1", "A-5-Hindi");
   await checkProfit("₹18,000.00");
   await fits();
   await p
     .getByRole("button", { name: "+ Add another class", exact: true })
     .click();
-  await byLabel("Booklist 2").selectOption("A-6-Hindi-French");
+  await chooseBooklist("Booklist 2", "A-6-Hindi-French");
   await byLabel("Expected sets").last().fill("15");
   await checkProfit("₹21,300.00");
   await p.getByText("Profit calculation · 115 sets", { exact: true }).waitFor();
@@ -96,24 +110,47 @@ try {
   );
   await p.setViewportSize({ width: 1336, height: 950 });
   await byLabel("Quotation source").selectOption("A");
-  await byLabel("Booklist 1").selectOption("A-5-Hindi");
+  await chooseBooklist("Booklist 1", "A-5-Hindi");
   await p
     .getByRole("button", { name: "+ Add another class", exact: true })
     .click();
-  await byLabel("Booklist 2").selectOption("A-6-Hindi-French");
+  await chooseBooklist("Booklist 2", "A-6-Hindi-French");
   await byLabel("Expected sets").last().fill("15");
   await byLabel("Proposed rate (%)").fill("15");
   await checkProfit("₹12,250.00");
   await p.getByRole("button", { name: "Save quotation", exact: true }).click();
-  await p.getByRole("button", { name: /Saved · NBBH-Q-/ }).waitFor();
+  const back = p.getByRole("button", { name: "Back to simulator" });
+  await back.waitFor();
+  const checkReview = async () => {
+    assert.equal(await hero.isVisible(), false);
+    assert.equal(
+      await p
+        .getByRole("button", { name: "Save quotation", exact: true })
+        .count(),
+      0,
+    );
+    assert.doesNotMatch(
+      await p.locator(".qs").innerText(),
+      /gross profit|net profit|profit calculation|cost per set|target net margin|₹12,250|₹30,800/i,
+    );
+  };
+  await checkReview();
   const card = p.locator(".offerRecord").first();
   const reference = await card.locator(".offerRef").innerText();
   assert.match(reference, /^NBBH-Q-\d{4}-\d{4,}$/);
   assert.match(await card.innerText(), /115 sets/);
+  await back.click();
+  await checkProfit("₹12,250.00");
+  assert.equal(await byLabel("Proposed rate (%)").inputValue(), "15");
+  assert.equal(
+    await p.getByRole("button", { name: /Saved · NBBH-Q-/ }).isDisabled(),
+    true,
+  );
   await p.reload();
   await simulator(p).click();
   await p.getByRole("button", { name: /View saved/ }).click();
   assert.equal(await card.locator(".offerRef").innerText(), reference);
+  await checkReview();
   await p.setViewportSize({ width: 375, height: 810 });
   await fits();
   await card.getByRole("link", { name: "Generate school PDF" }).click();

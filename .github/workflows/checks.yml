@@ -53,6 +53,8 @@ jobs:
           test -x /usr/bin/chromium || sudo ln -sf "$(command -v google-chrome)" /usr/bin/chromium
           npm ci
           sudo apt-get update && sudo apt-get install -y poppler-utils python3-openpyxl libssl-dev
+          npm run test:arch
+          node --test tests/pending-checkout.mjs
           node --test scripts/release.test.mjs scripts/v9.test.mjs tests/cutover.mjs
           (
             export APP_ENV=test NBBH_DRILL=disposable
@@ -132,7 +134,7 @@ jobs:
             trap 'pg_ctl -D "$d/data" stop -m fast -t 120' EXIT
             node database/run.mjs
             node database/run.mjs
-            node --test tests/document-check.mjs tests/admission.mjs tests/audit-inbox.mjs tests/guide.mjs tests/seasonal.mjs tests/mobile-tools.mjs tests/intake.mjs tests/external.mjs tests/operating-review.mjs tests/opening-review.mjs tests/device-preview.mjs
+            node --test tests/document-check.mjs tests/admission.mjs tests/audit-inbox.mjs tests/guide.mjs tests/seasonal.mjs tests/mobile-tools.mjs tests/mobile-counter.mjs tests/pending-receipts.mjs tests/intake.mjs tests/external.mjs tests/operating-review.mjs tests/opening-review.mjs tests/device-preview.mjs
             python3 -m venv .local/forecast-env
             .local/forecast-env/bin/python -m pip install --only-binary=:all: scikit-learn==1.7.2
             .local/forecast-env/bin/python -B tests/prepare-data.py

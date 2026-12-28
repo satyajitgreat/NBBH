@@ -1,3 +1,4 @@
+import { useBankDesk } from "./useBankDesk";
 import { BankRequest, BankChanges } from "./BankChanges";
 import { BankMapping, Costing } from "./Costing";
 import {PartyStatements} from "./PartyStatement";
@@ -154,58 +155,67 @@ function Bank({ user }: { user: string }) {
    if(!draft)return {error:"",rows:[]};
    try{return {error:"",rows:standardStatement(draft)}}catch(e:any){return {error:e.message,rows:[]}}
   },[draft]);
-  const { busy, run, alert } = useTask();
-  const [desk, set] = useState<any>({
-    items: [],
-    unmatched: [],
-    mappings: [],
-    changes: [],
-  });
   const [filter, setFilter] = useState("ALL");
-  const load = async () => set(await call("bankDesk"));
+  const importForm = React.useRef<HTMLFormElement>(null);
+  const { desk, journals, busy, alert, act, load, retry, refresh, saved, needsRefresh } =
+    useBankDesk(() => {
+      importForm.current?.reset();
+      update("");
+      setFilter("ALL");
+    });
   const open = desk.items.filter((r: any) => r.version === 1);
   return (
     <details
       className="box"
       onToggle={(e) => {
-        if (e.target === e.currentTarget && e.currentTarget.open) run(load);
+        if (e.target === e.currentTarget && e.currentTarget.open) refresh();
       }}
     >
       <summary data-guide="bankDesk">Bank and UPI reconciliation</summary>
-      <fieldset className="stack" disabled={busy}>
-        <button className="light" onClick={() => run(load)}>
+      <div className="stack">
+        <button className="light" disabled={busy || !!retry} onClick={refresh}>
           Refresh statement matches
         </button>
         {alert}
+        {retry && <>
+          <p role="alert" className="error">
+            Confirmation unavailable. Retry the same bank action to check the original request.
+            If you leave this screen, verify the register before submitting again.
+          </p>
+          <button disabled={busy} onClick={retry}>Retry bank action</button>
+        </>}
+        {saved && <p role="status">{saved}</p>}
+        {needsRefresh && !busy && (
+          <p role="alert" className="error">
+            Bank action saved. Refresh statement matches before continuing.
+          </p>
+        )}
+      </div>
+      <fieldset className="stack" disabled={busy || !!retry || needsRefresh}>
         <BankMapping user={user} desk={desk} reload={load} />
         <BankChanges user={user} desk={desk} reload={load} />
         <small>
           Use a bank account alias. Omit account numbers, credentials and
           customer details. Import a CSV with this exact header. Use dates in
-          YYYY-MM-DD format, BANK or UPI, IN or OUT, and positive INR amounts.
+          YYYY-MM-DD format through today (IST), BANK or UPI, IN or OUT, and positive INR amounts.
           Leave the last field blank unless reversing a prior receipt.
         </small>
         <code>{header}</code>
         <ColumnMap bank apply={update}/>
         <form
+          ref={importForm}
           className="stack"
           onSubmit={(e) => {
             e.preventDefault();
-            const form = e.currentTarget,
-              f = new FormData(form);
-            run(async () => {
-              const rows = standardStatement(draft);
-              await call("importBankStatement", {
-                body: {
-                  account: f.get("account"),
-                  reference: f.get("reference"),
-                  rows,
-                },
-              });
-              form.reset();
-              update("");
-              setFilter("ALL");
-              await load();
+            if (reading || !preview.rows.length) return;
+            const f = new FormData(e.currentTarget);
+            act({
+              op: "importBankStatement",
+              body: {
+                account: f.get("account"),
+                reference: f.get("reference"),
+                rows: preview.rows,
+              },
             });
           }}
         >
@@ -301,13 +311,8 @@ function Bank({ user }: { user: string }) {
               {x.state === "UNMATCHED" && !x.reversalOf && x.maker !== user && (
                 <Settlement
                   row={x}
-                  entries={desk.unmatched.filter(
-                    (j: any) =>
-                      !desk.items.some((r: any) =>
-                        r.candidates.includes(j.journalId),
-                      ),
-                  )}
-                  reload={load}
+                  entries={journals(x)}
+                  submit={act}
                 />
               )}
               {x.candidates.map((id: string) => {
@@ -331,22 +336,18 @@ function Bank({ user }: { user: string }) {
                         (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
                           "value",
                         ) === "yes";
-                    run(async () => {
-                      await call("reviewBankRow", {
-                        id: x.id,
-                        version: x.version,
-                        body: {
-                          approve,
-                          reason,
-                          ...(approve
-                            ? {
-                                journalId: x.candidates[0],
-                                feeRefundPaise: x.feeRefundPaise,
-                              }
-                            : {}),
-                        },
-                      });
-                      await load();
+                    act({
+                      op: "reviewBankRow",
+                      id: x.id,
+                      version: x.version,
+                      body: {
+                        approve,
+                        reason,
+                        ...(approve && {
+                          journalId: x.candidates[0],
+                          feeRefundPaise: x.feeRefundPaise,
+                        }),
+                      },
                     });
                   }}
                 >

@@ -1,3 +1,7 @@
+import {
+  tradePageSize,
+  tradeQuery,
+} from "../../packages/contracts/tradeQuery.js";
 import { settlementTerms } from "./routeAgreements.js";
 import { type DB, uuid, check } from "./core.js";
 export async function checkCredit(
@@ -44,15 +48,68 @@ export async function trade(
   exchangeCredit = 0,
 ) {
   const { one, all, move, post } = db;
-  if (op === "tradeList")
+  if (op === "tradeList") {
+    const { account, q, scope, page, pendingPage } = tradeQuery.parse(b);
+    const accounts = await all(
+      `select debtor,
+        coalesce(sum(outstanding) filter(where confirmed_by is not null),0)::text "postedPaise",
+        coalesce(sum(outstanding) filter(where confirmed_by is not null
+          and due_date < (now() at time zone 'Asia/Kolkata')::date),0)::text "overduePaise"
+       from exposure group by debtor order by debtor`,
+    );
+    const rows = await all(
+      `select e.*,
+        (select jsonb_agg(jsonb_build_object('publisher',publisher,'remaining',remaining) order by publisher)
+         from route_payables where trade_id=e.id and not needs_review) payables,
+        (select jsonb_build_object('reference',reference,'methods',methods,'publishers',publishers,
+          'valid',valid,'representative',representative) from current_route_terms
+          where e.channel='ROUTED' and debtor=e.debtor and authority=e.authority) terms,
+        (select reference from disputed_routes where invoice=e.id) dispute,
+        t.stock_from, e.due_date::text as due_date, lines.lines,
+        case when e.confirmed_by is null or e.outstanding=0 then 0
+          else greatest(0,(now() at time zone 'Asia/Kolkata')::date-e.due_date) end as overdue_days
+      from (
+        select x.id,x.at,x.reference from trade x
+        where ($1::text='' or x.debtor=$1)
+          and ($2::text='' or strpos(lower(x.reference),lower($2))>0 or strpos(lower(x.debtor),lower($2))>0
+            or exists(select 1 from trade_lines l where l.trade_id=x.id and strpos(lower(l.sku),lower($2))>0))
+          and ($3::text='all' or ($3='review' and x.confirmed_by is null)
+            or ($3 in ('outstanding','overdue') and x.confirmed_by is not null
+              and ($3='outstanding' or x.due_date < (now() at time zone 'Asia/Kolkata')::date)
+              and exists(select 1 from exposure balance where balance.id=x.id and balance.outstanding>0)))
+        order by x.at desc,x.reference,x.id limit $4 offset $5
+      ) page
+      join exposure e on e.id=page.id
+      join trade t on t.id=page.id
+      join lateral (select lines from trade_totals where trade_id=page.id) lines on true
+      order by page.at desc,page.reference,page.id`,
+      account,
+      q,
+      scope,
+      tradePageSize + 1,
+      (Number(page) - 1) * tradePageSize,
+    );
+    const settlements = await all(
+      `select c.*,
+        (select string_agg(publisher||' INR '||(amount/100.0)::numeric(18,2),', ' order by publisher)
+          from publisher_offsets where collection=c.id) allocations,
+        (select reference from route_terms where id=c.terms_id) terms
+       from collections c join trade t on t.id=c.trade_id
+       where c.verifier is null and ($1::text='' or t.debtor=$1)
+         and not exists(select from collection_declines where collection=c.id)
+       order by c.at,c.reference,c.id limit $2 offset $3`,
+      account,
+      tradePageSize + 1,
+      (Number(pendingPage) - 1) * tradePageSize,
+    );
     return {
-      items: await all(
-        "select e.*,(select jsonb_agg(jsonb_build_object('publisher',publisher,'remaining',remaining) order by publisher) from route_payables where trade_id=e.id and not needs_review) payables,(select jsonb_build_object('reference',reference,'methods',methods,'publishers',publishers,'valid',valid,'representative',representative) from current_route_terms where e.channel='ROUTED' and debtor=e.debtor and authority=e.authority) terms,(select reference from disputed_routes where invoice=e.id) dispute,(select stock_from from trade where id=e.id) stock_from,e.due_date::text as due_date,t.lines,case when e.confirmed_by is null or e.outstanding=0 then 0 else greatest(0,(now() at time zone 'Asia/Kolkata')::date-e.due_date) end as overdue_days from exposure e join trade_totals t on t.trade_id=e.id order by reference",
-      ),
-      pending: await all(
-        "select collections.*,(select string_agg(publisher||' INR '||(amount/100.0)::numeric(18,2),', ' order by publisher) from publisher_offsets where collection=collections.id) allocations,(select reference from route_terms where id=collections.terms_id) terms from collections where verifier is null and not exists(select from collection_declines where collection=collections.id) order by at",
-      ),
+      accounts,
+      items: rows.slice(0, tradePageSize),
+      pending: settlements.slice(0, tradePageSize),
+      hasMore: rows.length > tradePageSize,
+      pendingMore: settlements.length > tradePageSize,
     };
+  }
   if (op === "tradeDraft") {
     const { lines, invoice, cost, quantity } = await tradeTerms(db, b);
     const draft = await one(

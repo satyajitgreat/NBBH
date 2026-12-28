@@ -42,6 +42,7 @@ export function FamilyRelease({
                 : form.getAll("sku").map(String);
               if (!skuIds.length)
                 return warn("Select at least one title to release.");
+              if (!scannedCode) e.currentTarget.reset();
               release({
                 proof:
                   scannedCode ?? String(form.get("proof")).trim().toLowerCase(),

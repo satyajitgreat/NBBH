@@ -98,28 +98,69 @@ export function startReturn(book:Ledger,count:number|number[],key:string,observa
   return {...book,closing:key,...(sealed.length?{returnedBags:observations}:{})};
 }
 
-// Reapply only commands the server has not acknowledged. Never restore spent stock.
+const lineSnapshot=(xs?:AllocationLine[])=>JSON.stringify(xs?.map(x=>[x.skuId,x.title,x.quantity,x.remaining,x.pricePaise,
+  x.bagId,x.opened,x.recipeId,x.edition,x.recipeVersion,x.ruleId,x.rateBps]));
+const entrySnapshot=(x:CashEntry)=>JSON.stringify([x.sequence,x.shiftId,x.saleIntentId,x.soldAt,x.quantity,
+  x.quantities,x.totalPaise,x.tenderPaise,x.handoverConfirmed]);
+
+// A server snapshot can already include receipts whose replies never arrived.
+// Check all the local evidence, including that prefix, on a scratch allocation.
+// Never replace the real queue or replenish the actual stock during replay.
+export function validCashLedger(book:Ledger, now=Infinity, remote?:Grant):boolean {
+  try {
+    const {grant:g,pending,latest}=book;
+    if(!Array.isArray(pending) || !Number.isSafeInteger(g.quantity) || g.quantity<1 || g.quantity>100 ||
+       !Number.isSafeInteger(g.nextSequence) || !Number.isSafeInteger(g.remaining) || g.remaining<0 ||
+       !(Date.parse(g.issuedAt)<Date.parse(g.expiresAt)) || pending.length>g.quantity) return false;
+    if(pending.length && (!latest || entrySnapshot(latest)!==entrySnapshot(pending[pending.length-1]))) return false;
+    const entries=pending.length ? pending : latest ? [latest] : [];
+    const nextSequence=g.nextSequence-entries.length;
+    const remaining=entries.reduce((n,x)=>n+x.quantity,g.remaining);
+    if(nextSequence<1 || !Number.isSafeInteger(remaining) || remaining>g.quantity-(nextSequence-1) ||
+        (nextSequence===1 && remaining!==g.quantity)) return false;
+
+    let lines:AllocationLine[]|undefined;
+    if(g.lines){
+      if(!Array.isArray(g.lines) || g.lines.length>g.quantity ||
+          g.lines.reduce((n,x)=>n+x.quantity,0)!==g.quantity ||
+          g.lines.reduce((n,x)=>n+x.remaining,0)!==g.remaining) return false;
+      const opened=new Set<string>();
+      lines=g.lines.map((x,i)=>{
+        const before=entries.reduce((n,e)=>n+e.quantities![i],x.remaining);
+        if(!Number.isSafeInteger(x.quantity) || x.quantity<1 || !Number.isSafeInteger(x.remaining) ||
+            x.remaining<0 || !Number.isSafeInteger(before) || before>x.quantity ||
+            !Number.isSafeInteger(x.pricePaise) || x.pricePaise<=0) throw Error("Invalid allocation line");
+        if(x.bagId && before<x.quantity) opened.add(x.bagId);
+        return {...x,remaining:before};
+      });
+      // Once any copy left a bag, all its remaining titles were loose.
+      for(const x of lines) if(x.bagId) x.opened=opened.has(x.bagId);
+    } else if(!Number.isSafeInteger(g.pricePaise) || g.pricePaise<=0) return false;
+
+    let replay:Ledger={grant:{...g,state:"OPEN",nextSequence,remaining,lines},pending:[]};
+    const matches=(at:Grant)=>replay.grant.nextSequence===at.nextSequence &&
+      replay.grant.remaining===at.remaining && lineSnapshot(replay.grant.lines)===lineSnapshot(at.lines);
+    if(remote && (remote.nextSequence<g.nextSequence-pending.length || remote.nextSequence>g.nextSequence ||
+       !Number.isSafeInteger(remote.nextSequence))) return false;
+    const intents=new Set<string>();
+    for(const e of entries){
+      if(remote?.nextSequence===replay.grant.nextSequence && !matches(remote)) return false;
+      if(typeof e.saleIntentId!=="string" || !e.saleIntentId.trim() || intents.has(e.saleIntentId) ||
+          !(Date.parse(e.soldAt)<=now) || (g.lines ? !Array.isArray(e.quantities) : e.quantities!==undefined)) return false;
+      intents.add(e.saleIntentId);
+      replay=prepareCash(replay,e.quantities??e.quantity,e.tenderPaise,Date.parse(e.soldAt),e.saleIntentId);
+      if(entrySnapshot(replay.latest!)!==entrySnapshot(e)) return false;
+    }
+    return matches(g) && (!remote || remote.nextSequence!==g.nextSequence || matches(remote));
+  } catch { return false }
+}
 function consistent(book:Ledger,remote:Grant){
   const local=book.grant;
-  if(remote.shiftId!==local.shiftId || remote.deviceId!==local.deviceId ||
-     remote.locationId!==local.locationId || remote.expiresAt!==local.expiresAt ||
-     remote.quantity!==local.quantity || remote.pricePaise!==local.pricePaise || remote.skuId!==local.skuId) return false;
-  let {remaining,lines,nextSequence}=remote;
-  try{
-    for(const entry of book.pending){
-      if(entry.sequence<remote.nextSequence) continue;
-      if(entry.sequence!==nextSequence++) return false;
-      remaining-=entry.quantity;
-      if(lines) {
-        const replay=basket(lines,entry.quantities!);
-        if(replay.totalPaise!==entry.totalPaise || replay.quantity!==entry.quantity) return false;
-        lines=replay.next;
-      }
-    }
-  }catch{return false}
-  const snapshot=(xs?:AllocationLine[])=>JSON.stringify(xs?.map(x=>[x.skuId,x.title,x.quantity,x.remaining,x.pricePaise,
-    x.bagId,x.opened,x.recipeId,x.edition,x.recipeVersion,x.ruleId,x.rateBps]));
-  return nextSequence===local.nextSequence && remaining===local.remaining && snapshot(lines)===snapshot(local.lines);
+  return remote.shiftId===local.shiftId && remote.deviceId===local.deviceId &&
+    remote.locationId===local.locationId && remote.expiresAt===local.expiresAt &&
+    remote.issuedAt===local.issuedAt && remote.title===local.title &&
+    remote.quantity===local.quantity && remote.pricePaise===local.pricePaise &&
+    remote.skuId===local.skuId && validPaymentReports(book) && validCashLedger(book,Infinity,remote);
 }
 // Events invalidate the snapshot. Never apply a delta to local balances:
 // replayed events and lost sale acknowledgements can describe the same sale.
@@ -135,7 +176,7 @@ export function refreshAllocation(book:Ledger|null, remote:Grant|null): Ledger|n
   if(book?.pending.length) {
     if(!remote || remote.id!==book.grant.id || remote.shiftId!==book.grant.shiftId ||
       remote.deviceId!==book.grant.deviceId || remote.state!=="OPEN" ||
-      remote.nextSequence<book.pending[0].sequence || remote.nextSequence>book.grant.nextSequence || !consistent(book,remote))
+      !consistent(book,remote))
       return {...book,grant:{...book.grant,state:"QUARANTINED"}};
     // A lost acknowledgement may put the server ahead of the local queue.
     // Never reset the locally spent quantity or reuse a receipt number.
@@ -160,10 +201,7 @@ export function restartLedger(ticket:RestartTicket,base:string,user:string,book:
      ticket.grantId!==g.id || ticket.shiftId!==g.shiftId || ticket.locationId!==g.locationId ||
      ticket.expiresAt!==g.expiresAt || cursor.id!==g.id || cursor.sequence!==g.nextSequence ||
      !(cursor.time>=Date.parse(g.issuedAt) && now>=cursor.time) ||
-     !(g.nextSequence>=1 && g.nextSequence<=g.quantity+1 && g.remaining>=0 && g.remaining<=g.quantity) ||
-     (g.lines && g.lines.reduce((n,x)=>n+x.remaining,0)!==g.remaining) ||
-     book.pending.some((x,i)=>x.shiftId!==g.shiftId || x.sequence!==g.nextSequence-book.pending.length+i ||
-       !(Date.parse(x.soldAt)<=now)) || (book.latest && !(Date.parse(book.latest.soldAt)<=now)))
+     !validCashLedger(book,cursor.time) || !validPaymentReports(book,now))
     throw Error("Device or queue mismatch. Preserve this phone for review.");
   if(g.state!=="OPEN" || book.closing || !(now<Date.parse(g.expiresAt)))
     return {...book,grant:{...g,state:"QUARANTINED"}};
@@ -177,6 +215,24 @@ export function queueClaim(book:Ledger,reference:string,amountPaise:number,now:n
  if(claims.some(c=>c.claimId===claimId||c.reference===reference))throw Error("Payment already queued.");
  if(claims.length>=50)throw Error("Upload pending payment reports first.");
  return {...book,claims:[...claims,{reference,claimId,observed:new Date(now).toISOString(),amountPaise,shiftId:g.shiftId,noHandover:true}]};
+}
+// Unverified reports are evidence only. A report can still be uploaded after
+// the allocation pauses, but its original observation must fall in the lease.
+export function validPaymentReports(book: Ledger, now = Infinity) {
+  if (book.claims === undefined) return true;
+  if (!Array.isArray(book.claims) || book.claims.length > 50) return false;
+  let replay: Ledger = {grant: {...book.grant, state: "OPEN"}, pending: []};
+  try {
+    for (const report of book.claims) {
+      const at = Date.parse(report.observed);
+      if (report.noHandover !== true || report.shiftId !== book.grant.shiftId ||
+          typeof report.reference !== "string" || typeof report.claimId !== "string" ||
+          !report.claimId.trim() || !(at <= now) || new Date(at).toISOString() !== report.observed)
+        return false;
+      replay = queueClaim(replay, report.reference, report.amountPaise, at, report.claimId);
+    }
+    return true;
+  } catch { return false; }
 }
 export function acknowledgeClaim(book:Ledger,reply:{id:string;state:string}):Ledger{
  const first=book.claims?.[0];

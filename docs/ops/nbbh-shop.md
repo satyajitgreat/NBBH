@@ -1,6 +1,6 @@
 # NBBH pilot for nbbh.shop
 
-Run this build against synthetic records. Follow the [local setup](../../README.md#run-locally) to install dependencies, run the migrations through 079 and start PostgreSQL, the API, worker and both web apps. Keep the local database, demo credentials and recovery secrets private.
+Use synthetic records for V9.38.0. Follow the [local setup](../../README.md#run-locally) to install dependencies and start PostgreSQL. The runner applies the full schema through migration 125 before starting the matching API, worker and web apps. Keep the local database, demo credentials and recovery secrets private.
 
 ## Register publishers and books
 
@@ -67,7 +67,7 @@ At the warehouse use [independent physical counts](booklists-and-packing.md#blin
 
 Update the phone and server together. A phone with an older build must finish synchronising any outstanding receipts before upgrading. Preserve its app data. Old builds cannot confirm a new return of an unopened bag.
 
-1. Check each offline sale before confirming cash and handover. Changing quantities clears the previous tender. Sync every receipt and compare the physical count to the remaining allocation.
+1. Check each offline sale before confirming cash and handover. Changing quantities or scanning an allocated title or bag clears the previous tender. Enter the cash again. Check copies, set savings and change before confirming. Wait for the saved receipt. If the allocation is paused, set the books aside and check the queue before trying again. Sync every receipt and compare the physical count to the remaining allocation.
 2. Count each loose line and each leftover line from an opened bag, including zeros. For an unopened bag, enter the physical bag ID once and check the seal is intact. Enter its separate serial when one was issued. Only the most recent independently recorded serial matches. A batch can contain a sampled bag and other bags without a recorded serial.
 3. Keep a damaged bag aside for inspection. A rejected return leaves the allocation reserved. If the phone loses the response, choose **Retry stock return** to replay the saved request. A definitive count or seal rejection allows fresh entry.
 4. If an account is revoked, open **Staff access**. Reconstruct the unsynced receipts first. Enter ID and seal observations only for bags remaining intact after all those sales. Another administrator checks the cash, copies, receipts and observations before closing the allocation. If older pending evidence lacks a required observation, decline it and resubmit after a physical check.
@@ -91,7 +91,7 @@ node scripts/reconcile.mjs --require-school-clear --require-bank-match
 
 **Finance → Download Excel** keeps the physical delivery register separate from sales. In **Delivery by class**, dispatch attempts equal rejections plus sets in transit plus acknowledgements. Verified seals and acknowledged replacements are subsets of acknowledgements. **Transfer history** links a replacement to the rejected reference, records the class actually sent and shows any expected class separately. Only the seal check result is exported. Weekly school sales append extra class labels after the existing columns.
 
-1. Check the purchase invoice, publisher credit or replacement and remaining balance in **Supplier ledger**. Reviewers must use a different account from the proposer. Record payments only against evidence. This ERP does not instruct a bank to transfer funds.
+1. Check the purchase invoice, publisher credit or replacement and remaining balance in **Supplier ledger**. For the example below, the ledger defaults to rupees. Enter `190.00` and verify that the preview shows ₹190.00 and 19,000 paise. The CSV uses `19000`. Follow the [supplier balance procedure](purchasing-and-counts.md#supplier-balances). Reviewers must use a different account from the proposer. Record payments only against evidence. This ERP does not instruct a bank to transfer funds.
 2. In **Bank reconciliation**, import an INR debit extract in the exact column order below. Use a unique statement reference. Do not upload a complete bank statement or any account credentials. Use up to 200 rows. Dates are YYYY-MM-DD in IST and amounts are whole paise. Enter the ERP publisher ID. For a payment, include the matching invoice reference. Quote a list of invoices containing commas. Leave the final column empty for an advance.
 
 ```csv
@@ -101,7 +101,7 @@ date_ist,reference,counterparty,direction,amount_paise,currency,invoice
 
 3. An administrator other than the importer and payment proposer checks the journal, amount, supplier, invoice and reference. If dates differ, verify the reason. A decision records evidence. It cannot create another payment. An incorrect unreviewed line can be voided independently, then reimported under a new statement reference. Reviewed lines and review notes are retained.
 4. Search the statement history with **Include reviewed lines**. Global totals stay independent of the search. **Finance → Download Excel** includes supplier balances, statement evidence and unmatched payments. Monetary columns labelled INR use rupees. Fields ending in Paise on the Control sheet use integer paise.
-5. With the environment configured for the intended isolated database, run `node scripts/reconcile.mjs --require-bank-match`. Require zero differences, no unmatched payments, no unresolved debits and a valid ERP reconciliation. Ordinary reconciliation reports unmatched bank items without requiring the bank statement to be complete.
+5. With the environment configured for the intended isolated database, run `node scripts/reconcile.mjs --require-bank-match`. Require zero differences, no open bank or UPI statement rows, no unmatched journal balances (including partial allocations), no unmatched payments, no unresolved debits and a valid ERP reconciliation. Ordinary reconciliation reports unmatched bank items without requiring the bank statement to be complete.
 
 For a split purchase, use the exact **Payment invoices** shown on the supplier entry. Additional matched invoices can change the purchase balance without changing an earlier payment. In the workbook, **PROPOSAL** means the invoice list was saved at entry. **REVIEW** means an earlier bank decision agrees with the ERP invoice history. **MIGRATION** means the invoice list was captured during upgrade and needs checking against the original voucher. The system never uses the bank description alone as invoice evidence.
 

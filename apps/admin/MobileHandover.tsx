@@ -1,14 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
-import { call } from "../../packages/api-client";
+import { call } from "../../packages/api-client/browser";
+import { useDeskPosting } from "./useDeskPosting";
 import type {
   Fulfilment,
   Plan,
   Shipment,
   Waiting,
 } from "../../packages/contracts/fulfilment";
-import { stamp, useTask } from "../../packages/ui/shared";
+import { stamp } from "../../packages/ui/shared";
 import { Scanner } from "./Scanner";
-import { SampleOpenings } from "./SampleOpenings";
+import { SampleOpenings, type Opening } from "./SampleOpenings";
 import { classNameFor, contents, sealStatus } from "./SchoolRecords";
 
 type Staff = { role: string; userId: string; locations: string[] };
@@ -168,23 +169,23 @@ export function TransferResult({
 
 // The checker signs in separately. The sample ID, assigned bag, destination
 // and current version all come from the server, never from the QR payload.
-type Opening = {
-  id: string;
-  version: number;
-  state: string;
-  recipeId: string;
-  bagId: string;
-  requester: string;
-};
 export function MobileChecks({ user }: { user: Staff }) {
   const [tasks, items] = useState<Opening[]>([]);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [code, scan] = useState(""),
     [result, report] = useState("");
-  const { alert, busy, run, setError } = useTask();
+  const {
+    feedback: status,
+    busy,
+    run,
+    submit,
+    refresh,
+    pending,
+    locked,
+    setError,
+  } = useDeskPosting("sample");
   const feedback = useRef<HTMLDivElement>(null);
   const load = async () => {
-    items([]);
     const [desk, scope]: [{ items: Opening[] }, Fulfilment] = await Promise.all(
       [call("sampleDesk"), call("schoolFulfilment")],
     );
@@ -197,7 +198,10 @@ export function MobileChecks({ user }: { user: Staff }) {
     void run(load);
   }, []);
   useEffect(() => {
-    if (!busy && feedback.current?.childElementCount)
+    if (
+      !busy &&
+      feedback.current?.querySelector('[role="status"], [role="alert"]')
+    )
       feedback.current.scrollIntoView({ block: "nearest" });
   }, [busy, result]);
   const current = tasks.filter((t) => t.bagId === code.trim());
@@ -214,7 +218,11 @@ export function MobileChecks({ user }: { user: Staff }) {
     >
       <div className="row">
         <h3>Independent checks · {tasks.length} open</h3>
-        <button className="light" disabled={busy} onClick={() => run(load)}>
+        <button
+          className="light"
+          disabled={busy || pending}
+          onClick={() => refresh(load)}
+        >
           Refresh checks
         </button>
       </div>
@@ -226,9 +234,9 @@ export function MobileChecks({ user }: { user: Staff }) {
               : "Hold this bag for investigation and recount."}
           </p>
         )}
-        {alert}
+        {status}
       </div>
-      <fieldset disabled={busy}>
+      <fieldset disabled={busy || locked}>
         <div className="sf-panel stack">
           <div className="row">
             <Scanner
@@ -272,7 +280,7 @@ export function MobileChecks({ user }: { user: Staff }) {
               items={[task]}
               user={user}
               scanned={code.trim()}
-              run={run}
+              submit={submit}
               load={load}
               onResult={(state) => {
                 scan("");

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { call } from "../../packages/api-client";
+import { call } from "../../packages/api-client/browser";
 import { money, stamp, useTask } from "../../packages/ui/shared";
 
 type Supplier = {
@@ -37,6 +37,8 @@ export type Check = {
 export const basic = "skuId,title,pricePaise,publisher";
 export const full = basic + ",publisherName,category,costPaise,barcode";
 export const advice: Record<string, string> = {
+  DUPLICATE_IMPORT:
+    "This catalogue has already been staged. Refresh batches and review the existing revision before editing.",
   CHECK_ROWS:
     "Check the header, titles, unique SKUs, positive whole paise and publisher codes. Use up to 5,000 rows.",
   CSV_INVALID:

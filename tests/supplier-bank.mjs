@@ -146,8 +146,13 @@ test("A second split invoice does not change a bank match for the first invoice"
     (await maker("supplierBank", {}, { query: { q: reference } })).lines[0];
   const row = await get();
   assert.equal(row.state, "READY");
-  await checker("reviewBankDebit", review(payment), { id: row.id, version: 1 });
-  assert.equal((await get()).state, "MATCHED");
+  assert.equal(row.version, 1);
+  await checker("reviewBankDebit", review(payment), row);
+  const matched = await get();
+  assert.deepEqual([matched.state, matched.version], ["MATCHED", 2]);
+  await assert.rejects(checker("reviewBankDebit", review(payment), matched), {
+    code: "STALE_VERSION",
+  });
   await bill("-TWO", first);
   const ledger = await maker("supplierDesk");
   const current = ledger.orders.find((x) => x.reference === purchaseReference);
