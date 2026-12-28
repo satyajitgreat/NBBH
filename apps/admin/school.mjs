@@ -144,7 +144,7 @@ try {
   if (env === "test") {
     const opener = await sign("admin");
     await click(opener, "Stock control");
-    await opener.getByText(/Latest 200/).waitFor();
+    await opener.locator("summary").filter({ hasText: "Independent sample openings" }).waitFor();
     const section = opener
       .locator("details")
       .filter({ hasText: "Independent sample openings" });

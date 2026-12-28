@@ -16,7 +16,7 @@ async function sign(userId) {
   await p.getByLabel("Password").fill(users[userId]);
   await click(p, "Sign in");
   await click(p, "Stock control");
-  await p.getByText("Latest 200", { exact: false }).waitFor();
+  await p.getByText(/^Inventory updated /).waitFor();
   return p;
 }
 try {
@@ -382,7 +382,7 @@ try {
   const openSample=async(description,bagId,sealId)=>{
     await admin.reload();
     await click(admin,"Stock control");
-    await admin.getByText(/Latest 200/).waitFor();
+    await admin.locator("summary").filter({ hasText: "Independent sample openings" }).waitFor();
     const section=admin.locator("details").filter({hasText:"Independent sample openings"});
     await section.locator("summary").first().click();
     const task=section.locator("article").filter({hasText:bagId}).filter({hasText:description});
