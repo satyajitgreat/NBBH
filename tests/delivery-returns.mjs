@@ -903,6 +903,9 @@ test(
           await campus.getByText(/All copies are present/).waitFor();
           assert.equal(await find(school, t.id), undefined);
           await count(campus, original.items, missing);
+          const verified = campus.getByRole("checkbox", { name: /isolated the bag/ });
+          assert.equal(await verified.isChecked(), false);
+          await verified.check();
         }
         const confirmations = [];
         campus.once("dialog", (d) => confirmations.push(d.message()));
