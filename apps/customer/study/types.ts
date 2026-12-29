@@ -21,6 +21,15 @@ export type Lesson = {
   reason: string;
 };
 export const references = {
+  pot: [
+    "Surat Science Centre · Matka cooling",
+    "https://www.suratmunicipal.gov.in/Content/Documents/Services/ScienceCentre/NEWSLetter/December2019EngNewsLetter.pdf#page=3",
+  ],
+  air: [
+    "MIT D-Lab · Evaporative cooling",
+    "https://d-lab.mit.edu/sites/default/files/inline-files/Evaporative%20Cooling%20Best%20Practices%20Guide.pdf#page=20",
+  ],
+  mars: ["NASA · Mars", "https://science.nasa.gov/mars/facts/"],
   usgs: [
     "USGS · Water density",
     "https://www.usgs.gov/water-science-school/science/water-density",
@@ -36,6 +45,12 @@ export const references = {
 } as const;
 export type Reference = keyof typeof references;
 export type Reply =
+  | {
+      source: "reference";
+      reference: Reference;
+      lesson: Lesson;
+      about?: string;
+    }
   | {
       source: "generated";
       reference?: Reference;

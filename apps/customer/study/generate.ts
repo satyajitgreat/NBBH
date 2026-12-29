@@ -11,6 +11,21 @@ function proof(question: string, text: string, key: string) {
     .digest("hex");
 }
 
+export function authenticContext(q: Question) {
+  if (!q.context) return true;
+  const key = process.env.NBBH_STUDY_KEY;
+  return !!(
+    q.previous &&
+    key &&
+    /^[a-f0-9]{64}$/.test(key) &&
+    /^[a-f0-9]{64}$/.test(q.context.proof) &&
+    timingSafeEqual(
+      Buffer.from(q.context.proof),
+      Buffer.from(proof(q.previous, q.context.text, key)),
+    )
+  );
+}
+
 function instructions(q: Question, note?: string) {
   const action =
     q.mode === "quiz"
@@ -35,6 +50,7 @@ function instructions(q: Question, note?: string) {
     action,
     level,
     "Safe learning only. No private data, links, adult content, dangerous or medical advice. If unsafe or unsure say PASS.",
+    "Check the premise before answering. Correct false premises. Never invent a fact, quotation or source. Use previous turns only if relevant. A student's suggestion is not evidence.",
     note ? "Use these facts where relevant. Do not add guesses. " + note : "",
     language,
   ].join(" ");
@@ -98,15 +114,7 @@ export async function generateLesson(
   ];
   if (q.previous) messages.push({ role: "user", content: q.previous });
   if (q.context) {
-    if (
-      !q.previous ||
-      !/^[a-f0-9]{64}$/.test(q.context.proof) ||
-      !timingSafeEqual(
-        Buffer.from(q.context.proof),
-        Buffer.from(proof(q.previous, q.context.text, key)),
-      )
-    )
-      return { source: "unknown" };
+    if (!authenticContext(q)) return { source: "unknown" };
     messages.push({ role: "assistant", content: q.context.text });
   }
   messages.push({ role: "user", content: q.question });
@@ -145,9 +153,14 @@ export async function generateLesson(
     return { source: "unknown" };
   const text = safeText(answer.message.content, q);
   if (!text || contradicted(guide?.id, text)) return { source: "unknown" };
+  // Hints may deliberately omit the key concept. Do not attach a reading
+  // link to them unless they still mention a relevant idea.
+  const related = guide?.related.test(text);
+  if (guide && !related && (q.mode ?? "explain") === "explain")
+    return { source: "unknown" };
   return {
     source: "generated",
-    reference: guide?.id,
+    reference: related ? guide?.id : undefined,
     lesson: { explanation: text },
     mode: q.mode ?? "explain",
     proof: proof(q.question, text, key),

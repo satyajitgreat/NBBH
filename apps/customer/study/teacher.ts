@@ -3,7 +3,8 @@ import { screen } from "./screen.ts";
 import { lookup } from "./lessons.ts";
 import { calculate } from "./math.ts";
 import { reading } from "./notes.ts";
-import { generateLesson } from "./generate.ts";
+import { authenticContext, generateLesson } from "./generate.ts";
+import { science } from "./science.ts";
 import {
   isGenerative,
   localModel,
@@ -140,6 +141,11 @@ export async function teach(
     screen(q.previous ?? "") ??
     screen(q.context?.text ?? "");
   if (notice) return { source: notice };
+  if (!authenticContext(q)) return { source: "unknown" };
+  const math = calculate(q);
+  if (math) return { source: "math", lesson: math };
+  const supported = science(q);
+  if (supported) return supported;
   if (q.previous && !q.context) {
     const prompt = q.question
       .toLowerCase()
@@ -163,8 +169,6 @@ export async function teach(
         return { source: "library", lesson: followUp, about: q.previous };
     }
   }
-  const math = calculate(q);
-  if (math) return { source: "math", lesson: math };
   const lesson = lookup(q);
   if (
     lesson &&

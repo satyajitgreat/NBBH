@@ -128,6 +128,76 @@ try {
   assert.equal(await box.inputValue(), "");
   assert.equal(await page.getByText("12x + 5 = 65").count(), 0);
   assert.equal(await page.getByRole("article").count(), 0);
+  // Run these regressions against both practice and model-enabled builds.
+  const card = page.getByRole("article");
+  async function askScience(text, lang, previous) {
+    await box.fill(text);
+    const result = page.waitForResponse(
+      (r) => r.url() === origin + "/api/teacher",
+    );
+    await button(lang === "hi" ? "पूछो" : "Ask").click();
+    const response = await result;
+    assert.equal(response.status(), 200);
+    const payload = response.request().postDataJSON();
+    assert.equal(payload.previous, previous);
+    assert.equal(payload.context, undefined);
+    assert.equal((await response.request().allHeaders()).cookie, undefined);
+    const reply = await response.json();
+    assert.equal(reply.source, "reference");
+    assert.equal(reply.reference, "pot");
+    await card.getByText(text, { exact: true }).waitFor();
+  }
+  const source = card.getByRole("link", { name: /Surat Science Centre/ });
+  await page.goto(url + "?class=7&lang=en");
+  await page.getByLabel("Your class").selectOption("7");
+  await button("Hint first").click();
+  const en = "Why does water stay cool in an earthen pot in summer?";
+  await askScience(en, "en");
+  await card.getByText("A small hint").waitFor();
+  assert.doesNotMatch(await card.innerText(), /evaporates|absorbs heat/i);
+  await card.getByRole("button", { name: "Show explanation" }).click();
+  await card.getByText(/tiny pores in the clay wall/).waitFor();
+  assert.match(
+    await source.getAttribute("href"),
+    /^https:\/\/www\.suratmunicipal\.gov\.in\//,
+  );
+  await width();
+  await snap("matka-en");
+  await askScience("Where does the heat come from?", "en", en);
+  assert.match(
+    await card.innerText(),
+    /heat from the pot and the water inside/,
+  );
+  await button("New question").click();
+  await page.getByLabel(/Language/).selectOption("hi");
+  const hi = "गर्मियों में मिट्टी के घड़े का पानी अपने आप ठंडा कैसे हो जाता है?";
+  await askScience(hi, "hi");
+  await card.getByText(/दीवार में बारीक छिद्र/).waitFor();
+  await askScience(
+    "इसमें छोटे-छोटे छिद्रों और वाष्पीकरण की क्या भूमिका है? पानी भाप बनते समय ऊष्मा कहाँ से लेता है?",
+    "hi",
+    hi,
+  );
+  assert.match(
+    await card.innerText(),
+    /बाहरी सतह.*वाष्पीकरण.*घड़े और अंदर के पानी से ऊष्मा/,
+  );
+  assert.doesNotMatch(await card.innerText(), /पानी के अंदर छोटे-छोटे छिद्र/);
+  await width();
+  await snap("matka-hi");
+  await button("नया सवाल").click();
+  await button("अभ्यास").click();
+  await askScience(hi, "hi");
+  await button("केवल धूप से").click();
+  await card.getByText(/फिर कोशिश करो/).waitFor();
+  await button("घड़े और अंदर के पानी से").click();
+  await card.getByText(/बिल्कुल सही/).waitFor();
+  await source.waitFor();
+  await width();
+  await snap("matka-quiz");
+  console.log(
+    "PASS earthen-pot science in English and Hindi, hint, follow-up, citation, quiz and retry",
+  );
   assert.deepEqual(errors, []);
   console.log(
     "PASS study room hints, exact maths, retry, quiz, Hindi Class 12, narrow screens, privacy and endpoint boundaries",

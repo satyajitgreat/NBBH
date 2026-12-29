@@ -14,6 +14,7 @@ import {
   type Language,
   type Question,
   type Reply,
+  type Reference,
 } from "../study/types";
 import { screen } from "../study/screen";
 import { Telescope } from "../study/Telescope";
@@ -60,6 +61,31 @@ function Icon({ name }: { name: keyof typeof icons }) {
     >
       <path d={icons[name]} />
     </svg>
+  );
+}
+
+function StudySource({
+  id,
+  hi,
+  related = false,
+}: {
+  id: Reference;
+  hi: boolean;
+  related?: boolean;
+}) {
+  const [label, href] = references[id];
+  return (
+    <small className={s.caution}>
+      {related ? (hi ? "और पढ़ें" : "Related reading") : hi ? "स्रोत" : "Source"} ·{" "}
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        style={{ textDecoration: "underline" }}
+      >
+        {label}
+      </a>
+    </small>
   );
 }
 
@@ -282,7 +308,8 @@ export default function Teacher({
       type("");
       guess(undefined);
       link(true);
-      if (data.source === "generated") select("explain");
+      if (data.source === "generated" || data.source === "reference")
+        select("explain");
       reveal(how === "explain");
       showMore(false);
       practiceNow(how === "quiz");
@@ -546,22 +573,12 @@ export default function Teacher({
               )}
             </div>
             {answer.reference && (
-              <small className={s.caution}>
-                {tr("Study reference", "अध्ययन संदर्भ")} ·{" "}
-                <a
-                  href={references[answer.reference][1]}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ textDecoration: "underline" }}
-                >
-                  {references[answer.reference][0]}
-                </a>
-              </small>
+              <StudySource id={answer.reference} hi={hi} related />
             )}
             <small className={s.caution}>
               {tr(
-                "AI can make mistakes. Check important facts with a teacher.",
-                "एआई गलती कर सकता है। ज़रूरी बातें शिक्षक से जाँच लो।",
+                "AI answer. Check important facts with a teacher. This answer hasn’t been independently verified.",
+                "यह एआई का जवाब है। इसकी अलग से जाँच नहीं हुई है। ज़रूरी बातें शिक्षक से जाँच लो।",
               )}
             </small>
           </article>
@@ -578,7 +595,9 @@ export default function Teacher({
               </div>
             )}
             <span className={s.caption}>
-              {answer.source === "retrieval" ? (
+              {answer.source === "reference" ? (
+                tr("Science lesson · Class ", "विज्ञान का पाठ · कक्षा ") + grade
+              ) : answer.source === "retrieval" ? (
                 <>
                   {tr("AI-matched notes", "एआई से चुना पाठ")} · E5 ·{" "}
                   {tr("Class", "कक्षा")} {grade}
@@ -623,27 +642,35 @@ export default function Teacher({
                 <Icon name="arrow" />
               </button>
             )}
-            {expanded && answer.source === "library" && follow && (
-              <div className={s.adjust}>
-                {[
-                  tr("Explain more simply", "आसान भाषा में समझाओ"),
-                  tr("Go deeper", "विस्तार से समझाओ"),
-                ].map((label, i) => (
-                  <button
-                    key={label}
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void ask(label, true, grade, lang, "explain")
-                    }
-                    className={s.secondary}
-                  >
-                    <Icon name={i === 0 ? "hint" : "book"} />
-                    {label}
-                  </button>
-                ))}
-              </div>
+            {answer.source === "reference" && (expanded || correct) && (
+              <>
+                {answer.reference === "air" && <StudySource id="pot" hi={hi} />}
+                <StudySource id={answer.reference} hi={hi} />
+              </>
             )}
+            {expanded &&
+              (answer.source === "library" || answer.source === "reference") &&
+              follow && (
+                <div className={s.adjust}>
+                  {[
+                    tr("Explain more simply", "आसान भाषा में समझाओ"),
+                    tr("Go deeper", "विस्तार से समझाओ"),
+                  ].map((label, i) => (
+                    <button
+                      key={label}
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void ask(label, true, grade, lang, "explain")
+                      }
+                      className={s.secondary}
+                    >
+                      <Icon name={i === 0 ? "hint" : "book"} />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
             {!practice ? (
               <button
                 type="button"
@@ -726,10 +753,10 @@ export default function Teacher({
                 onChange={(e) => link(e.target.checked)}
               />
               {tr(
-                generative
+                answer.source === "generated"
                   ? "Use the last exchange for context"
                   : "Use my last question for context",
-                generative
+                answer.source === "generated"
                   ? "पिछला सवाल और जवाब ध्यान में रखो"
                   : "पिछला सवाल भी ध्यान में रखो",
               )}

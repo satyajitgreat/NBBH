@@ -60,7 +60,7 @@ up|verify)
  source scripts/start.sh
  if [ "$1" = up ];then wait -n;exit 1;fi
  node apps/admin/e2e.mjs
- node --test tests/teacher.mjs tests/teacher-generative.mjs tests/teacher-replay.mjs
+ node --test tests/teacher.mjs tests/teacher-generative.mjs tests/teacher-replay.mjs tests/teacher-science.mjs
  node tests/teacher-ui.mjs
  node tests/teacher-replay-ui.mjs
  node tests/identity-ui.mjs

@@ -37,9 +37,18 @@ test("generative study pilot", async (t) => {
     async () => {
       for (let grade = 1; grade <= 12; grade++)
         for (const [j, lang] of ["en", "hi"].entries()) {
-          const text = j
-            ? "बर्फ पानी से कम घनी होती है।"
-            : "Ice is less dense than water.";
+          const text = [
+            [
+              "Whiskers help cats sense nearby objects.",
+              "मूँछें बिल्ली को पास की चीज़ों का पता लगाने में मदद करती हैं।",
+            ],
+            ["Ice is less dense than water.", "बर्फ पानी से कम घनी होती है।"],
+            ["Bats listen for echoes.", "चमगादड़ प्रतिध्वनि सुनते हैं।"],
+            [
+              "Gravity curves the satellite's path.",
+              "गुरुत्वाकर्षण उपग्रह का पथ मोड़ता है।",
+            ],
+          ][level(grade)][j];
           const question = curious[level(grade)][j];
           const mode = ["explain", "hint", "quiz"][grade % 3];
           const r = await teach(
