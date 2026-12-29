@@ -191,11 +191,18 @@ try {
       .getByText("Customer receipts and credit notes", { exact: true })
       .click();
     await click(p, "Refresh customer balances");
-    if (p === a)
-      await a.getByLabel("Settlement account").selectOption("School-A");
-    await p
-      .getByText("Returns, refunds and reversals", { exact: true })
-      .click();
+    // Both refresh and account selection reload this fieldset. A summary can
+    // receive a click while the controls inside it are still disabled.
+    const account = p.getByLabel("Settlement account").and(p.locator("select:enabled"));
+    await account.waitFor({ state: "visible" });
+    if (p === a) {
+      await account.selectOption("School-A");
+      await account.waitFor({ state: "visible" });
+      assert.equal(await account.inputValue(), "School-A");
+    }
+    const returns = p.getByText("Returns, refunds and reversals", { exact: true });
+    await returns.click();
+    await returns.and(p.locator("details[open] > summary")).waitFor();
   }
   await a.getByLabel("Original transaction").selectOption(bill.id);
   await a.getByText(/AGREE-UI.*Return by/).waitFor();
@@ -221,6 +228,7 @@ try {
   await click(a, "Submit customer action");
   await a.getByText(/EXCHANGE-UI.*PENDING/).waitFor();
   await click(c, "Refresh customer balances");
+  await c.getByLabel("Settlement account").and(c.locator("select:enabled")).waitFor();
   const request = c
     .locator("article")
     .filter({ hasText: /EXCHANGE-UI.*PENDING/ });

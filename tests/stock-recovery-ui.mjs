@@ -62,6 +62,8 @@ try {
   );
   assert.ok(task);
   const phone = await open("admin", "Mobile handover");
+  // The scanner mounts before the task list and plans arrive.
+  await phone.getByRole("heading", { name: /Independent checks · [1-9]\d* open/ }).waitFor();
   await fill(phone, task);
   await phone.route("**/api/v1/sample-openings", (route) => route.abort(), {
     times: 1,

@@ -42,8 +42,12 @@ try {
   await wh.getByText(/UI-DISPATCH.*RECEIVED/).waitFor();
   await click(buyer, "Refresh");
   await buyer.getByText(/UI-DISPATCH.*RECEIVED/).waitFor();
-  await wh.getByText("Blind stock count", { exact: true }).click();
+  // Wait for the warehouse's own receipt refresh before expanding the count.
+  await wh.getByRole("button", { name: "Refresh", exact: true })
+    .and(wh.locator("button:enabled")).waitFor();
   const form = wh.locator("details").filter({ hasText: "Blind stock count" });
+  await form.locator("summary").click();
+  await form.and(wh.locator("details[open]")).waitFor();
   await form.getByLabel("SKU").fill("BK20");
   await click(form, "Begin count");
   await wh.getByLabel("Physical count", { exact: true }).fill("106");
