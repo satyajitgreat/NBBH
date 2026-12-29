@@ -11,6 +11,7 @@ import {
   textbook,
 } from "../apps/customer/study/publishers.ts";
 import { generativeModel } from "../apps/customer/study/types.ts";
+import { identities, ciaaw, nist } from "../apps/customer/study/elements.ts";
 
 const query = (question, previous, lang = "en") => ({
   question,
@@ -37,7 +38,9 @@ const indicator = (id, value) =>
 const table = {
   Table: {
     Columns: { Column: ["AtomicNumber", "Symbol", "Name"] },
-    Row: [{ Cell: ["1", "H", "Hydrogen"] }, { Cell: ["2", "He", "Helium"] }],
+    Row: identities.map((id, i) => ({
+      Cell: [String(i + 1), ...id.split(":")],
+    })),
   },
 };
 const documents = new Map([
@@ -56,6 +59,267 @@ const documents = new Map([
   [area, indicator("AG.SRF.TOTL.K2", 1285220)],
 ]);
 const ask = (q, read) => teach(q, "", undefined, undefined, read);
+function alternateTable(provider) {
+  const first = provider === ciaaw;
+  return (
+    "<table>" +
+    table.Table.Row.slice(0, first ? 118 : 92)
+      .map(({ Cell: [z, s, n] }) => {
+        const name = first
+          ? n
+              .toLowerCase()
+              .replace("aluminum", "aluminium")
+              .replace("cesium", "caesium")
+          : n === "Carbon"
+            ? "Carbon, Graphite"
+            : n;
+        const label = first
+          ? '<a href="https://untrusted.invalid/">' + name + "</a>"
+          : name;
+        const spacer =
+          !first && z === "1" ? '<TD ROWSPAN="92">&nbsp;</TD>' : "";
+        return (
+          '<TR><TD ALIGN="right"> ' +
+          z +
+          "</TD><TD>" +
+          s +
+          " </TD>" +
+          spacer +
+          "<TD>" +
+          label +
+          "</TD><TD>0</TD></TR>"
+        );
+      })
+      .join("\n") +
+    "</table>"
+  );
+}
+const html = (body) =>
+  new Response(body, {
+    headers: { "content-type": "text/html; charset=utf-8" },
+  });
+const copper = query("ताँबे का रासायनिक प्रतीक क्या है?", undefined, "hi");
+
+test("PubChem recovers after throttling and gateway failure before using a backup", async () => {
+  const calls = [];
+  const read = publisher(async (url, opts) => {
+    calls.push([url, opts.signal]);
+    if (calls.length === 1)
+      return new Response(null, {
+        status: 429,
+        headers: { "Retry-After": "0" },
+      });
+    if (calls.length === 2) return new Response("Unavailable", { status: 503 });
+    return Response.json(table);
+  });
+  const result = await ask(copper, read);
+  assert.match(result.lesson.explanation, /प्रतीक Cu/);
+  assert.equal(
+    result.citation.url,
+    "https://pubchem.ncbi.nlm.nih.gov/element/29",
+  );
+  assert.equal(result.citation.alternate, false);
+  assert.deepEqual(
+    calls.map((c) => c[0]),
+    [periodic, periodic, periodic],
+  );
+  assert.equal(new Set(calls.map((c) => c[1])).size, 3);
+});
+
+test("PubChem retries are bounded, bilingual follow-ups reuse the actual CIAAW source", async () => {
+  const calls = [];
+  const read = publisher(async (url, opts) => {
+    calls.push([url, opts]);
+    if (url === periodic)
+      throw new TypeError("Unavailable", { cause: { code: "EAI_AGAIN" } });
+    return html(alternateTable(ciaaw));
+  });
+  const first = await ask(copper, read);
+  assert.match(first.lesson.explanation, /प्रतीक Cu/);
+  const next = await ask(
+    query("इसका परमाणु क्रमांक कितना है?", first.about, "hi"),
+    read,
+  );
+  assert.match(next.lesson.explanation, /क्रमांक 29/);
+  const en = await ask(
+    query("How many protons does it have?", next.about),
+    read,
+  );
+  assert.match(en.lesson.explanation, /29 protons/);
+  for (const r of [first, next, en]) {
+    assert.equal(r.citation.url, ciaaw);
+    assert.match(r.citation.title, /CIAAW.*Copper/);
+    assert.equal(r.citation.alternate, true);
+    assert.equal(r.citation.retrievedAt, first.citation.retrievedAt);
+  }
+  assert.match(
+    (await ask(query("What is the symbol of aluminium?"), read)).lesson
+      .explanation,
+    /\bAl\b/,
+  );
+  assert.match(
+    (await ask(query("What is the atomic number of oganesson?"), read)).lesson
+      .explanation,
+    /118/,
+  );
+  assert.deepEqual(
+    calls.map((c) => c[0]),
+    [periodic, periodic, periodic, ciaaw],
+  );
+  for (const [url, opts] of calls) {
+    assert.equal(opts.redirect, "error");
+    assert.equal(opts.credentials, "omit");
+    assert.equal(opts.referrerPolicy, "no-referrer");
+    assert.equal(opts.body, undefined);
+    assert.deepEqual(opts.headers, {
+      Accept: url === periodic ? "application/json" : "text/html",
+    });
+  }
+});
+
+test("a long Retry-After skips further PubChem calls and never masks recovery after expiry", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 0, 10) });
+  const calls = [];
+  let restored = false;
+  const read = publisher(async (url) => {
+    calls.push(url);
+    if (url === periodic)
+      return restored
+        ? Response.json(table)
+        : new Response(null, {
+            status: 503,
+            headers: {
+              "Retry-After": new Date(Date.now() + 600000).toUTCString(),
+            },
+          });
+    return html(alternateTable(ciaaw));
+  });
+  const initial = await ask(copper, read);
+  assert.equal(initial.citation.url, ciaaw);
+  t.mock.timers.tick(300001);
+  const refreshed = await ask(copper, read);
+  assert.notEqual(initial.citation.retrievedAt, refreshed.citation.retrievedAt);
+  assert.deepEqual(calls, [periodic, ciaaw, ciaaw]);
+  restored = true;
+  t.mock.timers.tick(300001);
+  assert.equal((await ask(copper, read)).citation.alternate, false);
+  assert.deepEqual(calls, [periodic, ciaaw, ciaaw, periodic]);
+});
+
+test("NIST handles both languages after malformed or unavailable sources and never exceeds its coverage", async () => {
+  const calls = [];
+  const read = publisher(async (url) => {
+    calls.push(url);
+    if (url === periodic)
+      return Response.json({
+        Table: { ...table.Table, Row: table.Table.Row.slice(0, -1) },
+      });
+    if (url === ciaaw) return html(alternateTable(ciaaw).replace("Cu ", "Zn "));
+    return html(alternateTable(nist));
+  });
+  for (const [question, pattern] of [
+    ["What is the chemical symbol of hydrogen?", /\bH\b/],
+    ["What is the chemical symbol of carbon?", /\bC\b/],
+    ["What is the atomic number of uranium?", /92/],
+  ]) {
+    const answer = await ask(query(question), read);
+    assert.equal(answer.citation.url, nist);
+    assert.match(answer.citation.title, /NIST/);
+    assert.match(answer.lesson.explanation, pattern);
+  }
+  const cu = await ask(copper, read);
+  assert.match(cu.lesson.explanation, /प्रतीक Cu/);
+  assert.equal(cu.citation.url, nist);
+  assert.deepEqual(await ask(query("What is the symbol of oganesson?"), read), {
+    source: "unconfirmed",
+  });
+  assert.deepEqual(calls, [periodic, ciaaw, nist]);
+});
+
+test("no citations for invalid or unavailable tables and no failed records cached", async () => {
+  let recovered = false;
+  const calls = [];
+  const read = publisher(async (url) => {
+    calls.push(url);
+    if (recovered) return Response.json(table);
+    if (url === periodic) return new Response("Forbidden", { status: 403 });
+    if (url === ciaaw) return Response.redirect("https://untrusted.invalid");
+    return html(alternateTable(nist).replace("Copper", "Cobalt"));
+  });
+  assert.deepEqual(await ask(copper, read), { source: "unconfirmed" });
+  assert.deepEqual(calls, [periodic, ciaaw, nist]);
+  recovered = true;
+  assert.equal((await ask(copper, read)).citation.alternate, false);
+  assert.equal(calls.length, 4);
+});
+
+test("simultaneous readers share one load and cancelling one preserves the others", async () => {
+  const controller = new AbortController();
+  let calls = 0,
+    release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const read = publisher(async (url, init) => {
+    calls++;
+    await gate;
+    init.signal.throwIfAborted();
+    return Response.json(table);
+  });
+  const abandoned = read(periodic, controller.signal);
+  const others = Array.from({ length: 8 }, () => ask(copper, read));
+  controller.abort();
+  await assert.rejects(abandoned, { name: "AbortError" });
+  release();
+  const answers = await Promise.all(others);
+  assert.ok(
+    answers.every((a) => a.source === "live" && a.citation.url.endsWith("/29")),
+  );
+  assert.equal(calls, 1);
+});
+test("cancelling the last reader stops the transfer, retries and fallbacks", async () => {
+  const controller = new AbortController();
+  const calls = [];
+  let upstream;
+  const read = publisher(async (url, opts) => {
+    calls.push(url);
+    upstream = opts.signal;
+    return new Promise((_, reject) =>
+      opts.signal.addEventListener("abort", () => reject(opts.signal.reason), {
+        once: true,
+      }),
+    );
+  });
+  const work = read(periodic, controller.signal);
+  controller.abort();
+  await assert.rejects(work, { name: "AbortError" });
+  assert.equal(upstream.aborted, true);
+  assert.deepEqual(calls, [periodic]);
+});
+test("a stalled attempt times out independently and a later attempt can succeed", async () => {
+  const calls = [];
+  const read = publisher(async (url, opts) => {
+    calls.push(url);
+    if (calls.length !== 1) return Response.json(table);
+    return new Promise((_, reject) => {
+      const timer = setTimeout(
+        () => reject(Error("No request deadline")),
+        6000,
+      );
+      opts.signal.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          reject(opts.signal.reason);
+        },
+        { once: true },
+      );
+    });
+  });
+  const answer = await ask(copper, read);
+  assert.equal(answer.citation.alternate, false);
+  assert.deepEqual(calls, [periodic, periodic]);
+});
 test("one retry for temporary DNS failure, no publisher lookup for geometry", async () => {
   let calls = 0;
   const read = publisher(async () => {

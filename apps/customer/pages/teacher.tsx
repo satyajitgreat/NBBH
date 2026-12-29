@@ -87,6 +87,14 @@ function StudySource({ id, hi }: { id: Reference; hi: boolean }) {
 function SourceLink({ source, hi }: { source: OnlineSource; hi: boolean }) {
   return (
     <small className={s.caution}>
+      {source.alternate && (
+        <>
+          {hi
+            ? "PubChem उपलब्ध नहीं था। जाँच के लिए इस स्रोत का इस्तेमाल किया गया।"
+            : "PubChem was unavailable. We checked this source instead."}
+          <br />
+        </>
+      )}
       <a href={source.url} rel="noopener noreferrer" target="_blank">
         {source.title}
       </a>

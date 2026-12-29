@@ -1,3 +1,4 @@
+import { elementCitation } from "./elements.ts";
 import {
   area,
   countries,
@@ -234,6 +235,7 @@ const hindi: Record<string, string[]> = {
   Ag: ["चाँदी", "चांदी", "सिल्वर"],
   Fe: ["लोहा", "लोहे", "लौह", "आयरन"],
   Cu: ["ताँबा", "तांबा", "ताँबे", "तांबे", "कॉपर"],
+  Cs: ["सीज़ियम", "सीजियम", "caesium"],
   Al: ["एल्युमिनियम", "एल्यूमिनियम", "अलुमिनियम", "aluminium"],
   H: ["हाइड्रोजन"],
   O: ["ऑक्सीजन", "आक्सीजन"],
@@ -276,12 +278,8 @@ async function element(
   signal: AbortSignal,
 ) {
   const data = await read(periodic, signal);
-  const table = JSON.parse(data.body).Table;
-  if (table.Columns.Column.slice(0, 3).join() !== "AtomicNumber,Symbol,Name")
-    throw Error("Unknown table");
-  const entries = table.Row.map(
-    (row: { Cell: string[] }) => row.Cell,
-  ) as string[][];
+  if (!data.elements) throw Error("Element data unavailable");
+  const { rows: entries, provider } = data.elements;
   const [number, symbol, english] = single(
     entries.filter(
       ([, s, n]) =>
@@ -289,14 +287,7 @@ async function element(
         [n, ...(hindi[s] ?? [])].some((a) => fold(a) === fold(name)),
     ),
   );
-  if (
-    !/^[A-Z][a-z]?$/.test(symbol) ||
-    !/^[A-Z][a-z]{1,25}$/.test(english) ||
-    !/^[1-9]\d{0,2}$/.test(number) ||
-    Number(number) > 118 ||
-    entries[Number(number) - 1]?.[1] !== symbol
-  )
-    throw Error("Bad element");
+  const { publisher, url } = elementCitation(provider, number);
   const subject = hindi[symbol]?.[0] ?? english;
   const explanation =
     q.lang === "hi"
@@ -333,11 +324,13 @@ async function element(
     explanation,
     citation: {
       title:
-        "NIH PubChem · " +
+        publisher +
+        " · " +
         english +
         " · " +
         (field === "symbol" ? "Symbol" : "Atomic number"),
-      url: "https://pubchem.ncbi.nlm.nih.gov/element/" + number,
+      url,
+      alternate: provider !== periodic,
       retrievedAt: data.retrievedAt,
     },
   };

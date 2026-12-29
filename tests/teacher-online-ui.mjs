@@ -37,6 +37,12 @@ try {
         ["उसका परमाणु क्रमांक क्या है?", /क्रमांक 79/, "pubchem.ncbi.nlm.nih.gov"],
         ["और चाँदी का?", /क्रमांक 47/, "pubchem.ncbi.nlm.nih.gov"],
         ["उसमें कितने प्रोटॉन होते हैं?", /47 प्रोटॉन/, "pubchem.ncbi.nlm.nih.gov"],
+        [
+          "ताँबे का रासायनिक प्रतीक क्या है?",
+          /प्रतीक Cu/,
+          "pubchem.ncbi.nlm.nih.gov",
+        ],
+        ["इसका परमाणु क्रमांक कितना है?", /क्रमांक 29/, "pubchem.ncbi.nlm.nih.gov"],
       ],
     ],
   ]) {
@@ -67,7 +73,22 @@ try {
       const link = card.getByRole("link");
       const href = await link.getAttribute("href");
       assert.equal(href, data.citation.url);
-      assert.equal(new URL(href).hostname, host);
+      if (host === "pubchem.ncbi.nlm.nih.gov" && data.citation.alternate) {
+        assert.ok(
+          [
+            "https://ciaaw.org/atomic-weights.htm",
+            "https://physics.nist.gov/PhysRefData/XrayMassCoef/tab1.html",
+          ].includes(href),
+        );
+        assert.match(
+          await card.innerText(),
+          lang === "hi" ? /PubChem उपलब्ध नहीं था/ : /PubChem was unavailable/,
+        );
+        assert.match(
+          await link.innerText(),
+          href.includes("ciaaw") ? /CIAAW/ : /NIST/,
+        );
+      } else assert.equal(new URL(href).hostname, host);
       assert.equal(new URL(href).protocol, "https:");
       assert.match(await link.getAttribute("rel"), /noreferrer/);
       assert.equal(
