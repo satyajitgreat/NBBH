@@ -68,9 +68,9 @@ try {
     await route.abort();
   }, {times:1});
   await click(cashier, "Review sale");
-  await cashier.getByRole("alert").first().waitFor();
+  await cashier.getByText(/Retry the original cart action/).waitFor();
   const retry = cashier.waitForRequest(r=>r.url().endsWith("/sales/quotes"));
-  await click(cashier, "Review sale");
+  await click(cashier, "Retry cart action");
   assert.ok(firstKey);
   assert.equal((await retry).headers()["idempotency-key"],firstKey);
   await cashier.getByText("Counter discount 5% applied").waitFor();
