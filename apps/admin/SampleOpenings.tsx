@@ -63,7 +63,7 @@ export function SampleOpenings({
 
       {items.map((task) => (
         <OpeningForm
-          key={task.id + ":" + task.version}
+          key={JSON.stringify([task.id, task.version, scanned])}
           task={task}
           {...props}
         />
@@ -83,6 +83,12 @@ function OpeningForm({
 }: Props & { task: Opening }) {
   const [bag, setBag] = useState("");
   const [seal, setSeal] = useState("");
+  const [intact, setIntact] = useState(false);
+  function selectBag(value: string) {
+    setBag(value);
+    setIntact(false);
+    setSeal("");
+  }
   const admin = user.role === "ADMIN";
   const canCheck =
     (admin || user.role === "MANAGER") &&
@@ -136,8 +142,7 @@ function OpeningForm({
         body,
         saved(result) {
           f.reset();
-          setBag("");
-          setSeal("");
+          selectBag("");
           onResult?.(result.state);
         },
         read: load,
@@ -195,8 +200,8 @@ function OpeningForm({
                 <Scanner
                   label="Scan sample bag"
                   photoLabel="Sample QR photo"
-                  onStart={() => setBag("")}
-                  onCode={setBag}
+                  onStart={() => selectBag("")}
+                  onCode={selectBag}
                 />
                 <label>
                   Sample bag ID
@@ -205,14 +210,14 @@ function OpeningForm({
                     autoComplete="off"
                     maxLength={100}
                     value={bag}
-                    onChange={(e) => setBag(e.target.value)}
+                    onChange={(e) => selectBag(e.target.value)}
                     placeholder="Scan or enter the chosen bag"
                   />
                 </label>
               </>
             )}
             {task.items.map((x) => (
-              <label key={x.skuId}>
+              <label key={JSON.stringify([bag, x.skuId])}>
                 Count {x.skuId}
                 <input
                   type="number"
@@ -220,12 +225,14 @@ function OpeningForm({
                   max={100000}
                   required
                   name={"count:" + x.skuId}
+                  onChange={() => setIntact(false)}
                   autoComplete="off"
                 />
               </label>
             ))}
             <label>
-              <input type="checkbox" name="intact" autoComplete="off" /> I
+              <input type="checkbox" name="intact" autoComplete="off"
+                checked={intact} onChange={(e) => setIntact(e.target.checked)} /> I
               verified the intact seal and counted every line.
             </label>
             <label>
