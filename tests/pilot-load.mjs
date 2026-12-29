@@ -100,12 +100,19 @@ async function person(loc, role) {
       assert.equal(queue.status(), 200);
       assert.deepEqual((await queue.json()).items, []);
       await page.getByRole("heading", { name: "Pickup queue" }).waitFor();
+      // Name the failing lane without logging order IDs, headers or bodies.
+      const failed = (reason, request) => {
+        failures++;
+        const lane = request && new URL(request.url()).pathname.endsWith("/orders")
+          ? "queue" : request ? "api" : "page";
+        console.error("PILOT_FAILURE", JSON.stringify({ loc, lane, reason }));
+      };
       page.on("requestfailed", (request) => {
-        if (request.url().includes("/api/v1/")) failures++;
+        if (request.url().includes("/api/v1/")) failed("transport", request);
       });
-      page.on("pageerror", () => failures++);
+      page.on("pageerror", () => failed("render"));
       page.on("response", (r) => {
-        if (r.url().includes("/api/v1/") && r.status() >= 400) failures++;
+        if (r.url().includes("/api/v1/") && r.status() >= 400) failed(r.status(), r.request());
       });
       return page;
     }

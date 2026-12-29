@@ -79,6 +79,10 @@ if (hosted) {
   server.set("trust proxy", 1);
 }
 server.disable("x-powered-by");
+// Keep idle API sockets alive past the portal's 30-second proxy window.
+// A short server-side idle cutoff can race a new queue poll on a reused
+// socket. This does not extend request deadlines or retry any writes.
+app.getHttpServer().keepAliveTimeout = 65_000;
 import {claims} from "./claims.js";
 import { admission } from "./admission.js";
 const newGuest = admission(hosted ? 4 : 8, 200, 8000);
