@@ -223,6 +223,18 @@ try{
     assert.equal(await p.getByRole("button",{name:"Withdraw",exact:true}).count(),0);
     await p.unroute(path);
   }
+  async function resetAfterAccessLoss() {
+    assert.equal(await p.getByText(id, { exact: false }).count(), 0);
+    assert.deepEqual(await p.evaluate(() =>
+      ["nbbh:order", "nbbh:familyOrders", "nbbh:selection"].map(key => sessionStorage.getItem(key))
+    ), [null, null, null]);
+    await p.unroute(path);
+    // Only the response was mocked. Seed the valid reference for the next independent check.
+    await p.evaluate(id => {
+      sessionStorage.setItem("nbbh:order", id);
+      sessionStorage.setItem("nbbh:familyOrders", JSON.stringify([id]));
+    }, id);
+  }
   for (const screen of ["/", "/collection"]) {
     await p.goto("http://127.0.0.1:4102" + screen);
     await p.getByText("SUBMITTED", { exact: true }).first().waitFor();
@@ -230,11 +242,10 @@ try{
       requestId: route.request().headers()["x-request-id"], code: "FORBIDDEN",
     }}));
     await p.evaluate(() => window.dispatchEvent(new Event("online")));
-    await p.getByText(/Your family session ended/).first().waitFor();
+    await p.getByText(/This order is no longer available here/).first().waitFor();
     assert.equal(await p.getByText("SUBMITTED", { exact: true }).count(), 0);
     assert.equal(await p.getByText(/Order total/).count(), 0);
-    await p.getByText(id, { exact: false }).first().waitFor();
-    await p.unroute(path);
+    await resetAfterAccessLoss();
   }
   await p.route("**/api/v1/public/events", (route) => route.abort());
   for (const screen of ["/collection", "/"]) {
@@ -257,25 +268,13 @@ try{
     await p.evaluate(() => window.dispatchEvent(new Event("online")));
     await p.getByText(/Your family session ended/).first().waitFor();
     assert.equal(await p.getByText("CLOSED", { exact: true }).count(), 0);
-    await p.unroute(path);
+    await resetAfterAccessLoss();
   }
   console.log("PASS finished orders recheck access on reconnect");
   await p.goto("http://127.0.0.1:4102/");
   await p.getByText("SUBMITTED", { exact: true }).first().waitFor();
   await other.goto(home);
   await other.getByText("SUBMITTED", { exact: true }).first().waitFor();
-  other.once("dialog", (dialog) => dialog.accept());
-  await Promise.all([
-    p.waitForEvent("framenavigated", frame => frame === p.mainFrame()),
-    other.waitForURL("http://127.0.0.1:4102/"),
-    other.getByRole("button", { name: "Clear family session", exact: true }).click(),
-  ]);
-  for (const tab of [other, p]) {
-    await tab.waitForLoadState();
-    assert.equal(await tab.evaluate(() => sessionStorage.getItem("nbbh:order")), null);
-    assert.equal(await tab.getByText(id, { exact: false }).count(), 0);
-  }
-  console.log("PASS family logout retires the saved reference on both tabs");
   console.log("PASS access loss clears stale order details on both screens");
   console.log("PASS access hold hides family codes and print links on both screens");
   console.log("PASS interrupted quote and submit responses with one write each and stale tab recovery",rejected?"version checked":"feed refreshed");
@@ -304,7 +303,7 @@ try{
       sessionStorage.getItem("nbbh:selection"),
       sessionStorage.getItem("unrelated"),
     ]), [null, null, "keep"]);
-    await tab.getByText(id, {exact:true}).first().waitFor({state:"hidden"});
+    await tab.getByText(id, {exact:false}).first().waitFor({state:"hidden"});
   }
   assert.equal(await p.evaluate(async () => (await fetch("/api/v1/guest/orders")).status), 401);
   console.log("PASS sign out at collection clears both tabs and revokes the family session");

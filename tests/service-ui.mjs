@@ -606,8 +606,12 @@ try {
   assert.equal(await combined.getByText(/^Subtotal /).count(), 2);
   await combined.getByRole("heading", {name:/Child 1 .*Bengali/}).waitFor();
   await combined.getByRole("heading", {name:/Child 2 .*Hindi/}).waitFor();
+  // A reviewed quote clears the picker. Start a new two-child selection.
+  await combined.getByLabel("Class").selectOption("5");
   await combined.getByLabel("Second language").selectOption("Bengali");
   assert.equal(await combined.getByText("Accept this quote and submit").count(),0);
+  await click(combined, "Include this set and choose another child");
+  await combined.getByLabel("Class").selectOption("5");
   await combined.getByLabel("Second language").selectOption("Hindi");
   await click(combined,"Review quote");
   await combined.getByText("Accept this quote and submit").waitFor();
