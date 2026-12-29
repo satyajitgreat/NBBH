@@ -164,11 +164,18 @@ def worksheet(path, selected=None, first=1, last=1048576, inspect=False):
         styles = []
         if "xl/styles.xml" in names:
             styles = [x.get("numFmtId","0") for x in xml("xl/styles.xml").findall(".//{*}cellXfs/{*}xf")]
+        def literal_text(container):
+            if container is None or container.find("{*}rPh") is not None:
+                raise ValueError("Review missing or phonetic text")
+            return "".join(t.text or "" for t in container.iterfind(".//{*}t"))
+
         strings = []
         if "xl/sharedStrings.xml" in names:
-            strings = ["".join(t.text or "" for t in x.iterfind(".//{*}t"))
+            strings = [literal_text(x)
                        for x in xml("xl/sharedStrings.xml").findall("{*}si")]
         sheet = xml(registry[selected][0])
+        if any(fmt.get("zeroHeight") in ("true","1") for fmt in sheet.findall(".//{*}sheetFormatPr")):
+            raise ValueError("Unhide default rows")
         if any(col.get("hidden") in ("true","1") for col in sheet.findall(".//{*}col")):
             raise ValueError("Unhide all columns")
         if sheet.find(".//{*}mergeCells") is not None:
@@ -194,20 +201,26 @@ def worksheet(path, selected=None, first=1, last=1048576, inspect=False):
                 i = ord(ref[1]) - 65
                 if i in cells:
                     raise ValueError("Duplicate cell")
+                if len(cell.findall("{*}v")) + len(cell.findall("{*}is")) > 1:
+                    raise ValueError("Ambiguous cell value")
                 value = cell.findtext("{*}v", "")
                 kind = cell.get("t", "n")
                 if kind == "s" and value.isdigit() and int(value) < len(strings):
                     value = strings[int(value)]
                 elif kind == "inlineStr":
-                    value = "".join(t.text or "" for t in cell.iterfind(".//{*}t"))
+                    value = literal_text(cell.find("{*}is"))
                 elif kind != "n" or (value and not re.fullmatch(r"\d+", value)):
                     raise ValueError("Use text or whole numbers in paise")
                 elif value:
                     style = int(cell.get("s","0"))
                     if (style or styles) and (not 0 <= style < len(styles) or styles[style] not in ("0","1","3")):
                         raise ValueError("Review date or formatted number and export as literal text")
+                if len(value) > 500:
+                    raise ValueError("Use short cells")
                 cells[i] = value.strip()
             if any(cells.values()):
+                if len(result) >= 5001:
+                    raise ValueError("Split the source into 5000-row files")
                 result.append(cells)
         if not 2 <= len(result) <= 5001:
             raise ValueError("Expected headers and 1 to 5000 rows")
@@ -219,6 +232,8 @@ def worksheet(path, selected=None, first=1, last=1048576, inspect=False):
 
 def convert(path, mapping, selected=None, first=1, last=1048576):
     data = worksheet(path, selected, first, last)
+    if not isinstance(mapping, dict) or any(not isinstance(v, str) or v != v.strip() for v in mapping.values()):
+        raise ValueError("Expected a mapping of column names to plain headers")
     if set(mapping) - set(data[0]):
         raise ValueError("Unknown mapping column")
     data[0] = [mapping.get(name, name) for name in data[0]]
@@ -238,8 +253,8 @@ def forecast(path):
         raise ValueError("File too large")
     results = []
     with path.open(encoding="utf-8-sig", newline="") as source:
-        for row in csv.reader(source):
-            if not results and row == ["location", "sku"] + [f"w{i}" for i in range(1, 25)]:
+        for position, row in enumerate(csv.reader(source, strict=True)):
+            if position == 0 and row == ["location", "sku"] + [f"w{i}" for i in range(1, 25)]:
                 continue
             if len(row) != 26 or not all(re.fullmatch(r"[\w.-]{1,100}", x) for x in row[:2]) or not all(re.fullmatch(r"\d{1,8}", x) for x in row[2:]):
                 raise ValueError("Expected location, SKU and 24 complete weekly unit totals")
@@ -247,7 +262,7 @@ def forecast(path):
                 raise ValueError("Duplicate series or too many records")
             units = list(map(int, row[2:]))
             result = dict(location=row[0], sku=row[1], status="REVIEW")
-            if sum(x > 0 for x in units) < 8:
+            if sum(x > 0 for x in units[:20]) < 8:
                 result["reason"] = "Insufficient active weeks"
             else:
                 def fit(n):
@@ -267,11 +282,12 @@ def forecast(path):
 
 
 if __name__ == "__main__":
+    from review_json import parse_review
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["sheet", "forecast", "inspect"])
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--mapping", type=json.loads, default={})
+    parser.add_argument("--mapping", type=parse_review, default={})
     parser.add_argument("--sheet")
     parser.add_argument("--first", type=int, default=1)
     parser.add_argument("--last", type=int, default=1048576)

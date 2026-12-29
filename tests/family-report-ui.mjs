@@ -76,11 +76,16 @@ try {
     await final.getByLabel("Print language").selectOption(lang);
     await final.getByText(title,{exact:true}).waitFor();
     await final.getByText(credit,{exact:true}).waitFor();
+    const quoteCheck=lang==="hi"?"स्वीकृत मूल्य प्रस्ताव":"গৃহীত দরপত্র";
+    await final.getByText(quoteCheck,{exact:true}).waitFor();
+    assert.equal(await final.getByText("Accepted quote",{exact:true}).count(),0);
+    assert.equal(await final.getByText("SIGNED",{exact:true}).count(),0);
     assert.ok((await save.getAttribute("href")).endsWith("&lang="+lang));
     await fits();
     await page.emulateMedia({media:"print"});
     assert.ok(await final.getByText(title,{exact:true}).isVisible());
     assert.ok(await final.getByText(credit,{exact:true}).isVisible());
+    assert.ok(await final.getByText(quoteCheck,{exact:true}).isVisible());
     await page.emulateMedia({media:"screen"});
   }
   await final.getByLabel("Print language").selectOption("en");

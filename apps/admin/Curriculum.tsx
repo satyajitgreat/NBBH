@@ -1,4 +1,5 @@
 import React,{useState,useEffect} from "react";
+import { parseBooklistRows } from "../../packages/booklist-paste";
 import {call} from "../../packages/api-client";
 import {money,useTask} from "../../packages/ui/shared";
 
@@ -66,13 +67,7 @@ export function Curriculum({user}:{user:string}){
         <p>Paste four tab-separated columns without headers. Use SKU, units, edition and optional (yes or no).</p>
         <textarea aria-label="Spreadsheet rows" rows={5} value={paste} onChange={e=>source(e.target.value)}/>
         <button type="button" onClick={()=>run(async()=>{
-          const parsed=paste.trim().split(/\r?\n/).map((line,i)=>{
-            const [skuId,n,edition,optional,...extra]=line.split("\t").map(x=>x.trim());
-            if(extra.length||!skuId||!edition||!/^([1-9]\d?|100)$/.test(n)||!/^yes$|^no$/i.test(optional))
-              throw Error("Check spreadsheet row "+(i+1));
-            return {skuId,quantity:Number(n),edition,optional:optional.toLowerCase()==="yes"};
-          });
-          if(parsed.length>100||new Set(parsed.map(x=>x.skuId)).size!==parsed.length)throw Error("Use up to 100 unique SKUs.");
+          const parsed = parseBooklistRows(paste);
           if(confirm("Replace the current draft items?"))lines(parsed);
         })}>Use pasted rows</button>
       </details>

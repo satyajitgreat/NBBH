@@ -110,6 +110,29 @@ const fee = async () =>
       )
     ).n,
   );
+test("Bank inputs reject oversized journal IDs and unrepresentable evidence before posting", async () => {
+  const fields = { reason, account: "Shop", rail: "BANK" };
+  for (const journalId of ["9223372036854775808", "9999999999999999999"]) {
+    await assert.rejects(admin("mapBankEntries", {...fields, journalIds:[journalId]}),
+      {status:422, code:"INVALID_INPUT"});
+  }
+  await assert.rejects(admin("mapBankEntries", {...fields, journalIds:["9223372036854775807"]}),
+    {code:"BANK_ROUTE_CONFLICT"});
+  for (const bad of ["x\u0000y", "x\ud800y", "x\udc00y"]) {
+    await assert.rejects(admin("mapBankEntries", {...fields, reason:bad, journalIds:["1"]}),
+      {status:422, code:"INVALID_INPUT"});
+  }
+  await assert.rejects(admin("supplierBank", {}, {}, randomUUID(), {q:"bad\u0000search"}),
+    {status:422, code:"INVALID_INPUT"});
+  await admin("supplierBank", {}, {}, randomUUID(), {q:"\ud83d\udcd6"});
+});
+test("invalid or future IST value dates reject the entire bank batch", async () => {
+  for (const date of ["0000-01-01", "9999-12-31"]) {
+    await assert.rejects(statement("BAD-DATE", [entry("FIRST", 100), {...entry("LAST", 200), date}]), {status:422});
+    assert.equal(await bank("FIRST"), undefined);
+    assert.equal(await read("select id from bank_batches where reference='BAD-DATE'"),undefined);
+  }
+});
 test("split one receipt across two statements, including a second journal and fees", async () => {
   const j = await deposit("BIG", 10000),
     k = await deposit("SMALL", 1000);
@@ -456,7 +479,7 @@ insert into bank_fees select $2,id from prior`,
   });
   await controller("reviewAccounting", { approve: true, reason }, close);
   const request = await undo(await bank("HISTORIC-DEP"), "HISTORIC-UNDO");
-  await review(request);
+  await review({...request,id:request.id.toUpperCase()});
   const original = await read(
     "select amount,at from journal where source=$1",
     "BANKFEE:" + row.id,

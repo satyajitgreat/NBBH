@@ -27,10 +27,7 @@ export async function packing(db:DB,op:string,a:any,b:any,id:string,replacementF
   const created:any[]=[];
   let plans=b.plans??[];
   if(op==="breakBag"){
-    const prior=await availableBag(db,id,loc);
-    check(prior,"BAG_CONFLICT");
-    const active=await one("select 1 from stock where loc=$1 and held>0",loc+"#"+id);
-    check(!active,"BAG_RESERVED");
+    const prior=await availableBag(db,id,loc,undefined,"BAG_RESERVED");
     await all("update bags set consumed=$2 where id=$1",id,"unpacked:"+uuid());
     for(const x of prior.items.sort(sort)){
       await move(loc+"#"+id,x.skuId,-x.quantity,0,"break:"+id);

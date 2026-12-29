@@ -1,14 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { migrationPlan } from "../database/migrations.mjs";
+import { target } from "../database/target.mjs";
 import pg from "pg";
 
 test("upgrade requests fresh consent only for unreserved requests and preserves posted value", async () => {
   assert.equal(process.env.APP_ENV, "test");
-  const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  const plan = migrationPlan([]);
+  const db = new pg.Client(target().config);
   await db.connect();
-  const migrate = (n) =>
-    db.query(readFileSync("database/" + String(n).padStart(3,"0") + ".sql", "utf8"));
+  let applied = 0;
+  const migrate = async (n) => {
+    assert.equal(n, applied + 1);
+    await db.query(plan[applied].sql);
+    applied++;
+  };
   try {
     await db.query(
       "begin; create schema upgrade_fixture; set local search_path to upgrade_fixture",
@@ -184,7 +190,22 @@ test("upgrade requests fresh consent only for unreserved requests and preserves 
     await migrate(67);
     await migrate(68);
     assert.equal((await db.query("select * from offline_conflicts")).rowCount,0);
-    for(let n=69;n<=123;n++) await migrate(n);
+    for(let n=69;n<=plan.length;n++) await migrate(n);
+    for (const name of ["offline_escalations","edition_observations","edition_decisions","school_quotation_copies"])
+      assert.equal((await db.query("select from " + name)).rowCount,0);
+    // A historical bag opening moved two copies out and put one back.
+    await db.query(`savepoint bag_test;
+      insert into invoices(id,intent,loc,uid,total,items)
+      values(gen_random_uuid(),'bag126','A','owner',9800,
+       '[{"bagId":"LEGACY-SEAL","items":[{"skuId":"BK98","quantity":1,"disposition":"HAND_OVER"}]}]');
+      insert into moves(loc,sku,units,held,source)
+       select l,'BK98',n,0,id::text from invoices cross join
+        (values ('A#LEGACY-SEAL',-2),('A',1),('B',-2)) v(l,n) where intent='bag126';
+      insert into journal(loc,source,debit,credit,amount)
+       select 'A',id::text,'Cash','Sales',9800 from invoices where intent='bag126'`);
+    assert.deepEqual((await db.query("select d.units,d.moved from delivery_evidence d join invoices i on i.id=d.invoice where i.intent='bag126'")).rows,
+      [{units:1,moved:1}]);
+    await db.query('rollback to savepoint bag_test');
     assert.equal((await db.query("select * from statement_snapshots")).rowCount,0);
     assert.equal((await db.query('select * from dock_issue_lines')).rowCount,0);
     assert.equal((await db.query("select * from catalogue_entries")).rowCount,0);

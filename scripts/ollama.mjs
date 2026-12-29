@@ -30,12 +30,18 @@ export function assistant(model, request = fetch, now = Date.now) {
         });
         if (!response.ok) throw Error();
         let raw = "";
-        const decoder = new TextDecoder();
+        const decoder = new TextDecoder("utf-8", {fatal:true});
+        let size = 0;
         for await (const chunk of response.body) {
+          size += chunk.byteLength;
+          if (size > 8192) throw Error();
           raw += decoder.decode(chunk,{stream:true});
-          if (raw.length > 8192) throw Error();
         }
-        const intent = JSON.parse(JSON.parse(raw).response);
+        raw += decoder.decode();
+        const answer = JSON.parse(raw).response;
+        if (typeof answer !== "string") throw Error();
+        const intent = JSON.parse(answer);
+        if (intent !== "unknown" && !allowed.includes(intent)) throw Error();
         failures = retry = 0;
         return allowed.includes(intent) ? {intent, buttons:[...allowed]} : fallback;
       } catch {

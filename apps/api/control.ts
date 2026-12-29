@@ -3,6 +3,7 @@ import { guideHealth } from "./taskGuide.js";
 import { check, digest, uuid, type DB } from "./core.js";
 import { checkCredit } from "./trade.js";
 import {
+  batchValidator,
   controlRow,
   type ControlRow,
 } from "../../packages/contracts/control.js";
@@ -104,14 +105,11 @@ export async function controls(
   }
   if (op === "proposeBatch") {
     id = uuid();
-    const keys = b.rows.map((x: ControlRow) =>
-      "reference" in x ? x.reference.toUpperCase() : x.kind + ":" + x.code,
-    );
-    check(new Set(keys).size === keys.length, "DUPLICATE_ROWS", 422);
-    const funds = b.rows
-      .filter((x: any) => ["CASH", "BANK"].includes(x.kind))
-      .map((x: any) => x.kind + ":" + x.code.toUpperCase());
-    check(new Set(funds).size === funds.length, "DUPLICATE_ACCOUNT", 422);
+    const validate = batchValidator();
+    for (const row of b.rows) {
+      const error = validate(row);
+      if (error) check(false, error, 422);
+    }
     const json = JSON.stringify(b.rows);
     await all(
       "insert into control_batches(id,reference,maker,reason,payload,fingerprint) values($1,$2,$3,$4,$5,$6)",
@@ -150,8 +148,14 @@ export async function controls(
       )
     )
       await one("select pg_advisory_xact_lock(87002)");
-    for (const row of batch.payload)
-      await applyRow(db, id, controlRow.parse(row));
+    // Revalidate pending legacy proposals under the current admission rules.
+    const validate = batchValidator();
+    for (const raw of batch.payload) {
+      const row = controlRow.parse(raw);
+      const error = validate(row);
+      if (error) check(false, error, 422);
+      await applyRow(db, id, row);
+    }
   }
   return { id, version: 2 };
 }

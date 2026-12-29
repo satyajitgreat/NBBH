@@ -1,3 +1,4 @@
+import { checkExplicitDecision } from "./explicit-decision.mjs";
 import { chromium } from "playwright-core";
 import fs from "node:fs";
 import assert from "node:assert/strict";
@@ -138,6 +139,14 @@ try {
   await c
     .getByLabel("Independent copy for check REP61")
     .setInputFiles(file("appointment"));
+  const decisionForm = c.locator("form").filter({ hasText: "Approve check REP61" });
+  await decisionForm.evaluate((form) => {
+    form.addEventListener("submit", () => { form.dataset.submitted = String(Number(form.dataset.submitted ?? 0) + 1); });
+    form.requestSubmit();
+  });
+  await decisionForm.getByLabel("Review check REP61").press("Enter");
+  assert.equal(await decisionForm.getAttribute("data-submitted"), "1");
+  await c.getByText(/REP61 .*PENDING/).waitFor();
   await click(c, "Approve check REP61");
   await c.getByText(/REP61 .*VERIFIED/).waitFor();
   await checks(a);
@@ -217,6 +226,7 @@ try {
   await a.getByText(/UNDOUI .*PENDING/).waitFor();
   await click(c, "Refresh collections");
   await c.getByLabel("Review reversal UNDOUI").fill("Checked receipt");
+  await checkExplicitDecision(c.getByLabel("Review reversal UNDOUI"));
   await click(c, "Approve UNDOUI");
   await c.getByText(/UNDOUI .*APPROVED/).waitFor();
   assert.equal(Number((await posted()).outstanding), 16000);
@@ -378,6 +388,34 @@ try {
   console.log(
     "PASS browser invoice publisher correction and independent document review",
   );
+  const receiving = async (p) => {
+    await click(p, "Packing & dispatch");
+    await p.getByText("School receiving points", { exact: true }).click();
+    await p.getByLabel("School packing station").selectOption("B");
+  };
+  await receiving(a);
+  await a.getByLabel("School instruction or reference").fill("School receiving register");
+  const destination = a.locator('input[name=destination][value=shop]');
+  const checked = a.getByLabel(/I verified the school and receiving locations/);
+  await checked.check();
+  await destination.check();
+  assert.equal(await checked.isChecked(), false);
+  await checked.check();
+  a.once("dialog", d => d.accept());
+  await click(a, "Submit receiving points for review");
+  await a.getByText(/Submitted for review by another administrator/).waitFor();
+  await receiving(c);
+  const decision = c.getByRole("combobox", { name: "Decision", exact: true });
+  await decision.selectOption("approve");
+  await c.getByLabel("Reason for decision").fill("Checked receiving register");
+  const confirmedRoute = c.getByLabel(/I checked this decision against/);
+  await confirmedRoute.check();
+  await decision.selectOption("decline");
+  assert.equal(await confirmedRoute.isChecked(), false);
+  await confirmedRoute.check();
+  await click(c, "Record route decision");
+  await c.getByText(/Proposal closed/).waitFor();
+  console.log("PASS receiving point changes invalidate proposal and decision checks");
 } finally {
   await browser.close();
 }

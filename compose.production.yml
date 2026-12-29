@@ -86,7 +86,8 @@ services:
     cpus: 0.20
     healthcheck:
       <<: *health
-      test: ["CMD","node","-e","if(Date.now()-require('fs').statSync('/tmp/reconciled').mtimeMs>970000)process.exit(1)"]
+      start_period: 180s
+      test: ["CMD","node","scripts/maintenance-health.mjs"]
   migrate:
     <<: *db
     image: ${MIGRATE_IMAGE:?}

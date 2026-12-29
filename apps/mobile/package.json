@@ -4,6 +4,7 @@
  "private": true,
  "main": "index.js",
  "scripts": {
+  "postinstall": "node metro-assets.mjs",
   "start": "expo start",
   "export": "expo export -p android"
  },

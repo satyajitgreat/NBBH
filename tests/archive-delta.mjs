@@ -54,6 +54,8 @@ test("read-only historical changes and totals across reviewed aliases are repeat
 test("duplicate, conflicting, malformed and unmapped sources cannot produce a delta", () => {
   for (const b of [
     [row, row],
+    [row, { ...row, id: " 1 " }],
+    [{ ...row, id: "  " }],
     [row, { ...row, cash: 1 }],
     [{ ...row, school: "Unknown" }],
     [{ ...row, qty: [] }],
@@ -98,4 +100,46 @@ test("CLI preserves isolated inputs, writes once and marks unresolved exceptions
   writeFileSync(files[1], JSON.stringify([row, row]));
   assert.equal(invoke().status, 2);
   assert.equal(JSON.parse(readFileSync(files[3], "utf8")).controls, null);
+});
+
+import { readEvidence, reviewJson } from "../scripts/review-json.mjs";
+import { dryRun } from "../scripts/history.mjs";
+test("duplicate evidence fields and rounded control amounts cannot pass review", () => {
+  const raw = JSON.stringify([row]);
+  const configText = JSON.stringify(config);
+  assert.throws(() => compareArchives(raw, raw.replace('"cash":', '"c\\u0061sh":0,"cash":'), configText), /Duplicate JSON/);
+  assert.throws(() => compareArchives(raw, raw, configText.replace('"source":','"source":"old","source":')), /Duplicate JSON/);
+  assert.throws(() => reviewJson('{"paise":100.0000000000000001}'), /integer control/);
+  assert.throws(() => reviewJson('{"paise":1e-500}'), /integer control/);
+  assert.deepEqual(reviewJson('\ufeff[{"a":"\\"a\\":{}"},{"a":1.00}]'), [{a:'"a":{}'},{a:1}]);
+  for (const amount of ["1e-500", "1.0000000000000001", "9007199254740992"]) {
+    const result = dryRun(raw.replace("null", amount));
+    assert.equal(result.accepted.length, 0);
+    assert.deepEqual(result.issues[0].fields, ["qty.0"]);
+  }
+  assert.equal(dryRun(raw.replace("null","10.00")).accepted.length,1);
+});
+
+test("legacy comparison detects changes in numeric metadata without rounding or replacing values", () => {
+  const raw = JSON.stringify([{...row, notes:[0.25,-7], extra:"VALUE"}]);
+  const source = raw.replace('"VALUE"', "9007199254740993");
+  const original = dryRun(source).accepted[0].original;
+  assert.equal(JSON.stringify([original]), source);
+  for (const revised of [source.replace("0.25","0.75"),source.replace("0993","0992")]) {
+    const result = compareArchives(source,revised,JSON.stringify(config));
+    assert.equal(result.status,"REVIEW_ONLY");
+    assert.equal(result.changes[0].kind,"CHANGED");
+    assert.ok(result.controls.every(c=>c.delta===0));
+  }
+  assert.equal(dryRun(raw.replace("2026-","0000-")).accepted.length,0);
+});
+
+test("input decoding preserves the BOM for file digests and refuses malformed UTF-8", () => {
+  const dir = mkdtempSync(join(tmpdir(), "nbbh-archive-"));
+  const input = join(dir,"input.json");
+  const text = "\ufeff" + JSON.stringify([row]);
+  writeFileSync(input,text);
+  assert.equal(readEvidence(input),text);
+  writeFileSync(input,Buffer.concat([Buffer.from('["'),Buffer.from([0xff]),Buffer.from('"]')]));
+  assert.throws(()=>readEvidence(input),/utf-8/i);
 });

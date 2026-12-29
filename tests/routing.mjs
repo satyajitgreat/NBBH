@@ -97,8 +97,10 @@ test("Direct routing preserves zero movement and rejects invalid warehouse terms
   await assert.rejects(admin("tradeDraft", { ...body, channel: "SCHOOL" }), {
     code: "INVALID_ROUTE",
   });
+  const priorPayable=(await admin("report")).supplier.payablePaise;
   const q = await admin("tradeDraft", { ...body, stockFrom: undefined });
   await controller("tradeConfirm", {}, q);
+  assert.equal((await admin("report")).supplier.payablePaise,priorPayable+6000*body.lines[0].quantity);
   assert.deepEqual(await stock(), before);
   assert.equal(
     (
@@ -182,7 +184,10 @@ test("Agent operations require a reviewed agreement", async () => {
   await assert.rejects(admin("proposeRouteTerms", terms), {
     code: "VERIFIED_REPRESENTATIVE_REQUIRED",
   });
+  await assert.rejects(admin("checkRepresentative",{...identity,issued:"0000-01-01"}),{status:422});
+  await assert.rejects(admin("proposeRouteTerms",{...terms,expires:"0000-01-01"}),{status:422});
   const rep = await admin("checkRepresentative", identity);
+  assert.equal((await controller("routeChecks")).items.find(x=>x.id===rep.id).fingerprint,"WITHHELD");
   await assert.rejects(admin("reviewRouteCheck", verified, rep), {
     status: 403,
   });
@@ -195,6 +200,13 @@ test("Agent operations require a reviewed agreement", async () => {
     { code: "DISTINCT_EVIDENCE_REQUIRED" },
   );
   const proposal = await admin("proposeRouteTerms", terms);
+  assert.equal((await controller("routeAgreements")).items.find(x=>x.id===proposal.id).fingerprint,"WITHHELD");
+  const workbook = new Excel.Workbook();
+  await workbook.xlsx.load(Buffer.from(await (await controller("excel")).arrayBuffer()));
+  const exported = JSON.stringify(workbook.worksheets.map(sheet=>sheet.getSheetValues()));
+  assert.ok(exported.includes("WITHHELD"));
+  assert.ok(exported.includes(identity.fingerprint.slice(0,12)));
+  assert.ok(!exported.includes(identity.fingerprint) && !exported.includes(terms.fingerprint));
   await assert.rejects(controller("reviewRouteTerms", verified, proposal), {
     code: "DOCUMENT_MISMATCH",
   });
@@ -202,6 +214,7 @@ test("Agent operations require a reviewed agreement", async () => {
     status: 403,
   });
   await controller("reviewRouteTerms", signed, proposal);
+  assert.equal((await controller("routeAgreements")).items.find(x=>x.id===proposal.id).fingerprint,terms.fingerprint.slice(0,12));
   assert.equal((await admin("routeAgreements")).items[0].state, "ACTIVE");
 });
 test("Rejected instruments cannot later post", async () => {
@@ -301,12 +314,31 @@ test("Returned copies go back to their issuing warehouse and damaged copies stay
     admin("receiveCustomerReturn", body, await item("DIRECT59")),
     { code: "PHYSICAL_INVOICE_REQUIRED" },
   );
+  const available = async () => (await admin("customerActions")).eligible
+    .find(line => line.invoiceId === draft.id && line.skuId === "BK5")?.units;
+  assert.equal(await available(),4);
   const receipt = await admin(
     "receiveCustomerReturn",
     body,
     await item("PHYSICAL59"),
   );
+  assert.equal(await available(),undefined);
+  const dispute = await admin("disputeRoute",
+    { reason, reference:"RETURN-HOLD", proof:"POD-QUESTION" }, await item("PHYSICAL59"));
+  const held = await stock();
+  await assert.rejects(controller("reviewCustomerAction", approve, receipt),{code:"ROUTE_DISPUTED"});
+  await assert.rejects(admin("receiveCustomerReturn", {...body,reference:"ANOTHER-RETURN"}, await item("PHYSICAL59")),
+    {code:"ROUTE_DISPUTED"});
+  assert.deepEqual(await stock(),held);
+  await controller("resolveRoute",{reason,proof:"POD-CONFIRMED"},dispute);
+  assert.equal(await available(),undefined);
   await controller("reviewCustomerAction", approve, receipt);
+  assert.equal(await available(),2);
+  const followup = await admin("disputeRoute",
+    {reason,reference:"RESIDUAL-HOLD",proof:"RESIDUAL-REVIEW"},await item("PHYSICAL59"));
+  assert.equal(await available(),undefined);
+  await controller("resolveRoute",{reason,proof:"RESIDUAL-CONFIRMED"},followup);
+  assert.equal(await available(),2);
   assert.equal((await stock()).units, before.units - 3);
   assert.equal(
     (
@@ -459,6 +491,12 @@ test("Disputes block verification and publisher set-off preserves residual custo
       await current(),
     );
   const paid = await report("COLLECT", 35000, "DIRECTCASH59");
+  const direct = await current();
+  const receipt = {
+    debtor: order.debtor, reference: "HELD-RECEIPT", amountPaise: 100,
+    allocations: [{invoiceId:direct.id, amountPaise:100}], proof:"UTR-HELD", reason,
+  };
+  const pending = await admin("customerReceipt",receipt);
   const dispute = await admin(
     "disputeRoute",
     { reason, proof: "LETTER59", reference: "CASE59" },
@@ -467,11 +505,18 @@ test("Disputes block verification and publisher set-off preserves residual custo
   await assert.rejects(controller("verifyCollection", {}, paid), {
     code: "ROUTE_DISPUTED",
   });
+  await assert.rejects(controller("reviewSettlement",approve,pending),{code:"ROUTE_DISPUTED"});
+  await assert.rejects(admin("customerReceipt",{...receipt,reference:"AFTER-HOLD"}),{code:"ROUTE_DISPUTED"});
+  await assert.rejects(admin("customerCreditNote",{
+    reference:"HELD-NOTE",proof:"ADVICE",reason,lines:[{skuId:"BK5",amountPaise:100}],
+  },await current()),{code:"ROUTE_DISPUTED"});
+  await controller("reviewSettlement",{approve:false,reason},pending);
+  assert.equal((await current()).outstanding,direct.outstanding);
   const resolve = { reason, proof: "VERIFIED59" };
   await assert.rejects(admin("resolveRoute", resolve, dispute), {
     status: 403,
   });
-  await controller("resolveRoute", resolve, dispute);
+  await controller("resolveRoute", resolve, {...dispute,id:dispute.id.toUpperCase()});
   await assert.rejects(controller("resolveRoute", resolve, dispute), {
     status: 412,
   });
@@ -609,6 +654,10 @@ test("One set-off spans two publishers, holds partial reversals and restores onl
     ],
     ["Collector-A", 2000, 10000, 0, 8000],
   );
+  const { valuation } = await admin("returnInventory");
+  const { supplier } = await admin("report");
+  assert.equal(valuation.payable, supplier.payablePaise - supplier.creditPaise);
+  assert.equal(valuation.payableLedger, valuation.payable);
   const x = await item("MULTI60");
   assert.deepEqual(
     [+x.outstanding, +x.custody, +x.offset_amount],
@@ -667,6 +716,7 @@ test("Publisher corrections retain the snapshot, reject a stale approval and pro
   const before = await item("REMAP61");
   const change = await propose("REMAP61", "FIX61"),
     stale = await propose("REMAP61", "STALE61");
+  assert.equal((await controller("routeChecks")).items.find(x=>x.id===change.id).fingerprint,"WITHHELD");
   await assert.rejects(admin("reviewRouteCheck", reviewedMapping, change), {
     status: 403,
   });
@@ -709,6 +759,32 @@ test("Publisher corrections retain the snapshot, reject a stale approval and pro
       .slice(4, 7),
     ["P6", "P7", 1],
   );
+});
+test("later publisher corrections preserve the supplier on a historical cutoff", async () => {
+  const {statement} = await import("../dist/apps/api/partyStatement.js");
+  const {sql} = await import("../dist/apps/api/core.js");
+  const ctx = sql(db);
+  await db.query("begin");
+  try {
+    const id = randomUUID(), proposal = randomUUID();
+    await db.query(`insert into trade(id,debtor,channel,reference,sku,quantity,invoice,cost,created_by,confirmed_by,at)
+      values($1,'School-A','ROUTED','HIST-PO','BK5',1,10000,7000,'admin','controller','2000-01-01')`,[id]);
+    await db.query(`insert into trade_lines(trade_id,sku,quantity,unit_paise,cost_paise,supplier_code)
+      values($1,'BK5',1,10000,7000,'P6')`,[id]);
+    await db.query(`insert into journal(loc,source,debit,credit,amount,at)
+      values('trade/School-A',$1,'COGS','Payable',7000,'2000-01-01')`,[id]);
+    const report = (code,end) => statement(ctx,{kind:"SUPPLIER",code,end});
+    const prior = await report("P6","2000-01-01");
+    assert.equal(prior.closing,7000);
+    await db.query(`insert into route_checks(id,kind,reference,maker,reason,proof,issuer,issued,fingerprint,debtor,invoice,sku,prior,publisher,revision)
+      values($1,'MAPPING','HIST-CORRECTION','admin','Prior bill','Bill','Publisher','2000-01-01',$2,'School-A',$3,'BK5','P6','P7',1)`,
+      [proposal,mapping.fingerprint,id]);
+    await db.query(`insert into route_findings values($1,'controller',true,'Checked','2000-01-01T18:30:00Z')`,[proposal]);
+    assert.deepEqual(await report("P6","2000-01-01"),prior);
+    assert.equal((await report("P7","2000-01-01")).closing,0);
+    assert.equal((await report("P7","2000-01-02")).closing,7000);
+    assert.equal((await report("P6","2000-01-02")).closing,0);
+  } finally { await db.query("rollback"); }
 });
 test("Pending reversal reserves the amount and an approval over the shared ceiling rolls back", async () => {
   const bank = await collect("BANK", 1000, "LIMIT59");
@@ -867,6 +943,19 @@ test("Disabling the verified identity invalidates current terms and blocks old e
     (await admin("routeChecks")).items.find((x) => x.id === check.id).state,
     "DISABLED",
   );
+});
+test("one document cannot back concurrent identity and agreement proposals across schools", async () => {
+  const fingerprint = evidenceFile("shared-document");
+  await db.query("insert into debtors(id,credit_limit,kind) values('School-Race',500000,'SCHOOL')");
+  const results = await Promise.allSettled([
+    admin("checkRepresentative",{...identity,debtor:"School-Race",reference:"ID-RACE",fingerprint}),
+    controller("proposeRouteTerms",{...terms,reference:"TERM-RACE",revision:3,fingerprint}),
+  ]);
+  assert.equal(results.filter(x=>x.status==="fulfilled").length,1);
+  assert.equal(results.find(x=>x.status==="rejected").reason.code,"DISTINCT_EVIDENCE_REQUIRED");
+  assert.equal((await read(`select count(*)::int n from (
+    select id from route_checks where fingerprint=$1 union all
+    select id from route_terms where fingerprint=$1) evidence`,fingerprint)).n,1);
 });
 test("Renewal requires a fresh agreement review and rejects copied identity credentials", async () => {
   const rep = {

@@ -1,6 +1,8 @@
 import { Payouts, ShiftReview, DepositCorrection } from "./ShiftControl";
 import React, { useState, useEffect } from "react";
-import { call, Operation } from "../../packages/api-client";
+import { requireExplicitAction } from "./explicitAction";
+import { useFinanceCommand } from "./useFinanceCommand";
+import { call } from "../../packages/api-client";
 import { denominations, countTotal, type Piece } from "../../packages/cash";
 import { money, paise, stamp, useTask } from "../../packages/ui/shared";
 
@@ -50,7 +52,7 @@ export function Count({
     </fieldset>
   );
 }
-function Recount({ row, submit }: any) {
+function Recount({ row, submit, busy }: any) {
   const [pieces, set] = useState<Piece[]>([]);
   return (
     <details>
@@ -71,7 +73,7 @@ function Recount({ row, submit }: any) {
           Recount reason
           <input name="reason" minLength={3} required />
         </label>
-        <button>Record blind recount</button>
+        <button disabled={busy}>Record blind recount</button>
       </form>
     </details>
   );
@@ -85,15 +87,16 @@ export function Custody({ u }: { u: any }) {
   useEffect(() => {
     void run(sync);
   }, [u.userId, u.activeShiftId]);
-  function submit(op: Operation, row: any, body: any, form?: HTMLFormElement) {
+  const send = useFinanceCommand();
+  function submit(op: Parameters<typeof send>[0], row: any, body: any, form?: HTMLFormElement) {
     return run(async () => {
-      await call(op, { body, id: row?.id, version: row?.version });
+      await send(op, { body: typeof body === "function" ? body() : body, id: row?.id, version: row?.version });
       form?.reset();
       await sync();
     });
   }
   return (
-    <section className="box">
+    <section className="box" onKeyDown={requireExplicitAction}>
       <h2>Cash custody</h2>
       <button
         className="light"
@@ -106,15 +109,16 @@ export function Custody({ u }: { u: any }) {
       {alert}
       {data && (
         <>
-          <Payouts u={u} rows={data.payouts} busy={busy} submit={submit} />
+          <Payouts key={u.activeShiftId} u={u} rows={data.payouts} busy={busy} submit={submit} />
           {!admin && u.activeShiftId && (
             <form
+              key={JSON.stringify([u.activeShiftId, data.tills.map((s: any) => s.id)])}
               onSubmit={(e) => {
                 e.preventDefault();
                 const form = e.currentTarget,
                   f = new FormData(form);
                 void run(async () => {
-                  await call("offerCash", {
+                  await send("offerCash", {
                     body: {
                       shiftId: u.activeShiftId,
                       recipient: f.get("to") || null,
@@ -186,11 +190,10 @@ export function Custody({ u }: { u: any }) {
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
+                        const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+                        if (decision !== "receive" && decision !== "decline") return;
                         submit("signCash", m, {
-                          accept:
-                            (
-                              e.nativeEvent as SubmitEvent
-                            ).submitter?.getAttribute("value") === "receive",
+                          accept: decision === "receive",
                           reason: new FormData(e.currentTarget).get("reason"),
                         });
                       }}
@@ -281,7 +284,7 @@ export function Custody({ u }: { u: any }) {
                   />
                 </details>
               ) : (
-                <Recount key={s.id + s.version} row={s} submit={submit} />
+                <Recount busy={busy} key={s.id + s.version} row={s} submit={submit} />
               ),
             )}
         </>
@@ -402,11 +405,10 @@ function Deposits({ data, user, submit, busy }: any) {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
+                  const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+                  if (decision !== "approve" && decision !== "decline") return;
                   submit("reviewDeposit", d, {
-                    approve:
-                      (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
-                        "value",
-                      ) === "approve",
+                    approve: decision === "approve",
                     reason: new FormData(e.currentTarget).get("reason"),
                   });
                 }}

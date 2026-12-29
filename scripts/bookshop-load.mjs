@@ -8,7 +8,7 @@ if (process.env.APP_ENV !== "test")
 const port = Number(process.env.PORT || 4100);
 assert.ok(Number.isInteger(port) && port > 0 && port < 65536);
 const base = "http://127.0.0.1:" + port;
-const { items: schools } = await call("events", { base });
+const { items: schools } = await call("events", { base, signal: AbortSignal.timeout(15000) });
 assert.ok(schools.length);
 const latencies = [],
   concurrent = 12,

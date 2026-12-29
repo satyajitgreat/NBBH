@@ -1,3 +1,5 @@
+import { checkExplicitDecision } from "./explicit-decision.mjs";
+import JSZip from "jszip";
 import pg from "pg";
 import { officeFixtures } from "./office-fixtures.mjs";
 import { target } from "../database/target.mjs";
@@ -51,6 +53,38 @@ async function quote() {
   return p;
 }
 try {
+  const probe = await page(staff);
+  await probe.bringToFront();
+  await probe.getByText(/Staff desk.*Online/).waitFor();
+  let release;
+  const delayed = new Promise(resolve => { release = resolve; });
+  const mode = "**/counter/service-mode";
+  await probe.route(mode, async route => {
+    await delayed;
+    await route.fulfill({json:{mode:"OPEN",requestId:route.request().headers()["x-request-id"]}});
+  }, {times:1});
+  const pending = probe.waitForRequest(mode);
+  await probe.evaluate(() => window.dispatchEvent(new Event("service-change")));
+  await pending;
+  await probe.evaluate(() => {
+    Object.defineProperty(navigator, "onLine", {configurable:true,value:false});
+    window.dispatchEvent(new Event("offline"));
+  });
+  const offline = probe.getByText(/Offline. Reconnect to verify status/);
+  await offline.waitFor();
+  const finished = probe.waitForResponse(mode);
+  release();
+  await finished;
+  await probe.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.ok(await offline.isVisible());
+  await probe.route(mode, route => route.fulfill({json:{mode:"HOLD",requestId:route.request().headers()["x-request-id"]}}), {times:1});
+  await probe.evaluate(() => {
+    delete navigator.onLine;
+    window.dispatchEvent(new Event("online"));
+  });
+  await probe.getByText(/Transactions and pickups are paused/).waitFor();
+  await probe.close();
+  console.log("PASS delayed service response cannot override offline status and reconnect refreshes the gate");
   const w = await sign("warehouse");
   await click(w, "Receive");
   await fill(w, { skuId: "BK1", quantity: "2", reference: "DESK-001" });
@@ -109,12 +143,17 @@ try {
   await a.getByLabel(/Exact invoice, receipt/).fill(sale.receiptId);
   await action(a, "Find historical return", "/lookup/" + sale.receiptId);
   await a.getByText("Original cashier unavailable", { exact: true }).click();
-  await a.getByLabel("Signed payout reference").fill("ALT-UI-01");
+  await a.getByLabel("Signed payout reference").fill("ALT-UI-DRAFT");
   await a
     .getByLabel("Reason for alternate verification")
     .fill("Cashier left before recording proof");
   await a.getByLabel(/I verified the customer/).check();
+  await a.getByLabel("Signed payout reference").fill("ALT-UI-01");
+  assert.equal(await a.getByLabel(/I verified the customer/).isChecked(), false);
+  await a.getByLabel(/I verified the customer/).check();
   await action(a, "Submit payout proof for review", "/attest");
+  await a.getByText("A different administrator must review your payout proof.").waitFor();
+  assert.equal(await a.getByLabel("Independent payout evidence").count(), 0);
   await action(c, "Refresh return payments", "/returns/history");
   await c.getByText(/Under independent review/).waitFor();
   assert.equal(await c.getByText("Record completed payout").count(), 0);
@@ -128,6 +167,7 @@ try {
   await verifier
     .getByLabel("Verification findings")
     .fill("Reference on slip differs, cashier available");
+  await checkExplicitDecision(verifier.getByLabel("Verification findings"));
   await action(verifier, "Reject payout proof", "/decision");
   await verifier.getByText(/Rejected by controller/).waitFor();
   await verifier.close();
@@ -135,11 +175,18 @@ try {
   console.log(
     "PASS browser historical receipt lookup and independently rejected payout proof",
   );
+  const lookupField = c.getByLabel(/Exact invoice, receipt/);
+  assert.equal(await lookupField.evaluate(el => el.form === null), true);
+  await c.route("**/returns/history", route => route.abort(), {times:1});
   const recordResponse = c.waitForResponse((r) => r.url().endsWith("/paid"));
   c.removeAllListeners("dialog");
   c.on("dialog", (d) => d.accept(d.type() === "prompt" ? "PROOF-UI-01" : ""));
   await click(c, "Record completed payout");
   assert.equal((await recordResponse).status(), 200);
+  await c.getByText(/Do not pay again. Refresh or look up/).waitFor();
+  assert.equal(await c.getByText("Record completed payout").count(), 0);
+  await action(c, "Refresh return payments", "/returns/history");
+  await c.getByText(/Paid .*PROOF-UI-01/).waitFor();
   const voucher = await c
     .getByRole("link", { name: "Print return voucher" })
     .getAttribute("href");
@@ -177,6 +224,7 @@ try {
   await click(c, "Refresh exchanges");
   const cashIn = c.getByLabel(/Exchange cash received in rupees/);
   await cashIn.fill("399.99");
+  assert.equal(await cashIn.evaluate(el => el.form === null), true);
   assert.equal(
     await c
       .getByRole("button", { name: "Complete exchange", exact: true })
@@ -184,7 +232,20 @@ try {
     true,
   );
   await cashIn.fill("500");
-  const exchange = await action(c, "Complete exchange", "/complete");
+  let interrupted;
+  await c.route("**/returns/exchanges/*/complete", async route => {
+    interrupted = route.request().headers()["idempotency-key"];
+    await route.abort();
+  }, {times:1});
+  await click(c, "Complete exchange");
+  await c.getByText(/Do not repeat the handover/).waitFor();
+  await click(c, "Refresh exchanges");
+  const [retried, exchange] = await Promise.all([
+    c.waitForRequest(r => r.url().endsWith("/complete")),
+    action(c, "Retry original exchange record", "/complete"),
+  ]);
+  assert.ok(interrupted);
+  assert.equal(retried.headers()["idempotency-key"], interrupted);
   assert.equal(exchange.differencePaise, 40000);
   assert.equal(exchange.changePaise, 10000);
   assert.equal(exchange.cashReceivedPaise, 50000);
@@ -209,7 +270,30 @@ try {
   await c.getByLabel(/Exchange payout reference/).waitFor();
   assert.equal(await complete.isDisabled(), true);
   await c.getByLabel(/Exchange payout reference/).fill("UI-PAYBACK-1");
-  const cheaper = await action(c, "Complete exchange", "/complete");
+  const staleQueue = await c.evaluate(async () => (await fetch("/api/v1/returns/exchanges")).json());
+  let cheaper, completions = 0;
+  await c.route("**/returns/exchanges/*/complete", async route => {
+    completions++;
+    const response = await route.fetch();
+    assert.ok(response.ok());
+    cheaper = await response.json();
+    await route.abort();
+  });
+  await click(c, "Complete exchange");
+  await c.getByText(/Do not repeat the handover/).waitFor();
+  assert.equal(await complete.count(), 0);
+  assert.equal(await c.getByRole("link", { name: "Print replacement receipt" }).count(), 0);
+  await c.route("**/returns/exchanges", route => route.fulfill({json:{...staleQueue,requestId:route.request().headers()["x-request-id"]}}), {times:1});
+  await click(c, "Refresh exchanges");
+  await c.getByRole("button", { name: "Retry original exchange record" }).waitFor();
+  assert.equal(await complete.count(), 0);
+  assert.equal(completions, 1);
+  await click(c, "Refresh exchanges");
+  const recoveredLink = c.getByRole("link", { name: "Print replacement receipt" });
+  await recoveredLink.waitFor();
+  assert.ok((await recoveredLink.getAttribute("href")).includes(cheaper.receiptId));
+  assert.equal(completions, 1);
+  assert.equal(await complete.count(), 0);
   assert.equal(cheaper.differencePaise, -40000);
   assert.equal(cheaper.payoutReference, "UI-PAYBACK-1");
   console.log("PASS browser cheaper replacement requires fresh payout proof");
@@ -245,6 +329,22 @@ try {
     await a
       .getByText(format + " · Local table preview", { exact: true })
       .waitFor();
+    if (format === "DOCX" || format === "ODS") {
+      const archive = await JSZip.loadAsync(buffer);
+      const doc = format === "DOCX";
+      const part = doc ? "word/document.xml" : "content.xml";
+      const text = await archive.file(part).async("string");
+      archive.file(part,doc
+        ? text.replace("<w:tr>",'<w:tr><w:trPr><w:gridBefore w:val="1"/></w:trPr>')
+        : text.replace("<t:table>",'<t:table><t:table-row-group t:display="false">')
+              .replace("</t:table>","</t:table-row-group></t:table>"));
+      await source.setInputFiles({ name:"shifted.zip",mimeType:"application/octet-stream",
+        buffer: await archive.generateAsync({type:"nodebuffer"}) });
+      await a.getByText(doc ? "Skipped or wrapped cells" : "Hidden groups").waitFor();
+      assert.equal(await a.getByRole("button",{name:"Map selected records"}).count(),0);
+      await source.setInputFiles({name:"source.txt",mimeType:"application/octet-stream",buffer});
+      await a.getByText(format+" · Local table preview",{exact:true}).waitFor();
+    }
     if(format==="Excel XML"){
       for(const [attribute,warning] of [
         ['ss:Formula="=2+2"',/Export formulas, hidden/],
@@ -303,7 +403,20 @@ try {
       '001,"Mapped title",123450,P1',
     ),
   );
+  let stageKey;
+  await a.route("**/api/v1/imports", async route => {
+    stageKey = route.request().headers()["idempotency-key"];
+    assert.ok((await route.fetch()).ok());
+    await route.abort();
+  }, {times:1});
   await click(a, "Stage for review");
+  await a.getByRole("alert").first().waitFor();
+  const [stageRetry] = await Promise.all([
+    a.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/imports")),
+    click(a, "Stage for review"),
+  ]);
+  assert.ok(stageKey);
+  assert.equal(stageRetry.headers()["idempotency-key"],stageKey);
   await a.getByText("Saved revision 1").waitFor();
   console.log(
     "PASS browser tab-delimited mapping, leading zero and rupee conversion",
@@ -314,6 +427,8 @@ try {
     await conn.query(
       "insert into payment_evidence(event_id,payment_id,order_id,kind,amount,occurred,raw_body,signed_at,signature) values('fixture','testpay',gen_random_uuid(),'CAPTURED',500,now(),'{}',1,'test')",
     );
+    await conn.query(`insert into payment_conflicts(event_id,payment_id,order_id,body_hash,raw_body,signed_at,signature)
+      select event_id,payment_id,order_id,'different','{}',2,'test' from payment_evidence where event_id='fixture'`);
   } finally {
     await conn.end();
   }
@@ -331,11 +446,11 @@ try {
       a.getByLabel("Invoice review JSON").setInputFiles({
         name: "review.json",
         mimeType: "application/json",
-        buffer: Buffer.from(JSON.stringify(data)),
+        buffer: Buffer.isBuffer(data) ? data : Buffer.from(JSON.stringify(data)),
       });
     await choose({});
     await a.getByText(/Choose a supported eight-line/).waitFor();
-    await choose({
+    const scan = {
       sha256: "a".repeat(64),
       postingAllowed: false,
       status: "REVIEW",
@@ -349,13 +464,32 @@ try {
         amountRupees: i ? 100 : 10,
       })),
       total: { quantity: 8, amountRupees: 800 },
-    });
+    };
+    const raw = JSON.stringify(scan);
+    for (const invalid of [
+      Buffer.from(raw.replace('"quantity":1','"qu\\u0061ntity":0,"quantity":1')),
+      Buffer.from(raw.replace('"quantity":1','"quantity":1.00000000000000001')),
+      Buffer.from(raw.replace("fixture","ÿ"),"latin1"),
+    ]) {
+      await choose(scan);
+      await a.getByLabel("Invoice verification notes").waitFor();
+      await choose(invalid);
+      await a.getByText(/Choose a supported eight-line/).waitFor();
+      assert.equal(await a.getByLabel("Invoice verification notes").count(),0);
+    }
+    await choose(scan);
     const save = a.getByText("Download review notes", { exact: true });
     await a
       .getByLabel("Invoice verification notes")
       .fill("Compare retained original");
     assert.ok(await save.isDisabled());
     await a.getByLabel("Amount ₹ line 1", { exact: true }).fill("100");
+    const rate = a.getByLabel("Rate ₹ line 1", {exact:true});
+    await rate.fill("101");
+    assert.ok(await save.isDisabled());
+    await rate.fill("99");
+    assert.ok(await save.isDisabled());
+    await rate.fill("100");
     const [notes] = await Promise.all([
       a.waitForEvent("download"),
       save.click(),
@@ -409,6 +543,9 @@ try {
   await controller
     .getByText(/ESCALATE · admin · Checked.*Accepted by controller/)
     .waitFor();
+  await controller.getByText(/Latest conflict received/).waitFor();
+  await controller.getByText(/Escalation accepted/).waitFor();
+  assert.equal(await controller.getByRole("button",{name:"Submit payment finding"}).count(),0);
   const registerLink=controller.getByRole("link",{name:"Download payment review register"});
   assert.equal(await registerLink.count(),0);
   await controller.getByLabel("Find payment, order, status, reference or reviewer").fill("");
@@ -445,6 +582,8 @@ try {
   }))
     await signForm.locator('[name="' + key + '"]').fill(value);
   await action(a, "Propose merchant address", "/payees/proposals");
+  await a.getByText("Another administrator must verify this merchant address.").waitFor();
+  assert.equal(await a.getByRole("button",{name:"Approve merchant"}).count(),0);
   await controller
     .getByText("UPI signs and investigations", { exact: true })
     .click();
@@ -457,7 +596,7 @@ try {
   const combined = await page(guest + "/collection?event=A");
   for (let i = 0; i < 2; i++) {
     await combined.getByLabel("Class").selectOption("5");
-    await combined.getByLabel("Second language").selectOption("Hindi");
+    await combined.getByLabel("Second language").selectOption(i===0?"Bengali":"Hindi");
     await click(
       combined,
       i === 0 ? "Include this set and choose another child" : "Review quote",
@@ -465,6 +604,13 @@ try {
   }
   await combined.getByText("Accept this quote and submit").waitFor();
   assert.equal(await combined.getByText(/^Subtotal /).count(), 2);
+  await combined.getByRole("heading", {name:/Child 1 .*Bengali/}).waitFor();
+  await combined.getByRole("heading", {name:/Child 2 .*Hindi/}).waitFor();
+  await combined.getByLabel("Second language").selectOption("Bengali");
+  assert.equal(await combined.getByText("Accept this quote and submit").count(),0);
+  await combined.getByLabel("Second language").selectOption("Hindi");
+  await click(combined,"Review quote");
+  await combined.getByText("Accept this quote and submit").waitFor();
   await combined
     .getByText("Review a change by title or SKU", { exact: true })
     .click();
@@ -562,7 +708,15 @@ try {
   await click(counter, "Open shift");
   await counter.getByLabel("Address read from physical QR").fill("books@test");
   await action(counter, "Verify physical sign", "/counter/payee/check");
-  await counter.getByText(/Physical UPI sign .*VERIFIED/).waitFor();
+  const verifiedSign = counter.getByText(/Physical UPI sign .*VERIFIED/);
+  await verifiedSign.waitFor();
+  await verifiedSign.click();
+  await counter.route("**/counter/payee", route => route.abort(), {times:1});
+  await click(counter, "Refresh sign status");
+  await counter.getByText(/Physical UPI sign .*Check unavailable/).waitFor();
+  assert.equal(await verifiedSign.count(),0);
+  await click(counter, "Refresh sign status");
+  await verifiedSign.waitFor();
   await click(counter, "Orders");
   await counter.getByLabel(/Cash received/).fill("1000");
   const paid = await action(counter, "Confirm cash", "/cash");
@@ -581,6 +735,10 @@ try {
     await hold.locator('[name="' + key + '"]').fill(value);
   await action(a, "Pause pickup for verification", "/guest-access/hold");
   await buyer.getByText(/Pickup paused for access verification/).waitFor();
+  assert.equal(await buyer.getByText(paid.receiptId, { exact: false }).count(), 0);
+  assert.equal(await buyer.getByRole("link", { name: /Print original cash receipt/ }).count(), 0);
+  await a.getByText("Another administrator must independently review this request.", {exact:true}).waitFor();
+  assert.equal(await a.getByRole("button",{name:"Record recovery decision"}).count(),0);
   await controller.getByText("Lost guest access", { exact: true }).click();
   await click(controller, "Refresh recovery cases");
   const verify = controller
@@ -591,6 +749,9 @@ try {
   await verify.locator("select").selectOption("issue");
   await action(controller, "Record recovery decision", "/review");
   const replacement = await controller.locator(".bill code").innerText();
+  await controller.emulateMedia({media:"print"});
+  assert.equal(await controller.locator(".bill code").isVisible(), false);
+  await controller.emulateMedia({media:"screen"});
   await click(controller, "Hide code");
   const family = await page(guest + "/collection");
   await family.getByText("Recover an existing order").click();
@@ -644,6 +805,9 @@ try {
     await click(family,refund);
     assert.ok(dialogs.at(-1).includes(reason));
     await family.getByText("FUNDED",{exact:true}).waitFor();
+    await family.evaluate(()=>window.dispatchEvent(new Event("offline")));
+    await family.getByText(lang==="hi"?/ऑफ़लाइन हैं/:/অফলাইন।/).waitFor();
+    await family.evaluate(()=>window.dispatchEvent(new Event("online")));
     const path=await family.locator('a[href*="/receipt?lang="]').getAttribute("href");
     const pdf=await family.request.get(new URL(path,guest).href);
     assert.equal(pdf.headers()["content-language"],lang);
@@ -670,11 +834,18 @@ try {
   await lead.getByLabel("Case category").selectOption("GUEST_DISPUTE");
   await lead.getByLabel("Case reference or responsible staff").fill(paid.id);
   await lead.getByText(/1 of .*open issues/).waitFor();
+  await lead.route("**/service-backlog", route => route.abort(), { times: 1 });
+  await click(lead, "Refresh open cases");
+  await lead.getByRole("alert").first().waitFor();
+  assert.equal(await lead.getByLabel("Case category").count(), 0);
   await lead.close();
   await reviewer.getByLabel("Dispute evidence reference").fill("DISPUTE-001");
   await reviewer
     .getByLabel("Resolution findings")
     .fill("Verified original receipt with family");
+  await reviewer.getByLabel(/I verified the receipt, collection/).check();
+  await reviewer.getByLabel("Dispute evidence reference").fill("DISPUTE-002");
+  assert.equal(await reviewer.getByLabel(/I verified the receipt, collection/).isChecked(),false);
   await reviewer.getByLabel(/I verified the receipt, collection/).check();
   await action(reviewer, "Resolve and resume pickup", "/case-resolution");
   await family.getByText(/reviewed. Generate a new code/).waitFor();
@@ -694,6 +865,11 @@ try {
   await counter.getByLabel("Guest refund code").fill(recipientCode);
   await counter.getByLabel("Disbursement reference").fill("PAID-UI-01");
   await counter.getByLabel("Receipt and recipient verified").check();
+  await counter.getByLabel("Disbursement reference").fill("PAID-UI-02");
+  assert.equal(await counter.getByLabel("Receipt and recipient verified").isChecked(), false);
+  await counter.getByLabel("Disbursement reference").fill("PAID-UI-01");
+  await counter.getByLabel("Receipt and recipient verified").check();
+  await counter.getByLabel("Disbursement reference").press("Enter");
   const payoutResponse = counter.waitForResponse((r) =>
     r.url().endsWith("/refund-payment"),
   );

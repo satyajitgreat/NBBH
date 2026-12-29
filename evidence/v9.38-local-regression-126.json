@@ -1,0 +1,104 @@
+{
+  "version": "9.38.0",
+  "archive": "67420aa72d441078ad1150794c7a50c906e1d11342d3121d3ebfc03437537d38",
+  "paths": 992,
+  "workspaceDifferences": 0,
+  "release": "HOLD",
+  "scope": "Synthetic local tests. No AWS or physical Android. Repeated cases count as separate executions.",
+  "results": [
+    {
+      "suite": "extended",
+      "log": ".local/remaining324checked-extended.log",
+      "sha256": "b701bf34fc8e93836f20c659b6ef45a91b4673727d9f783752026543629f957b",
+      "pass": 202,
+      "fail": 0,
+      "skip": 0,
+      "cancelled": 0,
+      "workflows": [
+        "sale",
+        "default",
+        "service",
+        "access",
+        "collection",
+        "accounting",
+        "attribution",
+        "custody",
+        "profit",
+        "routing",
+        "shift-control",
+        "school-register"
+      ],
+      "restores": 0,
+      "reconciled": 15,
+      "unreconciled": 0
+    },
+    {
+      "suite": "linux",
+      "log": ".local/remaining324checked-linux.log",
+      "sha256": "ac8a56b7ecb6821643eb60c2bb5f0799590e4846d205cd5956b9542fe6f20aa7",
+      "pass": 163,
+      "fail": 0,
+      "skip": 0,
+      "cancelled": 0,
+      "workflows": [],
+      "restores": 0,
+      "reconciled": 0,
+      "unreconciled": 0
+    },
+    {
+      "suite": "ledgers",
+      "log": ".local/remaining324checked-ledgers.log",
+      "sha256": "c4550ff8139acf10d58fdc77c07bc930068d7d53383164e33a0506ba40b27098",
+      "pass": 218,
+      "fail": 0,
+      "skip": 0,
+      "cancelled": 0,
+      "workflows": [
+        "identity",
+        "supplier-controls",
+        "seal-close",
+        "catalogue",
+        "planning",
+        "empty-shop",
+        "guest-service",
+        "controls",
+        "exchange",
+        "bank-changes",
+        "costing",
+        "receivables",
+        "customer-actions",
+        "fulfilment",
+        "shift-control",
+        "custody",
+        "profit",
+        "routing",
+        "attribution",
+        "accounting",
+        "checkout-recovery",
+        "recovery-ui"
+      ],
+      "restores": 14,
+      "reconciled": 36,
+      "unreconciled": 0
+    }
+  ],
+  "windowsLoopback": {
+    "test": "tests/ses-transport.mjs",
+    "passed": 1
+  },
+  "outage": {
+    "sessions": 100,
+    "errors": 0,
+    "p95ms": {
+      "search": 317,
+      "quote": 399,
+      "checkout": 649
+    }
+  },
+  "restore": {
+    "timeMs": 2291,
+    "receipts": 212,
+    "unsignedShifts": 9,
+    "controlsMatch": true
+  }
+}

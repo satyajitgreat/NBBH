@@ -11,6 +11,9 @@ assert.equal(process.env.APP_ENV, "test");
 assert.equal(process.env.NBBH_DRILL, "disposable");
 const db = new pg.Client(target().config);
 const base = "http://127.0.0.1:4100";
+const localProbe = (path,options={}) => fetch(base+path,{
+  ...options, redirect:"error",signal:AbortSignal.timeout(5000)
+});
 let api, worker;
 async function stop(child) {
   if (child && child.exitCode === null && child.signalCode === null) {
@@ -33,7 +36,8 @@ async function start() {
   });
   await until(async () => {
     assert.equal(api.exitCode, null);
-    return fetch(base + "/readyz", { signal: AbortSignal.timeout(1000) })
+    assert.equal(api.signalCode, null);
+    return localProbe("/readyz")
       .then((r) => r.ok)
       .catch(() => false);
   }, "API did not recover");
@@ -41,9 +45,9 @@ async function start() {
 await db.connect();
 try {
   assert.equal(
-    await fetch(base + "/readyz")
+    await localProbe("/readyz")
       .then(() => true)
-      .catch(() => false),
+      .catch(error => { if(error.cause?.code!=="ECONNREFUSED") throw error; return false; }),
     false,
   );
   const users = JSON.parse(readFileSync(".local/test/users.json"));
@@ -53,20 +57,20 @@ try {
     );
   const initial = await stock();
   await start();
-  const metadata = await fetch(base + "/version").then((r) => r.json());
+  const metadata = await localProbe("/version").then((r) => r.json());
   assert.match(metadata.contract, /^[a-f0-9]{64}$/);
   assert.equal(
     metadata.migrations,
     Number((await one("select count(*) from migrations")).count),
   );
   for (const path of ["/version", "/metrics"]) {
-    const indirect = await fetch(base + path, {
+    const indirect = await localProbe(path, {
       headers: { "X-Forwarded-For": "127.0.0.1" },
     });
     assert.equal(indirect.status, 404);
     assert.equal(
       (
-        await fetch(base + path, {
+        await localProbe(path, {
           headers: { origin: "https://guest.example.invalid" },
         })
       ).status,
@@ -77,15 +81,52 @@ try {
     "insert into migrations(name,hash) values('fixture-only.sql','unexpected')",
   );
   try {
-    assert.equal((await fetch(base + "/readyz")).status, 503);
-    assert.equal((await fetch(base + "/livez")).status, 200);
+    assert.equal((await localProbe("/readyz")).status, 503);
+    assert.equal((await localProbe("/livez")).status, 200);
   } finally {
     await db.query("delete from migrations where name='fixture-only.sql'");
   }
-  assert.equal((await fetch(base + "/readyz")).status, 200);
+  assert.equal((await localProbe("/readyz")).status, 200);
   console.log(
     "PASS direct-only metadata, readiness rejects unexpected schema and liveness stays available",
   );
+  // Hold only the disposable fixture's guest insertions. Exercise a lost
+  // replacement request both before admission and inside its transaction.
+  const session = (options = {}) => call("guestSession", { base, body: {}, ...options });
+  const existing = await session();
+  const guests = async () => (await one("select count(*)::int n from users where role='GUEST'")).n;
+  const initialGuests = await guests();
+  const replacing = new AbortController(), waiting = new AbortController();
+  const observed = async () => (await localProbe("/metrics")).text();
+  const interruptedSession = (control) =>
+    assert.rejects(session({ token: existing.token, signal: control.signal }), { name: "AbortError" });
+  await db.query("begin");
+  await db.query("lock table users in share mode");
+  const replacement = interruptedSession(replacing);
+  const successful = Promise.all(Array.from({ length: 7 }, () => session()));
+  await until(async () => (await one(
+    "select count(*)::int n from pg_locks where relation='users'::regclass and not granted and mode='RowExclusiveLock' and pg_backend_pid()=any(pg_blocking_pids(pid))"
+  )).n === 8, "The session requests did not reach the fixture lock");
+  const queued = interruptedSession(waiting);
+  await until(async () => (await observed()).includes('nbbh_http_inflight{lane="guest_session"} 9\n'),
+    "The extra guest request was not queued");
+  waiting.abort();
+  replacing.abort();
+  await Promise.all([queued, replacement]);
+  await until(async () => (await observed()).includes('nbbh_http_interrupted_total{lane="guest_session"} 2\n'),
+    "The session disconnects were not registered");
+  await db.query("rollback");
+  const newSessions = await successful;
+  await until(async () => !(await one(
+    "select pid from pg_stat_activity where datname=current_database() and pid<>pg_backend_pid() and xact_start is not null"
+  )), "Interrupted session did not roll back");
+  assert.equal(await guests(), initialGuests + 7);
+  await call("familyOrders", { base, token: existing.token });
+  const guestMetrics = await observed();
+  assert.match(guestMetrics, /nbbh_http_duration_ms_count\{lane="guest_session"\} 10\n/);
+  assert.match(guestMetrics, /nbbh_http_inflight\{lane="guest_session"\} 0\n/);
+  for (const value of [existing, ...newSessions]) assert.ok(!guestMetrics.includes(value.token));
+  console.log("PASS disconnected family requests preserve the original session and release queue slots");
   const { token, deviceId } = await call("login", {
     base,
     body: { userId: "staffA", password: users.staffA },
@@ -140,7 +181,7 @@ try {
   await until(
     () =>
       one(
-        "select pid from pg_locks where relation='journal'::regclass and not granted and mode='RowExclusiveLock'",
+        "select pid from pg_locks where relation='journal'::regclass and not granted and mode='RowExclusiveLock' and pg_backend_pid()=any(pg_blocking_pids(pid))",
       ),
     "Checkout never reached the journal",
   );
@@ -198,7 +239,7 @@ try {
   await stop(api);
   await start();
   const replay = await pay();
-  const response = await fetch(base + "/metrics");
+  const response = await localProbe("/metrics");
   assert.equal(response.status, 200);
   assert.match(response.headers.get("cache-control"), /no-store/);
   const metrics = await response.text();
@@ -247,7 +288,7 @@ try {
   await start();
   assert.equal((await state()).mode, "HOLD");
   assert.match(
-    await fetch(base + "/metrics").then((r) => r.text()),
+    await localProbe("/metrics").then((r) => r.text()),
     /nbbh_service_restricted 2/,
   );
   assert.equal((await pay()).invoiceId, sale.invoiceId);
@@ -258,7 +299,7 @@ try {
   await change(administrator, "REQUEST_OPEN");
   await change(controller, "ACCEPT");
   assert.match(
-    await fetch(base + "/metrics").then((r) => r.text()),
+    await localProbe("/metrics").then((r) => r.text()),
     /nbbh_service_restricted 0/,
   );
   console.log(
@@ -280,8 +321,36 @@ try {
   await start();
   await assert.rejects(recover(), { code: "RATE_LIMIT" });
   await db.query(
-    "update auth_limits set started=now()-interval '61 seconds' where attempts=16",
+    "update auth_limits set started=now()-interval '61 seconds' where attempts=16 and bucket=encode(sha256(convert_to($1,'utf8')),'hex')",
+    ["sensitive:recover:" + draft.id],
   );
+  // Stop the browser while the order lock is still held, before new access
+  // could be committed. The same saved slip must work on the next attempt.
+  for (const [index, op] of ["recover", "restoreToFamily", "replaceRestoreSecret"].entries()) {
+    const control = new AbortController();
+    await db.query("begin");
+    await db.query("lock table orders in share mode");
+    const interrupted = assert.rejects(call(op, {
+      base, token: family.token, signal: control.signal,
+      ...(op === "replaceRestoreSecret" ? { id: draft.id, version: draft.version, body: {} }
+        : { body: { id: draft.id, secret: draft.secret } }),
+    }), { name: "AbortError" });
+    await until(() => one(
+      "select from pg_locks where relation='orders'::regclass and not granted and mode='RowExclusiveLock' and pg_backend_pid()=any(pg_blocking_pids(pid))"
+    ), "Recovery did not reach the pending update for " + op);
+    control.abort();
+    await interrupted;
+    await until(async () => (await observed()).includes(
+      'nbbh_http_interrupted_total{lane="other"} ' + (index + 1) + '\n'
+    ), "Missing interrupted request for " + op);
+    await db.query("rollback");
+    await until(async () => !(await one(
+      "select from pg_stat_activity where datname=current_database() and pid<>pg_backend_pid() and xact_start is not null"
+    )), "Recovery did not finish rolling back");
+    const unchanged = await call("track", { base, token: family.token, id: draft.id });
+    assert.equal(unchanged.version, draft.version);
+  }
+  console.log("PASS interrupted recovery before commit preserves both the prior session and saved slip");
   assert.equal((await recover()).id, draft.id);
   await db.query(
     "insert into auth_limits values('test-expired',now()-interval '2 days',1)",

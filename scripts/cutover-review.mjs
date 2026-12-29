@@ -1,7 +1,9 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readEvidence, reviewJson } from "./review-json.mjs";
+import { writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { parse } from "csv-parse/sync";
+import { calendarDate } from "../packages/contracts/calendar.ts";
 import { z } from "zod";
 import { dryRun } from "./history.mjs";
 import { review } from "./opening-review.mjs";
@@ -13,7 +15,7 @@ const config = z.strictObject({
     .array(
       z.strictObject({
         location: label,
-        date: z.iso.date(),
+        date: calendarDate,
         cashPaise: z.int().nonnegative(),
         unverifiedUpiPaise: z.int().nonnegative(),
       }),
@@ -43,6 +45,13 @@ export function cutover(manifest, legacy, files) {
     ),
   );
   const exceptions = [...archive.issues];
+  // Legacy dates are civil days in India. A day starting on or after
+  // the opening instant cannot belong to the preceding archive.
+  // Date.parse truncates fractions after milliseconds. Only a tie at
+  // the start of a day needs the remaining precision to classify it.
+  const cutoff = Date.parse(opening.cutoff);
+  const submillisecond = /\.\d{3}\d*[1-9]\d*(?:Z|[+-])/.test(opening.cutoff);
+  if (!Number.isFinite(cutoff)) throw Error("Invalid opening cutoff");
   for (const { id } of archive.accepted)
     if (refs.has(id.trim().toUpperCase()))
       exceptions.push({ id, reason: "OPENING_REFERENCE_OVERLAP" });
@@ -60,6 +69,11 @@ export function cutover(manifest, legacy, files) {
     });
   }
   for (const row of archive.totals) {
+    const start = Date.parse(row.date + "T00:00:00+05:30");
+    if (start > cutoff || (start === cutoff && !submillisecond))
+      exceptions.push({school:row.school,date:row.date,reason:"OUTSIDE_ARCHIVE_PERIOD"});
+    else if (start + 86_400_000 > cutoff)
+      exceptions.push({school:row.school,date:row.date,reason:"PARTIAL_ARCHIVE_DAY"});
     const location = names.get(row.school);
     const group = map.get(key(location, row.date));
     if (!group) {
@@ -103,9 +117,9 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   const [manifest, legacy, output, ...files] = process.argv.slice(2);
-  const read = (f) => readFileSync(f, "utf8");
+  const read = readEvidence;
   const report = cutover(
-    JSON.parse(read(manifest)),
+    reviewJson(read(manifest)),
     read(legacy),
     files.map(read),
   );

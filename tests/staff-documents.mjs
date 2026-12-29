@@ -28,6 +28,8 @@ for(const op of ["excel","schoolExcel","profitExcel","paymentExcel","financialEx
         assert.match(s.name,lang==="hi"?/[\u0900-\u097f]/:/[\u0980-\u09ff]/);
         const prev=original.worksheets[i];
         assert.equal(s.rowCount,prev.rowCount,s.name);
+        if(op==="schoolExcel" && prev.name==="Scope")
+          assert.equal(s.getCell("A2").value,lang==="hi"?"सभी आयोजन":"সব অনুষ্ঠান");
         if(["Scope","Control"].includes(prev.name))continue;
         prev.getRow(1).eachCell((cell,j)=>{
           const text=String(cell.value);

@@ -26,9 +26,14 @@ function rules(p) {
 }
 try {
   const admin = await sign("admin");
+  // A failure after the main stock response must not enable partial data.
+  await admin.route("**/sample-openings", route => route.abort(), { times: 1 });
   await click(admin, "Stock control");
+  await admin.getByText("Refresh stock control before continuing.").waitFor({timeout:20000});
+  assert.equal(await rules(admin).count(),0);
+  await click(admin, "Refresh");
   const adminRules = rules(admin);
-  await adminRules.locator("summary").first().click();
+  await adminRules.locator("summary").first().click({timeout:20000});
   const adminShop = adminRules
     .locator("details.box")
     .filter({ has: admin.locator("summary", { hasText: /^shop ·/ }) });
@@ -42,7 +47,7 @@ try {
   const controller = await sign("controller");
   await click(controller, "Stock control");
   const controllerRules = rules(controller);
-  await controllerRules.locator("summary").first().click();
+  await controllerRules.locator("summary").first().click({timeout:20000});
   const controllerShop = controllerRules
     .locator("details.box")
     .filter({ has: controller.locator("summary", { hasText: /^shop ·/ }) });
@@ -56,7 +61,18 @@ try {
   await click(cashier, "Add CN1");
   await click(cashier, "Add CN1");
   await cashier.getByLabel("Quantity CN1").fill("2");
+  let firstKey;
+  await cashier.route("**/sales/quotes", async route => {
+    firstKey = route.request().headers()["idempotency-key"];
+    assert.ok((await route.fetch()).ok());
+    await route.abort();
+  }, {times:1});
   await click(cashier, "Review sale");
+  await cashier.getByRole("alert").first().waitFor();
+  const retry = cashier.waitForRequest(r=>r.url().endsWith("/sales/quotes"));
+  await click(cashier, "Review sale");
+  assert.ok(firstKey);
+  assert.equal((await retry).headers()["idempotency-key"],firstKey);
   await cashier.getByText("Counter discount 5% applied").waitFor();
   await cashier.getByLabel("Payment method").selectOption("SPLIT");
   await cashier.getByLabel("Card amount").fill("100");
@@ -64,6 +80,11 @@ try {
   await cashier.getByLabel("Cash received").fill("100");
   await cashier.getByText(/Return .* change/).waitFor();
   await cashier.getByLabel(/I confirm payment and handover/).check();
+  await cashier.getByLabel("Cash received").fill("101");
+  assert.equal(await cashier.getByLabel(/I confirm payment and handover/).isChecked(), false);
+  await cashier.getByLabel("Cash received").fill("100");
+  await cashier.getByLabel(/I confirm payment and handover/).check();
+  await cashier.getByLabel("Card reference").press("Enter");
   await click(cashier, "Complete sale");
   const receipt = cashier.getByRole("status");
   await receipt.getByText("Counter discount 5% applied").waitFor();
@@ -76,12 +97,28 @@ try {
   await cashier.getByText("Counter discount 5% applied").waitFor();
   await cashier.getByLabel("Payment method").selectOption("CARD");
   await cashier.getByLabel("Card amount").fill("95");
+  await cashier.getByLabel("Card reference").fill("WEB-1");
+  await cashier.getByLabel(/I confirm payment and handover/).check();
+  await click(cashier, "Complete sale");
+  await cashier.getByText(/card reference was already recorded/).waitFor();
+  await click(cashier, "Review sale");
+  await cashier.getByLabel("Payment method").selectOption("CARD");
+  await cashier.getByLabel("Card amount").fill("95");
   await cashier.getByLabel("Card reference").fill("WEB-2");
   await cashier.getByLabel(/I confirm payment and handover/).check();
   await click(cashier, "Complete sale");
   await receipt.getByText(/Paid Card .* Ref WEB-2/).waitFor();
   assert.equal(await receipt.getByText(/Paid Cash/).count(), 0);
-  console.log("PASS browser counter discount and split payment");
+  const pendingKey = await cashier.evaluate(() => {
+    const key = "nbbh:pending:second:";
+    return fetch("/api/v1/me").then(r => r.json()).then(u => key + u.deviceId);
+  });
+  await cashier.evaluate(key => localStorage.setItem(key, "{broken"), pendingKey);
+  await cashier.reload();
+  await cashier.getByText(/Checkout recovery data cannot be read/).waitFor();
+  assert.equal(await cashier.evaluate(key => localStorage.getItem(key), pendingKey), "{broken");
+  assert.equal(await cashier.getByLabel("Find a product").count(), 0);
+  console.log("PASS browser counter discount, split payment, quote retry, duplicate slip and unreadable recovery");
 } finally {
   await browser.close();
 }

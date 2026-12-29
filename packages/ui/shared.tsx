@@ -1,30 +1,20 @@
 import {call} from "../api-client";
 import React, { useEffect, useState, useRef } from "react";
-export const money = (p: number | undefined) =>
-  Number.isSafeInteger(p)
-    ? new Intl.NumberFormat("en-IN", {
-        style: "currency",
-        currency: "INR",
-      }).format(p! / 100)
-    : "Unknown";
+import { money } from "./rupees";
+export { money, paise } from "./rupees";
 export const stamp = (iso: string) =>
   iso
     ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) +
       " IST"
     : "";
-export function paise(s: string) {
-  if (!/^\d+(\.\d{1,2})?$/.test(s))
-    throw Error("Enter rupees with up to two decimal places.");
-  const n = Math.round(Number(s) * 100);
-  if (!Number.isSafeInteger(n)) throw Error("Amount is too large.");
-  return n;
-}
 export function Header({
   children,
   label,
   school=false,
+  translate = label => label,
 }: {
   school?: boolean;
+  translate?: (label: string) => string;
   children?: React.ReactNode;
   label: string;
 }) {
@@ -50,12 +40,12 @@ export function Header({
           <b>Navin Bharati Book House</b>
           <small>
             {label}{" "}
-            {online === undefined ? "" : online ? " · Online" : " · Offline"}
+            {online === undefined ? "" : " · " + translate(online ? "Online" : "Offline")}
           </small>
         </div>
         {children}
       </div>
-      <StatusNotice {...status}/>
+      <StatusNotice {...status} translate={translate}/>
     </header>
   );
 }
@@ -64,7 +54,20 @@ function useServiceStatus(school:boolean) {
   const [mode, setMode] = useState<string>();
   useEffect(() => {
     let sequence=0;
+    function disconnected(){
+      // A reply started before disconnect cannot establish current reachability.
+      ++sequence;
+      setOnline(false);
+      setMode("UNKNOWN");
+    }
+    function reconnected(){
+      ++sequence;
+      setOnline(true);
+      setMode("UNKNOWN");
+      void refresh();
+    }
     async function refresh(){
+      // The OS connectivity hint can be false on a functioning local network.
       if(document.hidden)return;
       const current=++sequence;
       try{
@@ -74,50 +77,44 @@ function useServiceStatus(school:boolean) {
         if(current===sequence){setOnline(navigator.onLine);setMode("UNKNOWN");}
       }
     }
-    refresh();
+    setOnline(navigator.onLine);
+    void refresh();
     const timer=setInterval(refresh,30000);
     document.addEventListener("visibilitychange",refresh);
-    window.addEventListener("online",refresh);
+    window.addEventListener("online",reconnected);
+    window.addEventListener("offline",disconnected);
     window.addEventListener("service-change",refresh);
     return ()=>{
       ++sequence;
       clearInterval(timer);
       document.removeEventListener("visibilitychange",refresh);
-      window.removeEventListener("online",refresh);
+      window.removeEventListener("online",reconnected);
+      window.removeEventListener("offline",disconnected);
       window.removeEventListener("service-change",refresh);
     };
   },[school]);
-  useEffect(() => {
-    const sync = () => setOnline(navigator.onLine);
-    sync();
-    window.addEventListener("online", sync);
-    window.addEventListener("offline", sync);
-    return () => {
-      window.removeEventListener("online", sync);
-      window.removeEventListener("offline", sync);
-    };
-  }, []);
   return {online,mode};
 }
-export function SchoolNotice(){
+export function SchoolNotice({ translate }: { translate?: (label: string) => string }){
   const status=useServiceStatus(true);
-  return <StatusNotice {...status}/>;
+  return <StatusNotice {...status} translate={translate}/>;
 }
-function StatusNotice({online,mode}:{online?:boolean;mode?:string}){
+function StatusNotice({online,mode,translate = label => label}:{online?:boolean;mode?:string;translate?:(label:string)=>string}){
   return <>
       {online && mode && mode!=="OPEN" && <div role="alert" className="note">
-        {mode==="PICKUP_ONLY"?"Paid pickups only. New payments are paused.":mode==="HOLD"?"Transactions and pickups are paused. Keep your receipts and check order status.":"Cannot verify service status. Check with staff before exchanging money or books."}
+        {translate(mode==="PICKUP_ONLY"?"Paid pickups only. New payments are paused.":mode==="HOLD"?"Transactions and pickups are paused. Keep your receipts and check order status.":"Cannot verify service status. Check with staff before exchanging money or books.")}
       </div>}
       {online === false && (
         <div role="alert" className="note">
-          Offline. Reconnect to verify status before collecting money or handing
-          over books.
+          {translate("Offline. Reconnect to verify status before collecting money or handing over books.")}
         </div>
       )}
   </>;
 }
 
 const guidance: Record<string, string> = {
+  DEPOSIT_EVIDENCE_MISMATCH: "The deposit does not match its cash handovers or original posting. Ask accounting to reconcile the slip.",
+  SETTLEMENT_JOURNAL_MISMATCH: "The original journal does not match this settlement. Pause payment and ask accounting to reconcile the document.",
   FAMILY_PICKUP_UNAVAILABLE: "No single open order matches this code at this school. Check the order and ask the family for their latest code.",
   FAMILY_PICKUP_PAUSED: "Pickup is paused. Check the order with the reviewer before handing out any items.",
   PACK_REQUIRED: "Confirm packing in Orders before checking this code again.",

@@ -1,5 +1,6 @@
+import { requireExplicitAction } from "./explicitAction";
+import { useFinanceCommand } from "./useFinanceCommand";
 import React from "react";
-import { call } from "../../packages/api-client";
 import { money, paise, useTask } from "../../packages/ui/shared";
 type Props = {
   run: ReturnType<typeof useTask>["run"];
@@ -20,6 +21,7 @@ export function Payments({
   agreements: any[];
   user: string;
 }) {
+  const send = useFinanceCommand();
   return (
     <>
       <h3>Commission bank payments</h3>
@@ -65,14 +67,14 @@ export function Payments({
             )}
             {(review || finish) && (
               <form
+                onKeyDown={requireExplicitAction}
                 className="row"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const form = new FormData(e.currentTarget),
-                    yes =
-                      (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
-                        "value",
-                      ) === "yes";
+                  const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+                  if (decision !== "yes" && decision !== "no") return;
+                  const form = new FormData(e.currentTarget);
+                  const yes = decision === "yes";
                   const reason = form.get("reason"),
                     proof = form.get("proof");
                   run(async () => {
@@ -84,7 +86,7 @@ export function Payments({
                       throw Error(
                         "Enter the bank proof before recording payment.",
                       );
-                    await call(
+                    await send(
                       review
                         ? "reviewCommissionPayment"
                         : "finishCommissionPayment",
@@ -131,6 +133,7 @@ export function Payments({
   );
 }
 export function Balance({ x, run, load }: Props & { x: any }) {
+  const send = useFinanceCommand();
   return (
     <>
       <p>
@@ -151,7 +154,7 @@ export function Balance({ x, run, load }: Props & { x: any }) {
             const el = e.currentTarget,
               form = new FormData(el);
             run(async () => {
-              await call("requestCommissionPayment", {
+              await send("requestCommissionPayment", {
                 body: {
                   agreement: x.id,
                   legacyPayee: form.get("legacyPayee") || undefined,
@@ -220,6 +223,7 @@ function Adjust({
   changes: any[];
   user: string;
 }) {
+  const send = useFinanceCommand();
   const recoverable = Math.min(
     p.netPaise,
     Math.max(0, -agreement.balancePaise),
@@ -279,7 +283,7 @@ function Adjust({
                     e.preventDefault();
                     const f = new FormData(e.currentTarget);
                     run(async () => {
-                      await call("changeCommission", {
+                      await send("changeCommission", {
                         id: p.id,
                         version: p.revision,
                         body: {
@@ -336,13 +340,17 @@ function Adjust({
             must preserve funds already recovered.
           </p>
           <form
+            key={p.revision + ":" + mode}
             className="row"
             onSubmit={(e) => {
               e.preventDefault();
               const f = new FormData(e.currentTarget);
               run(async () => {
                 const amountPaise = paise(String(f.get("amount")));
-                await call("changeCommission", {
+                const proof = String(f.get("proof") ?? "").trim();
+                if (!!amountPaise !== !!proof)
+                  throw Error("Enter proof for a positive amount. Clear proof for a void.");
+                await send("changeCommission", {
                   id: p.id,
                   version: p.revision,
                   body: {
@@ -350,7 +358,7 @@ function Adjust({
                     reason: f.get("reason"),
                     kind: mode,
                     amountPaise,
-                    proof: f.get("proof") || undefined,
+                    proof: proof || undefined,
                   },
                 });
                 await load();
@@ -425,16 +433,16 @@ function Adjust({
           ) : (
             c.maker !== user && (
               <form
+                onKeyDown={requireExplicitAction}
                 className="row"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const reason = new FormData(e.currentTarget).get("reason"),
-                    approve =
-                      (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
-                        "value",
-                      ) === "yes";
+                  const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+                  if (decision !== "yes" && decision !== "no") return;
+                  const reason = new FormData(e.currentTarget).get("reason");
+                  const approve = decision === "yes";
                   run(async () => {
-                    await call("decideCommissionChange", {
+                    await send("decideCommissionChange", {
                       id: c.id,
                       version: c.version,
                       body: { approve, reason },

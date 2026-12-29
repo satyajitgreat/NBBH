@@ -64,8 +64,12 @@ export async function sealCounts(
     return {
       items: (
         await all(
-          `select * from seal_status where $1 or loc=$2
-    order by (state in ('OPEN','RECOUNT')) desc,created desc limit 100`,
+          `select * from (
+      select *,row_number() over (partition by loc order by created desc,id) latest,
+        row_number() over (partition by (state in ('OPEN','RECOUNT')) order by created desc,id) recency
+      from seal_status where $1 or loc=$2
+    ) scoped where state in ('OPEN','RECOUNT') or recency<=100 or (latest=1 and state<>'MATCHED')
+    order by (state in ('OPEN','RECOUNT')) desc,created desc,id`,
           admin,
           a.loc,
         )

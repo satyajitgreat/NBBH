@@ -51,7 +51,7 @@ test("Curriculum rejects duplicate items, unapproved publication, bad variants a
   const catalogue=async()=> (await admin("catalogue",{},{id:"A"})).items;
   assert.equal((await catalogue()).some(x=>x.recipeId===first.id),false);
   await assert.rejects(admin("decideRecipe",approve,first),{status:403});
-  await controller("decideRecipe",approve,first);
+  await controller("decideRecipe",approve,{...first,id:first.id.toUpperCase()});
   const found = (await browse("2026 A4 Hindi")).find(x=>x.recipeId===first.id);
   assert.equal(found.requiredPaise,60000);
   assert.equal(found.optionalPaise,60000);

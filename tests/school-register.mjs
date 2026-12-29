@@ -89,6 +89,10 @@ try {
     a.waitForEvent("download"),
     a.getByText("Download school register", { exact: true }).click(),
   ]);
+  const scope = new URL(download.url()).searchParams;
+  assert.equal(scope.get("location"), "A");
+  assert.equal(scope.get("start"), day);
+  assert.equal(scope.get("end"), day);
   const book = new Excel.Workbook();
   await book.xlsx.readFile(await download.path());
   assert.equal(

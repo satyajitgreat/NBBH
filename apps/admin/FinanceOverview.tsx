@@ -241,9 +241,14 @@ export function FinanceOverview({
               <b>{money(supplier.advancePaise)}</b>
             </div>
           </div>
+          <small>Includes opening balances, purchase orders and direct routed supplies. Unused advances are shown separately.</small>
           <button className="soft" onClick={() => navigate("Supplier ledger")}>
             View supplier balances
           </button>
+          <div className="actions">
+            <button className="light" onClick={() => navigate("Administration")}>Opening balances</button>
+            <button className="light" onClick={() => navigate("Trade")}>Routed supplies</button>
+          </div>
         </article>
         <article className="box stack">
           <div className="row">

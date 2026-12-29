@@ -1,8 +1,35 @@
-NBBH 9.38.0 | Admin school quotations | HOLD
-Contract SHA-256 41d1f144a5a901cf9963757247b8693b4301b240090f23f12fe3887ab8393c9c
-374 operations, 352 paths. Migrations 001–125.
+NBBH 9.38.0 | API validation | HOLD
+Contract SHA-256 5658faa18980ade03f5608a066539f3e68cd5e0f12c4fc1f8cf4bfb63fb77cda
+374 operations, 352 paths. Candidate migrations 001–126.
 Current metadata in evidence/v9-local-summary-9.38.0.json
 
+Local checks on the validation contract, 28 December 2026 UTC
+* Generation and handoff passed. All 29 unit, lockfile and handoff tests passed. The full local verification passed 186 tests and browser workflows. The simulated worker outage used 100 staff sessions with zero checkout errors. Ordinary reconciliation passed with 212 receipts. Synthetic open items included 14 bank journals and 9 unsigned shifts. Strict close was not achieved.
+* After the first-admin validation change, all 13 offline and identity tests, 19 historical upgrades and migration rollback passed. A separate network-isolated ECS fixture used a temporary TLS database and fake mailbox. Mobile TypeScript, configuration and Android export passed. Seven Linux tests covered simulated biometrics and native SQLCipher.
+* After the report health change, all 68 local release, V9, cutover and checkout recovery tests passed. Three Compose files rendered and an isolated report process test verified successful, stopped and failed states with simulated child results. No deployment or physical device acceptance.
+
+Prior transport verification follows under its original contract.
+NBBH 9.38.0 | API transport contract | HOLD
+Contract SHA-256 6e8c09768f1d4d21ba1fdabd0444f61154d64aa0c3ba24f213cb8195a2f1c3c8
+374 operations, 352 paths. Candidate migrations 001–126. Earlier tests below retain their original scope.
+Current metadata in evidence/v9-local-summary-9.38.0.json
+
+Local transport verification on disposable PostgreSQL with no external network
+* Generation drift, handoff validation and 28 unit, lockfile and handoff tests passed. Full local verification passed 184 tests and browser flows, including malformed and oversized JSON. The worker outage drill reported zero checkout errors for 100 staff sessions. Ordinary reconciliation passed with open synthetic bank items. This is not strict closing evidence.
+* After the subsequent warehouse cancellation fix, 7 settlement tests and 1 independent sample test passed on a fresh database. These include a simulated historical cancellation with a stored serial. The 184-test run predates that change.
+
+The generated API now describes request IDs, success metadata, errors and queue filters. The preceding school trade history build used df7a28e1cce1ea45c1b968de9235c5c331bc5207cb7e2b067da36990c1d57ab0. No earlier measurements transfer to this contract.
+
+Trade link history now identifies the proposed academic year and school link version. All 30 profit tests passed locally with matching restore totals. Earlier checks below used contract 9c34f0dab6599fe3789ff0defc44644c28cd366da04b3b323f197ccab9a8580a or the older builds identified below.
+
+Migration 126 local review on disposable PostgreSQL
+* All 19 historical upgrade fixtures preserved their original object and matched all 126 migration hashes on replay. The 125 fixture confirmed a sealed handover of two units after an excluded copy returned to loose stock.
+* Pickup (8), ERP (16) and profit (30) tests passed with matching restore controls. The ERP run used the browser checkout prerequisite on local staff and family builds. No hosted acceptance.
+
+The payment desk now reports latestConflict in epoch seconds or null. Local PostgreSQL tests verified both affected payments across midnight IST. Chromium exercised accepted escalation and the register download.
+The preceding school preview contract was cd10f4b157c134d9941d36f3c5b1386c4013717b1d00ee6ec36c73bdb75a881f.
+School quotation saves now require the preview digest returned by simulation.
+The preceding merged contract was 41d1f144a5a901cf9963757247b8693b4301b240090f23f12fe3887ab8393c9c.
 The statement preview and freeze operations now require matching preview digests.
 The quotation-only revision used 6c3fc3f4013d73d9e7cadbc705a46be0d7664c0678ffb1d46e459821630ed582.
 The save, history and PDF routes require ADMIN. The handoff check independently verifies the previous

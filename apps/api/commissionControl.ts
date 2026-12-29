@@ -35,6 +35,7 @@ export async function commissionControl(
   v: number,
 ) {
   const { one, all } = db;
+  if (op !== "linkSchool") id = id.toLowerCase();
   if (op === "schoolDirectory") return directory(db);
   if (op === "linkSchool" || op === "decideSchoolLink") {
     await one("select pg_advisory_xact_lock(55001,1)");
@@ -164,6 +165,7 @@ export async function commissionControl(
     check(
       p.state === "PAID" &&
         p.active_entry &&
+        (propose || active === c.original) &&
         p.revision === (propose ? v : c.revision) &&
         (!propose || !p.pending),
       "STALE_VERSION",

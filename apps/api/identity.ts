@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import { type DB, check, digest, hosted, uuid } from "./core.js";
 import { lockSchoolCodes } from "./schoolSetup.js";
 
-const keyHex = hosted ? readFileSync("/run/secrets/mfa_key","utf8").trim() : process.env.NBBH_TEST_MFA_KEY;
+const keyHex = !hosted ? process.env.NBBH_TEST_MFA_KEY :
+  process.env.DB_PROVIDER === "ecs" ? process.env.NBBH_ECS_MFA_KEY :
+  readFileSync("/run/secrets/mfa_key","utf8").trim();
 if (hosted && !/^[a-f0-9]{64}$/.test(keyHex || "")) throw Error("MFA encryption key missing");
 function key() {
   check(keyHex && /^[a-f0-9]{64}$/.test(keyHex),"ENROLLMENT_DISABLED",503);
@@ -90,7 +92,7 @@ export async function staff(db:DB,op:string,a:any,b:any,id:string) {
   if(op==="staffAccess") return {items:await db.all(`select i.id,i.uid as "userId",i.role,i.loc as "locationId",
     case when s.revoked_at is not null then 'DISABLED' when i.status='SENT' and i.expires<=now() then 'EXPIRED' else i.status end status,
     s.binding is not null as paired from staff_invites i left join staff_identity s on s.invitation=i.id
-    order by i.created desc limit 200`)};
+    order by i.created desc,i.id`)};
   if(op==="inviteStaff") {
     await lockSchoolCodes(db);
     check(!(await db.one(`select from school_proposals p where p.code=upper($1)
@@ -116,6 +118,8 @@ export async function staff(db:DB,op:string,a:any,b:any,id:string) {
   }
   const status=b.action==="RESEND"?"QUEUED":"REVOKED";
   check(!(status==="QUEUED" && i.status==="REVOKED"),"INVITATION_REVOKED");
+  if(status==="QUEUED")
+    check(!(await db.one("select 1 from users where uid=$1",i.uid)),"ACCOUNT_EXISTS");
   await db.all("update staff_invites set status=$2,token_hash=null,expires=null,delivery_id=null,attempt=null,attempted_at=null where id=$1",id,status);
   return {id,status};
 }

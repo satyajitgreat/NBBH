@@ -1,3 +1,4 @@
+import { resetVerification } from "./explicitAction";
 import {PrintLanguage} from "./PrintLanguage";
 import {schoolPrint} from "./schoolPrint";
 import React, { useEffect, useRef, useState } from "react";
@@ -92,6 +93,7 @@ function Reject({
   return (
     <form
       className="sf-panel stack"
+      onChange={resetVerification}
       onSubmit={(e) => {
         e.preventDefault();
         if (!kind) return;
@@ -201,6 +203,7 @@ function ReturnBag({
   return (
     <form
       className="sf-panel stack"
+      onChange={resetVerification}
       onSubmit={(e) => {
         e.preventDefault();
         const form = new FormData(e.currentTarget);
@@ -562,6 +565,7 @@ function CasePanel({
       )}
       {c.returned && !c.newBag && warehouse && (
         <form
+          key={String(plan?.active)}
           onSubmit={(e) => {
             e.preventDefault();
             if (

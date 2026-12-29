@@ -1,5 +1,7 @@
 # Offline reconciliation and customer billing
 
+These instructions describe the historical 9.35 release. See [current cutover controls](cutover-9.38.md) and [guest service](service-9.37.md#guest-service) for the current schema and sibling pickups.
+
 ## Before upgrading
 
 Back up the database and preserve all device ledgers. Apply migration 066 using the normal runner before switching the API, worker and clients together. Rehearse with synthetic records first. The release remains unsigned and blocked for production.

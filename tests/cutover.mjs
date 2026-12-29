@@ -53,11 +53,66 @@ test("production database roles require matching release, host, TLS and isolated
       target(env, (p) => (p.endsWith(missing) ? "" : secret(p))),
     );
 });
+test("ECS hosted credentials stay bound to the service, isolated stage and approved revision", () => {
+  const ecs = {
+    ...env,
+    DB_PROVIDER: "ecs",
+    AWS_EXECUTION_ENV: "AWS_ECS_FARGATE",
+    SERVICE: "api",
+    NBBH_ECS_PASSWORD: "x".repeat(32),
+    NBBH_ECS_CA: secret("db_ca"),
+    NBBH_ECS_APPROVAL: secret("production_approval").replace(
+      "lightsail",
+      "ecs",
+    ),
+  };
+  for (const [SERVICE, DB_ROLE] of Object.entries({
+    api: "app",
+    worker: "app",
+    report: "report",
+    migrate: "migrate",
+  })) {
+    assert.deepEqual(
+      target({ ...ecs, SERVICE, DB_ROLE }),
+      target({ ...env, DB_ROLE }, secret),
+    );
+  }
+  const staging = {
+    ...ecs,
+    APP_ENV: "staging",
+    STAFF_HOST: "staff.staging.nbbh.shop",
+    GUEST_HOST: "staging.nbbh.shop",
+    NBBH_ECS_APPROVAL: undefined,
+  };
+  assert.equal(target(staging).config.database, "nbbh_staging");
+  assert.throws(() =>
+    target({ ...staging, NBBH_ECS_APPROVAL: ecs.NBBH_ECS_APPROVAL }),
+  );
+  for (const bad of [
+    { AWS_EXECUTION_ENV: "" },
+    { SERVICE: "admin" },
+    { DB_ROLE: "migrate" },
+    { NBBH_ECS_CA: "" },
+    { NBBH_ECS_PASSWORD: "" },
+    { NBBH_RELEASE_ID: "old" },
+    { DB_HOST: "other.ap-south-1.rds.amazonaws.com" },
+    { NBBH_RELEASE: "b".repeat(40) },
+    { NBBH_ECS_APPROVAL: secret("production_approval") },
+    { SERVICE: "worker", NBBH_ECS_MFA_KEY: "abc" },
+    { PGOPTIONS: "x" },
+    { DATABASE_URL: "url" },
+  ])
+    assert.throws(() => target({ ...ecs, ...bad }, secret));
+});
 const clean = {
   ok: true,
   bank_reconciled: true,
   controlDigest: "d".repeat(64),
   physical: {
+    attempts: 3, originals: 2, rejections: 1, inTransit: 0, acknowledged: 2,
+    verified: 2, replacementsReceived: 1, awaitingReturn: 0, awaitingReplacement: 0,
+    quarantined: 0, missing: 0, inspecting: 0, publisherCases: 0, cartons: 2,
+    unchecked: 0, openCartons: 0, openCopies: 0, toPlace: 0,
     consistentCounts: true,
     handoverComplete: true,
     returnsClear: true,
@@ -67,15 +122,22 @@ const clean = {
 };
 test("strict close rejects each unresolved condition and incomplete reports", () => {
   assert.deepEqual(blockers(clean), []);
+  assert.deepEqual(blockers({
+    ...clean, physical: { ...clean.physical, attempts: 4, rejections: 2 },
+  }), []);
   for (const key of counts) {
     for (const v of [1, "1", undefined, null, false, ""])
       assert.deepEqual(blockers({ ...clean, [key]: v }), [key]);
   }
-  for (const key of Object.keys(clean.physical))
+  for (const key of ["consistentCounts","handoverComplete","returnsClear","dockClear"])
     assert.deepEqual(
       blockers({ ...clean, physical: { ...clean.physical, [key]: false } }),
       [key],
     );
+  for (const change of [
+    {attempts:4},{verified:1},{originals:0},{replacementsReceived:0},{replacementsReceived:2},{openCopies:1},
+    {missing:1},{quarantined:-1},{inspecting:null},{cartons:undefined},{unchecked:"0"}
+  ]) assert.ok(blockers({...clean,physical:{...clean.physical,...change}}).includes("physicalEvidence"));
   assert.deepEqual(blockers({ ...clean, ok: false, bank_reconciled: false }), [
     "consistency",
     "bank",
@@ -104,6 +166,9 @@ test("close evidence cannot be transferred between builds, databases, environmen
     { cutoff: new Date(now + 1).toISOString() },
     { controlDigest: "invalid" },
     { releaseId: "other" },
+    { cutoff: [record.cutoff] },
+    { cutoff: record.cutoff.replace("T", " ") },
+    { noShipments: true },
     { cleared: false },
     { blocked: ["bank"] },
     { unsigned_shifts: "1" },
@@ -131,6 +196,7 @@ test("production audit destinations are independent and release-specific", () =>
     { environment: "staging" },
     { releaseId: "prior" },
     { alert: { ...config.alert, token: config.archive.token } },
+    { alert: { ...config.alert, token: [config.alert.token] } },
     { archive: { ...config.archive, url: config.alert.url } },
   ])
     assert.throws(() => auditSinks({ ...config, ...patch }, env));
@@ -181,15 +247,64 @@ test("deploy rechecks cutoff after migration and rollback skips migration", () =
   }
 });
 
-test("production activation stops writers and leaves failed deployments locked",async()=>{
-  for(const failure of ["","drain","close","restart","activate"]){
-    const log=[];
-    const step=name=>()=>{log.push(name);if(name===failure)throw Error(name)};
-    const run=()=>frozenActivation({acquire:step("lock"),release:step("release"),stop:step("stop"),
-      running:()=>failure==="drain"||failure==="restart"&&log.includes("close")?"api":"",
-      close:step("close"),activate:step("activate")});
-    if(!failure){await run();assert.deepEqual(log,["lock","stop","close","activate","release"])}
-    else{await assert.rejects(run);assert.equal(log.at(-1),"stop");assert.ok(!log.includes("release"));
-      if(failure!=="activate")assert.ok(!log.includes("activate"))}
+test("production activation stops writers and leaves failed deployments locked", async () => {
+  for (const failure of ["", "drain", "close", "restart", "activate"]) {
+    const log = [];
+    const step = (name) => () => {
+      log.push(name);
+      if (name === failure) throw Error(name);
+    };
+    const run = () =>
+      frozenActivation({
+        acquire: step("lock"),
+        release: step("release"),
+        stop: step("stop"),
+        running: () =>
+          failure === "drain" ||
+          (failure === "restart" && log.includes("close"))
+            ? "api"
+            : "",
+        close: step("close"),
+        activate: step("activate"),
+      });
+    if (!failure) {
+      await run();
+      assert.deepEqual(log, ["lock", "stop", "close", "activate", "release"]);
+    } else {
+      await assert.rejects(run);
+      assert.equal(log.at(-1), "stop");
+      assert.ok(!log.includes("release"));
+      if (failure !== "activate") assert.ok(!log.includes("activate"));
+    }
   }
+});
+
+import { createHash } from "node:crypto";
+import { compareGceClose } from "../scripts/cutover.mjs";
+test("socket pilot requires exact approved bytes, current cluster, build and frozen business controls", () => {
+  const now = Date.now();
+  const socket = {
+    APP_ENV:"production", DB_PROVIDER:"gce-socket",
+    NBBH_RELEASE:"a".repeat(40), NBBH_GCE_CLUSTER:"7512345678901234567",
+  };
+  const saved = closeRecord(clean, new Date(now-5000).toISOString(), socket);
+  const live = closeRecord(clean, new Date(now).toISOString(), socket);
+  const bytes = Buffer.from(JSON.stringify(saved)+"\n");
+  socket.APPROVED_CLOSE_SHA256 = createHash("sha256").update(bytes).digest("hex");
+  compareGceClose(bytes,live,socket,now);
+  const ambiguous = Buffer.from(bytes.toString().replace('"cleared":true','"cleared":false,"cleared":true'));
+  assert.throws(()=>compareGceClose(ambiguous, live, {...socket,
+    APPROVED_CLOSE_SHA256:createHash("sha256").update(ambiguous).digest("hex")},now),/Duplicate JSON/);
+  assert.throws(() => compareGceClose(bytes.subarray(0,-1),live,socket,now));
+  assert.throws(() => compareGceClose(bytes,live,socket,now+3600000));
+  for (const change of [
+    {APPROVED_CLOSE_SHA256:undefined}, {APP_ENV:"staging"}, {DB_PROVIDER:"lightsail"},
+    {NBBH_GCE_CLUSTER:"7512345678901234568"}, {NBBH_GCE_CLUSTER:""},
+    {NBBH_RELEASE:"b".repeat(40)},
+  ]) assert.throws(() => compareGceClose(bytes,live,{...socket,...change},now));
+  for (const change of [
+    {controlDigest:"c".repeat(64)}, {unsigned_shifts:"1"}, {cleared:false},
+    {physical:{...live.physical,attempts:4}},
+    {cutoff:new Date(now-6000).toISOString()},
+  ]) assert.throws(() => compareGceClose(bytes,{...live,...change},socket,now));
 });

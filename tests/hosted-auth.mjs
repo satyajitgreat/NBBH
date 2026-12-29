@@ -32,10 +32,13 @@ test("hosted TLS database, invitation, origin isolation, secure session and logo
         res.on("data",v=>data+=v);
         res.on("end",()=>resolve({status:res.statusCode,headers:res.headers,data:JSON.parse(data)}));
       });
+      req.setTimeout(10000,()=>req.destroy(Error("Hosted fixture timeout")));
       req.on("error",reject);req.end(body?JSON.stringify(body):undefined);
     });
     const seed="GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",password=randomBytes(20).toString("hex");
     const code=n=>otp(seed,Math.floor(Date.now()/30000)+n);
+    const remaining=30000-Date.now()%30000;
+    if(remaining<5000)await new Promise(resolve=>setTimeout(resolve,remaining+50));
     const activation={invitation,password,seed,otp:code(-1)};
     assert.equal((await api("staff/activate",activation,{Host:process.env.GUEST_HOST})).status,403);
     assert.equal((await api("staff/activate",activation)).data.activated,true);

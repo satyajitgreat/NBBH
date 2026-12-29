@@ -52,39 +52,49 @@ for (let i = 0; i < (distinct ? 100 : 4); i++) {
   sessions.push({ token, shiftId });
 }
 let monitor,admin;
-if (mixed) {
+try {
+if (distinct) {
   const { default: pg } = await import("pg");
   const { target } = await import("../database/target.mjs");
   monitor = new pg.Client(target().config);
   await monitor.connect();
-  admin=(await call("login",{base,body:{userId:"admin",password:users.admin}})).token;
+  if (mixed) admin=(await call("login",{base,body:{userId:"admin",password:users.admin}})).token;
 }
 const cpu = () => {
   const path = "/sys/fs/cgroup/cpu.stat";
   if (fs.existsSync(path)) return Number(fs.readFileSync(path,"utf8").match(/usage_usec (\d+)/)?.[1]);
 };
 for (const n of [4, 25, 50, 100]) {
-  const floor=monitor && (await monitor.query("select coalesce(max(id),0) watermark from outbox")).rows[0].watermark;
+  const floor=mixed && (await monitor.query("select coalesce(max(id),0) watermark from outbox")).rows[0].watermark;
   let concurrentReport;
   const startWall = performance.now();
   const startCpu = cpu();
-  let peak = 0, sampling;
+  let peak = 0, sampling, sampleError;
   const timer = monitor && setInterval(() => {
     if (!sampling) sampling = monitor.query("select count(*)::int n from pg_stat_activity where datname=current_database()")
       .then(({rows}) => { peak = Math.max(peak, rows[0].n); })
+      .catch(error => { sampleError = error; })
       .finally(() => { sampling = null; });
   }, 50);
-  const times = { search: [], checkout: [], ...(mixed ? {guest: []} : {}) };
+  const times = { search: [], quote: [], checkout: [], ...(mixed ? {guest: [], guestSession: [], draft: [], estimate: [], submit: []} : {}) };
   const guests = mixed ? Promise.allSettled(Array.from({length:n}, async () => {
     const start = performance.now();
     const {token} = await call("guestSession", {base, body:{}});
+    const sessionAt = performance.now();
+    times.guestSession.push(sessionAt-start);
     const draft = await call("draft", {base, token, body:{eventId:"A"}});
+    const draftAt = performance.now();
+    times.draft.push(draftAt-sessionAt);
     const quote = await call("estimate", {base, token, id:draft.id, version:draft.version,
       body:{recipeId:"A-5-Hindi", exclude:["BK3"]}});
+    const quoteAt = performance.now();
+    times.estimate.push(quoteAt-draftAt);
     const order = await call("submit", {base, token, id:draft.id, version:quote.version,
       body:{quoteId:quote.quoteId}});
     assert.equal(order.state,"SUBMITTED");
-    times.guest.push(performance.now()-start);
+    const submittedAt = performance.now();
+    times.submit.push(submittedAt-quoteAt);
+    times.guest.push(submittedAt-start);
     return order.id;
   })) : null;
   const results = await Promise.allSettled(
@@ -92,8 +102,10 @@ for (const n of [4, 25, 50, 100]) {
       const { token, shiftId } = sessions[j % sessions.length];
       const saleIntentId = uuid();
       const t = performance.now();
-      await call("products", { base, token, query: { q: "BK6" } });
+      const search = await call("products", { base, token, query: { q: "BK6" } });
+      assert(search.items.some(item=>item.skuId==="BK6" && !item.suggestion), "Missing exact SKU");
       times.search.push(performance.now() - t);
+      const quoteStart = performance.now();
       const { quoteId, version, totalPaise } = await call("quote", {
         base,
         token,
@@ -110,8 +122,9 @@ for (const n of [4, 25, 50, 100]) {
           ],
         },
       });
+      times.quote.push(performance.now() - quoteStart);
       const start = performance.now();
-      if(monitor&&!concurrentReport)concurrentReport=call("report",{base,token:admin}).then(data=>{
+      if(mixed&&!concurrentReport)concurrentReport=call("report",{base,token:admin}).then(data=>{
         assert.equal(data.cashPaise+data.cardPaise,data.items.reduce((sum,i)=>sum+i.totalPaise,0));
         return {ms:Math.round(performance.now()-start),rows:data.items.length};
       }).catch(error=>({error}));
@@ -127,13 +140,23 @@ for (const n of [4, 25, 50, 100]) {
           tenders: [{ kind: "CASH", amountPaise: totalPaise }],
         },
       });
+      assert.ok(r.invoiceId && r.receiptId, "Checkout did not return both posting identifiers");
       times.checkout.push(performance.now() - start);
-      return r.invoiceId;
+      return {invoice:r.invoiceId, receipt:r.receiptId};
     }),
   );
   const guestResults = await guests;
   if (monitor) {
     clearInterval(timer);
+    await sampling;
+    if(sampleError) throw sampleError;
+    const memory = "/sys/fs/cgroup/memory.peak";
+    console.log({concurrency:n, sampledConnections:peak,
+      cumulativePeakMiB:fs.existsSync(memory) ? Math.ceil(Number(fs.readFileSync(memory,"utf8"))/1048576) : null,
+      cpuPercentOfOneCore:startCpu ? Math.round((cpu()-startCpu)/(10*(performance.now()-startWall))) : null});
+  }
+  if (mixed) {
+    assert(concurrentReport, "No concurrent report started. Check quote and search failures.");
     const during=await concurrentReport;
     if(during.error)throw during.error;
     let lag;
@@ -151,11 +174,6 @@ for (const n of [4, 25, 50, 100]) {
     assert.equal(new Set(final.items.map(i=>i.invoiceNumber)).size,final.items.length);
     assert.equal(final.cashPaise+final.cardPaise,final.items.reduce((sum,i)=>sum+i.totalPaise,0));
     console.log(JSON.stringify({concurrency:n,reportDuringCheckout:during,finalInvoices:final.items.length,duplicateInvoices:0,projection:lag}));
-    await sampling;
-    const memory = "/sys/fs/cgroup/memory.peak";
-    console.log({concurrency:n, sampledConnections:peak,
-      cumulativePeakMiB:fs.existsSync(memory) ? Math.ceil(Number(fs.readFileSync(memory,"utf8"))/1048576) : null,
-      cpuPercentOfOneCore:startCpu ? Math.round((cpu()-startCpu)/(10*(performance.now()-startWall))) : null});
   }
   for (const [op, t] of Object.entries(times)) {
     t.sort((a, b) => a - b);
@@ -175,7 +193,10 @@ for (const n of [4, 25, 50, 100]) {
     assert.equal(new Set(guestResults.map(x=>x.value)).size,n);
   }
   assert.equal(results.filter((x) => x.status === "rejected").length, 0);
-  assert.equal(new Set(results.map((x) => x.value)).size, n);
+  assert.equal(new Set(results.map((x) => x.value.invoice)).size, n);
+  assert.equal(new Set(results.map((x) => x.value.receipt)).size, n);
 }
 
-await monitor?.end();
+} finally {
+  await monitor?.end();
+}

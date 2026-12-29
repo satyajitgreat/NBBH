@@ -95,7 +95,7 @@ test("grouped recipes share one component budget and every label keeps its recip
   const batch = await bags("fulfilPacking", { checked: true }, approved);
   assert.equal(batch.items.length, 4);
   await verifyPacked(admin, ...batch.items.map((x) => x.id));
-  const sheet = await cells(await admin("packingSlipExcel", {}, approved));
+  const sheet = await cells(await admin("packingSlipExcel", {}, {...approved,id:approved.id.toUpperCase()}));
   for (const plan of plans)
     assert.equal(sheet.filter((r) => r[2] === plan.recipeId).length, 2);
 });
@@ -146,7 +146,9 @@ test("credit and stock remain protected through partial posting and unused balan
   await assert.rejects(warehouse("reserveCredit", { reason }, a), {
     status: 403,
   });
-  const h = await admin("reserveCredit", { reason }, a);
+  const h = await admin("reserveCredit", { reason }, {...a,id:a.id.toUpperCase()});
+  assert.equal(h.id,a.id);
+  assert.ok(await read("select from moves where source=$1","credit-hold:"+a.id+":"+a.version));
   assert.equal((await stock()).held, 2);
   const other = await admin("tradeDraft", {
     ...terms,
@@ -222,10 +224,10 @@ test("credit and stock remain protected through partial posting and unused balan
   await admin("releaseCredit", { reason }, short);
   assert.equal((await lookup(short)).state, "RELEASED");
   assert.deepEqual(await stock(), { units: 1, held: 1 });
-  const pick = await cells(await admin("creditPickExcel", {}, one));
+  const pick = await cells(await admin("creditPickExcel", {}, {...one,id:one.id.toUpperCase()}));
   assert.equal(pick.find((r) => r[1] === "BK1")[3], 1);
   const slip = await cells(
-    await admin("challanExcel", {}, { id: one.invoiceId }),
+    await admin("challanExcel", {}, { id: one.invoiceId.toUpperCase() }),
   );
   assert.equal(slip.find((r) => r[1] === "Total units")[3], 1);
   for(const [lang,list,challan] of [["hi","माल निकालने की सूची","डिलीवरी चालान"],["bn","পণ্য তোলার তালিকা","ডেলিভারি চালান"]]){
@@ -237,7 +239,9 @@ test("credit and stock remain protected through partial posting and unused balan
     assert.ok(!delivery.flat().includes("BK5")&&!delivery.flat().includes(100));
   }
   assert.ok(!slip.flat().includes("BK5") && !slip.flat().includes(100));
-  const closed = await admin("releaseCredit", { reason }, one);
+  const closed = await admin("releaseCredit", { reason }, {...one,id:one.id.toUpperCase()});
+  assert.equal(closed.id,one.id);
+  assert.ok(await read("select from moves where source=$1","credit-release:"+one.id));
   assert.equal((await lookup(one)).reservedPaise, 0);
   assert.deepEqual(await stock(), { units: 1, held: 0 });
   await assert.rejects(admin("deliverCreditQuote", payload, closed), {

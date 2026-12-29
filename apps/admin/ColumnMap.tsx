@@ -344,6 +344,7 @@ export function ColumnMap({
                   e.currentTarget.value = "";
                   if (!file) return;
                   const current = ++serial.current;
+                  map(Object.fromEntries(fields.map((k) => [k, -1])) as Mapping);
                   try {
                     if (file.size > 8192) throw Error();
                     const parsed = readMappingTemplate(await file.text(), data);
@@ -372,9 +373,10 @@ export function ColumnMap({
               Map {k}
               <select
                 value={mapping[k]}
-                onChange={(e) =>
-                  map({ ...mapping, [k]: Number(e.target.value) })
-                }
+                onChange={(e) => {
+                  serial.current++;
+                  map({ ...mapping, [k]: Number(e.target.value) });
+                }}
               >
                 <option value="-1">Choose column</option>
                 {data.header.map((h, i) => (
@@ -389,7 +391,10 @@ export function ColumnMap({
             Source price unit
             <select
               value={unit}
-              onChange={(e) => change(e.target.value as "paise" | "rupees")}
+              onChange={(e) => {
+                serial.current++;
+                change(e.target.value as "paise" | "rupees");
+              }}
             >
               <option value="paise">Paise</option>
               <option value="rupees">Rupees</option>

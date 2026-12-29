@@ -1,3 +1,4 @@
+import { requireExplicitAction } from "./explicitAction";
 import React, { useEffect, useState } from "react";
 import { call } from "../../packages/api-client";
 import { useTask } from "../../packages/ui/shared";
@@ -204,16 +205,14 @@ export function SchoolLinks({
                     </p>
                     {s.maker !== user && (
                       <form
+                        onKeyDown={requireExplicitAction}
                         className="row"
                         onSubmit={(e) => {
                           e.preventDefault();
-                          const reason = new FormData(e.currentTarget).get(
-                              "reason",
-                            ),
-                            approve =
-                              (
-                                e.nativeEvent as SubmitEvent
-                              ).submitter?.getAttribute("value") === "yes";
+                          const action = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+                          if (action !== "yes" && action !== "no") return;
+                          const approve = action === "yes";
+                          const reason = new FormData(e.currentTarget).get("reason");
                           run(async () => {
                             await call("decideSchoolLink", {
                               id: s.id,

@@ -28,9 +28,9 @@ const labels:Record<string,[string,string]>={
   "धनात्मक शेष आपूर्तिकर्ता को देना है। ऋणात्मक शेष अग्रिम या जमा राशि है।",
   "ধনাত্মক জের সরবরাহকারীকে দিতে হবে। ঋণাত্মক জের অগ্রিম বা জমা।"
  ],
- "Routed supplies reflect approved publisher mappings at the time of this report, including corrections to earlier invoices.": [
-  "सीधी आपूर्ति में रिपोर्ट बनाते समय स्वीकृत प्रकाशक और पुराने बिलों के सुधार शामिल हैं।",
-  "সরাসরি সরবরাহে বিবরণী তৈরির সময় অনুমোদিত প্রকাশক ও আগের বিলের সংশোধন অন্তর্ভুক্ত।"
+ "Routed supplies include publisher corrections approved by the statement cutoff, even for earlier invoices.": [
+  "सीधी आपूर्ति में विवरण की अंतिम तारीख तक स्वीकृत प्रकाशक संबंधी सुधार शामिल हैं। ये पुराने बिलों पर भी लागू हैं।",
+  "সরাসরি সরবরাহে বিবরণীর শেষ তারিখ পর্যন্ত অনুমোদিত প্রকাশক সংক্রান্ত সংশোধন অন্তর্ভুক্ত। এগুলি আগের বিলেও প্রযোজ্য।"
  ],
  "Verified snapshot": [
   "सत्यापित प्रति",

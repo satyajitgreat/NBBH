@@ -93,17 +93,17 @@ export function mapControl(
     return invalid("Select a distinct source field for every column");
   const rows = [["kind", ...header].join(",")],
     seen = new Set<string>();
-  const kindColumn = data.header.findIndex((x) => x.toLowerCase() === "kind");
+  const kindColumn = data.header.findIndex((x) => x.trim().toLowerCase() === "kind");
   data.rows.forEach((row, i) => {
     const prefix = "Record " + (i + 1) + " · ";
-    if (kindColumn >= 0 && row[kindColumn].trim().toUpperCase() !== kind) {
+    if (kindColumn >= 0 && row[kindColumn]?.trim().toUpperCase() !== kind) {
       errors.push(prefix + "Business record type does not match");
       return;
     }
     const values: Record<string, string | number> = { kind };
     for (const key of header) {
       const v = row[columns[key]]?.trim() ?? "";
-      if (/^[=+@-]|[\x00-\x1f]/.test(v)) {
+      if (/^[=+@-]|[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(v.normalize("NFKC"))) {
         errors.push(prefix + "Review " + key);
         return;
       }

@@ -14,19 +14,28 @@ export function admission(
       code: "SERVICE_BUSY",
     });
   }
-  return async function enter() {
+  return async function enter(signal?: AbortSignal) {
+    signal?.throwIfAborted();
     if (active < limit) active++;
     else {
       if (waiting.size >= maximumWaiting) throw busy();
       await new Promise<void>((resolve, reject) => {
         const grant = () => {
-          clearTimeout(timer);
+          cleanup();
           resolve();
         };
-        const timer = setTimeout(() => {
-          if (waiting.delete(grant)) reject(busy());
-        }, timeoutMs);
+        const cancel = () => {
+          if (!waiting.delete(grant)) return;
+          cleanup();
+          reject(signal?.aborted ? signal.reason : busy());
+        };
+        const timer = setTimeout(cancel, timeoutMs);
+        function cleanup() {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", cancel);
+        }
         waiting.add(grant);
+        signal?.addEventListener("abort", cancel, { once: true });
       });
     }
     let returned = false;

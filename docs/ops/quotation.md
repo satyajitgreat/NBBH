@@ -21,9 +21,11 @@ For example, 100 sets at ₹1,200 with ₹890 cost and ₹800 eligible books per
 
 Only administrators can save a quotation, view its history or generate a school PDF. Manual estimates stay in the simulator. Save a published school booklist so the school name, classes and prices come from the ERP.
 
-1. Review the **proposed** percentage and amount. The comparison rate is for the administrator only. Select **Save quotation**. If the ERP detects a change in the figures, refresh the booklists and review the calculation again.
+1. Review the **proposed** percentage and amount. The comparison rate is for the administrator only. Select **Save quotation**. Check the school name shown with the preview. If the ERP detects a change in the school, published list or terms, reset the selection and review the calculation again.
 2. Find the numbered record under **Saved quotations**. Choose **View saved** when you return later. Every save creates a fixed offer. For a revision, save a new quotation and use its new reference.
 3. Select **Generate school PDF**, check the classes, quantities, prices, discount and proposed commission, then **Download PDF**. Share only the downloaded file. The staff screen contains confidential figures and the preview link requires an administrator session.
+
+If a save cannot be confirmed, check **Saved quotations** first. Use **Retry quotation history** if the list failed to load. Retrying the same reviewed terms in the same tab reuses the pending request. With browser storage disabled, keep the simulator open until you confirm the reference. A new tab, changed preview or closed session can start a new request.
 
 The PDF uses the saved terms even if the catalogue later changes. The record and PDF exclude purchase costs, expenses, profit, margins, comparisons and break-even figures. Saving does not email the school, create an order, reserve inventory, enter a commission agreement or post a financial transaction.
 

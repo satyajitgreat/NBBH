@@ -1,5 +1,5 @@
 import React from "react";
-import { money, stamp } from "../../packages/ui/shared";
+import { money, paise, stamp } from "../../packages/ui/shared";
 
 export function Payouts({ u, rows, busy, submit }: any) {
   const admin = u.role === "ADMIN";
@@ -20,13 +20,13 @@ export function Payouts({ u, rows, busy, submit }: any) {
               submit(
                 "requestPayout",
                 null,
-                {
+                () => ({
                   reference: f.get("reference"),
                   payee: f.get("payee"),
-                  amountPaise: Math.round(Number(f.get("amount")) * 100),
+                  amountPaise: paise(String(f.get("amount"))),
                   reason: f.get("reason"),
                   shiftId: u.activeShiftId,
-                },
+                }),
                 form,
               );
             }}
@@ -60,7 +60,7 @@ export function Payouts({ u, rows, busy, submit }: any) {
       )}
       {rows.length > 0 && <h3>Expense vouchers</h3>}
       {rows.map((x: any) => {
-        const review = admin && x.state === "PENDING";
+        const review = admin && x.uid !== u.userId && x.state === "PENDING";
         const pay =
           !admin && x.state === "AUTHORIZED" && x.shift === u.activeShiftId;
         const cancel =
@@ -93,7 +93,9 @@ export function Payouts({ u, rows, busy, submit }: any) {
                   const action = (
                     e.nativeEvent as SubmitEvent
                   ).submitter?.getAttribute("value");
-                  if (!action) return;
+                  if (review ? action !== "approve" && action !== "decline"
+                    : action !== "cancel" && !(pay && action === "paid")) return;
+                  if (action === "cancel" && !e.currentTarget.querySelector<HTMLInputElement>('input[name="reason"]')?.reportValidity()) return;
                   const reason = f.get("reason");
                   if (review)
                     submit("reviewPayout", x, {
@@ -161,7 +163,10 @@ export function Payouts({ u, rows, busy, submit }: any) {
 export function ShiftReview({ row: s, user, busy, submit }: any) {
   const variance = s.expected - s.latest;
   const own = user === s.investigator;
-  const blocked = s.attempts.some((x: any) => x.actor === user);
+  const investigated = s.history.some((h: any) =>
+    h.actor === user && ["TAKE", "NOTE", "FINDING"].includes(h.action),
+  );
+  const blocked = s.uid === user || s.attempts.some((x: any) => x.actor === user);
   return (
     <section>
       <p>
@@ -263,7 +268,8 @@ export function ShiftReview({ row: s, user, busy, submit }: any) {
                 Verify receipts, transfers, expense vouchers and counts. Signing
                 records the difference without posting a write-off.
               </p>
-              <button disabled={busy || s.unmatched.length > 0} value="SIGN">
+              {investigated && <p>A previous investigator cannot sign off this shift.</p>}
+              <button disabled={busy || investigated || s.unmatched.length > 0} value="SIGN">
                 Sign off shift
               </button>
             </>
@@ -289,7 +295,7 @@ export function DepositCorrection({ d, rows, submit, user, busy }: any) {
         </p>
       ))}
       {!rows.some((c: any) => c.approved) && pending?.maker !== user && (
-        <details>
+        <details key={pending?.id ?? "new"}>
           <summary>{pending ? "Review correction" : "Correct deposit"}</summary>
           <p>
             For a mistaken posting only. Undo all related bank matches first.
@@ -305,14 +311,14 @@ export function DepositCorrection({ d, rows, submit, user, busy }: any) {
                   reference: f.get("reference"),
                   reason,
                 });
-              else
+              else {
+                const action = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+                if (action !== "yes" && action !== "no") return;
                 submit("decideDepositCorrection", pending, {
-                  approve:
-                    (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
-                      "value",
-                    ) === "yes",
+                  approve: action === "yes",
                   reason,
                 });
+              }
             }}
           >
             {!pending && (

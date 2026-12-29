@@ -44,7 +44,7 @@ export function Basket({
         <div className="row">
           <h2>{t("School set")}</h2>
           <small>
-            {items.length} {items.length === 1 ? "title" : "titles"} ·{" "}
+            {items.length} {t(items.length === 1 ? "title" : "titles")} ·{" "}
             {list.academicYear || t("Current list")}
             {list.recipeVersion ? " · v" + list.recipeVersion : ""}
           </small>
@@ -63,14 +63,14 @@ export function Basket({
         {(items.length > 5 || items.some((i) => i.optional)) && (
           <div className="item-filter">
             <input
-              aria-label="Search this set"
+              aria-label={t("Search this set")}
               type="search"
               value={query}
               placeholder={t("Find a book or edition")}
               onChange={(e) => search(e.target.value)}
             />
             <select
-              aria-label="Show titles"
+              aria-label={t("Show titles")}
               value={filter}
               onChange={(e) => show(e.target.value)}
             >
@@ -108,7 +108,7 @@ export function Basket({
               </div>
               <div>
                 <small>
-                  {i.category || "Book"}
+                  {i.category || t("Book")}
                   {i.optional ? " · " + t("Optional") : ""}
                 </small>
                 <h3>
@@ -156,7 +156,7 @@ export function Basket({
         <p>
           {[
             t("Class") + " " + list.classLabel,
-            list.section && "Section " + list.section,
+            list.section && t("Section") + " " + list.section,
             list.language2,
             list.language3,
           ]
@@ -263,7 +263,7 @@ export function Deadline({
           ? t("Reservation")
           : left
             ? Math.floor(left / 60) +
-              "m " +
+              t("m ") +
               String(left % 60).padStart(2, "0") +
               t("s left to pay")
             : t("Deadline reached. Check with the school desk.")}

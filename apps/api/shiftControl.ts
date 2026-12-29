@@ -1,3 +1,4 @@
+import { checkDeposit } from "./custody.js";
 import { type DB, check, uuid } from "./core.js";
 
 export async function shiftControl(
@@ -9,6 +10,8 @@ export async function shiftControl(
   v: number,
 ) {
   const { one, all } = db;
+  // Journal sources must use the same UUID spelling as PostgreSQL.
+  id = id.toLowerCase();
   if (op === "correctDeposit" || op === "decideDepositCorrection") {
     await one("select pg_advisory_xact_lock(50050,1)");
     if (op === "correctDeposit") {
@@ -23,6 +26,7 @@ export async function shiftControl(
         "STALE_VERSION",
         412,
       );
+      await checkDeposit(db, id, true);
       check(
         !(await one(
           "select from live_bank_claims where journal_id=$1",
@@ -44,6 +48,7 @@ export async function shiftControl(
     check(c.maker !== a.uid, "INDEPENDENT_REVIEW", 403);
     let adjustment = null;
     if (b.approve) {
+      await checkDeposit(db, c.deposit, true);
       check(
         !(await one(
           "select from live_bank_claims where journal_id=$1",
@@ -70,7 +75,7 @@ export async function shiftControl(
     return { id, version: 2 };
   }
   if (op === "requestPayout") {
-    check(a.shift === b.shiftId, "FORBIDDEN", 403);
+    check(a.shift === b.shiftId.toLowerCase(), "FORBIDDEN", 403);
     const shift = await one(
       "select refund_capacity(id,null,null) available from shifts where id=$1 and uid=$2 and loc=$3 and closed is null",
       a.shift,

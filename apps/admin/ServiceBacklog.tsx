@@ -38,6 +38,7 @@ export function ServiceBacklog() {
         type="button"
         onClick={() =>
           run(async () => {
+            set(undefined);
             set((await call("serviceBacklog")).items);
             site("");
             type("");

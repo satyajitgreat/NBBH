@@ -53,6 +53,10 @@ async function stage(rows) {
       key,
     );
 }
+test("a year-zero return window cannot enter the approval queue", async () => {
+  await assert.rejects(stage([{kind:"WINDOW",reference:"INVALID-WINDOW",location:"shop",
+    starts:"0000-01-01",days:5,late:"BLOCK"}]), {status:422});
+});
 test("directory changes require independent approval, reject stale revisions and hide data from cashiers", async () => {
   await assert.rejects(staff("seasonalReport"), { status: 403 });
   await assert.rejects(
@@ -121,7 +125,11 @@ test("controlled openings post once, reserve credit, reconcile stock and cap ban
     quantity: 2,
     location: "shop",
   };
-  const invalid = await stage([ar, { ...stock, amountPaise: 1 }]);
+  await assert.rejects(stage([ar, { ...stock, amountPaise: 1 }]), { code: "OPENING_COST_MISMATCH" });
+  await assert.rejects(stage([stock, { ...stock, reference: "OLD04" }]), { code: "DUPLICATE_STOCK" });
+  await assert.rejects(stage([ar, { ...ap, reference: "old01" }]), { code: "DUPLICATE_ROWS" });
+  // A whole-unit amount still needs to agree with the product at approval.
+  const invalid = await stage([ar, { ...stock, amountPaise: 2 }]);
   await assert.rejects(invalid(), { code: "OPENING_COST_MISMATCH" });
   assert.equal((await db.query("select from opening_items")).rowCount, 0);
   const approve = await stage([ar, ap, stock]);
@@ -364,12 +372,19 @@ test("approved category and SKU windows limit replenishment and retire back to t
     target: 15,
     pack: 6,
     reference: "SKU-1",
-    ceilingPaise: 1,
+    ceilingPaise: 130000,
     preferred: "P2",
   };
   await (
     await stage([sku])
   )();
+  // Standard valuation is 126,000, but the contracted purchase costs 144,000.
+  const term = await a("proposePublisherTerm", {
+    reference: "BK1-TERM", publisher: "P2", sku: "BK1", minimum: 1, maximum: 100,
+    starts: date(-2), ends: date(30), fixedPaise: 8000, reason,
+  });
+  const { token: reviewer } = await call("login",{base,body:{userId:"controller", password:users.controller}});
+  await call("reviewPublisherTerm",{base,token:reviewer,id:term.id,version:term.version,body:{approve:true,reason}});
   const next = await draft(18);
   const plan = await a("supplyPlan", undefined, next.id);
   assert.equal(plan.seasonal, sku.reference);
@@ -641,6 +656,7 @@ test("opening deposits apply only to matching balances, preserve cash and revers
     item,
     amountPaise,
   });
+  const baseline=(await a("report")).supplier;
   await post(
     { ...customer, code: "CARRY" },
     { ...supplier, code: "BOOK-CARRY" },
@@ -663,6 +679,9 @@ test("opening deposits apply only to matching balances, preserve cash and revers
     );
   };
   assert.equal(await balance("PRE-C"), 4000);
+  const imported=(await a("report")).supplier;
+  assert.equal(imported.payablePaise,baseline.payablePaise+9000);
+  assert.equal(imported.advancePaise,baseline.advancePaise+11000);
   await post(
     use("A1", "PRE-C", "OWE-C", 2500),
     use("A2", "PRE-S", "OWE-S", 9000),
@@ -670,6 +689,17 @@ test("opening deposits apply only to matching balances, preserve cash and revers
   assert.equal(await balance("PRE-C"), 1500);
   assert.equal(await balance("OWE-C"), 3500);
   assert.equal(await balance("PRE-S"), 2000);
+  const applied=(await a("report")).supplier;
+  assert.equal(applied.payablePaise,baseline.payablePaise);
+  assert.equal(applied.advancePaise,baseline.advancePaise+2000);
+  const workbook=new Excel.Workbook();
+  await workbook.xlsx.load(Buffer.from(await (await a("excel")).arrayBuffer()));
+  const findRow=(sheet,ref)=>workbook.getWorksheet(sheet).getSheetValues().find(r=>r?.[2]===ref);
+  assert.deepEqual(workbook.getWorksheet("Credit balances").getSheetValues().find(r=>r?.[1]==="CARRY").slice(2,6),[200,35,0,165]);
+  assert.deepEqual(findRow("Credit ageing","OWE-C").slice(4,12),[35,0,0,0,0,0,0,35]);
+  assert.deepEqual(workbook.getWorksheet("Party statements").getSheetValues().filter(r=>r?.[1]==="CARRY").map(r=>r[8]),[60,35]);
+  assert.deepEqual(findRow("Supplier balances","OWE-S").slice(4,9),[90,0,90,0,"AP"]);
+  assert.deepEqual(findRow("Supplier prepayments","PRE-S").slice(3,6),[110,20,"SUPPLIER_ADVANCE"]);
   const books = await a("financialBooks");
   assert.equal(
     books.accounts.find(
@@ -735,7 +765,7 @@ test("frozen statements require a different reviewer, matching cutoff and unchan
   await assert.rejects(b("verifyStatement",{...review,opening:1}),{code:"CUTOFF_BALANCE_MISMATCH"});
   await assert.rejects(get(staff,id),{status:403});
   await assert.rejects(a("statementArchive",{},undefined,undefined,{...query,code:"OTHER",snapshot:id}),{status:404});
-  const before=await get(b,id);
+  const before=await get(b,id.toUpperCase());
   assert.equal(before.records[0].own,false);
   assert.equal(before.records[0].approved,null);
   await b("verifyStatement",review);
@@ -760,7 +790,7 @@ test("legacy edition observations page without exposing them as verified stock",
     listRef:"Archival class 5 page 3",copyRef:"Library 001",edition:"2024",copyEdition:"2024"};
   const observation=await a("observeEdition",sample,"BK3");
   assert.equal(observation.status,"INCOMPLETE");
-  await b("reviewEdition",{accepted:false,reason:"Original publication lacks edition"},observation.id);
+  await b("reviewEdition",{accepted:false,reason:"Original publication lacks edition"},observation.id.toUpperCase());
   await assert.rejects(staff("editionChecks"),{status:403});
   const read=(query={})=>b("editionChecks",undefined,undefined,undefined,{skuId:"BK3",...query});
   assert.equal((await read()).items.length,0);
@@ -953,10 +983,22 @@ test("opening advances settle current invoices once, respect party and location,
   await assert.rejects(post({ ...useSale, advance: "PREPAY" }), {
     code: "ADVANCE_MISMATCH",
   });
+  const verifyPayables = async () => {
+    const { valuation } = await a("returnInventory");
+    const { supplier } = await a("report");
+    assert.equal(valuation.payable, supplier.payablePaise - supplier.creditPaise);
+    assert.equal(valuation.payableLedger, valuation.payable);
+  };
+  await verifyPayables();
+  const beforeApply=(await a("report")).supplier;
   await post(usePo, useSale);
+  const afterApply=(await a("report")).supplier;
+  assert.equal(afterApply.payablePaise,beforeApply.payablePaise-14000);
+  assert.equal(afterApply.advancePaise,beforeApply.advancePaise-14000);
   assert.equal(await outstanding(), 1000);
   assert.equal(await payable(), 7000);
   const verifyAccounts = async ()=>{
+    await verifyPayables();
     for(const [kind,code,closing] of [["SUPPLIER","P31",-23000],["CUSTOMER","CURRENT",-5000]]){
       const report=await a("partyStatement",{},undefined,undefined,{kind,code});
       assert.equal(report.closing,closing);
@@ -984,6 +1026,7 @@ test("opening advances settle current invoices once, respect party and location,
     amountPaise: x.amountPaise,
   });
   await post(reverse(usePo), reverse(useSale));
+  assert.deepEqual((await a("report")).supplier,beforeApply);
   await verifyAccounts();
   assert.equal(await payable(), 21000);
   assert.equal(await outstanding(), 10000);
@@ -1018,6 +1061,7 @@ test("opening advances settle current invoices once, respect party and location,
   const wb = new Excel.Workbook();
   await wb.xlsx.load(await a("excel").then((x) => x.arrayBuffer()));
   const register = wb.getWorksheet("Carried advances").getSheetValues();
+  assert.deepEqual(wb.getWorksheet("Party statements").getSheetValues().filter(r=>r?.[1]==="CURRENT").map(r=>r[8]),[100,10,100,10]);
   const applied = register.find((x) => x?.[1] === "TO-PO");
   assert.equal(applied[8], "CURRENT-PO");
   assert.equal(applied[14], "VOID-TO-PO");

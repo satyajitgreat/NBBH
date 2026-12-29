@@ -1,4 +1,5 @@
 import pg from "pg";
+import { target } from "../database/target.mjs";
 import Excel from "exceljs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -151,7 +152,7 @@ test("concurrent edits preserve the winner and append-only local evidence", asyn
   assert.equal(after.version, before.version + 1);
   assert.equal(after.changes.length, before.changes.length + 1);
   await waitFor((row) => row.need === after.target - 2);
-  const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  const db = new pg.Client(target().config);
   await db.connect();
   try {
     const other = await db.query(

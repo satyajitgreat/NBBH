@@ -1,6 +1,6 @@
 # Payment review and customer service · 9.37.0
 
-This local candidate requires migrations 070–125 after 069. Use matching clients, API and worker. Preserve existing device ledgers, pending commands and evidence. Rehearse upgrades and recovery with a disposable copy before a controlled cutover. Keep production disabled.
+This local candidate requires migrations 070–126 after 069. Use matching clients, API and worker. Preserve existing device ledgers, pending commands and evidence. Rehearse upgrades and recovery with a disposable copy before a controlled cutover. Keep production disabled.
 
 ## Handwritten access slips
 
@@ -66,7 +66,9 @@ If the customer has lost both session and restore secret, use Lost guest access.
 
 ### Historical payout verification
 
-Use Find historical return with an exact receipt, invoice, request ID or completed payout reference. This checks older records outside the default 300. A cashier sees their own location and requests only. An administrator can search across counters.
+Use Find historical return with an exact receipt, invoice, request ID or completed payout reference. The desk shows all open returns and up to 300 closed records. Exact lookup applies that same limit after matching the reference. The exchange queue shows all active requests and up to 100 completed or declined exchanges. A cashier sees their own location and requests only. An administrator can search across counters.
+
+Use a unique reference for each cash handover, terminal slip, card exception and approved independent payout check. The ERP compares these references without regard to letter case. If a reference is already used, locate the original record and investigate before continuing. After an interrupted exchange, refresh exchanges and compare the replacement receipt with the goods and cash actually handed over. If the exchange is missing, look up the request in return history before taking further action.
 
 If cash has already changed hands and the original cashier cannot record it, use Original cashier unavailable in Approvals. Enter the signed payout reference, reason and confirmed amount. A second administrator must check different evidence and record their decision. During review, cashier confirmation is blocked. Rejection allows the original cashier to confirm or an administrator to submit corrected evidence. Both decisions retain the earlier evidence. An approved record allows a voucher. No approval here disburses funds, changes the paying shift or adjusts stock. Escalate missing cash or uncertain payment to a discrepancy investigation.
 

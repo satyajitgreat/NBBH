@@ -1,3 +1,4 @@
+import { calendarDate } from "../../packages/contracts/calendar.js";
 import Excel from "exceljs";
 import { z } from "zod";
 import { check } from "./core.js";
@@ -11,8 +12,8 @@ export function paymentScope(q: unknown) {
   const range = z
     .strictObject({
       queue: z.enum(queues).default("All"),
-      start: z.iso.date().optional(),
-      end: z.iso.date().optional(),
+      start: calendarDate.optional(),
+      end: calendarDate.optional(),
     })
     .parse(q);
   check(

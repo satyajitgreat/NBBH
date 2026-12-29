@@ -1,3 +1,4 @@
+import { requireExplicitAction } from "./explicitAction";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
 import { money, useTask } from "../../packages/ui/shared";
@@ -38,22 +39,23 @@ export function Evidence({ label }: { label: string }) {
   );
 }
 export function ReviewEvidence({
+  run,
   label,
   submit,
 }: {
   label: string;
+  run: ReturnType<typeof useTask>["run"];
   submit: (body: any) => Promise<void>;
 }) {
-  const { run, busy, alert } = useTask();
+
   return (
-    <form
+    <form onKeyDown={requireExplicitAction}
       className="stack"
       onSubmit={(e) => {
         e.preventDefault();
-        const f = new FormData(e.currentTarget),
-          approve =
-            (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ===
-            "yes";
+        const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+        if (decision !== "yes" && decision !== "no") return;
+        const f = new FormData(e.currentTarget), approve = decision === "yes";
         run(async () =>
           submit({
             approve,
@@ -63,7 +65,7 @@ export function ReviewEvidence({
         );
       }}
     >
-      <fieldset disabled={busy}>
+      <fieldset>
         <label>
           Review {label}
           <input required name="reason" minLength={3} />
@@ -82,7 +84,6 @@ export function ReviewEvidence({
         <button value="no" className="soft">
           Decline {label.replace(/^agreement /, "terms ")}
         </button>
-        {alert}
       </fieldset>
     </form>
   );
@@ -97,7 +98,14 @@ export function RouteChecks({
   const { run, busy, alert } = useTask();
   const [data, set] = useState<any>(),
     [query, search] = useState("");
-  const load = async () => set(await call("routeChecks"));
+  const load = async () => {
+    try {
+      set(await call("routeChecks"));
+    } catch (error) {
+      set(undefined);
+      throw error;
+    }
+  };
   const match = (x: any) =>
     [
       x.reference,
@@ -159,7 +167,7 @@ export function RouteChecks({
         <button onClick={() => run(load)}>Refresh checks</button>
         <details>
           <summary>Verify, renew or disable a representative</summary>
-          <form className="stack" onSubmit={(e) => submit(e)}>
+          <form onKeyDown={requireExplicitAction} className="stack" onSubmit={(e) => submit(e)}>
             <p>
               Use a school-issued appointment or withdrawal letter. Renewing or
               disabling an identity invalidates its earlier agreements. Propose
@@ -208,7 +216,7 @@ export function RouteChecks({
           />
         </label>
         {data?.items.filter(match).map((x: any) => (
-          <article className="box" key={x.id}>
+          <article className="box" key={x.id + ":" + x.version}>
             <strong>
               {x.reference} · {x.state} · Revision {x.revision}
             </strong>
@@ -233,7 +241,7 @@ export function RouteChecks({
               {x.issuer} · {x.issued} · {x.proof} · {x.maker} · {x.reason}
             </p>
             <small style={{ overflowWrap: "anywhere" }}>
-              SHA-256 {x.fingerprint}
+              {x.state === "PENDING" ? "Fingerprint withheld during review." : "SHA-256 prefix " + x.fingerprint}
             </small>
             {x.reviewer && (
               <p>
@@ -241,7 +249,7 @@ export function RouteChecks({
               </p>
             )}
             {x.state === "PENDING" && x.maker !== user && (
-              <ReviewEvidence
+              <ReviewEvidence run={run}
                 label={"check " + x.reference}
                 submit={async (body) => {
                   await call("reviewRouteCheck", {
@@ -258,7 +266,7 @@ export function RouteChecks({
         ))}
         <h3>Direct invoice lines</h3>
         {data?.lines.filter(match).map((x: any) => (
-          <details key={x.invoice + x.sku} className="box">
+          <details key={JSON.stringify([x.invoice, x.sku, x.revision, x.publisher])} className="box">
             <summary>
               {x.reference} · {x.sku} · {x.publisher ?? "Unknown"} ·{" "}
               {money(x.cost)} {x.needs_review ? "· Review required" : ""}
@@ -267,7 +275,7 @@ export function RouteChecks({
               {x.debtor} · Original {x.original ?? "Unknown"} · Revision{" "}
               {x.revision}. Clear active set-offs before changing a publisher.
             </p>
-            <form className="stack" onSubmit={(e) => submit(e, x)}>
+            <form onKeyDown={requireExplicitAction} className="stack" onSubmit={(e) => submit(e, x)}>
               <label>
                 Confirmed publisher ID
                 <input

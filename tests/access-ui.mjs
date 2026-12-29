@@ -41,7 +41,7 @@ async function check(page, name) {
           .some((id) => document.getElementById(id)?.textContent.trim())
       )
         continue;
-      if (n.labels?.length || (n.tagName === "BUTTON" && n.innerText.trim()))
+      if (Array.from(n.labels ?? []).some(label => label.textContent.trim()) || (n.tagName === "BUTTON" && n.innerText.trim()))
         continue;
       problems.push(n.tagName + " " + (n.name || n.type) + " lacks a name");
     }

@@ -2,12 +2,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { restart } from "../scripts/device-preview.mjs";
 test("restart only an assigned preview, refuse emulator, unsafe APK and dead process", async () => {
+  for (const serial of [undefined, null, "", "-d", "localhost:5555"]) {
+    let executed = false;
+    await assert.rejects(restart(serial, () => { executed = true; }, async () => {}), /USB device/);
+    assert.equal(executed, false);
+  }
   for (const mode of [
     "ok",
     "emulator",
     "backup",
     "debug",
     "crash",
+    "bad-launch",
     "running",
   ]) {
     let stopped = false,
@@ -40,7 +46,7 @@ test("restart only an assigned preview, refuse emulator, unsafe APK and dead pro
       }
       if (prop === "start") {
         started = true;
-        return "Status: ok";
+        return mode === "bad-launch" ? "Status: ok-ish" : "Status: ok";
       }
       throw Error("Unexpected command");
     };

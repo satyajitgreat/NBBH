@@ -1,8 +1,9 @@
+import { calendarDate } from "./calendar.ts";
 import {z} from "zod";
 const kind=z.enum(["CUSTOMER","SUPPLIER"]);
 export const statementQuery=z.strictObject({
   kind, code:z.string().trim().min(1).max(200),
-  start:z.iso.date().optional(), end:z.iso.date().optional()
+  start:calendarDate.optional(), end:calendarDate.optional()
 });
 export const partyStatement=z.object({
   kind,code:z.string(),label:z.string(),start:z.iso.date().nullable(),end:z.iso.date().nullable(),
@@ -21,7 +22,7 @@ export const partyStatement=z.object({
 export const archiveQuery=statementQuery.pick({kind:true,code:true}).extend({snapshot:z.uuid().optional()});
 const previewDigest=z.string().regex(/^[a-f0-9]{64}$/);
 export const statementPreview=partyStatement.extend({previewDigest});
-export const freezeQuery=statementQuery.extend({previewDigest,end:z.iso.date(),opening:z.int(),closing:z.int()});
+export const freezeQuery=statementQuery.extend({previewDigest,end:calendarDate,opening:z.int(),closing:z.int()});
 export const verifyQuery=z.strictObject({snapshot:z.uuid(),opening:z.int(),closing:z.int(),
   evidence:z.string().trim().min(3).max(120),approve:z.boolean()});
 export const snapshotId=z.object({id:z.uuid()});

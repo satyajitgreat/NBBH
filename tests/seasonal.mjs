@@ -20,4 +20,9 @@ test("ties select baseline and sparse years, missing and invalid counts are with
   assert.equal(seasonal(flat.fill(0, 0, 45)).reason, "SPARSE");
   assert.throws(() => seasonal(flat.slice(1)));
   assert.throws(() => seasonal(flat.fill(-1)));
+  for (const index of [0, 52, 91, 103]) {
+    const missing = Array(104).fill(9);
+    delete missing[index];
+    assert.throws(() => seasonal(missing), /104 complete weekly/);
+  }
 });

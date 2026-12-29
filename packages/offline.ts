@@ -64,6 +64,9 @@ export function prepareCash(book:Ledger, selection:number|number[], tenderPaise:
       !(now>=Date.parse(g.issuedAt) && now<Date.parse(g.expiresAt)) ||
       (book.latest && now<Date.parse(book.latest.soldAt)))
     throw Error("Allocation unavailable or clock changed. Connect to review.");
+  if(!intent||book.pending.some(x=>x.saleIntentId.toLowerCase()===intent.toLowerCase())||
+      book.latest?.saleIntentId.toLowerCase()===intent.toLowerCase())
+    throw Error("Receipt already recorded. Check the queue.");
   const cart=g.lines ? basket(g.lines,selection as number[]) : null;
   const quantity=cart?.quantity??(selection as number);
   if(!Number.isSafeInteger(quantity) || quantity<1 || quantity>g.remaining ||
@@ -98,14 +101,69 @@ export function startReturn(book:Ledger,count:number|number[],key:string,observa
   return {...book,closing:key,...(sealed.length?{returnedBags:observations}:{})};
 }
 
+// Rebuild the allocation immediately before the unsynced suffix. A lost
+// acknowledgement can put the server past a damaged entry, so check even
+// the entries that a remote replay would skip.
+function validQueue(book:Ledger,through=Infinity){
+  try{return verifyQueue(book,through)}catch{return false}
+}
+function verifyQueue(book:Ledger,through:number){
+  const {grant:g,pending}=book;
+  const issued=Date.parse(g.issuedAt),expires=Date.parse(g.expiresAt);
+  const validTime=(at:number)=>at>=issued && at<expires && at<=through;
+  const units=(n:number)=>Number.isSafeInteger(n)&&n>=0&&n<=100;
+  if(!(issued<expires)||!units(g.quantity)||!g.quantity||!units(g.remaining)||g.remaining>g.quantity||
+     !Number.isInteger(g.nextSequence)||g.nextSequence<1||g.nextSequence>g.quantity-g.remaining+1||
+     pending.length>=g.nextSequence)return false;
+  if(g.lines){
+    if(g.lines.some(x=>!units(x.quantity)||!x.quantity||!units(x.remaining)||x.remaining>x.quantity||
+        !Number.isSafeInteger(x.pricePaise)||x.pricePaise<=0)||
+       g.lines.reduce((n,x)=>n+x.quantity,0)!==g.quantity||
+       g.lines.reduce((n,x)=>n+x.remaining,0)!==g.remaining)return false;
+    const broken=new Set(g.lines.filter(x=>x.bagId&&x.remaining<x.quantity).map(x=>x.bagId));
+    if(g.lines.some(x=>!!x.opened!==!!(x.bagId&&broken.has(x.bagId))))return false;
+  }
+  const latest=book.latest;
+  if(latest&&(latest.sequence!==g.nextSequence-1||latest.shiftId!==g.shiftId||
+      !validTime(Date.parse(latest.soldAt))))return false;
+  const last=pending[pending.length-1];
+  if(last&&(!latest||last.saleIntentId!==latest.saleIntentId||last.soldAt!==latest.soldAt||
+      last.totalPaise!==latest.totalPaise||last.tenderPaise!==latest.tenderPaise||
+      last.quantity!==latest.quantity||JSON.stringify(last.quantities)!==JSON.stringify(latest.quantities)))return false;
+  let remaining=g.remaining,at=expires;
+  const intents=new Set<string>();
+  const lines=g.lines?.map(x=>({...x}));
+  for(let i=pending.length-1;i>=0;i--){
+    const e=pending[i],sold=Date.parse(e.soldAt);
+    if(!validTime(sold)||sold>at||e.shiftId!==g.shiftId||e.handoverConfirmed!==true||
+       e.sequence!==g.nextSequence-pending.length+i||!e.saleIntentId||intents.has(e.saleIntentId.toLowerCase())||
+       !units(e.quantity)||!e.quantity||!Number.isSafeInteger(e.totalPaise)||e.totalPaise<=0||
+       !Number.isSafeInteger(e.tenderPaise)||e.tenderPaise<e.totalPaise||e.tenderPaise>1e12)return false;
+    intents.add(e.saleIntentId.toLowerCase());
+    at=sold;
+    remaining+=e.quantity;
+    if(lines){
+      const q=e.quantities;
+      if(!Array.isArray(q)||q.length!==lines.length||q.some(n=>!units(n)))return false;
+      for(const [j,x] of lines.entries())if((x.remaining+=q[j])>x.quantity)return false;
+      const opened=new Set(lines.filter(x=>x.bagId&&x.remaining<x.quantity).map(x=>x.bagId));
+      for(const x of lines)if(x.bagId)x.opened=opened.has(x.bagId);
+      const sale=basket(lines,q);
+      if(sale.quantity!==e.quantity||sale.totalPaise!==e.totalPaise)return false;
+    }else if(e.quantities!==undefined||e.totalPaise!==e.quantity*g.pricePaise)return false;
+  }
+  const acknowledged=g.nextSequence-1-pending.length;
+  return acknowledged ? remaining<=g.quantity-acknowledged : remaining===g.quantity;
+}
 // Reapply only commands the server has not acknowledged. Never restore spent stock.
 function consistent(book:Ledger,remote:Grant){
   const local=book.grant;
-  if(remote.shiftId!==local.shiftId || remote.deviceId!==local.deviceId ||
+  if(remote.issuedAt!==local.issuedAt || remote.shiftId!==local.shiftId || remote.deviceId!==local.deviceId ||
      remote.locationId!==local.locationId || remote.expiresAt!==local.expiresAt ||
      remote.quantity!==local.quantity || remote.pricePaise!==local.pricePaise || remote.skuId!==local.skuId) return false;
   let {remaining,lines,nextSequence}=remote;
   try{
+    if(!validQueue(book))return false;
     for(const entry of book.pending){
       if(entry.sequence<remote.nextSequence) continue;
       if(entry.sequence!==nextSequence++) return false;
@@ -160,10 +218,7 @@ export function restartLedger(ticket:RestartTicket,base:string,user:string,book:
      ticket.grantId!==g.id || ticket.shiftId!==g.shiftId || ticket.locationId!==g.locationId ||
      ticket.expiresAt!==g.expiresAt || cursor.id!==g.id || cursor.sequence!==g.nextSequence ||
      !(cursor.time>=Date.parse(g.issuedAt) && now>=cursor.time) ||
-     !(g.nextSequence>=1 && g.nextSequence<=g.quantity+1 && g.remaining>=0 && g.remaining<=g.quantity) ||
-     (g.lines && g.lines.reduce((n,x)=>n+x.remaining,0)!==g.remaining) ||
-     book.pending.some((x,i)=>x.shiftId!==g.shiftId || x.sequence!==g.nextSequence-book.pending.length+i ||
-       !(Date.parse(x.soldAt)<=now)) || (book.latest && !(Date.parse(book.latest.soldAt)<=now)))
+     !validQueue(book,cursor.time))
     throw Error("Device or queue mismatch. Preserve this phone for review.");
   if(g.state!=="OPEN" || book.closing || !(now<Date.parse(g.expiresAt)))
     return {...book,grant:{...g,state:"QUARANTINED"}};

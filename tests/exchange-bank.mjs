@@ -5,7 +5,8 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { call } from "../packages/api-client/index.ts";
 assert.equal(process.env.APP_ENV, "test");
-const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+import { target } from "../database/target.mjs";
+const db = new pg.Client(target().config);
 await db.connect();
 after(() => db.end());
 const read = async (sql, ...args) => (await db.query(sql, args)).rows[0];
@@ -19,18 +20,12 @@ async function session(userId) {
   return (op, body = {}, row = {}, key = randomUUID()) =>
     call(op, { base, token, body, id: row.id, version: row.version, key });
 }
-const [admin, controller, manager, buyer, warehouse] = await Promise.all(
-  ["admin", "controller", "manager", "buyer", "warehouse"].map(session),
+const [admin, controller, warehouse] = await Promise.all(
+  ["admin", "controller", "warehouse"].map(session),
 );
 import Excel from "exceljs";
-async function cells(result) {
-  const wb = new Excel.Workbook();
-  await wb.xlsx.load(Buffer.from(await result.arrayBuffer()));
-  return wb.worksheets[0].getSheetValues().filter(Boolean);
-}
 const debtor = "School-A",
   reason = "Bank reconciliation evidence";
-const line = (skuId, amountPaise) => ({ skuId, amountPaise });
 const invoice = async (reference, unitPaise, party = debtor) => {
   const d = await admin("tradeDraft", {
     debtor: party,
@@ -53,35 +48,12 @@ const receipt = (reference, amountPaise, allocations = []) =>
     reason,
     proof: "PROOF-" + reference,
   });
-const apply = (row, reference, allocations) =>
-  admin("applyCustomerBalance", { reference, reason, allocations }, row);
-const note = (row, reference, amount) =>
-  admin(
-    "customerCreditNote",
-    {
-      reference,
-      proof: "ADJ-" + reference,
-      reason,
-      lines: [line("BK1", amount)],
-    },
-    row,
-  );
 const decision = (row, approve = true, user = controller) =>
   user("reviewSettlement", { approve, reason }, row);
 const desk = async (row) =>
   (await admin("settlementDesk")).items.find((x) => x.id === row.id);
 const live = async (row) =>
   (await admin("tradeList")).items.find((x) => x.id === row.id);
-const debt = async () =>
-  Number(
-    (
-      await read(
-        "select sum(outstanding) n from exposure where confirmed_by is not null and debtor=$1",
-        debtor,
-      )
-    ).n,
-  );
-let a, b, c, other;
 const evidence = (reference) => ({
   reference,
   proof: "E-" + reference,
@@ -314,6 +286,7 @@ test("UPI reversal waits for linked original and reviewed compensating journal",
   const r = await bank("UTR-REV");
   const race = await Promise.allSettled([match(r), match(r)]);
   assert.equal(race.filter((x) => x.status === "fulfilled").length, 1);
+  assert.equal(race.find((x) => x.status === "rejected").reason.code, "STALE_VERSION");
   assert.equal((await bank("UTR-REV")).state, "MATCHED");
   const wb = new Excel.Workbook();
   await wb.xlsx.load(Buffer.from(await (await admin("excel")).arrayBuffer()));

@@ -1,3 +1,4 @@
+import { shiftDrift } from "../../packages/shiftEvidence.js";
 import { type DB, check } from "./core.js";
 
 // Follow the invoice graph, including refunds of replacements. UNION prevents
@@ -17,7 +18,7 @@ export async function familyReturns(db:DB, invoice:string, school:string) {
       where ci.request=f.id and not exists(select from inspection_decisions d where d.case_id=ic.id)) "pendingInspection",f.approved is not null posted,
     (proof.request is not null) paid,s.closed,sc.status,
     (s.uid=f.uid and s.loc=$2 and f.approved<>f.uid and
-      (s.closed is null or (sc.latest=sc.expected and sc.status in ('READY','SIGNED'))) and
+      (s.closed is null or (sc.latest=sc.expected and not ${shiftDrift} and sc.status in ('READY','SIGNED'))) and
       p.remaining between 0 and f.qty and
       exists(select from moves m where m.source=f.id::text and m.loc=$2||'#inspection' and m.sku=f.sku and m.units=f.qty) and
       rc.units=f.qty and rc.valid and

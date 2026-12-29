@@ -78,6 +78,9 @@ export async function officeParts(bytes: Uint8Array) {
         decoder.decode(bytes.subarray(at + 30, at + 30 + n)) === name,
       invalid,
     );
+    // Only data-descriptor archives may defer the local checksum and sizes.
+    if (!(flags & 8))
+      ensure(u32(at + 14) === crc && u32(at + 18) === packed && u32(at + 22) === size, invalid);
     const begin = at + 30 + n + u16(at + 28);
     ensure(
       begin + packed <= start &&
@@ -162,6 +165,7 @@ function xlsx(read: ReadPart): SourceBook {
   ensure(refs.length <= 50, limit);
   let cells = 0;
   const sheets: SourceSheet[] = [];
+  const targets = new Set<string>();
   for (const ref of refs) {
     const name = attr(ref, "name") ?? "";
     const id = attr(ref, "id");
@@ -171,13 +175,16 @@ function xlsx(read: ReadPart): SourceBook {
     ensure(name && id && paths.length === 1, invalid);
     const path = attr(paths[0], "Target") ?? "";
     ensure(/^(?:\/xl\/)?worksheets\/sheet[0-9]+\.xml$/.test(path), invalid);
-    const xml = xmlDocument(
-      read(path.startsWith("/") ? path.slice(1) : "xl/" + path),
-    );
+    const target = path.startsWith("/") ? path.slice(1) : "xl/" + path;
+    ensure(!targets.has(target) && !sheets.some(s => s.name.toLowerCase() === name.toLowerCase()), invalid);
+    targets.add(target);
+    const xml = xmlDocument(read(target));
     const rows: string[][] = [],
       warnings: string[] = [];
     if (attr(ref, "state") && attr(ref, "state") !== "visible")
       warnings.push("Hidden sheet");
+    if (all(xml, "sheetFormatPr").some(el => ["true","1"].includes(attr(el,"zeroHeight") ?? "")))
+      warnings.push("Hidden rows");
     if (all(xml, "mergeCell").length) warnings.push("Merged cells");
     if (
       all(xml, "col").some((c) =>
@@ -185,7 +192,8 @@ function xlsx(read: ReadPart): SourceBook {
       )
     )
       warnings.push("Hidden columns");
-    if (all(xml, "f").length) warnings.push("Formula cells");
+    if (all(xml, "f").length || all(xml,"c").some(c => attr(c,"t") === "str"))
+      warnings.push("Formula cells");
     if (all(xml, "autoFilter").length) warnings.push("Filtered range");
     if (
       all(xml, "row").some((r) =>
@@ -228,7 +236,9 @@ function xlsx(read: ReadPart): SourceBook {
           while (row.length < col - 1) row.push("");
           const kind = attr(c, "t") ?? "n",
             v = text(c, "v");
-          ensure(["n", "s", "str", "inlineStr", "b"].includes(kind), invalid);
+          ensure(["n", "s", "inlineStr", "b"].includes(kind) && children(c, "v").length <= 1, invalid);
+          if (kind === "b") ensure(/^[01]$/.test(v), invalid);
+          if (kind === "inlineStr") ensure(children(c, "is").length === 1 && !v, invalid);
           if (kind === "s")
             ensure(/^\d+$/.test(v) && values[Number(v)] !== undefined, invalid);
           const val =
@@ -291,11 +301,20 @@ function documents(read: ReadPart): SourceBook {
     const warnings: string[] = [],
       rows: string[][] = [];
     if (all(t, doc ? "tbl" : "table").length) warnings.push("Nested tables");
-    if (attr(t, "display") === "false") warnings.push("Hidden table");
+    if (["false", "0"].includes(attr(t, "display") ?? "")) warnings.push("Hidden table");
+    if (["table-row-group", "table-column-group"].some(tag =>
+      all(t, tag).some(group => ["false", "0"].includes(attr(group, "display") ?? ""))))
+      warnings.push("Hidden groups");
+    // Word can omit edge cells and wrap cells in content controls. Reading
+    // only direct tc children would silently shift later prices or codes.
+    if (doc && (all(t, "gridBefore").length || all(t, "gridAfter").length ||
+        all(t, "tr").some(row => all(row,"tc").length !== children(row,"tc").length)))
+      warnings.push("Skipped or wrapped cells");
     const name = attr(t, "name") ?? "Table " + (index + 1);
     if (
       all(t, "gridSpan").length ||
       all(t, "vMerge").length ||
+      all(t, "hMerge").length ||
       all(t, "covered-table-cell").length
     )
       warnings.push("Merged cells");
@@ -328,7 +347,7 @@ function documents(read: ReadPart): SourceBook {
           }
           if (
             all(c, "p").length > 1 ||
-            ["br", "tab", "line-break", "s"].some((tag) => all(c, tag).length)
+            ["br", "tab", "line-break", "s", "cr", "sym"].some((tag) => all(c, tag).length)
           ) {
             warnings.push("Export multiline or spaced cells as plain text");
             break;

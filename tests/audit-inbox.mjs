@@ -56,6 +56,15 @@ for (const channel of ["alert", "archive"])
           ).status,
           422,
         );
+        assert.equal((await send(body.replace("{", '{"environment":"staging",'))).status,422);
+        if(channel==="archive"){
+          for(const id of [["4"],9007199254740992]) {
+            const invalid = {...event,record:{...base,id}};
+            assert.equal((await send(JSON.stringify({environment,channel,event:invalid}))).status,422);
+          }
+          const inconsistent={...event,record:{...base,at:"2001-01-01T00:00:00.000Z"}};
+          assert.equal((await send(JSON.stringify({environment,channel,event:inconsistent}))).status,422);
+        }
         for (const result of await Promise.all([send(), send(), send()])) {
           assert.equal(result.status, 204);
           assert.equal(result.headers.get("x-accepted-digest"), hash(body));

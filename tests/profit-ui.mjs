@@ -1,3 +1,4 @@
+import { checkExplicitDecision } from "./explicit-decision.mjs";
 import pg from "pg";
 import { historicalSale } from "./legacy-cost-fixture.mjs";
 import { randomUUID } from "node:crypto";
@@ -60,6 +61,8 @@ try {
     .fill("Approved alternative quote");
   await click(a, "Propose publisher terms");
   await a.getByText(/UIALTERNATE .*PENDING/).waitFor();
+  assert.equal(await terms.getByLabel("Price basis").inputValue(), "discount");
+  await terms.getByLabel("Publisher discount percent").waitFor();
   await click(c, "Refresh costs");
   await c.getByText(/Alternate supplier .*P8/).waitFor();
   await c.getByLabel("Evidence for publisher terms").fill("Verified quote");
@@ -166,6 +169,7 @@ try {
   await a.getByText(/TRANSFER01.*PENDING/).waitFor();
   await click(c, "Refresh accounting");
   await c.getByLabel("Evidence for TRANSFER01").fill("Verified ledger");
+  await checkExplicitDecision(c.getByLabel("Evidence for TRANSFER01"));
   await click(c, "Authorize TRANSFER01");
   await c.getByText(/TRANSFER01.*AUTHORIZED/).waitFor();
   await click(a, "Refresh accounting");
@@ -188,6 +192,7 @@ try {
     await c
       .getByLabel("Check " + ref, { exact: true })
       .fill("Verified with bank");
+    await checkExplicitDecision(c.getByLabel("Check " + ref, { exact: true }));
     await click(c, "Approve " + ref);
     await c.getByText(new RegExp(ref + ".*APPROVED")).waitFor();
   };
@@ -215,6 +220,7 @@ try {
   await a.getByText(/MAP-UI.*PENDING/).waitFor();
   await click(c, "Refresh links");
   await c.getByLabel("Review link MAP-UI").fill("Reviewed school year");
+  await checkExplicitDecision(c.getByLabel("Review link MAP-UI"));
   await click(c, "Approve link MAP-UI");
   await c.getByText(/MAP-UI.*ACTIVE/).waitFor();
   await click(a, "Refresh links");
@@ -257,9 +263,14 @@ try {
       .click();
   }
   await a.getByText("Adjust voucher TRANSFER01", { exact: true }).click();
+  await field("Adjustment reference", "UNSENT-CORRECTION");
+  await field("Correct total rupees", "9");
+  await field("Adjustment bank proof", "UNSENT-PROOF");
   await a
     .getByRole("combobox", { name: "Adjustment type" })
     .selectOption("RECOVERY");
+  for (const label of ["Adjustment reference","Received rupees","Adjustment bank proof"])
+    assert.equal(await a.getByLabel(label,{exact:true}).inputValue(),"");
   await field("Adjustment reference", "BACK-UI");
   await field("Received rupees", "12");
   await field("Adjustment bank proof", "BACK-UTR");
@@ -354,6 +365,7 @@ try {
     await c
       .getByLabel("Check trade link " + ref)
       .fill("Verified signed evidence");
+    await checkExplicitDecision(c.getByLabel("Check trade link " + ref));
     await click(c, "Approve " + ref);
     await c.getByText(new RegExp(ref + ".*ACTIVE")).waitFor();
     await click(a, "Refresh trade links");
@@ -378,11 +390,23 @@ try {
     .fill("Delivery acknowledged");
   await click(a, "Request invoice assignment");
   await approveMapping("INVOICE-UI");
+  await c.getByText(/ROUTED ROUTE-UI .*CENTRAL .*Event A .*2025/).waitFor();
   await c.getByText("School profitability by period", { exact: true }).click();
   await c
     .getByRole("combobox", { name: "Reporting school" })
     .selectOption("CENTRAL");
-  await click(c, "Show profitability");
+  const [routedReport] = await Promise.all([
+    c.waitForResponse((r) => {
+      const url = new URL(r.url());
+      return url.pathname.endsWith("/reports/school-profit") &&
+        url.searchParams.get("schoolCode") === "CENTRAL";
+    }),
+    click(c, "Show profitability"),
+  ]);
+  assert.equal(routedReport.status(), 200);
+  assert.ok((await routedReport.json()).entries.some(
+    (entry) => entry.channel === "ROUTED" && entry.invoice === "ROUTE-UI",
+  ), "Expected routed invoice in CENTRAL report");
   await c
     .getByText(/ROUTED .*Sales .*3,750.00/)
     .first()
@@ -473,6 +497,7 @@ try {
     await a.getByText(new RegExp(reference + ".*PENDING")).waitFor();
     await click(c, "Refresh sale costs");
     await c.getByLabel("Check cost " + reference).fill("Verified source");
+    await checkExplicitDecision(c.getByLabel("Check cost " + reference));
     await click(c, "Approve " + reference);
     await c.getByText(new RegExp(reference + ".*APPROVED")).waitFor();
   }
@@ -601,7 +626,19 @@ try {
   await split.getByLabel(/UIPURCHASE/).fill("1");
   await split.getByLabel(/UISECOND/).fill("1");
   await request(split, "UISPLIT", "Request supplier link change");
-  console.log("PASS split supplier assignment with independent review");
+  await click(a, "Refresh sale costs");
+  await select.selectOption({
+    label: await select.locator("option").filter({ hasText: "UISPLIT" }).first().textContent(),
+  });
+  const destination = a.getByLabel("Matched supplier line");
+  assert.equal(await destination.inputValue(), "");
+  assert.equal(await destination.evaluate(el => el.validity.valueMissing), true);
+  await destination.selectOption({ label: "Remove current link" });
+  assert.equal(await destination.inputValue(), "unlink");
+  await click(a, "Refresh sale costs");
+  await destination.waitFor({ state: "detached" });
+  assert.equal(await select.inputValue(), "");
+  console.log("PASS split supplier assignment, explicit unlink choice and safe refresh");
   const archive = new pg.Client({ connectionString: process.env.DATABASE_URL });
   await archive.connect();
   try {
@@ -614,6 +651,7 @@ try {
     }
     await a.getByText(/Recover historical costs · 1/).click();
     const evidence = a.locator("form").filter({ hasText: "Partial evidence" });
+    assert.equal(await evidence.getByLabel(/BK3/).getAttribute("min"), "0.01");
     await evidence.getByLabel(/BK3/).fill("240");
     await evidence.getByLabel("Archive reference").fill("UIARCHIVE");
     await evidence.getByLabel("Cost evidence").fill("Verified handover");

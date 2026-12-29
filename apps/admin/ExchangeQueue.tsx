@@ -7,9 +7,18 @@ export function ExchangeQueue() {
   const { run, busy, alert } = useTask(),
     [rows, set] = useState<any[]>([]),
     [notes, enter] = useState<Record<string, string>>({}),
-    [receipt, show] = useState<any>();
+    [receipt, show] = useState<any>(),
+    [uncertain, verify] = useState<{ id: string; version: number; body: object; key: string }>();
   async function load() {
-    set((await call("myExchanges")).items);
+    const items = (await call("myExchanges")).items;
+    set(items);
+    if (uncertain) {
+      const row = items.find((r: any) => r.id === uncertain.id);
+      if (row?.replacementInvoice && row.replacementReceipt) {
+        show({ invoiceId: row.replacementInvoice, receiptId: row.replacementReceipt });
+      }
+      if (row?.replacementInvoice || row?.approved === false) verify(undefined);
+    }
   }
   return (
     <section className="box">
@@ -22,6 +31,12 @@ export function ExchangeQueue() {
         Refresh exchanges
       </button>
       {alert}
+      {uncertain && (
+        <p role="alert">
+          Exchange {uncertain.id} could not be confirmed. Do not repeat the handover
+          or payment. Refresh exchanges and check the return history before continuing.
+        </p>
+      )}
       {receipt && (
         <p role="status">
           Issued invoice {receipt.invoiceId} ·{" "}
@@ -65,6 +80,19 @@ export function ExchangeQueue() {
                   </ReceiptLink>
                 )}
               </p>
+            ) : uncertain?.id === x.id ? (
+              <button type="button" disabled={busy} onClick={() => {
+                if (!confirm("Resend the same exchange record only? Do not exchange goods or cash again.")) return;
+                run(async () => {
+                  const result = await call("completeExchange", uncertain);
+                  set(old => old.filter(row => row.id !== x.id));
+                  show(result);
+                  verify(undefined);
+                  await load();
+                });
+              }}>
+                Retry original exchange record
+              </button>
             ) : x.approved === false ? (
               <p>Declined · {x.reason}</p>
             ) : !x.approved ? (
@@ -103,7 +131,7 @@ export function ExchangeQueue() {
                 )}
                 <button
                   disabled={
-                    busy ||
+                    busy || !!uncertain ||
                     (x.differencePaise > 0 && !tender) ||
                     (x.differencePaise < 0 &&
                       !/^[\w.-]{1,100}$/.test(payoutReference ?? ""))
@@ -123,7 +151,9 @@ export function ExchangeQueue() {
                       )
                     )
                       run(async () => {
-                        const result = await call("completeExchange", {
+                        show(undefined);
+                        const request = {
+                          key: crypto.randomUUID(),
                           id: x.id,
                           version: x.version,
                           body: {
@@ -132,9 +162,19 @@ export function ExchangeQueue() {
                             cashReceivedPaise: tender?.cashReceivedPaise,
                             differencePaise: x.differencePaise,
                           },
+                        };
+                        const result = await call("completeExchange", request).catch((error) => {
+                          if (!error?.status || error.status >= 500 || error.status === 408) {
+                            verify(request);
+                            set([]);
+                            enter({});
+                          }
+                          throw error;
                         });
+                        // A failed refresh must never offer a second handover.
+                        set((old) => old.filter((row) => row.id !== x.id));
                         show(result);
-                        enter({});
+                        enter((old) => ({ ...old, [x.id]: "" }));
                         await load();
                       });
                   }}

@@ -11,16 +11,22 @@ if [[ -n "${NBBH_RESTORED_DOCUMENTS:-}${NBBH_EXPECTED_DOCUMENT_MANIFEST:-}" ]]; 
   [[ -d "${NBBH_RESTORED_DOCUMENTS:-}" && "${NBBH_EXPECTED_DOCUMENT_MANIFEST:-}" =~ ^[a-f0-9]{64}$ ]]
 fi
 : "${AGE_IDENTITY:?}" "${AWS_PROFILE:?}" "${RECOVERY_PORT:?}"
+[[ "$RECOVERY_PORT" =~ ^[1-9][0-9]{3,4}$ ]]
+[[ "$RECOVERY_PORT" -ge 1024 && "$RECOVERY_PORT" -le 65535 ]]
 tmp=$(mktemp -d)
 trap 'rm -f "$tmp/archive.age"; rmdir "$tmp"' EXIT
 aws s3 cp "s3://$1/$2" "$tmp/archive.age" --only-show-errors
-echo "$expected  $tmp/archive.age" | sha256sum -c -
+actual=$(sha256sum <"$tmp/archive.age")
+[[ "${actual%% *}" == "$expected" ]]
+# Validate the full encrypted stream and parse the custom dump without a
+# database connection. A valid encrypted file may contain unrelated bytes.
+[[ -s "$tmp/archive.age" ]]
+age -d -i "$AGE_IDENTITY" "$tmp/archive.age" |
+  pg_restore --format=custom --no-owner --no-acl --exit-on-error --file=/dev/null
 unset PGSERVICE PGHOSTADDR PGDATABASE PGOPTIONS PGSERVICEFILE
 export PGHOST=127.0.0.1 PGPORT="$RECOVERY_PORT" PGUSER=nbbh
-[[ "$PGPORT" =~ ^[0-9]{4,5}$ ]]
-[[ "$RECOVERY_PORT" -ge 1024 && "$RECOVERY_PORT" -le 65535 ]]
-createdb --maintenance-db=postgres --template=template0 nbbh_recovery
-age -d -i "$AGE_IDENTITY" "$tmp/archive.age" | pg_restore --no-owner --no-acl --single-transaction --exit-on-error -d nbbh_recovery
+createdb --no-password --maintenance-db=postgres --template=template0 nbbh_recovery
+age -d -i "$AGE_IDENTITY" "$tmp/archive.age" | pg_restore --no-password --no-owner --no-acl --single-transaction --exit-on-error -d nbbh_recovery
 export APP_ENV=recovery DATABASE_URL="postgresql://nbbh@127.0.0.1:$PGPORT/nbbh_recovery"
 NBBH_RECOVERY_CONTROLS=1 node scripts/reconcile.mjs
 if [[ -z "${NBBH_SOURCE_CONTROL_SHA256:-}" ]]; then

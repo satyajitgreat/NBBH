@@ -27,7 +27,7 @@ export async function payee(db: DB, op: string, a: any, id: string, b: any) {
       await one("select from users where role='CASHIER' and loc=$1", loc),
       "INVALID_LOCATION",
     );
-    check((current?.id ?? null) === b.previous, "PAYEE_CHANGED", 412);
+    check((current?.id ?? null) === (b.previous?.toLowerCase() ?? null), "PAYEE_CHANGED", 412);
     const result = await one(
       "insert into payee_proposals(id,loc,previous,address,label,maker,reference,reason) values($1,$2,$3,$4,$5,$6,$7,$8) on conflict do nothing returning id,1 version",
       uuid(),
@@ -79,7 +79,7 @@ export async function payee(db: DB, op: string, a: any, id: string, b: any) {
   const data = { proposal: current.id, label: current.label };
   const hold = await one("select from payee_holds where loc=$1", loc);
   if (op === "verifyPayee") {
-    check(b.proposal === current.id, "PAYEE_CHANGED", 412);
+    check(b.proposal.toLowerCase() === current.id, "PAYEE_CHANGED", 412);
     check(!hold, "PAYEE_BLOCKED");
     const observed = b.address.toLowerCase(),
       matched = observed === current.address;

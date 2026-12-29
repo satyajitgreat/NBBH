@@ -79,11 +79,16 @@ export function Workflow({ user, navigate, recording, initial }: WorkflowProps &
   ),
     [speed, rate] = useState(1);
   const seq = useRef(0);
+  const pending = useRef<AbortController | null>(null);
   const refresh = useCallback(async () => {
+    if (pending.current) return;
     const n = ++seq.current;
+    const controller = new AbortController();
+    pending.current = controller;
+    const timeout = setTimeout(() => controller.abort(), 30000);
     busy(true);
     try {
-      const result = (await call("schoolWorkflow")) as Snapshot;
+      const result = (await call("schoolWorkflow", { signal: controller.signal })) as Snapshot;
       if (n === seq.current) {
         show(result);
         fail("");
@@ -91,9 +96,11 @@ export function Workflow({ user, navigate, recording, initial }: WorkflowProps &
     } catch (e: any) {
       if (n === seq.current) {
         if (e.status === 401 || e.status === 403) show(undefined);
-        fail(explain(e));
+        fail(controller.signal.aborted ? "Workflow refresh timed out. Retry when connected." : explain(e));
       }
     } finally {
+      clearTimeout(timeout);
+      if (pending.current === controller) pending.current = null;
       if (n === seq.current) busy(false);
     }
   }, []);
@@ -108,6 +115,8 @@ export function Workflow({ user, navigate, recording, initial }: WorkflowProps &
     document.addEventListener("visibilitychange", poll);
     return () => {
       seq.current++;
+      pending.current?.abort();
+      pending.current = null;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", poll);
     };

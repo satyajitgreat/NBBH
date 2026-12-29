@@ -1,3 +1,4 @@
+import { requireExplicitAction, resetVerification } from "./explicitAction";
 import React, { useState } from "react";
 import type { PublisherClaim as Claim } from "../../packages/contracts/returns";
 import { money, stamp } from "../../packages/ui/shared";
@@ -44,7 +45,9 @@ export function PublisherClaim({ user, row, save, stockDesk = false }: Props) {
     title: string,
     extra: Record<string, unknown> = {},
   ) => (
-    <form
+    <form key={op + row.id + ":" + row.version}
+      onChange={resetVerification}
+      onKeyDown={requireExplicitAction}
       className="stack"
       onSubmit={(e) => {
         e.preventDefault();
@@ -64,7 +67,7 @@ export function PublisherClaim({ user, row, save, stockDesk = false }: Props) {
     >
       {fields}
       <label className="row">
-        <input type="checkbox" required />
+        <input key={code} type="checkbox" required />
         {attestation}
       </label>
       <button>{title}</button>

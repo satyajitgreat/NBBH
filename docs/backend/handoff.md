@@ -1,10 +1,18 @@
 # Current contract 9.38.0
 
-SHA-256 41d1f144a5a901cf9963757247b8693b4301b240090f23f12fe3887ab8393c9c. There are 374 operations on 352 paths. Apply migrations through 125 before starting the matching services. See [operator guidance](../ops/service-9.37.md) for payment evidence, incident delivery, recovery, returns and treasury controls. Reconcile all open holds, offline allocations, posted refunds and pending batches before switching versions.
+SHA-256 5658faa18980ade03f5608a066539f3e68cd5e0f12c4fc1f8cf4bfb63fb77cda. There are 374 operations on 352 paths. Apply migrations through 126 before starting the matching services. See [operator guidance](../ops/service-9.37.md) for payment evidence, incident delivery, recovery, returns and treasury controls. Reconcile all open holds, offline allocations, posted refunds and pending batches before switching versions.
 
 Only ADMIN can call `simulateQuotation`. It uses the standard staff authentication, request headers and access audit. The POST accepts assumptions in the body to keep financial terms out of URLs. Each request computes a fresh projection without creating a command, school agreement, reservation, sale or journal. See [quotation assumptions](../ops/quotation.md).
 
 For a family code, the school packer calls `inspectFamilyPickup` with the code in the POST body. The response lists outstanding items and required seal counts. Use its order ID and version with `handover` to verify and release. Counter invoices continue to use `inspectPickup` and `issuePickup`.
+
+## Current integration notes
+
+- Migration 125 adds immutable school offers. ADMIN can use `saveSchoolQuotation` with published terms and the expected preview digest, prices and totals. A changed projection requires review. Reuse the command key after an uncertain response. Page through `schoolQuotations` using the last returned ID as `before` while `hasMore` is true. Use `schoolQuotationPdf` with the saved ID and optional `download=1`. This PDF uses saved school-facing terms and does not accept a language parameter. See [saving and printing](../ops/quotation.md).
+- Migration 126 updates `delivery_evidence` for handovers from sealed bins. Compare net signed movements across the distinct bins at the selling location. Reconcile separate pickup releases by source and respect the reporting cutoff. No new journal or stock movement is created by the migration.
+- For ROUTED credit orders, `stockFrom` identifies a stocked route. Use the selected issuing location for allocations and physical returns. A publisher-direct route has no stock allocation. Verify each independent evidence file against its original. The review registers withhold pending fingerprints and show only a 12-character prefix after review. Submit the full digest of the independently obtained file.
+- For supervised offline recovery include the denomination breakdown in `pieces`. Report each unopened bag once in `returnedBags` with its ID, intact confirmation and the observed security serial if one was issued. The server checks the current sample and attempt again at approval.
+- The older sections below describe upgrade history. Use the matching [release controls](../ops/cutover-9.38.md) and [migration instructions](../ops/external-validation.md) for the current release. Never apply the historical steps as a substitute for the checked migration runner.
 
 # Earlier contract 9.36.0
 
@@ -102,13 +110,13 @@ Take and verify a stopped backup before migration. Migration 048 takes the accou
 
 New retail lines preserve cost independently of the customer document. The migration reconstructs pickup lines with recorded reservation costs and unambiguous single-SKU sales with a divisible COGS journal. Migration 049 exposes older mixed invoices for documented recovery, including full legacy pickups. Approval records allocations against the original journal without posting again. Do not infer missing costs from current catalogue prices. Review unresolved cases before returns. Pre-upgrade grants lack a historical cost snapshot. Complete those grants before cutover where feasible.
 
-Test with `bash scripts/test-fulfilment-recovery.sh costing` in an isolated test workspace. Review the [mapping and cost procedures](../administrator.md#publisher-terms-and-cost-history) and [valuation policy](../ops/accounting.md#cost-sources-and-payment-fees). Publisher terms are selected for new orders only. Verify MRP, edition and quantity tier against actual supplier evidence.
+Test with `APP_ENV=test bash scripts/test-fulfilment-recovery.sh costing` in an isolated test workspace. Review the [mapping and cost procedures](../administrator.md#publisher-terms-and-cost-history) and [valuation policy](../ops/accounting.md#cost-sources-and-payment-fees). Publisher terms are selected for new orders only. Verify MRP, edition and quantity tier against actual supplier evidence.
 
 ## Grouped settlements, accounting and financial statements
 
 Rehearse 047 with writers stopped and a verified backup. The migration backfills bank_claims for prior approved matches. It preserves all prior journal entries. Before resuming sales, review and approve the applicable school agreements. The old event percentage no longer triggers new entries. Check access to the new views, bank_claims, accounting_requests, accounting_reviews, expense_corrections and commission_activity, including sequence usage. Confirm the application can lock the journal during close and the report role can run reconciliation. Rehearse privileges in staging.
 
-Run `bash scripts/test-fulfilment-recovery.sh accounting` only on disposable test data. Check period_drift, correction_drift, settlement_drift, agreement_drift and commission_drift on restore. A close checks the pair count, total paise and maximum journal ID again under a table lock. The journal trigger rejects backdating and existing immutability rules protect old entries. No down migration or reopen path is supplied.
+Run `APP_ENV=test bash scripts/test-fulfilment-recovery.sh accounting` only on disposable test data. Check period_drift, correction_drift, settlement_drift, agreement_drift and commission_drift on restore. A close checks the pair count, total paise and maximum journal ID again under a table lock. The journal trigger rejects backdating and existing immutability rules protect old entries. No down migration or reopen path is supplied.
 
 See the [administrator instructions](../administrator.md#school-commissions-and-period-close) and [posting matrix](../ops/accounting.md). The two financial reports accept optional start, end and location filters. Date boundaries are inclusive in Asia/Kolkata. The XLSX and JSON handlers use the same journal computation. Unknown accounts stop generation pending classification.
 
@@ -133,7 +141,7 @@ Customer actions use the original invoice or settlement revision at submission. 
 | Stage | Inventory or ledger effect |
 | --- | --- |
 | Physical intake pending | Register inspection evidence. No saleable units or credit yet. |
-| Return accepted | Move accepted units to shop and damaged units to shop#inspection. Debit Inventory and credit COGS at original cost. Issue a linked customer note for the remaining net value of the returned copies. |
+| Return accepted | Return usable copies to the issuing location and damaged copies to its #inspection bin. Publisher-direct deliveries are ineligible. Debit Inventory and credit COGS at original cost. Issue a linked customer note for the remaining net value of the returned copies. |
 | Refund authorized | Reserve unused funds. They remain in the liability ledger until payment is recorded. |
 | Refund completed | Debit CustomerFunds or CustomerCredits and credit Bank. A cancelled unpaid request releases the reservation with no journal. |
 | Settlement reversed | Post opposite entries against a new action ID, remove the reversed splits from exposure and preserve the original journal. Reversing an allocation restores the parent balance. |
@@ -160,7 +168,7 @@ Run `APP_ENV=test bash scripts/test-fulfilment-recovery.sh receivables` in a cle
 
 Pause writers before migration 043. Back up and restore a copy first. Confirm the report role can read credit_exceptions, credit_relief, credit_allocations, credit_picks and delivery_cartons. Only the API needs inserts on the new tables. The migration records earlier physical holds as full allocations at revision zero. It does not replay stock movements. Never run older writers against partial allocations.
 
-The version on the quote controls every action. Retain each idempotency key on retries. reserveCredit accepts optional lines of skuId and quantity. A first hold checks the full debtor exposure. Later calls add physical copies without increasing financial exposure. Omitting lines reserves all unallocated copies. Omitting delivery lines still means delivering all outstanding units, which fails if any are unallocated. Routed orders never accept stock allocations.
+The version on the quote controls every action. Retain each idempotency key on retries. reserveCredit accepts optional lines of skuId and quantity. A first hold checks the full debtor exposure. Later calls add physical copies without increasing financial exposure. Omitting lines reserves all unallocated copies. Omitting delivery lines still means delivering all outstanding units, which fails if any are unallocated. Publisher-direct routed orders never accept stock allocations. From migration 059, stocked routes use the selected issuing location.
 
 requestCreditException records the maximum additional amount in paise, a reason and expiry. reviewCreditException requires another administrator. An approved exception is usable only when the first reservation is made. The locked debtor check takes the smaller actual excess and refuses to extend a debtor already above the ordinary limit. The original credit limit remains unchanged. Posting a held invoice converts exposure to debt. Repaying or releasing that order reduces its remaining coverage. No new order may borrow the grant.
 
@@ -303,7 +311,7 @@ SHA-256 d32eba80ace6c15fe7925bd2b9822f6517b880553723d6c4de7e6f6aaac97652. The ge
 
 The cashier requests cancellation using the current pickup version. ADMIN decides using the request ID and the same pickup version. Approval authorizes only the original cashier, location, open shift, invoice version and outstanding balance. The final call includes requestId and countConfirmed, with the request ID reused as the command key. Current clients must refresh the pickup list after review. The 9.0.0 local checkpoint below is historical.
 
-# Contract 9.0.0
+# Historical contract 9.0.0
 SHA-256 facd8f2a20952f28f3fa07304b39c06fad1d8d9cd6ab3cf47e3249077da3308e. JSON-form OpenAPI 3.1 in packages/contracts/openapi.yaml. Run npm ci, node scripts/generate.mjs --check and ./ops up --env local. Only synthetic accounts in .local/local/users.json. Use cashier / shop / BK1 for a ₹100 cash handover. Never switch to fixtures on network failure. See operations.csv for the registered subset. Response schemas are partial. Contract 9.0.0 adds nine identity and offline operations and migration 010. Migrations 001 to 010 remain unchanged through 9.0.0.
 
 ## Staff invitations, MFA and device pairing

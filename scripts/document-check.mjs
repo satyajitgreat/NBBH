@@ -12,7 +12,14 @@ async function scan(path, files) {
   const stat = await lstat(path, { bigint: true });
   if (stat.isSymbolicLink()) throw Error("Unexpected link");
   if (stat.isDirectory()) {
-    for (const name of await readdir(path)) await scan(join(path, name), files);
+    for (const name of await readdir(path)) {
+      // Linux accepts a literal backslash, but the recovery extractor does not.
+      if (name.includes("\\")) throw Error("Unsupported archive name");
+      await scan(join(path, name), files);
+    }
+    const after = await lstat(path, { bigint: true });
+    for (const key of ["dev", "ino", "ctimeNs", "mtimeNs", "nlink"])
+      if (after[key] !== stat[key]) throw Error("Directory changed during scan");
     return;
   }
   if (!stat.isFile() || stat.nlink !== 1n || !stat.size)
@@ -26,8 +33,9 @@ async function scan(path, files) {
     for await (const part of handle.createReadStream({ autoClose: false }))
       hash.update(part);
     const final = await handle.stat({ bigint: true });
+    const current = await lstat(path, { bigint: true });
     for (const key of ["size", "dev", "ino", "ctimeNs", "mtimeNs", "nlink"])
-      if (final[key] !== stat[key]) throw Error("Snapshot changed");
+      if (final[key] !== stat[key] || current[key] !== stat[key]) throw Error("Snapshot changed");
     files.push(hash.digest("hex"));
   } finally {
     await handle.close();

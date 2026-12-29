@@ -29,6 +29,7 @@ jobs:
           SUITE: ${{ matrix.suite }}
         run: |
           set -euo pipefail
+          node scripts/check-locks.mjs
           npm ci
           if [[ $SUITE == portal ]]; then export CHROMIUM="$(command -v google-chrome)"; fi
           if [[ $SUITE == supply ]] && ! command -v pdftotext >/dev/null; then
@@ -51,9 +52,10 @@ jobs:
         run: |
           set -euo pipefail
           test -x /usr/bin/chromium || sudo ln -sf "$(command -v google-chrome)" /usr/bin/chromium
+          node scripts/check-locks.mjs
           npm ci
           sudo apt-get update && sudo apt-get install -y poppler-utils python3-openpyxl libssl-dev
-          node --test scripts/release.test.mjs scripts/v9.test.mjs tests/cutover.mjs tests/mobile-checkout-recovery.mjs
+          node --test tests/dependency-locks.mjs scripts/release.test.mjs scripts/v9.test.mjs tests/cutover.mjs tests/mobile-checkout-recovery.mjs
           (
             export APP_ENV=test NBBH_DRILL=disposable
             source scripts/db.sh
@@ -67,11 +69,16 @@ jobs:
           bash -n scripts/v9-restore.sh
           bash -n scripts/v9-monitor.sh
           node --check scripts/lightsail.mjs
-          node --check scripts/check-ingress.mjs
+          bash tests/image-receipts.sh
+          node --test tests/ingress.mjs
           node --test tests/ses-transport.mjs
           APP_ENV=test bash scripts/identity-test.sh
           ./ops verify --env test
           bash scripts/package-server.sh .local/server-audit.tgz
+          for site in admin customer; do
+            bash scripts/package-web.sh "$site" ".local/$site-audit.tgz"
+          done
+          tar -xOzf .local/customer-audit.tgz public/books.webp | cmp - apps/customer/public/books.webp
           bash scripts/test-sale.sh
           bash scripts/test-work-orders.sh
           bash scripts/test-work-orders.sh service
@@ -89,12 +96,16 @@ jobs:
       - name: Native dependencies and Android JS bundle
         working-directory: apps/mobile
         run: |
+          node ../../scripts/check-locks.mjs .
           npm ci
           npm audit --audit-level=high
           node ../../scripts/verify-android-config.mjs
           npx --no-install tsc --noEmit
-          npx --no-install expo export --platform android
+          NBBH_CHANNEL=development EXPO_PUBLIC_API=http://10.0.2.2:4100 EXPO_NO_DOTENV=1 npx --no-install expo export --platform android
           cd ../..
+          node --test tests/mobile-archive.mjs
+          tar -czf .local/mobile-audit.tgz -C apps/mobile dist
+          node scripts/check-mobile-archive.mjs .local/mobile-audit.tgz
           bash scripts/test-native-ledger.sh
   isolated-ledgers:
     runs-on: ubuntu-24.04
@@ -103,7 +114,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        suite: [routing, profit, attribution, accounting, exchange, bank-changes, shift-control, custody, costing, receivables, customer-actions, fulfilment, migrations, checkout-recovery, archive-restore, recovery-ui, guest-service, controls, external]
+        suite: [routing, profit, attribution, accounting, exchange, bank-changes, shift-control, custody, costing, receivables, customer-actions, fulfilment, migrations, checkout-recovery, archive-restore, recovery-ui, guest-service, controls, empty-shop, external, seal-close, supplier-controls, planning, catalogue]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -118,6 +129,7 @@ jobs:
           SUITE: ${{ matrix.suite }}
         run: |
           set -euo pipefail
+          node scripts/check-locks.mjs
           npm ci
           if [[ "$SUITE" = archive-restore || "$SUITE" = routing ]]; then
             bash scripts/ci-recovery-tools.sh
@@ -145,11 +157,9 @@ jobs:
               sudo apt-get update
               sudo apt-get install -y poppler-utils
             fi
-            if [[ "$SUITE" = guest-service ]]; then
-              bash scripts/test-fulfilment-recovery.sh "$SUITE"
-            else
-              bash scripts/identity-test.sh "$SUITE"
-            fi
+            bash scripts/test-fulfilment-recovery.sh "$SUITE"
+          elif [[ "$SUITE" = empty-shop || "$SUITE" = seal-close || "$SUITE" = supplier-controls || "$SUITE" = planning || "$SUITE" = catalogue ]]; then
+            bash scripts/identity-test.sh "$SUITE"
           elif [[ "$SUITE" = checkout-recovery ]]; then
             NBBH_DRILL=disposable bash scripts/checkout-recovery.sh
           elif [[ "$SUITE" = archive-restore ]]; then
@@ -202,6 +212,14 @@ jobs:
           sudo test -s "$(sudo find /run/nbbh/handoff -type f -name '*.txt' -print -quit)"
           test -z "$(docker ps --filter publish=5432 --format '{{.ID}}')"
           test -z "$(docker ps --filter publish=443 --format '{{.ID}}')"
+          sudo bash scripts/gce.sh close "$(git rev-parse HEAD)"
+          saved=$(sudo cat /var/lib/nbbh/secrets/close)
+          digest=$(sudo sha256sum "$saved" | cut -d' ' -f1)
+          if sudo APPROVED_CLOSE_SHA256="$(printf '%064d' 0)" bash scripts/gce.sh check-close "$(git rev-parse HEAD)"; then
+            echo "Unexpected acceptance of wrong close digest" >&2
+            exit 1
+          fi
+          sudo APPROVED_CLOSE_SHA256="$digest" bash scripts/gce.sh check-close "$(git rev-parse HEAD)"
 
   staging-rehearsal:
     runs-on: ubuntu-24.04
@@ -220,6 +238,11 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
+      - name: Verify local Compose startup checks with a simulated daemon
+        run: bash tests/compose-local.sh
+      - name: Check recovery comparisons with simulated Docker responses
+        shell: pwsh
+        run: ./tests/docker-drill.ps1
       - name: Disposable Docker sale, volume persistence and logical recovery
         shell: pwsh
         run: ./scripts/docker-drill.ps1
@@ -235,4 +258,5 @@ jobs:
         run: |
           docker build -f Dockerfile.load -t nbbh-load:ci .
           docker run --rm --network none --cpus 2 --memory 4g nbbh-load:ci
+          docker run --rm --network none --cpus 2 --memory 4g nbbh-load:ci bash scripts/v9-load.sh --staff
           docker run --rm --network none --cpus 2 --memory 4g nbbh-load:ci bash scripts/planning-load.sh

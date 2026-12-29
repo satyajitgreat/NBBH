@@ -11,6 +11,7 @@
   margin: 8px 0 20px;
   max-width: 65ch;
 }
+.qs .qsSchool { overflow-wrap: anywhere; }
 .qs .qsTag {
   display: inline-block;
   background: #deeee3;

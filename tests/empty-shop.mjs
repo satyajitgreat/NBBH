@@ -16,7 +16,10 @@ assert.match(process.env.NBBH_TEST_MFA_KEY ?? "", /^[a-f0-9]{64}$/);
 const db = new pg.Client(target().config);
 await db.connect();
 after(() => db.end());
-const base = "http://127.0.0.1:" + (process.env.PORT || 4100);
+const port = process.env.PORT || "4100";
+assert.match(port, /^[1-9][0-9]{0,4}$/);
+assert.ok(Number(port) <= 65535);
+const base = "http://127.0.0.1:" + port;
 const session =
   (token) =>
   (op, body = {}, row = {}) =>
@@ -318,6 +321,7 @@ test("Vacant shop to one sealed school set, one paid family collection and zero 
     code: "STALE_VERSION",
   });
   await other("reviewBankDebit", match, { id: debit.id, version: 1 });
+  execFileSync(process.execPath, ["scripts/wait-test-outbox.mjs"]);
   const report = JSON.parse(
     execFileSync(
       process.execPath,

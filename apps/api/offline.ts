@@ -47,7 +47,8 @@ async function recovery(db:DB,op:string,a:any,b:any,id:string) {
   check(g,"NOT_QUARANTINED");
   const pending=await one("select * from active_recoveries where grant_id=$1",g.id);
   if(deciding){
-    check(pending && pending.id===id,"STALE_RECOVERY");
+    check(pending && pending.id===id.toLowerCase(),"STALE_RECOVERY");
+    id=pending.id;
     check(pending.proposer!==a.uid,"INDEPENDENT_REVIEW",403);
     await all("insert into recovery_decisions(request,reviewer,approved,reason) values($1,$2,$3,$4)",id,a.uid,b.approve,b.reason);
     if(!b.approve) return {id,status:"DECLINED"};
@@ -67,13 +68,25 @@ async function recovery(db:DB,op:string,a:any,b:any,id:string) {
   await clearHandovers(db,g.shift);
   let cash=Number((await one("select refund_capacity($1,null,null) cash",g.shift)).cash);
   const seen=new Set();
-  const last=await one("select max(sold_at) at from offline_sales where grant_id=$1",g.id);
+  // PostgreSQL preserves sub-millisecond boundaries in older grants and
+  // receipts. Check the proposed sequence at that precision before review,
+  // just as the eventual sync does. Equal timestamps are permitted.
+  if(e.entries.length){
+    const timing=await one(`with proposed as (
+      select at,lag(at) over(order by pos) previous
+      from unnest($2::timestamptz[]) with ordinality as x(at,pos)
+    ) select bool_and(at>=g.issued and at<g.expires and
+      at>=coalesce(previous,(select sold_at from offline_sales where grant_id=g.id order by seq desc limit 1),g.issued)) valid
+      from proposed cross join offline_grants g where g.id=$1`,
+      g.id,e.entries.map((entry:{soldAt:string})=>entry.soldAt));
+    check(timing.valid,"INVALID_RECOVERY_RECEIPT");
+  }
   for(const entry of e.entries){
-    check(entry.shiftId===g.shift && entry.sequence===book.grant.nextSequence &&
-      !seen.has(entry.saleIntentId) && Date.parse(entry.soldAt)<=Date.now()+30000 &&
-      (!last.at || Date.parse(entry.soldAt)>=last.at.getTime()),"INVALID_RECOVERY_RECEIPT");
-    seen.add(entry.saleIntentId);
-    check(!(await one("select 1 from invoices where intent=$1",entry.saleIntentId)),"ALREADY_POSTED");
+    const intent=entry.saleIntentId.toLowerCase();
+    check(entry.shiftId.toLowerCase()===g.shift && entry.sequence===book.grant.nextSequence &&
+      !seen.has(intent) && Date.parse(entry.soldAt)<=Date.now()+30000,"INVALID_RECOVERY_RECEIPT");
+    seen.add(intent);
+    check(!(await one("select 1 from invoices where intent=$1 or intent=$2",intent,entry.saleIntentId)),"ALREADY_POSTED");
     try{book=prepareCash(book,entry.quantities??entry.quantity,entry.tenderPaise,Date.parse(entry.soldAt),entry.saleIntentId)}
     catch{throw Object.assign(Error("INVALID_RECOVERY_RECEIPT"),{status:409,code:"INVALID_RECOVERY_RECEIPT"})}
     check(book.latest?.quantity===entry.quantity && book.latest?.totalPaise===entry.totalPaise,"CASH_MISMATCH");
@@ -156,7 +169,7 @@ export async function offline(db:DB,op:string,a:any,b:any,id:string,key:string,a
     const g=await one("select * from offline_grants where uid=$1 and device=$2 and state<>'CLOSED'",a.uid,a.device);
     return {grant:g?view(g):null};
   }
-  check(a.shift===b.shiftId,"SHIFT_REQUIRED",403);
+  check(a.shift===b.shiftId.toLowerCase(),"SHIFT_REQUIRED",403);
   if(op==="allocateOffline") {
     const grantId=uuid();
     const lines:AllocationLine[]=[];
@@ -189,6 +202,7 @@ export async function offline(db:DB,op:string,a:any,b:any,id:string,key:string,a
   }
   const g=await one("select * from offline_grants where id=$1 for update",id);
   check(g && g.uid===a.uid && g.device===a.device && g.shift===a.shift && g.loc===a.loc,"FORBIDDEN",403);
+  id=g.id;
   check(g.state==="OPEN","GRANT_BLOCKED");
   check(g.next_seq===b.sequence,"SEQUENCE_MISMATCH");
   if(op==="returnOffline") {
@@ -212,9 +226,8 @@ export async function offline(db:DB,op:string,a:any,b:any,id:string,key:string,a
   // Preserve exact boundaries for allocations issued by earlier builds.
   check(await one("select 1 from offline_grants where id=$1 and issued<=$2::timestamptz and expires>$2::timestamptz",
     id,b.soldAt),"CLOCK_OR_LEASE_INVALID");
-  const previous=await one("select sold_at from offline_sales where grant_id=$1 order by seq desc limit 1",id);
-  check(at>=g.issued.getTime() && at<g.expires.getTime() && at<=Date.now()+30000 &&
-    (!previous || at>=previous.sold_at.getTime()),"CLOCK_OR_LEASE_INVALID");
+  const previous=await one("select sold_at<=$2::timestamptz as in_order from offline_sales where grant_id=$1 order by seq desc limit 1",id,b.soldAt);
+  check(at<=Date.now()+30000 && (!previous || previous.in_order),"CLOCK_OR_LEASE_INVALID");
   check(g.remaining>=b.quantity && b.sequence<=g.quantity,"ALLOCATION_EXCEEDED");
   const lines:AllocationLine[]=g.lines??[{skuId:g.sku,title:g.title,pricePaise:Number(g.price),quantity:g.quantity,remaining:g.remaining}];
   check(g.lines?Array.isArray(b.quantities):!b.quantities,"INVALID_LINES",422);
@@ -223,8 +236,10 @@ export async function offline(db:DB,op:string,a:any,b:any,id:string,key:string,a
     quantities.reduce((n,q)=>n+q,0)===b.quantity,"ALLOCATION_EXCEEDED");
   const {totalPaise,groups,opening,next}=basket(lines,quantities);
   check(totalPaise>0 && totalPaise===b.totalPaise && b.tenderPaise>=totalPaise,"CASH_MISMATCH",422);
+  // The sale UUID is also stored in text columns and used as the advisory lock key.
+  const intent=b.saleIntentId.toLowerCase();
   const invoiceId=uuid(),receiptId=uuid(),offlineNumber=id+"-"+b.sequence;
-  await all("select pg_advisory_xact_lock(hashtextextended($1,1))",b.saleIntentId);
+  await all("select pg_advisory_xact_lock(hashtextextended($1,1))",intent);
   for(const bagId of opening){
     check(await one("update bags set consumed=$3 where loc=$1 and id=$2 and consumed is null returning id",g.loc,bagId,invoiceId),"BAG_CONFLICT");
     for(const x of lines.filter(x=>x.bagId===bagId)){
@@ -247,15 +262,15 @@ export async function offline(db:DB,op:string,a:any,b:any,id:string,key:string,a
   }
   check(Number.isSafeInteger(cost),"INVALID_COST");
   const invoice=await one("insert into invoices(id,intent,loc,uid,shift,total,items) values($1,$2,$3,$4,$5,$6,$7) returning number",
-    invoiceId,b.saleIntentId,g.loc,a.uid,g.shift,totalPaise,JSON.stringify(groups));
-  await all("insert into receipts(id,intent,loc,uid,shift,amount,tender) values($1,$2,$3,$4,$5,$6,$7)",receiptId,b.saleIntentId,g.loc,a.uid,g.shift,totalPaise,b.tenderPaise);
+    invoiceId,intent,g.loc,a.uid,g.shift,totalPaise,JSON.stringify(groups));
+  await all("insert into receipts(id,intent,loc,uid,shift,amount,tender) values($1,$2,$3,$4,$5,$6,$7)",receiptId,intent,g.loc,a.uid,g.shift,totalPaise,b.tenderPaise);
   await all("insert into receipt_tenders(receipt,seq,kind,amount) values($1,1,'CASH',$2)",receiptId,b.tenderPaise);
   await post(g.loc,invoiceId,"Cash","Sales",totalPaise);
   await recordCosts(db,invoiceId,invoiceId,historical,"OFFLINE");
   await costVariance(db,g.loc,invoiceId,cost-standard);
   await commission(db,g.loc,invoiceId,invoiceId,groups);
   await post(g.loc,invoiceId,"COGS","Inventory",cost);
-  await all("insert into offline_sales(grant_id,seq,intent,invoice,sold_at,quantity,quantities) values($1,$2,$3,$4,$5,$6,$7)",id,b.sequence,b.saleIntentId,invoiceId,b.soldAt,b.quantity,g.lines?JSON.stringify(quantities):null);
+  await all("insert into offline_sales(grant_id,seq,intent,invoice,sold_at,quantity,quantities) values($1,$2,$3,$4,$5,$6,$7)",id,b.sequence,intent,invoiceId,b.soldAt,b.quantity,g.lines?JSON.stringify(quantities):null);
   await all("update offline_grants set remaining=remaining-$2,next_seq=next_seq+1,lines=$3 where id=$1",id,b.quantity,g.lines?JSON.stringify(next):null);
   return {invoiceId,invoiceNumber:invoice.number,receiptId,offlineNumber,groups,paymentStatus:"PAID",
     fulfilmentStatus:"FULFILLED",totalPaise,changePaise:b.tenderPaise-totalPaise,commandId:key};

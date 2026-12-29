@@ -22,9 +22,13 @@ case "$1" in
     [[ "$APP_ENV" =~ ^(test|recovery)$ && -f "$2" && "${NBBH_DOCUMENT_ARCHIVE_SHA256:-}" =~ ^[a-f0-9]{64}$ && "${NBBH_EXPECTED_DOCUMENT_MANIFEST:-}" =~ ^[a-f0-9]{64}$ ]]
     digest=$(sha256sum <"$2")
     [[ "${digest%% *}" == "$NBBH_DOCUMENT_ARCHIVE_SHA256" ]]
-    mkdir -m 700 -- "$3"
-    age -d -i "$AGE_IDENTITY" "$2" | python3 -B scripts/unpack-documents.py "$3"
-    node scripts/document-check.mjs "$3"
+    # Failed or interrupted restores stay quarantined in a private sibling.
+    staging=$(mktemp -d -- "$(dirname -- "$3")/.nbbh-restore-XXXXXXXX")
+    age -d -i "$AGE_IDENTITY" "$2" | python3 -B scripts/unpack-documents.py "$staging"
+    summary=$(node scripts/document-check.mjs "$staging")
+    mv -nT -- "$staging" "$3"
+    [[ ! -e "$staging" ]]
+    printf '%s\n' "$summary"
     ;;
   *) exit 2 ;;
 esac

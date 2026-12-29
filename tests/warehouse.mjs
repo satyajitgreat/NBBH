@@ -137,7 +137,7 @@ test("100 dispatched, 98 received, 2 still in transit, stale and duplicate recei
   const first = await warehouse(
     "acknowledge",
     { quantity: 98, reference: "SLIP1" },
-    t,
+    { ...t, id: t.id.toUpperCase() },
   );
   assert.equal(first.remaining, 2);
   assert.equal(await units("transit:" + t.id), 2);

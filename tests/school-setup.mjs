@@ -1,9 +1,12 @@
 import { countedDrawer } from "../scripts/count-fixture.mjs";
+import Excel from "exceljs";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { randomBytes, randomUUID, scryptSync } from "node:crypto";
 import pg from "pg";
+import { sql } from "../dist/apps/api/core.js";
+import { schoolProfit } from "../dist/apps/api/profit.js";
 import { target } from "../database/target.mjs";
 import { call } from "../packages/api-client/index.ts";
 if (process.env.APP_ENV !== "test") throw Error("Only synthetic schools");
@@ -95,8 +98,21 @@ test("School bulk preparation stays available during intake pauses, staffing los
     school = terms.code;
   const proposed = await admin("proposeSchool", terms, {}, key);
   assert.equal((await admin("proposeSchool", terms, {}, key)).id, proposed.id);
-  const approve = await other("decideSchool", review, proposed);
+  const asOf = (await db.query("select clock_timestamp() as cutoff")).rows[0].cutoff.toISOString();
+  const approve = await other("decideSchool", review, {...proposed,id:proposed.id.toUpperCase()});
+  assert.equal(approve.id, proposed.id);
   assert.equal(approve.status, "APPROVED");
+  await db.query("begin");
+  try {
+    const prior = await schoolProfit(sql(db), { asOf }, false);
+    assert.ok(prior.schools.includes("A"));
+    assert.ok(!prior.schools.includes(school));
+    assert.ok(!prior.unlinked.includes(school));
+    await deny(schoolProfit(sql(db), { asOf, location: school }, false), "UNKNOWN_SCHOOL");
+  } finally {
+    await db.query("rollback");
+  }
+  assert.ok((await admin("schoolProfit")).schools.includes(school));
   await deny(other("decideSchool", review, proposed), "ALREADY_REVIEWED");
   await deny(
     admin("inviteStaff", { ...invite, locationId: school.toLowerCase() }),
@@ -262,4 +278,45 @@ test("School bulk preparation stays available during intake pauses, staffing los
       proposed.id,
     ]),
   );
+});
+
+test("Profit reports reject ambiguous years and preserve large paise totals", async () => {
+  for (const year of ["2.026e3", "0x7ea", "02026", " 2026", ["2026"]])
+    await assert.rejects(schoolProfit(sql(db), {year}, false), {name:"ZodError"});
+  await db.query("begin");
+  try {
+    const query={location:"LIMIT"};
+    await db.query("insert into events values('LIMIT','Precision fixture',false,0,0)");
+    await db.query("insert into journal(loc,source,debit,credit,amount) values('LIMIT','LIMIT-SALE','Cash','Sales',9007199254740991)");
+    const report = await schoolProfit(sql(db),query,false);
+    assert.equal(report.items.at(-1).sales,Number.MAX_SAFE_INTEGER);
+    const result = await schoolProfit(sql(db),query,true);
+    const book = new Excel.Workbook();
+    await book.xlsx.load(await result.xlsx.writeBuffer());
+    assert.equal(book.getWorksheet("Provisional margins").getCell("B2").value,"9007199254740991");
+    assert.equal(book.getWorksheet("Journal detail").getCell("I2").value,"9007199254740991");
+    await db.query("insert into journal(loc,source,debit,credit,amount) values('LIMIT','LIMIT-EXCESS','Cash','Sales',1)");
+    for (const excel of [false,true])
+      await assert.rejects(schoolProfit(sql(db),query,excel),{code:"REPORT_VALUE_LIMIT"});
+  } finally {
+    await db.query("rollback");
+  }
+});
+
+test("An event called TOTAL stays distinct from the combined margins row", async () => {
+  await db.query("begin");
+  try {
+    await db.query("insert into events values('TOTAL','Training event',false,0,0)");
+    await db.query("insert into journal(loc,source,debit,credit,amount) values('TOTAL','training','Expense','Accrued',321)");
+    const query = { location: "TOTAL" };
+    const report = await schoolProfit(sql(db), query, false);
+    assert.deepEqual(report.items.map(x => x.loc), ["TOTAL", "TOTAL (all events)"]);
+    assert.deepEqual(report.items.map(x => x.estimated), [321, 321]);
+    const book = await schoolProfit(sql(db), query, true);
+    const margins = book.getWorksheet("Provisional margins");
+    assert.equal(margins.getCell("A2").value, "TOTAL");
+    assert.equal(margins.getCell("A3").value, "TOTAL (all events)");
+  } finally {
+    await db.query("rollback");
+  }
 });

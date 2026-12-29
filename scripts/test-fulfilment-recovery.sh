@@ -100,9 +100,18 @@ try {
   }else if(process.env.SUITE==="attribution"){
     assert.equal((await db.query("select * from landed_goods where credits=7000 and units=2")).rowCount,1);
     assert.equal((await db.query("select * from landed_goods where units=0 and credits=13600 and landed=901")).rowCount,1);
-    assert.equal((await db.query("select * from expense_pool where remaining=101")).rowCount,1);
-    assert.equal((await db.query("select * from event_cost_results where loc='A' and contribution=-600")).rowCount,1);
-    console.log("PASS restored supplier credit, actual bill, expense remainder and school contribution");
+    // SCH101 was superseded. FREEEST releases the whole voucher before FIXEST
+    // removes the later estimate. The earlier EST101 still contributes 400.
+    const history=await db.query(`select p.source_amount-sum(c.amount) as remaining,
+      sum(c.amount) filter(where c.event='A' and c.kind='DIRECT') as direct
+      from cost_plans p join cost_parts c on c.plan=p.id join cost_reviews r on r.plan=p.id
+      where p.reference='SCH101' and r.approved group by p.id`);
+    assert.deepEqual(history.rows,[{remaining:"101",direct:"600"}]);
+    assert.equal((await db.query(`select from expense_pool e join effective_costs p on p.id=e.plan
+      where e.reference='COST01' and p.reference='FREEEST' and e.assigned=0 and e.remaining=1001`)).rowCount,1);
+    assert.equal((await db.query(`select from event_cost_results where loc='A' and contribution=-400
+      and "estimatedPaise"=400 and "actualPaise"=0`)).rowCount,1);
+    console.log("PASS restored supplier credit, historical allocation, released voucher and corrected school contribution");
   }else if(process.env.SUITE==="shift-control"){
     assert.equal((await db.query("select * from payout_register where state='PAID' and reference='EXPENSE1'")).rowCount,1);
     assert.equal((await db.query("select * from shift_control where status='SIGNED' and discrepancy and counted=60000 and latest=70000")).rowCount,1);
@@ -168,5 +177,5 @@ try {
 } finally { await db.end(); }
 JS
 expected=$(node -p 'require("./.local/test/ledger-control.json").controlDigest')
-NBBH_SOURCE_CONTROL_SHA256="$expected" node scripts/reconcile.mjs
+NBBH_SOURCE_CONTROL_SHA256="$expected" node scripts/reconcile.mjs --verify-sequences
 echo "PASS restored $suite ledger and stable reconciliation controls match"

@@ -3,7 +3,8 @@ ARG NODE_IMAGE=node:24.24.0-bookworm-slim
 FROM ${NODE_IMAGE} AS toolchain
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --no-audit
+COPY scripts/check-locks.mjs scripts/review-json.mjs ./scripts/
+RUN node scripts/check-locks.mjs . && npm ci --no-audit
 COPY tsconfig.json ./
 COPY apps/ apps/
 COPY packages/ packages/
@@ -15,7 +16,8 @@ RUN npm --prefix apps/admin run build && npm --prefix apps/customer run build
 FROM ${NODE_IMAGE} AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --no-audit
+COPY scripts/check-locks.mjs scripts/review-json.mjs ./scripts/
+RUN node scripts/check-locks.mjs . && npm ci --omit=dev --no-audit
 FROM ${NODE_IMAGE} AS runtime
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 CONTAINER=yes
@@ -40,10 +42,14 @@ RUN mkdir -p .local/local && chown -R node:node .local
 USER node
 CMD ["database/run.mjs"]
 FROM backend AS report
+COPY packages/shiftEvidence.ts packages/familyEvidence.ts ./packages/
+COPY packages/contracts/schoolCopy.ts packages/contracts/quotation.ts ./packages/contracts/
 COPY database/target.mjs ./database/target.mjs
 COPY database/shop-hosts.mjs ./database/shop-hosts.mjs
-COPY scripts/maintenance.mjs ./scripts/maintenance.mjs
-COPY scripts/reconcile.mjs scripts/cutover.mjs scripts/recovery-controls.mjs scripts/family-control.mjs ./scripts/
+COPY scripts/maintenance.mjs scripts/maintenance-health.mjs ./scripts/
+COPY scripts/reconcile.mjs scripts/cutover.mjs scripts/review-json.mjs scripts/recovery-controls.mjs scripts/family-control.mjs scripts/document-check.mjs ./scripts/
+# Load the exact report entry point without accepting a database target.
+RUN --network=none node --input-type=module -e "import assert from 'node:assert/strict'; await import('./scripts/document-check.mjs'); process.argv.push('scripts/reconcile.mjs','--check-imports'); await assert.rejects(import('./scripts/reconcile.mjs'), /Unknown reconciliation option/)"
 CMD ["scripts/reconcile.mjs"]
 FROM backend AS invites
 COPY database/target.mjs database/shop-hosts.mjs ./database/
@@ -52,7 +58,10 @@ CMD ["scripts/staff-invites.mjs"]
 
 FROM backend AS worker
 CMD ["dist/apps/worker/main.js"]
-FROM backend AS api
+# The ECS operator uses a one-off API task for initial administrator setup.
+FROM invites AS api
+# Check the command imports and refuses missing target settings before connecting.
+RUN --network=none node --input-type=module -e "import assert from 'node:assert/strict'; await assert.rejects(import('./scripts/staff-invites.mjs'), /Invalid hosted target/)"
 EXPOSE 4100
 CMD ["dist/apps/api/main.js"]
 FROM runtime AS customer

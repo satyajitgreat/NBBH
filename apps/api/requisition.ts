@@ -43,7 +43,7 @@ export async function requisition(
        left join procurement po on po.id=r.purchase_id
        join effective_policy p on p.loc=s.loc and p.sku=s.sku
        join shortage_history h on h.draft=r.draft and h.revision=r.revision
-       where r.id::text=$1 and r.destination=$2`,
+       where r.id::text=lower($1) and r.destination=$2`,
       id,
       a.loc,
     );
@@ -84,7 +84,7 @@ export async function requisition(
   }
   const submit = op === "submitRequisition";
   check(
-    submit ? /^[1-9]\d{0,17}$/.test(id) : /^[a-f0-9-]{36}$/i.test(id),
+    submit ? /^[1-9]\d{0,17}$/.test(id) : /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id),
     "INVALID_ID",
     422,
   );
@@ -101,6 +101,7 @@ export async function requisition(
       "FORBIDDEN",
       403,
     );
+    id = r.id;
     check(
       r.version === v && ["SUBMITTED", "APPROVED"].includes(r.state),
       "STALE_VERSION",
@@ -197,7 +198,6 @@ export async function requisition(
   );
   if(kind==="PURCHASE"&&live!.row.seasonal){
     check(!live!.row.preferred||live!.row.preferred===product.publisher,"CHECK_PREFERRED_SUPPLIER");
-    check(product.cost&&BigInt(product.cost)*BigInt(quantity)<=BigInt(live!.row.ceiling),"PURCHASE_LIMIT");
     if(submit)check(expected.getTime()>=Date.now()+live!.row.lead_days*86400000,"CHECK_LEAD_TIME");
   }
   let pricing;
@@ -208,6 +208,8 @@ export async function requisition(
     await one("select id from publishers where id=$1 for share", product.publisher);
     const quote = await quoteCost(db, product.publisher, { skuId: s.sku, quantity });
     check(Number.isSafeInteger(quote.amount * quantity), "BAD_AMOUNT", 422);
+    if (live!.row.seasonal)
+      check(BigInt(quote.amount) * BigInt(quantity) <= BigInt(live!.row.ceiling), "PURCHASE_LIMIT");
     pricing = {
       term: quote.term ?? null, amount: quote.amount,
       standard: String(product.cost), list: String(quote.price),

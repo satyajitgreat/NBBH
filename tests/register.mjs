@@ -2,6 +2,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import Excel from "exceljs";
 import { schoolTabs } from "../dist/apps/api/schoolRegister.js";
+test("legacy sibling tickets include every grade and distinguish unissued items", () => {
+  const ticket = {loc:"A", day:"2026-12-22", number:"1", detail:{
+    classLabel:"5", items:[{skuId:"A",quantity:1,released:true},{skuId:"B",quantity:2,issuedQuantity:1}],
+    childGroups:[
+      {classLabel:"5",exclude:[],items:[{skuId:"A",quantity:1}]},
+      {classLabel:"Prep",exclude:[],items:[{skuId:"B",quantity:2}]},
+    ],
+  }};
+  const days = schoolTabs(()=>undefined,{bags:[],tickets:[ticket],collections:[],returns:[]});
+  assert.deepEqual(days[0].byClass, [
+    {label:"5",full:1,partial:0},
+    {label:"Prep",full:0,partial:1},
+  ]);
+});
 test("Weekly class register preserves original cash columns and counts locally named grades", () => {
   const wb = new Excel.Workbook();
   const data = {
@@ -78,4 +92,61 @@ test("Weekly class register preserves original cash columns and counts locally n
     assert.equal(week.getCell(8, col).value, 1);
     assert.equal(sun.getCell(2, col).value, label === "Class 11" ? 1 : 0);
   }
+});
+
+test("Sunday exceptions include card-only, loose and refund-only days outside weekly totals", () => {
+  const wb = new Excel.Workbook();
+  const days = schoolTabs((name, columns) => {
+    const sheet=wb.addWorksheet(name);
+    sheet.addRow(columns);
+    return sheet;
+  }, {
+    bags: [],
+    tickets: [{loc:"A",day:"2026-12-27",number:"1",items:[{items:[{skuId:"BOOK",quantity:3,disposition:"HAND_OVER"}]}]}],
+    collections: [
+      {loc:"A",day:"2026-12-26",id:"X",amount:101,card:55},
+      {loc:"A",day:"2026-12-27",id:"Y",amount:0,card:900},
+      {loc:"B",day:"2026-12-27",id:"Z",amount:0,card:601},
+    ],
+    returns: [
+      {loc:"A",day:"2026-12-26",amount:11},
+      {loc:"C",day:"2026-12-27",amount:12},
+      {loc:"shop",day:"2026-12-27",amount:44,is_school:false},
+    ],
+    cancellations: [{loc:"D",day:"2026-12-27",amount:42}],
+  });
+  const week=wb.getWorksheet("Mon-Sat"), sun=wb.getWorksheet("Sunday exceptions");
+  assert.equal(days.length,5);
+  assert.deepEqual(week.getRow(8).values.slice(15),[1.01,0,0.55,0,0.11,0,0.90]);
+  assert.equal(sun.rowCount,5);
+  const rows=Object.fromEntries(sun.getSheetValues().slice(2).map(r=>[r[1],r.slice(15)]));
+  assert.deepEqual(rows,{
+    A:[0,0,9,3,0,0,0],B:[0,0,6.01,0,0,0,0],
+    C:[0,0,0,0,0.12,0,-0.12],D:[0,0,0,0,0,0.42,-0.42],
+  });
+});
+
+test("Sunday-only export keeps zero-net receipts and custom classes without a weekly total", () => {
+  const wb = new Excel.Workbook();
+  const day = "2026-12-27";
+  schoolTabs((name, columns) => {
+    const sheet = wb.addWorksheet(name);
+    sheet.addRow(columns);
+    return sheet;
+  }, {
+    bags: [],
+    tickets: [{loc:"A", day, number:"1", detail:{classLabel:"Prep",exclude:[]}}],
+    collections: [
+      {loc:"A", day, id:"X", amount:0, card:303},
+      {loc:"B", day, id:"Y", amount:100, card:0},
+      {loc:"B", day, id:"Z", amount:-100, card:0},
+    ],
+    returns: [],
+    cancellations: [],
+  }, {start:day,end:day});
+  assert.equal(wb.getWorksheet("Mon-Sat").rowCount,1);
+  const sunday = wb.getWorksheet("Sunday exceptions");
+  assert.equal(sunday.rowCount,3);
+  assert.deepEqual(sunday.getRow(2).values.slice(15),[0,0,1,3.03,0,0,0,0]);
+  assert.deepEqual(sunday.getRow(3).values.slice(15),[0,0,0,0,0,0,0,0]);
 });

@@ -1,5 +1,15 @@
 import { check, uuid, type DB } from "./core.js";
 
+// The full value is the evidence expected from the independent reviewer.
+// A previously reviewed document can also support a later proposal.
+export function reviewReference<T extends { state: string; fingerprint: string | null }>(row: T) {
+  return {
+    ...row,
+    fingerprint: row.fingerprint === null ? null :
+      row.state === "PENDING" ? "WITHHELD" : row.fingerprint.slice(0, 12),
+  };
+}
+
 export async function checkRegister(db: DB) {
   const lines =
     await db.all(`select l.trade_id invoice,t.reference,t.debtor,l.sku,l.original,l.publisher,
@@ -13,12 +23,13 @@ export async function checkRegister(db: DB) {
  from route_checks c left join route_findings f on f.proposal=c.id left join trade t on t.id=c.invoice
  left join route_identities i on i.authority=c.authority and i.debtor=c.debtor
  left join mapped_route_lines m on m.trade_id=c.invoice and m.sku=c.sku order by c.created desc`);
-  return { items, lines };
+  return { items: items.map(reviewReference), lines };
 }
 
 export async function validateEvidence(db: DB, p: any) {
   check(
-    p.proof.toUpperCase() !== "NONE" &&
+    p.proof.toUpperCase() !== "NONE" && p.issued && !p.issued.startsWith("0000-") &&
+      !p.expires?.startsWith("0000-") &&
       (await db.one(
         "select 1 where $1::date <= (now() at time zone 'Asia/Kolkata')::date",
         p.issued,
@@ -26,6 +37,9 @@ export async function validateEvidence(db: DB, p: any) {
     "CHECK_DOCUMENT",
     422,
   );
+  // Identity checks and agreements occupy separate tables. Serialize the
+  // cross-table evidence check even for different debtor accounts.
+  await db.one("select pg_advisory_xact_lock(hashtextextended($1,87061))", p.fingerprint);
 }
 
 export async function routeCheck(

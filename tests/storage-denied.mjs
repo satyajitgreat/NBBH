@@ -7,7 +7,7 @@ const browser = await chromium.launch({
   args: ["--no-sandbox"],
 });
 try {
-  for (const mode of ["normal", "read-disabled", "write-disabled"]) {
+  for (const mode of ["normal", "read-disabled", "write-disabled", "malformed"]) {
     const page = await browser.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.name));
@@ -15,6 +15,10 @@ try {
       const fail = () => {
         throw new DOMException("Storage unavailable", "QuotaExceededError");
       };
+      if (mode === "malformed") {
+        sessionStorage.setItem("nbbh:order", "invalid");
+        sessionStorage.setItem("nbbh:familyOrders", JSON.stringify(["-".repeat(36), null, 5]));
+      }
       if (mode === "read-disabled")
         Object.defineProperty(window, "sessionStorage", { get: fail });
       if (mode === "write-disabled") Storage.prototype.setItem = fail;
@@ -53,11 +57,15 @@ try {
     assert.deepEqual(errors, []);
     assert.equal(
       await page.getByText(/Browser storage unavailable/).count(),
-      mode === "normal" ? 0 : 1,
+      mode.endsWith("-disabled") ? 1 : 0,
     );
     page.on("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Add another child" }).click();
     await cls.waitFor();
+    assert.deepEqual(errors, []);
+    await page.getByRole("button", { name: "Clear family session", exact: true }).click();
+    await page.waitForURL("http://127.0.0.1:4102/");
+    assert.equal(await page.evaluate(async () => (await fetch("/api/v1/guest/orders")).status), 401);
     assert.deepEqual(errors, []);
     await page.close();
   }

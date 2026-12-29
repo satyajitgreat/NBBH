@@ -1,16 +1,35 @@
 import { check, type DB } from "./core.js";
 
-// A payout slip represents only one handover across guest refunds, retail
-// refunds and cheaper replacements. Concurrent writers recheck after locking.
-export async function checkPayoutReference(db: DB, reference: string) {
-  const ref = reference.toUpperCase();
-  await db.all("select pg_advisory_xact_lock(hashtextextended($1,87104))", ref);
+// One reference cannot identify both a terminal event and a cash handover.
+// Acquire locks in the same order when checking a pair of independent proofs.
+export async function reserveEvidence(
+  db: DB,
+  references: string[],
+  slipError = "PROOF_USED",
+) {
+  const refs = references.map((value) => value.toUpperCase());
+  check(new Set(refs).size === refs.length, "SEPARATE_EVIDENCE_REQUIRED");
+  for (const ref of [...refs].sort()) {
+    await db.all("select pg_advisory_xact_lock(hashtextextended($1,87102))", ref);
+  }
+  check(
+    !(await db.one("select from receipt_tenders where upper(reference)=any($1)", refs)),
+    slipError,
+  );
   check(
     !(await db.one(
-      "select from guest_refunds where upper(proof)=$1 union all select from counter_payment_proofs where reference=$1",
-      ref,
+      `select from guest_refunds where upper(proof)=any($1)
+       union all select from counter_payment_proofs where reference=any($1)
+       union all select from counter_route_exceptions where proof=any($1)
+       union all select from pickup_card_exceptions where proof=any($1)
+       union all select from payout_decisions where approved and evidence=any($1)`,
+      refs,
     )),
     "PROOF_USED",
   );
-  return ref;
+  return refs[0];
+}
+
+export async function checkPayoutReference(db: DB, reference: string) {
+  return reserveEvidence(db, [reference]);
 }

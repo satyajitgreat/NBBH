@@ -4,6 +4,9 @@ import type {Response} from "express";
 
 // Only fixed labels are translated. Identifiers, names and ledger amounts stay intact.
 const words={
+  "HAND_OVER":["वितरण","বিতরণ"],
+  "LATER":["बाद में वितरण","পরে বিতরণ"],
+  "EXCLUDE":["शामिल नहीं","অন্তর্ভুক্ত নয়"],
   "School order cash receipt":["स्कूल ऑर्डर की नकद रसीद","স্কুলের অর্ডারের নগদ রসিদ"],
   "Sales invoice":["बिक्री का बिल","বিক্রয় বিল"],
   "Test":["परीक्षण","পরীক্ষা"],
@@ -18,6 +21,7 @@ const words={
   "Original payment only. Subsequent refunds are recorded separately.":["यह मूल भुगतान की रसीद है। बाद की धनवापसी अलग दर्ज होती है।","এটি মূল পেমেন্টের রসিদ। পরে ফেরত দেওয়া টাকা আলাদা নথিভুক্ত হয়।"],
   "Use the current pickup code for collection. Keep this receipt for enquiries.":["किताबें लेने के लिए मौजूदा वितरण कोड दिखाएँ। पूछताछ के लिए यह रसीद रखें।","বই নিতে বর্তমান সংগ্রহ কোড দেখান। প্রয়োজনে এই রসিদ রাখুন।"],
   "Cash refund":["नकद वापसी","নগদ ফেরত"],
+  "Original cash received":["मूल नकद भुगतान","মূল নগদ পেমেন্ট"],
   "Original receipt":["मूल रसीद","মূল রসিদ"],
   "Paid":["भुगतान","পরিশোধ"],
   "Returned for uncollected items":["न लिए गए सामान की वापसी राशि","না নেওয়া সামগ্রীর ফেরত টাকা"],
@@ -194,6 +198,11 @@ export async function printSale(op:string,r:any,res:Response,lang:PrintLanguage)
         doc.moveDown();
       }
       if(r.invoiceNumber){field("Original invoice",r.invoiceNumber);doc.addPage()}
+      else if(r.statement){
+        field("Original cash received", amount(r.paidPaise));
+        field("Uncollected items refunded", amount(r.statement.refunded));
+        field("Paid and awaiting pickup", amount(r.statement.awaiting));
+      }
     }
     if(!r.refund || r.invoiceNumber){
       heading("Sales invoice",r.invoiceNumber);
@@ -224,7 +233,7 @@ export async function printSale(op:string,r:any,res:Response,lang:PrintLanguage)
         field("Original purchase");
       }
       for(const g of r.groups)for(const x of g.items??[g]){
-        row(x.skuId,x.title??"",x.quantity,"x",amount(x.pricePaise),x.disposition??"",
+        row(x.skuId,x.title??"",x.quantity,"x",amount(x.pricePaise),["HAND_OVER","LATER","EXCLUDE"].includes(x.disposition)?tr(x.disposition):x.disposition??"",
           x.discountPaise?tr("Discount")+" "+amount(x.discountPaise)+" "+tr("Net")+" "+amount(x.netPaise):"");
       }
       if(r.exchange){

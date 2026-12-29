@@ -1,3 +1,4 @@
+import { requireExplicitAction } from "./explicitAction";
 import {PrintLanguage} from "./PrintLanguage";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
@@ -112,7 +113,7 @@ export function Requisitions({
                 ? "PARTIALLY RECEIVED"
                 : "AWAITING RECEIPT";
         return (
-          <div className="box stack" key={x.id}>
+          <div className="box stack" key={JSON.stringify([x.id,x.version,x.stale,x.currentQuantity])}>
             <h3>
               {x.number} · {x.skuId} · {status}
             </h3>
@@ -178,6 +179,7 @@ export function Requisitions({
             {!source && open && (
               <form
                 className="stack"
+                onKeyDown={requireExplicitAction}
                 onSubmit={(e) => {
                   e.preventDefault();
                   const f = new FormData(e.currentTarget);

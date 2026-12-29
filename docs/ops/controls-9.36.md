@@ -1,5 +1,7 @@
 # Family billing and administration · 9.36.0
 
+These are historical 9.36 instructions. For the current sibling pickup, separate bag and refund rules use [guest service](service-9.37.md#guest-service).
+
 ## School orders
 
 Choose a class and language, then **Include this set and choose another child** for up to five children at the same school event. **Review quote** shows each selection and the combined total. Matching editions and prices share an inventory line. A loose handover releases the selected SKU for every child on the order. Use separate orders for independent pickups. Withdraw and re-quote a combined set when its contents change.
@@ -50,7 +52,7 @@ Windows OCR requires an installed recognizer language. It produces a review-only
 
 The dashboard shows gross issues recorded in cost history over three 28-day windows, weighted 3, 2 and 1. It excludes today and shows up to 500 series. The weekly export contains 24 consecutive seven-day windows, oldest first. Check stock-outs, missing cost history, holidays and changing booklists before relying on it. Missing activity is zero. Zero does not distinguish missing records from zero demand.
 
-The optional offline forecast requires Python and scikit-learn (tested with 1.7.2). It compares a random forest with the last observed week using four held-out weeks, uses the lower mean absolute error and suppresses estimates below eight active weeks. The next-week suggestion never creates a purchase. Validate against real seasonal history before operational use.
+The optional offline forecast requires Python and scikit-learn (tested with 1.7.2). It compares a random forest with the last observed week using four held-out weeks, uses the lower mean absolute error and suppresses estimates below eight active weeks in the first 20 training weeks. The next-week suggestion never creates a purchase. Validate against real seasonal history before operational use.
 
 ## Acceptance still required
 

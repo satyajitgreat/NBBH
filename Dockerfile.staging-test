@@ -6,7 +6,8 @@ FROM node:24.24.0-bookworm-slim AS dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends curl openssl
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --no-audit
+COPY scripts/check-locks.mjs scripts/review-json.mjs ./scripts/
+RUN node scripts/check-locks.mjs . && npm ci --no-audit
 FROM ${TEST_BASE}
 USER root
 WORKDIR /app

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const digest = (text) => createHash("sha256").update(text).digest("hex");
 
 // Three original Git blobs had a mixture of CRLF and LF. Only accept a
@@ -30,9 +31,9 @@ export function legacyHashes(index, count, sql) {
 export function migrationPlan(
   applied,
   files = readdirSync("database"),
-  read = (name) => readFileSync("database/" + name, "utf8"),
+  read = (name) => readFileSync("database/" + name),
 ) {
-  const names = files.filter((name) => name.endsWith(".sql")).sort();
+  const names = files.filter((name) => name.toLowerCase().endsWith(".sql")).sort();
   if (!names.length || applied.length > names.length)
     throw Error("Missing migration files");
   const pending = [];
@@ -41,8 +42,9 @@ export function migrationPlan(
   for (const [index, name] of names.entries()) {
     if (name !== String(index + 1).padStart(3, "0") + ".sql")
       throw Error("Unexpected migration order: " + name);
-    const sql = read(name).replaceAll("\r\n", "\n");
-    if (!sql.trim() || sql.includes("\r"))
+    const raw = read(name);
+    const sql = (typeof raw === "string" ? raw : utf8.decode(raw)).replaceAll("\r\n", "\n");
+    if (!sql.trim() || /[\r\0]/.test(sql))
       throw Error("Invalid migration source: " + name);
     const hash = digest(sql);
     if (index >= applied.length) {
@@ -59,12 +61,31 @@ export function migrationPlan(
   return pending;
 }
 
+// Applied receipts only describe the past. Check the entire shipped sequence,
+// including unapplied SQL and the final migration, against the build manifest.
+export function migrationManifest(files) {
+  return {
+    migrations: files.length,
+    schemaDigest: digest(files.map(({ name, hash }) => name + ":" + hash).join("\n")),
+  };
+}
+
+export function verifyMigrationBundle(files) {
+  const release = JSON.parse(readFileSync("database/schema.json", "utf8"));
+  const actual = migrationManifest(files);
+  if (actual.migrations !== release.migrations || actual.schemaDigest !== release.schemaDigest)
+    throw Error("Migration bundle differs from the generated release");
+}
+
 // The warehouse branch numbered its 16 migrations 039–054. They are now
 // 062–065 and 106–117. Validate the entire old sequence before moving any ledger row.
 // The original 038 prefix and all recorded hashes stay intact.
 export function upgradePlan(applied) {
   const files = migrationPlan([]);
-  const plan = (rows) => migrationPlan(rows);
+  verifyMigrationBundle(files);
+  // Validate ledger aliases and execute from the same SQL snapshot.
+  const sources = new Map(files.map(({name,sql}) => [name,sql]));
+  const plan = (rows) => migrationPlan(rows, [...sources.keys()], name => sources.get(name));
   // The parallel bookshop release occupied 066–082. Retain the recorded
   // SQL hashes and move only a verified, contiguous branch prefix.
   if (files.length >= 122 && applied.length >= 66 && applied.length <= 82 &&

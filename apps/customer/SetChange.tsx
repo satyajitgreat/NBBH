@@ -1,6 +1,6 @@
 import {useText} from "./Language";
 import React, { useState } from "react";
-import { call } from "../../packages/api-client";
+import { call } from "./requests";
 import { money, stamp, Lines } from "../../packages/ui/shared";
 export function SetChange({
   order,
@@ -69,7 +69,7 @@ export function SetChange({
             >
               {order.childGroups.map((x: any, i: number) => (
                 <option key={i} value={i + 1}>
-                  Child {i + 1} · {x.classLabel} · {x.language2}
+                  {t("Child")} {i + 1} · {x.classLabel} · {x.language2}
                 </option>
               ))}
             </select>

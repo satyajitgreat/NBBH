@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { calendarDate } from "./contracts/calendar.ts";
 import { price, table, type Table } from "./intake.ts";
 export const statementHeader =
   "date,rail,direction,reference,amountINR,reversalOf";
@@ -26,7 +26,7 @@ export function bankColumns(header: string[]): BankOptions {
       const matches = header.flatMap((h, i) =>
         labels.includes(h.toLowerCase().replace(/[ ._-]/g, "")) ? [i] : [],
       );
-      return [key, matches.length === 1 ? matches[0] : -1];
+      return [key, matches.length === 1 ? matches[0] : key === "reversalOf" && matches.length ? -2 : -1];
     }),
   ) as BankOptions["columns"];
   return {
@@ -73,12 +73,15 @@ export function readStatement(data: Table, opts: BankOptions) {
         : dmy
           ? dmy[4] + "-" + dmy[3] + "-" + dmy[1]
           : "";
-    if (!z.iso.date().safeParse(date).success) bad("date");
+    if (!calendarDate.safeParse(date).success) bad("date");
     const rail = opts.rail === "column" ? get("rail").toUpperCase() : opts.rail;
     if (!["BANK", "UPI"].includes(rail)) bad("rail");
-    const reference = get("reference").toUpperCase(),
-      reversalOf = get("reversalOf").toUpperCase();
-    if (!valid.test(reference) || refs.has(reference))
+    // Validate before case folding so a non-ASCII identifier cannot become a different valid reference.
+    const original = get("reference"), reversal = get("reversalOf");
+    if (!valid.test(original) || (reversal && !valid.test(reversal))) bad("transaction reference");
+    const reference = original.toUpperCase(),
+      reversalOf = reversal.toUpperCase();
+    if (refs.has(reference))
       bad("duplicate or invalid transaction reference");
     refs.add(reference);
     const value = (k: Column) => {
@@ -106,8 +109,7 @@ export function readStatement(data: Table, opts: BankOptions) {
     if (
       reversalOf &&
       (direction !== "OUT" ||
-        reversalOf === reference ||
-        !valid.test(reversalOf))
+        reversalOf === reference)
     )
       bad("original reference");
     return {
@@ -137,7 +139,7 @@ export function statementText(rows: ReturnType<typeof readStatement>) {
 }
 export function standardStatement(text: string) {
   const data = table(text, ",");
-  if (data.header.join(",") !== statementHeader)
+  if (data.header.length !== 6 || data.header.join(",") !== statementHeader)
     throw Error("Use the displayed statement header or map a source file");
   return readStatement(data, { ...bankColumns(data.header), unit: "rupees" });
 }

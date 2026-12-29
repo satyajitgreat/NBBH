@@ -177,6 +177,23 @@ test("approved supplier cancellation removes inbound, prevents receipt and keeps
     { code: "ORDER_CANCELLED" },
   );
 });
+test("closing the unreceived balance of a partial PO waits for dock checks", async () => {
+  const draft = await admin("purchase", {
+    reference: "PO-PARTIAL-LR", skuId: "BK21", quantity: 3,
+    destination: "shop", publisher: "P22", expectedAt: days(3),
+  });
+  const signed = await controller("signPurchase", {}, draft);
+  const partial = await warehouse("acceptGoods", { reference: "RC-PARTIAL-LR", quantity: 1 }, signed);
+  const change = { reference: "CUT-PARTIAL-LR", reason, cancel: false,
+    expectedAt: days(2), lines: [{ skuId: "BK21", quantity: 1 }] };
+  const proposed = await admin("amendPurchase", change, partial);
+  await warehouse("addLoad", {
+    carrier: "Eastern Carrier", lr: "EC-PARTIAL-42", mode: "PICKUP", cartons: 1, eta: days(1),
+  }, partial);
+  await assert.rejects(controller("reviewChange", approve, proposed), { code: "RESOLVE_CARTONS_FIRST" });
+  await assert.rejects(admin("amendPurchase", change, partial), { code: "RESOLVE_CARTONS_FIRST" });
+  assert.equal((await read("select quantity from procurement where id=$1", signed.id)).quantity, 3);
+});
 test("a carrier load registered during cancellation review must be resolved first", async () => {
   const draft = await admin("purchase", {
     reference: "PO-OPEN-LR", skuId: "BK21", quantity: 2,
@@ -221,7 +238,7 @@ test("quotation, independent review, customer PO and proof create one unposted i
     code: "REVIEW_REQUIRED",
   });
   const approved = await controller("quoteDecision", approve, req);
-  const sheet = await cells(await admin("creditQuoteExcel", {}, req));
+  const sheet = await cells(await admin("creditQuoteExcel", {}, {...req,id:req.id.toUpperCase()}));
   assert.equal(sheet.find((row) => row[1] === "Total INR")[2], 400);
   for(const [lang,heading] of [["hi","मूल्य प्रस्ताव"],["bn","দরপত্র"]]){
     const translated=await cells(await admin("creditQuoteExcel",{},{...req,query:{lang}}));
@@ -393,4 +410,27 @@ test("school quote preserves its selling rate and cannot convert twice", async (
     (await read("select sum(units) n from moves where source=$1", bill.id)).n,
     "-1",
   );
+});
+
+test("an offer that expires while waiting for the order lock cannot be accepted",async()=>{
+  const expires = new Date(Date.now()+2300).toISOString();
+  const draft=await admin("quoteCredit",{...quote,reference:"LOCK-EXP",expires});
+  const approved=await controller("quoteDecision",approve,draft);
+  await db.query("begin");
+  let attempt;
+  try {
+    await db.query("select id from work_requests where id=$1 for update",[draft.id]);
+    attempt=assert.rejects(admin("acceptCreditQuote",{reason,customerOrder:"LOCK-PO"},approved),{code:"EXPIRED"});
+    let blocked=false;
+    for(let i=0;i<60&&!blocked;i++){
+      blocked=(await read("select exists(select from pg_stat_activity where pg_backend_pid()=any(pg_blocking_pids(pid))) blocked")).blocked;
+      if(!blocked)await new Promise(resolve=>setTimeout(resolve,20));
+    }
+    assert.ok(blocked);
+    await db.query("select pg_sleep(greatest(0,extract(epoch from $1::timestamptz-clock_timestamp())+0.1))",[expires]);
+  } finally {
+    await db.query("rollback");
+    await attempt;
+  }
+  assert.equal((await read("select state from current_requests where id=$1",draft.id)).state,"EXPIRED");
 });

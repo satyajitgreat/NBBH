@@ -1,6 +1,8 @@
 ## Current checkpoint · 9.38.0
 
-See [handoff](handoff.md), [controls](../ops/service-9.37.md) and [verification](../../evidence/v9-verification-9.38.0.txt). Production stays on hold.
+Use the [current handoff](handoff.md) through migration 126, including saved school quotations and historical sealed-bin handover evidence. Check [service controls](../ops/service-9.37.md), [cutover requirements](../ops/cutover-9.38.md) and [release status](../ops/release-status.md). Production stays on hold.
+
+The [verification record](../../evidence/v9-verification-9.38.0.txt) describes the build tested at that time. Earlier checkpoints, the acceptance matrix and regression deck below retain their original scope. Recheck open items against the current build before planning work.
 
 ## Prior checkpoint · 9.36.0
 

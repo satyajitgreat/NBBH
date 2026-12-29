@@ -1,12 +1,25 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  validReturnUnits,
   counterRestriction,
   signAddress,
+  matchesCounterScan,
   scanLeased,
   scanCode,
   receiptHTML,
 } from "../packages/mobile-tools.ts";
+test("online scans accept valid printed ISBN separators without fuzzy or proprietary matches", () => {
+  const book = {skuId:"BK3",barcode:"978-0-306-40615-7"};
+  assert(matchesCounterScan(book, "9780306406157"));
+  assert(matchesCounterScan(book, "bk3"));
+  assert(matchesCounterScan({...book, barcode:"0-8044-2957-X"}, "080442957x"));
+  assert(!matchesCounterScan({...book, suggestion:true}, "9780306406157"));
+  assert(!matchesCounterScan({...book, barcode:"978-0-306-40615-8"}, "9780306406158"));
+  assert(!matchesCounterScan({...book, barcode:"Ab-123"}, "Ab123"));
+  assert(!matchesCounterScan({...book, barcode:"Ab-123"}, "ab-123"));
+  assert(!matchesCounterScan(book, "9780306406158"));
+});
 test("offline scans refuse ambiguous and duplicated seals, overflow and URLs", () => {
   const loose = { skuId: "SKU", remaining: 2, quantity: 2 },
     sealed = { skuId: "B", bagId: "BAG1", remaining: 1, quantity: 1 };
@@ -207,4 +220,13 @@ test("an in-flight open probe cannot erase a newer transaction pause", async () 
     })(),
     false,
   );
+});
+
+test("return quantity must be whole, in contract range and still issued",()=>{
+  for(const value of ["", "0", "-1", "+1", "1.0", "2e1", "0x10", " 1", "100001"])
+    assert.equal(validReturnUnits(value, 200000),false);
+  assert.ok(validReturnUnits("100000",100000));
+  assert.ok(validReturnUnits("1",1));
+  assert.equal(validReturnUnits("2",1),false);
+  assert.equal(validReturnUnits("1",NaN),false);
 });

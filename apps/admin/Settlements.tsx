@@ -1,8 +1,10 @@
+import { requireExplicitAction } from "./explicitAction";
 import {PrintLink} from "./PrintLanguage";
 import React, { useState, useEffect } from "react";
 import { call } from "../../packages/api-client";
-import { money, paise, stamp, useTask } from "../../packages/ui/shared";
+import { explain, money, paise, stamp, useTask } from "../../packages/ui/shared";
 
+import { useFinanceCommand } from "./useFinanceCommand";
 import { CustomerActions } from "./CustomerActions";
 export function Settlements({
   user,
@@ -13,36 +15,61 @@ export function Settlements({
   invoices: any[];
   reload: () => Promise<void>;
 }) {
+  const send = useFinanceCommand();
   const [desk, setDesk] = useState<any>({ items: [], parties: [] });
   const [party, setParty] = useState(""),
     [mode, setMode] = useState("RECEIPT"),
     [target, setTarget] = useState("");
   const { run, busy, alert } = useTask();
   const [actions, setActions] = useState<any>({ items: [], eligible: [] });
-  const refresh = async () => {
-    const [docs, changes] = await Promise.all([
-      call("settlementDesk"),
-      call("customerActions"),
-    ]);
-    setDesk(docs);
-    setActions(changes);
-  };
+  const [unavailable, block] = useState(true);
+  const [refreshError, report] = useState("");
+  const [snapshot, snapshotFor] = useState<any[]>();
+  // Every successful parent reload supplies a fresh invoice array. Let only
+  // that revision fetch and enable its corresponding settlement documents.
   useEffect(() => {
-    run(refresh);
+    const controller = new AbortController();
+    const { signal } = controller;
+    block(true);
+    report("");
+    Promise.all([
+      call("settlementDesk", {signal}),
+      call("customerActions", {signal}),
+    ]).then(([docs, changes]) => {
+      if (signal.aborted) return;
+      setDesk(docs);
+      setActions(changes);
+      snapshotFor(invoices);
+      block(false);
+    }).catch(error => {
+      if (!signal.aborted) report(explain(error));
+    });
+    return () => controller.abort();
   }, [invoices]);
   const sync = async () => {
+    block(true);
     await reload();
-    await refresh();
   };
   const history = desk.items.filter((x: any) => !party || x.debtor === party);
   const sources = history.filter((d: any) => d.remainingPaise > 0);
-  const bills = invoices.filter((t) => t.debtor === party && t.confirmed_by);
+  const disputed = new Set(invoices.filter(t => t.dispute).map(t => t.reference));
+  const bills = invoices.filter((t) => t.debtor === party && t.confirmed_by && !t.dispute);
   const note = mode === "NOTE",
     apply = mode === "APPLY";
   const selected = (note ? bills : sources).find((r: any) => r.id === target);
   const rows = note
     ? (selected?.lines ?? [])
     : bills.filter((t) => Number(t.outstanding) > 0);
+  const credited = new Map<string, number>();
+  if (note && selected) {
+    for (const doc of history) {
+      if (doc.kind !== "NOTE" || doc.state !== "POSTED" || doc.invoice !== selected.reference) continue;
+      for (const line of doc.lines)
+        credited.set(line.skuId, (credited.get(line.skuId) ?? 0) + line.amountPaise);
+    }
+  }
+  const creditLimit = (line: any) =>
+    Math.max(0, line.quantity * line.unitPaise - (credited.get(line.skuId) ?? 0));
   const [values, setValues] = useState<Record<string, string>>({});
   const reset = () => {
     setValues({});
@@ -56,6 +83,8 @@ export function Settlements({
       n + Math.round(Number(values[r.skuId ?? r.id] || 0) * 100),
     0,
   );
+  const stale = !note && Object.keys(values).some(key =>
+    key !== "amount" && Number(values[key]) > 0 && !rows.some((r: any) => r.id === key));
   const balance = (kind: string) =>
     sources
       .filter((x: any) => x.kind === kind)
@@ -68,6 +97,8 @@ export function Settlements({
           Refresh customer balances
         </button>
         {alert}
+        {refreshError && <><p role="alert">{refreshError}</p><p>Refresh customer balances before continuing.</p></>}
+        <fieldset disabled={unavailable || snapshot !== invoices} className="stack">
         <label>
           Settlement account
           <select
@@ -87,6 +118,9 @@ export function Settlements({
           Unapplied payments {money(balance("RECEIPT"))} · Unused credit notes{" "}
           {money(balance("NOTE"))}
         </strong>
+        {invoices.filter(t => t.debtor === party && t.dispute).map(t =>
+          <small key={t.id}>Invoice {t.reference} is on hold for dispute {t.dispute}. Resolve the dispute before applying funds, credits or returns.</small>
+        )}
         <CustomerActions
           key={party}
           desk={actions}
@@ -135,11 +169,12 @@ export function Settlements({
               </label>
             )}
             {(!(apply || note) || selected) && (
-              <form
-                key={party + mode + target}
+              <form onKeyDown={requireExplicitAction}
+                key={JSON.stringify([party, mode, target, selected?.version])}
                 className="stack"
                 onSubmit={(e) => {
                   e.preventDefault();
+                  if (stale) return;
                   const f = e.currentTarget,
                     fields = Object.fromEntries(new FormData(f));
                   run(async () => {
@@ -159,7 +194,7 @@ export function Settlements({
                             debtor: party,
                             allocations: parts,
                           };
-                    await call(
+                    await send(
                       note
                         ? "customerCreditNote"
                         : apply
@@ -218,7 +253,7 @@ export function Settlements({
                       {note ? "Credit " + key : "Apply to " + x.reference} (INR)
                       ·{" "}
                       {note
-                        ? "Billed " + money(x.quantity * x.unitPaise)
+                        ? "Available credit " + money(creditLimit(x))
                         : "Due " + money(Number(x.outstanding))}
                       <input
                         type="number"
@@ -226,7 +261,7 @@ export function Settlements({
                         step="0.01"
                         max={
                           (note
-                            ? x.quantity * x.unitPaise
+                            ? creditLimit(x)
                             : Number(x.outstanding)) / 100
                         }
                         value={values[key] ?? ""}
@@ -248,8 +283,11 @@ export function Settlements({
                       " · Remaining " +
                       money(amount - sum)}
                 </strong>
+                {stale && <p role="alert">A selected invoice is no longer available.
+                  <button type="button" onClick={reset}>Clear draft allocations</button>
+                </p>}
                 <button
-                  disabled={note ? !sum : sum > amount || (apply && !sum)}
+                  disabled={stale || (note ? !sum : sum > amount || (apply && !sum))}
                 >
                   Submit for settlement review
                 </button>
@@ -258,7 +296,7 @@ export function Settlements({
           </>
         )}
         {history.map((d: any) => (
-          <article key={d.id} className="box stack">
+          <article key={d.id + ":" + d.version} className="box stack">
             <strong>
               {d.number} · {d.reference} · {d.state}
             </strong>
@@ -315,19 +353,18 @@ export function Settlements({
                   )}
                 </small>
                 {user !== d.maker && (
-                  <form
+                  <form onKeyDown={requireExplicitAction}
                     className="stack"
                     onSubmit={(e) => {
                       e.preventDefault();
-                      const reason = new FormData(e.currentTarget).get(
-                          "reason",
-                        ),
-                        approve =
-                          (
-                            e.nativeEvent as SubmitEvent
-                          ).submitter?.getAttribute("value") === "approve";
+                      const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+                      if (decision !== "approve" && decision !== "reject") return;
+                      const approve = decision === "approve";
+                      const reason = new FormData(e.currentTarget).get("reason");
                       run(async () => {
-                        await call("reviewSettlement", {
+                        if (approve && (disputed.has(d.invoice) || d.allocations.some((x: any) => disputed.has(x.reference))))
+                          throw Error("Resolve the invoice dispute before posting this settlement.");
+                        await send("reviewSettlement", {
                           id: d.id,
                           version: d.version,
                           body: { reason, approve },
@@ -350,6 +387,7 @@ export function Settlements({
             )}
           </article>
         ))}
+        </fieldset>
       </fieldset>
     </details>
   );

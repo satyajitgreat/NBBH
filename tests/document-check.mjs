@@ -50,3 +50,15 @@ test("document snapshot counts repeated links, detects changed bytes and refuses
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("source scan rejects names the recovery extractor cannot restore", {
+  skip: process.platform === "win32",
+}, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "nbbh-doc-name-"));
+  try {
+    await writeFile(join(dir, "terms\\agreement"), "original");
+    await assert.rejects(compareDocuments(dir, []), /Unsupported archive name/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

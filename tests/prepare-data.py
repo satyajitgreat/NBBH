@@ -20,10 +20,23 @@ class OfflineTests(unittest.TestCase):
                     </sheetData></worksheet>""")
             write("<v>15000</v>")
             self.assertEqual(tools["convert"](file, {"Title":"title"}), [["title","pricePaise"],["Primer","15000"]])
-            for value in ["<f>10+5</f><v>15</v>", "<v>-1</v>", "<v>12.75</v>"]:
+            for mapping in [[], {"Title": 7}, {"Title": " =unsafe"}]:
+                self.assertRaises(ValueError, tools["convert"], file, mapping)
+            for value in ["<v>1</v><v>2</v>", "<f>10+5</f><v>15</v>", "<v>-1</v>", "<v>12.75</v>"]:
                 write(value)
                 with self.assertRaises(ValueError):
                     tools["convert"](file, {})
+
+    def test_hidden_defaults_and_phonetic_text(self):
+        with tempfile.TemporaryDirectory() as temp:
+            file = Path(temp) / "test.xlsx"
+            for fmt, text in [('<sheetFormatPr zeroHeight="1"/>', ''), ('', '<rPh><t>extra</t></rPh>')]:
+                with ZipFile(file, "w") as z:
+                    z.writestr("xl/worksheets/sheet1.xml", f"""<worksheet>{fmt}<sheetData>
+                        <row><c r="A1" t="inlineStr"><is><t>Title</t></is></c></row>
+                        <row><c r="A2" t="inlineStr"><is><t>Book</t>{text}</is></c></row>
+                        </sheetData></worksheet>""")
+                self.assertRaises(ValueError, tools["convert"], file, {})
 
     def test_sheet_selection(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -71,6 +84,14 @@ class OfflineTests(unittest.TestCase):
             self.assertEqual(pattern["nextWeek"],10)
             self.assertEqual(stable["method"],"Last week")
             self.assertNotIn("nextWeek",sparse)
+            header = ["location","sku"] + [f"w{i}" for i in range(1,25)]
+            partial = ["A","BK1"] + [0]*16 + [1]*8
+            with file.open("w",newline="") as f:
+                csv.writer(f).writerows([header,partial])
+            self.assertNotIn("nextWeek",tools["forecast"](file)[0])
+            with file.open("w",newline="") as f:
+                csv.writer(f).writerows([header,header,partial])
+            self.assertRaises(ValueError,tools["forecast"],file)
 
 
 unittest.main()

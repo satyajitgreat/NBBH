@@ -1,4 +1,6 @@
 // Validate current release identifiers independently of historical evidence blocks.
+import { reviewJson, readEvidence } from "./review-json.mjs";
+import { checkAuditSoak, checkPerformanceEvidence } from "./check-performance.mjs";
 import { migrationPlan } from "../database/migrations.mjs";
 import { candidateDigests } from "./candidate-digests.mjs";
 import { recoveryTableCount } from "./recovery-controls.mjs";
@@ -7,6 +9,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 const read = (path) => readFileSync(path, "utf8").replaceAll("\r\n", "\n");
+const reportJson = path => reviewJson(readEvidence(path));
 const source = read("packages/contracts/openapi.yaml");
 const contract = JSON.parse(source);
 const version = contract.info.version;
@@ -33,7 +36,7 @@ files.forEach((file, index) =>
 const migration = files.at(-1).slice(0, 3);
 const evidence = "evidence/v9-verification-" + version + ".txt";
 const localSummary = "evidence/v9-local-summary-" + version + ".json";
-const current = JSON.parse(read(localSummary));
+const current = reportJson(localSummary);
 assert.equal(current.candidate, version);
 assert.equal(current.contractSha256, hash);
 assert.equal(current.migration, Number(migration));
@@ -46,17 +49,140 @@ assert.equal(current.migrationDigest, candidateDigests().migrationDigest);
 // Check preview binding separately before comparing the quotation and historical contracts.
 const baselineVersion = "9.37.0";
 assert.equal(current.baseline, "evidence/v9-local-summary-" + baselineVersion + ".json");
-const baseline = JSON.parse(read(current.baseline));
+const baseline = reportJson(current.baseline);
 const baselineEvidence = read("evidence/v9-verification-" + baselineVersion + ".txt");
 const prior = structuredClone(contract);
-const freeze = prior.paths["/reports/statement-archive"].post.requestBody.content["application/json"];
-const preview = prior.paths["/reports/party-statement"].get.responses[200].content["application/json"];
-for (const {schema} of [freeze, preview]) {
+// Restore just the validation delta so preceding transport checks stay reproducible.
+const byName = Object.fromEntries(Object.values(prior.paths).flatMap(path =>
+  Object.values(path).map(op => [op.operationId, op])));
+const bodyOf = name => byName[name].requestBody.content["application/json"].schema;
+const patternBefore = (schema, expected, previous) => {
+  assert.equal(schema.pattern, expected);
+  schema.pattern = previous;
+};
+for (const op of Object.values(byName)) {
+  if (op.requestBody) patternBefore(op.parameters.find(p => p.name === "Idempotency-Key").schema,
+    "^(?!\\.{1,2}$)[a-zA-Z0-9_.-]{1,100}$","^[a-zA-Z0-9_.-]{1,100}$");
+}
+const draftPattern = "^[1-9][0-9]{0,17}$";
+const itemPattern = "^[\\w.-]{1,100}$";
+for (const name of ["submitRequisition","supplyPlan","revisePlan"])
+  patternBefore(byName[name].parameters.find(p => p.in === "path").schema,
+    draftPattern,"^(?!\\.{1,2}$)[a-zA-Z0-9_.-]+$");
+for (const field of [bodyOf("seal").properties.bagId, bodyOf("holdCart").properties.saleIntentId,
+  bodyOf("quote").properties.saleIntentId,...bodyOf("checkout").anyOf.map(x => x.properties.saleIntentId)])
+  patternBefore(field,"^(?!\\.{1,2}$)[\\w.-]{1,100}$",itemPattern);
+patternBefore(bodyOf("payGuestRefund").properties.recipientCode,"^[a-fA-F0-9]{12}$","^[a-f0-9]{12}$");
+const [singleBill, multiBill] = bodyOf("matchInvoice").anyOf;
+for (const [properties,key] of [
+  [bodyOf("collection").properties,"amountPaise"],
+  [singleBill.properties,"unitPaise"],
+  [multiBill.properties.lines.items.properties,"unitPaise"],
+  [bodyOf("proposeCorrection").properties.lines.items.properties,"unitPaise"],
+]) {
+  assert.deepEqual(properties[key],{type:"integer",exclusiveMinimum:0,maximum:1e12});
+  properties[key] = {type:"integer",minimum:0,maximum:1e12};
+}
+function undoQuery(name, field, constraints) {
+  const p = byName[name].parameters.find(p => p.in === "query" && p.name === field);
+  assert.deepEqual(p.schema,{type:"string",...constraints});
+  p.schema = {type:"string"};
+}
+undoQuery("editionChecks","skuId",{pattern:itemPattern});
+undoQuery("editionChecks","cursor",{pattern:draftPattern});
+undoQuery("seasonalReport","location",{pattern:itemPattern});
+undoQuery("seasonalReport","after",{minLength:1,maxLength:100});
+for (const name of ["schoolProfit","profitExcel"])
+  for (const field of ["schoolCode","location"]) undoQuery(name,field,{minLength:1,maxLength:100});
+for (const name of ["financialBooks","financialExcel","schoolRegister","schoolExcel"])
+  undoQuery(name,"location",{minLength:1,maxLength:150});
+assert.equal(createHash("sha256").update(JSON.stringify(prior,null,2)).digest("hex"),current.beforeValidationSha256);
+assert.ok(read(evidence).includes(current.beforeValidationSha256));
+// Reverse only the transport annotations and the newly documented query fields.
+// Preserve the exact hash used by all previous business and load checks.
+assert.deepEqual(prior.components.headers.RequestId.schema, {type:"string", minLength:1});
+assert.equal(prior.components.headers.RequestId.required,true);
+delete prior.components.headers.RequestId;
+assert.deepEqual(prior.components.headers,{});
+delete prior.components.headers;
+for (const path of Object.values(prior.paths)) {
+  for (const [method,op] of Object.entries(path)) {
+    if (op.operationId === "queue") {
+      const query = op.parameters.filter(p => p.in === "query");
+      assert.deepEqual(query.map(p => p.name), ["scope","q","grade","page"]);
+      assert.ok(query.every(p => !p.required));
+      op.parameters = op.parameters.filter(p => p.in !== "query");
+    }
+    for (const param of op.parameters) {
+      if (param.in === "header" || param.in === "path") {
+        assert.equal(param.required, param.name !== "X-Request-ID" || method === "post");
+        assert.equal(param.schema.type,"string");
+        param.required = true;
+        param.schema = { type:"string" };
+      } else if (["products","availability","stockHistory","editionHistory"].includes(op.operationId)) {
+        param.schema = { type:"string" };
+      }
+    }
+    for (const reply of Object.values(op.responses)) {
+      assert.deepEqual(reply.headers["X-Request-ID"], {$ref:"#/components/headers/RequestId"});
+      delete reply.headers["X-Request-ID"];
+      if (!Object.keys(reply.headers).length) delete reply.headers;
+    }
+    const fallback = op.responses.default.content["application/json"];
+    assert.deepEqual(fallback.schema, {$ref:"#/components/schemas/Error"});
+    fallback.schema = {type:"object", required:["code","message","requestId","retryable"]};
+    const json = op.responses[200].content["application/json"];
+    if (!json) continue;
+    assert.deepEqual(json.schema.required.splice(-2),["requestId","serverTime"]);
+    if (json.example) {
+      assert.equal(json.example.requestId,"T1");
+      assert.equal(json.example.serverTime,"2026-01-01T00:00:00.000Z");
+      delete json.example.requestId;
+      delete json.example.serverTime;
+    }
+  }
+}
+assert.equal(createHash("sha256").update(JSON.stringify(prior,null,2)).digest("hex"),current.beforeTransportSha256);
+assert.ok(read(evidence).includes(current.beforeTransportSha256));
+const tradeHistory = prior.paths["/reports/trade-schools"].get.responses[200].content["application/json"].schema.properties.history.items;
+for (const key of ["eventVersion", "eventYear"]) {
+  const bound = key === "eventVersion" ? {exclusiveMinimum:0} : {minimum:0};
+  assert.deepEqual(tradeHistory.properties[key], {
+    anyOf:[{type:"integer", ...bound, maximum:Number.MAX_SAFE_INTEGER},{type:"null"}],
+  });
+  assert.equal(tradeHistory.required.filter(k => k === key).length, 1);
+  delete tradeHistory.properties[key];
+  tradeHistory.required = tradeHistory.required.filter(k => k !== key);
+}
+assert.equal(createHash("sha256").update(JSON.stringify(prior,null,2)).digest("hex"),current.beforeTradeYearSha256);
+assert.ok(read(evidence).includes(current.beforeTradeYearSha256));
+const payment = prior.paths["/admin/payment-cases"].get.responses[200].content["application/json"].schema.properties.items.items;
+assert.deepEqual(payment.properties.latestConflict, {type:["number","null"]});
+assert.equal(payment.required.filter(k=>k==="latestConflict").length,1);
+delete payment.properties.latestConflict;
+payment.required=payment.required.filter(k=>k!=="latestConflict");
+assert.equal(createHash("sha256").update(JSON.stringify(prior,null,2)).digest("hex"),current.beforeConflictTimeSha256);
+assert.ok(read(evidence).includes(current.beforeConflictTimeSha256));
+function removePreview(schema) {
   assert.deepEqual(schema.properties.previewDigest, {type:"string",pattern:"^[a-f0-9]{64}$"});
   assert.equal(schema.required.filter(k=>k==="previewDigest").length,1);
   delete schema.properties.previewDigest;
   schema.required=schema.required.filter(k=>k!=="previewDigest");
 }
+const save = prior.paths["/admin/school-quotations/save"].post.requestBody.content["application/json"];
+removePreview(save.schema.properties.expected);
+const simulation = prior.paths["/admin/quotation-simulator"].post.responses[200].content["application/json"].schema;
+removePreview(simulation);
+assert.deepEqual(simulation.properties.schoolName,{anyOf:[{type:"string",minLength:1},{type:"null"}]});
+assert.equal(simulation.required.filter(k=>k==="schoolName").length,1);
+delete simulation.properties.schoolName;
+simulation.required=simulation.required.filter(k=>k!=="schoolName");
+assert.equal(save.example.expected.previewDigest,"0".repeat(64));
+delete save.example.expected.previewDigest;
+assert.equal(createHash("sha256").update(JSON.stringify(prior,null,2)).digest("hex"),current.mergedContractSha256);
+const freeze = prior.paths["/reports/statement-archive"].post.requestBody.content["application/json"];
+const preview = prior.paths["/reports/party-statement"].get.responses[200].content["application/json"];
+for (const {schema} of [freeze, preview]) removePreview(schema);
 assert.match(freeze.example.previewDigest,/^[a-f0-9]{64}$/);
 delete freeze.example.previewDigest;
 assert.equal(createHash("sha256").update(JSON.stringify(prior,null,2)).digest("hex"),current.quotationContractSha256);
@@ -77,15 +203,23 @@ const previous = { ...prior, info: { ...prior.info, version: baselineVersion } }
 const previousHash = createHash("sha256").update(JSON.stringify(previous, null, 2)).digest("hex");
 assert.equal(baseline.candidate, baselineVersion);
 assert.equal(baseline.contractSha256, previousHash, "Unexpected changes to existing operations");
-assert.equal(baseline.migration + 1, current.migration);
+assert.equal(baseline.migration + 2, current.migration);
+const quotationSQL = migrationPlan([]).slice(0, baseline.migration + 1).map(({name,hash}) => [name,hash]);
+assert.equal(current.quotationMigrationDigest, createHash("sha256").update(JSON.stringify(quotationSQL)).digest("hex"));
 assert.ok(baselineEvidence.includes(previousHash));
 assert.ok(baselineEvidence.includes(current.baseline));
 assert.ok(read("docs/ops/external-validation.md").includes("apply through " + migration + "."), "External validation migration mismatch");
 const readiness = read("docs/V9_PRODUCTION_READINESS.md");
+const performanceReport = read("docs/V9_PERFORMANCE_REPORT.md");
+checkAuditSoak(reportJson("evidence/v9-soak-126.json"), performanceReport);
+for (const name of ["queue-pilots", "soak"])
+  assert.ok(performanceReport.includes("](../evidence/v9-" + name + "-123.json)"));
+checkPerformanceEvidence(reportJson("evidence/v9-queue-pilots-123.json"),
+  reportJson("evidence/v9-soak-123.json"), performanceReport, baselineVersion);
 assert.ok(readiness.includes("../" + evidence) && readiness.includes("../" + localSummary));
 const controlPath = "evidence/v9-38-local-controls.json";
 assert.ok(readiness.includes("../"+controlPath), "Missing controls report");
-const local = JSON.parse(read(controlPath));
+const local = reportJson(controlPath);
 assert.equal(local.api,baselineVersion);
 assert.equal(version, local.milestone + ".0");
 assert.equal(local.migration,baseline.migration);
@@ -105,6 +239,8 @@ for (const suite of [local.full,local.targeted,local.localStaging,local.isolated
 assert.ok(readiness.includes("../evidence/"+local.smoke));
 assert.equal(local.full.ordinaryReconciliation.ok,true);
 assert.ok(readiness.includes("compares " + recoveryTableCount + " financial and operational tables"), "Recovery scope mismatch");
+assert.ok(read("NBBH-Progress-V9.md").includes("source comparisons across " + recoveryTableCount + " tables for restore and " + (recoveryTableCount - 1) + " for deployment"), "Recovery progress scope mismatch");
+assert.ok(read("docs/V9_DISASTER_RECOVERY.md").includes("ordered row hashes of " + recoveryTableCount + " tables"), "Recovery runbook scope mismatch");
 assert.ok(read("docs/ops/service-9.37.md").includes("070–" + migration + " after 069"), "Stale operator migration range");
 for (const [, label, href] of readiness.matchAll(/\[([^\]]+)\]\(([^)#]+)(?:#[^)]*)?\)/g)) {
   if (/^https?:\/\//.test(href)) continue;
@@ -112,7 +248,7 @@ for (const [, label, href] of readiness.matchAll(/\[([^\]]+)\]\(([^)#]+)(?:#[^)]
   assert.ok(file.startsWith(resolve(".") + sep) && statSync(file).isFile(), "Missing readiness link " + href);
   const trial = /v9-(?:queue-pilots|queue-smoke|soak)-(\d+)\.json$/.exec(href);
   if (trial) {
-    const data = JSON.parse(read(file));
+    const data = reportJson(file);
     const actual = data.migration;
     if (href.includes("queue-smoke-")) {
       const {setup,result,afterDrain,latency} = data;
@@ -142,7 +278,9 @@ assert.ok(read(evidence).includes(localSummary), "Missing local evidence referen
   const report = baseline.preMerge;
   assert.ok(report, "Missing pre-merge results");
   assert.equal(report.candidate,baselineVersion);
-  assert.ok(report.migration < baseline.migration);
+  assert.equal(baseline.decision,"HOLD");
+  assert.equal(report.decision,"HOLD");
+  assert.equal(report.migration,105);
   assert.ok(baselineEvidence.includes(report.contractSha256));
   assert.deepEqual(baseline.upgradeFixtures,["school","erp","shop","merged","bookshop","local37"]);
   const names = report.recovery.suites.map((s) => s.suite);
@@ -151,19 +289,30 @@ assert.ok(read(evidence).includes(localSummary), "Missing local evidence referen
   assert.ok(
     report.recovery.suites.every((s) => s.sourceAndRestoreMatch === true),
   );
-  {
-    const pairs = baseline.postMergeRecovery?.pairs;
+  // The summary prose predates the migration 124 rerun. Validate each
+  // structured comparison against its own migration and reject reused copies.
+  const sources = new Set();
+  for (const [record, expectedMigration] of [
+    [baseline.recoveryAt123, 123],
+    [baseline.postMergeRecovery, baseline.migration],
+  ]) {
+    const pairs = record?.pairs;
     assert.ok(Array.isArray(pairs), "Missing post-merge restore evidence");
-    assert.equal(baseline.postMergeRecovery.migration, baseline.migration);
+    assert.equal(record.migration, expectedMigration);
     assert.deepEqual(pairs.map(p => p.suite).sort(), [...names, "controls"].sort());
     for (const pair of pairs) {
       assert.match(pair.source, /^[a-f0-9]{64}$/);
+      assert.ok(!sources.has(pair.source), "Repeated recovery digest for " + pair.suite);
+      sources.add(pair.source);
       assert.equal(pair.restored, pair.source, "Restore mismatch for " + pair.suite);
     }
   }
   const { pilot, planning } = report;
   assert.equal(pilot.failures, 0);
   assert.equal(pilot.resources.pending, 0);
+  assert.equal(pilot.sales,270);
+  assert.equal(pilot.orders,240);
+  assert.deepEqual(pilot.latency.map(s => s.operation).sort(),["approval","checkout","guest","queue"]);
   const counts = new Map(pilot.latency.map((s) => [s.operation, s.count]));
   assert.equal(counts.get("checkout"), pilot.sales);
   for (const op of ["approval", "guest", "queue"])
@@ -174,7 +323,7 @@ assert.ok(read(evidence).includes(localSummary), "Missing local evidence referen
     for (const key of ["missed", "incorrect", "duplicates"])
       assert.equal(sweep[key], 0);
   }
-  console.log("PASS linked local evidence", baselineVersion, baseline.postMergeRecovery.pairs.length, "recovery pairs");
+  console.log("PASS linked local evidence", baselineVersion, sources.size, "recovery pairs across migrations 123 and 124");
 }
 for (const file of [
   "docs/backend/handoff.md",
@@ -182,6 +331,7 @@ for (const file of [
   evidence,
   "docs/V9_PRODUCTION_READINESS.md",
   "NBBH-Progress-V9.md",
+  "README.md",
 ]) {
   const header = read(file).split("\n").slice(0, 6).join("\n");
   assert.ok(header.includes(version), file + " release mismatch");
@@ -197,7 +347,7 @@ for (const file of [
       new RegExp("(?:through (?:migration )?|001–)" + migration + "\\b"),
       file + " migration mismatch",
     );
-  if (file === "docs/backend/handoff.md" || file === evidence) {
+  if (file === "docs/backend/handoff.md" || file === evidence || file === "README.md") {
     assert.ok(
       header.includes(operations.length + " operations"),
       file + " operation count mismatch",

@@ -176,6 +176,60 @@ assert.equal(final.ledger.advances, 0);
 assert.equal(final.ledger.sales, 120000);
 assert(final.items.every((i) => i.held === 0 && i.out === i.quantity));
 assert(final.checks.every((c) => c.status === "Match"));
+// Exercise a bank correction without altering the shared browser fixture.
+const { default: pg } = await import("pg");
+const { sql } = await import("../dist/apps/api/core.js");
+const { familyReport } = await import("../dist/apps/api/family-report.js");
+const { signoffDriftSQL } = await import("../packages/shiftEvidence.ts");
+const connection = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await connection.connect();
+try {
+  await connection.query("begin");
+  const ctx = sql(connection);
+  const append = (actor, action, offset = 0) => ctx.all(
+    `insert into shift_reviews(shift,revision,actor,action,reason,proof,attempt,expected,counted)
+     select id,version-attempt,$2,$3,'Private notes','PRIVATE_REFERENCE',attempt,expected,latest+$4
+     from shift_control where id=$1`, shift.id, actor, action, offset);
+  const reportAt = () => familyReport(ctx, "A", { order });
+  const drift = async () => Number((await ctx.one(signoffDriftSQL)).count);
+  // Keep the historical sale, stock and totals intact while checking consent.
+  for (const patch of [{kind:"WRONG"}, {exclude:["BK2"]}, {quoteId:order}]) {
+    await connection.query("savepoint before_quote");
+    await connection.query("update orders set detail=detail || $2::jsonb where id=$1", [order,patch]);
+    const mismatch = await reportAt();
+    assert.equal(mismatch.result,"Review");
+    assert.equal(mismatch.checks.find(c=>c.label==="Accepted quote").status,"Review");
+    await connection.query("rollback to before_quote");
+  }
+  assert.equal((await reportAt()).result,"Reconciled");
+  console.log("PASS accepted quote identity, classification and exclusions");
+  await append("controller", "REOPEN");
+  const reopened = await reportAt();
+  assert.equal(reopened.result, "Pending");
+  assert.equal(reopened.history.at(-1).op, "reopenShift");
+  assert.equal(JSON.stringify(reopened.history).includes("PRIVATE_REFERENCE"), false);
+  assert.equal(await drift(), 0);
+  await connection.query("savepoint before_sign");
+  await append("controller", "SIGN", 100);
+  assert.equal(await drift(), 1);
+  assert.equal((await reportAt()).result, "Review");
+  await connection.query("rollback to before_sign");
+  await append("controller", "TAKE");
+  await append("admin", "TAKE");
+  await append("controller", "SIGN");
+  assert.equal(await drift(), 1);
+  await connection.query("rollback to before_sign");
+  await append("admin", "SIGN");
+  const reviewed = await reportAt();
+  assert.equal(reviewed.result, "Reconciled");
+  assert.deepEqual(reviewed.history.slice(-3).map((e) => e.op), ["signShift", "reopenShift", "signShift"]);
+  assert.equal(await drift(), 0);
+  console.log("PASS reopened drawer, independent sign-off and historical count checks");
+} finally {
+  await connection.query("rollback");
+  await connection.end();
+}
+
 assert.equal(
   (await list({ scope: "collected", q: final.receipt.id })).rows[0].id,
   order,

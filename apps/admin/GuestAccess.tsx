@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { call } from "../../packages/api-client";
 import { useTask } from "../../packages/ui/shared";
-export function GuestAccess() {
+export function GuestAccess({user}: {user: string}) {
+  const visibility = React.useRef(0);
   const { run, busy, alert } = useTask(),
     [rows, set] = useState<any[]>([]),
     [ticket, show] = useState<any>();
@@ -9,12 +10,16 @@ export function GuestAccess() {
     set((await call("guestAccessDesk")).items);
   }
   useEffect(() => {
-    if (!ticket) return;
-    const hide = () => show(undefined),
-      timer = setTimeout(hide, 60000);
+    const hide = () => {
+      visibility.current++;
+      show(undefined);
+    };
+    const timer = ticket ? setTimeout(hide, 60000) : undefined;
+    window.addEventListener("pagehide", hide);
     document.addEventListener("visibilitychange", hide);
     return () => {
       clearTimeout(timer);
+      window.removeEventListener("pagehide", hide);
       document.removeEventListener("visibilitychange", hide);
     };
   }, [ticket]);
@@ -34,7 +39,10 @@ export function GuestAccess() {
     <details
       className="box"
       onToggle={(e) => {
-        if (!e.currentTarget.open) show(undefined);
+        if (!e.currentTarget.open) {
+          visibility.current++;
+          show(undefined);
+        }
       }}
     >
       <summary data-guide="guestAccessDesk">Lost guest access</summary>
@@ -47,7 +55,7 @@ export function GuestAccess() {
         <button onClick={() => run(refresh)}>Refresh recovery cases</button>
         {alert}
         {ticket && (
-          <section className="bill">
+          <section className="bill no-print">
             <strong>Give this code privately to the verified customer</strong>
             <p>Order {ticket.order}</p>
             <code style={{ overflowWrap: "anywhere" }}>{ticket.secret}</code>
@@ -109,6 +117,8 @@ export function GuestAccess() {
               <p>
                 {r.reviewer} · {r.decision}
               </p>
+            ) : r.maker === user ? (
+              <p>Another administrator must independently review this request.</p>
             ) : (
               <form
                 className="stack"
@@ -128,6 +138,7 @@ export function GuestAccess() {
                   )
                     run(async () => {
                       show(undefined);
+                      const revision = visibility.current;
                       const result = await call("reviewGuestAccess", {
                         id: r.id,
                         body: {
@@ -136,7 +147,8 @@ export function GuestAccess() {
                           reason: data.reason,
                         },
                       });
-                      if (result.secret) show({ ...result, order: r.order_id });
+                      if (result.secret && !document.hidden && visibility.current === revision)
+                        show({ ...result, order: r.order_id });
                       await refresh();
                     });
                 }}

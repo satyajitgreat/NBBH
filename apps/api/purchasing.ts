@@ -9,7 +9,7 @@ function unique(lines:Input[]){
 function present(rows:any[],admin:boolean){
   const p=rows[0];
   const lines=rows.map(r=>({
-    skuId:r.sku,quantity:r.quantity,received:r.received,remaining:r.cancelled_at?0:r.quantity-r.received,
+    skuId:r.sku,quantity:r.quantity,received:r.received,remaining:r.cancelled_at||p.closure?0:r.quantity-r.received,
     ...(admin?{unitCostPaise:Number(r.unit_cost),invoiced:r.invoiced,
       invoiceCostPaise:r.invoice_cost===null?null:Number(r.invoice_cost)}:{})
   }));
@@ -34,10 +34,12 @@ const projection=`p.*, (select json_build_object('actor',c.actor,'reason',c.reas
 export async function purchaseList(db:DB,a:any){
   const admin=a.role==="ADMIN";
   const rows=await db.all(`with heads as (
-    select id,created,matched_at is null and c.purchase_id is null is_open
+    select id,created,matched_at is null and cancelled_at is null and c.purchase_id is null is_open,
+      row_number() over (order by created desc,id) recency
     from procurement left join purchase_draft_closures c on c.purchase_id=id where parent_id is null and
-    ($1 or (destination=$2 and approver is not null)) order by is_open desc,created desc,id limit 200)
+    ($1 or (destination=$2 and approver is not null)))
     select ${projection} from heads h join procurement p on coalesce(p.parent_id,p.id)=h.id
+    where h.is_open or h.recency<=200
     order by h.is_open desc,h.created desc,h.id,p.parent_id nulls first,p.sku`,admin,a.loc);
   const groups=new Map<string,any[]>();
   for(const row of rows){
@@ -134,6 +136,7 @@ export async function purchasing(db:DB,op:string,a:any,b:any,id:string,v:number,
         claims.push({...x,through});
         await all("update procurement set invoiced=$2,invoice_cost=unit_cost where id=$1",p.id,through);
       }
+      check(Number.isSafeInteger(total),"BAD_AMOUNT",422);
       await all("insert into split_invoices(id,purchase_id,reference,invoice_date,lines,amount,author) values($1,$2,$3,$4,$5,$6,$7)",
         uuid(),id,ref,b.invoiceDate,JSON.stringify(claims),total,a.uid);
     }else if(op==="proposeCorrection"||op==="reviewCorrection"){
@@ -149,7 +152,7 @@ export async function purchasing(db:DB,op:string,a:any,b:any,id:string,v:number,
         await all("insert into invoice_corrections(id,purchase_id,proposer,document,reason,original,corrected) values($1,$2,$3,$4,$5,$6,$7)",
           uuid(),id,a.uid,ref,b.reason,JSON.stringify(original),JSON.stringify(lines));
       }else{
-        check(pending&&pending.id===b.correctionId,"STALE_VERSION",412);
+        check(pending&&pending.id===b.correctionId.toLowerCase(),"STALE_VERSION",412);
         check(pending.proposer!==a.uid,"INDEPENDENT_REVIEW",403);
         await all("insert into invoice_reviews(correction,reviewer,approved,reason) values($1,$2,$3,$4)",pending.id,a.uid,b.approve,b.reason);
         if(b.approve){
@@ -178,6 +181,8 @@ export async function purchasing(db:DB,op:string,a:any,b:any,id:string,v:number,
     }else{
       check(!head.invoice&&!rows[0].splits,"INVOICE_ALREADY_RECORDED");
       check(lines.length===active.length&&lines.every(x=>Number(x.unitPaise)>0),"CHECK_INVOICE_LINES",422);
+      // Even a disputed bill must fit the exact amount required for its reversal.
+      check(Number.isSafeInteger(lines.reduce((n,x)=>n+x.quantity*x.unitPaise!,0)),"BAD_AMOUNT",422);
       await all(`update procurement set invoice=$2,invoice_date=$3::date,
         fiscal_year=extract(year from $3::date-interval '3 months') where id=$1`,id,ref,b.invoiceDate);
       for(const x of lines)await all("update procurement set invoiced=$2,invoice_cost=$3 where id=$1",

@@ -185,7 +185,7 @@ export async function schoolWorkflow(
   const refused =
     await scoped(`select a.id,a.at,a.actor,t.id transfer,t.bag "bagId",g.recipe "recipeId",t.reference,t.origin site,t.destination,
  case a.reason when 'WRONG_SECURITY_SEAL' then 'SEAL' when 'WRONG_SEAL' then 'BAG' when 'ALREADY_RECEIVED' then 'DUPLICATE' else 'UNKNOWN' end cause
- from audit a join sealed_transfers t on a.ref=t.id::text and a.loc=t.destination join bags g on g.id=t.bag
+ from audit a join sealed_transfers t on lower(a.ref)=t.id::text and a.loc=t.destination join bags g on g.id=t.bag
  where a.op='receiveBag' and a.outcome='DENIED' and a.role='WAREHOUSE' and ($1 or a.loc=$2)`);
   for (const entry of refused)
     events.push({ ...entry, id: "denied/" + entry.id, kind: "DENIED" });

@@ -128,8 +128,14 @@ test("A second split invoice does not change a bank match for the first invoice"
     { code: "INVOICE_LIST_CHANGED" },
   );
   const payment = await maker("supplierEntry", {
-    ...request,
+    ...request, amountPaise:3000,
     expectedInvoice: prefix + "-ONE",
+  });
+  const remainder = await maker("supplierEntry", {
+    ...request,reference:prefix+"-REST",amountPaise:4000,expectedInvoice:prefix+"-ONE",
+  });
+  const concurrent = await maker("supplierEntry", {
+    ...request,reference:prefix+"-DUP",expectedInvoice:prefix+"-ONE",
   });
   assert.equal(payment.paymentInvoice, prefix + "-ONE");
   assert.equal(payment.documentSource, "PROPOSAL");
@@ -140,7 +146,7 @@ test("A second split invoice does not change a bank match for the first invoice"
   );
   await maker(
     "importSupplierStatement",
-    payload(debit(reference, 7000, publisher, prefix + "-ONE")),
+    payload(debit(reference, 3000, publisher, prefix + "-ONE")),
   );
   const get = async () =>
     (await maker("supplierBank", {}, { query: { q: reference } })).lines[0];
@@ -149,6 +155,16 @@ test("A second split invoice does not change a bank match for the first invoice"
   await checker("reviewBankDebit", review(payment), { id: row.id, version: 1 });
   assert.equal((await get()).state, "MATCHED");
   await bill("-TWO", first);
+  await checker("supplierDecision",{approve:true,verified:true,reason},remainder);
+  await maker("importSupplierStatement",payload(debit(remainder.reference,4000,publisher,prefix+"-ONE")));
+  const rest=await find(remainder.reference);
+  assert.equal(rest.state,"READY");
+  await checker("reviewBankDebit",review({...remainder,id:remainder.id.toUpperCase()}),{id:rest.id,version:1});
+  const beforeDecision=await journal();
+  await assert.rejects(checker("supplierDecision",{approve:true,verified:true,reason},concurrent),
+    {code:"INVOICE_LIST_CHANGED"});
+  assert.deepEqual(await journal(),beforeDecision);
+  await checker("supplierDecision",{approve:false,verified:false,reason},concurrent);
   const ledger = await maker("supplierDesk");
   const current = ledger.orders.find((x) => x.reference === purchaseReference);
   assert.equal(current.balancePaise, 7000);
@@ -183,7 +199,9 @@ test("Statements require admin rights, exact format, positive INR debits and uni
     line.replace("DEBIT", "CREDIT"),
     line.replace("19000", "0"),
     line.replace("19000", "1.9"),
+    line.replace("19000", "1000000000001"),
     line.replace("2020-01-02", "2099-12-31"),
+    line.replace("2020-01-02", "0000-01-01"),
     line.replace("2020-01-02", "2020-02-31"),
     line + ",extra",
   ]) {
@@ -196,6 +214,11 @@ test("Statements require admin rights, exact format, positive INR debits and uni
     { code: "DUPLICATE_BANK_REFERENCE" },
   );
   assert.equal(await find(ref), undefined);
+  const max=prefix+"-MAX";
+  await maker("importSupplierStatement",payload(debit(max,1000000000000)));
+  const valid=await find(max);
+  assert.equal(valid.amountPaise,1000000000000);
+  await checker("reviewBankDebit",voidLine,{id:valid.id,version:1});
 });
 test("Unapproved or unequal payments cannot match. Void preserves evidence and permits corrected reimport", async () => {
   const ref = prefix + "-CORR";

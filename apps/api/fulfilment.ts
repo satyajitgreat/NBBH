@@ -22,8 +22,8 @@ export async function schoolFulfilment(
     `select t.id,t.bag "bagId",g.recipe "recipeId",t.origin,t.destination,t.reference,t.sender,
  (select orig.reference from replacement_dispatches x join sealed_transfers orig on orig.id=x.transfer_id where x.shipment=t.id) "replacementFor",
  h.created packed,qc.recorded reviewed,t.created sent,t.expected_at "expectedAt",t.seal_required "sealRequired",
- coalesce(o.matched,false) verified,r.receipt,r.receiver,r.received,
- case when r.received is not null and i.matched and o.matched and i.seal=o.seal then i.seal end seal
+ coalesce(o.matched and o.actor=t.sender,false) verified,r.receipt,r.receiver,r.received,
+ case when r.received is not null and i.matched and o.matched and i.seal=o.seal and o.actor=t.sender and i.actor=r.receiver then i.seal end seal
  from sealed_transfers t join bags g on g.id=t.bag
  left join sealed_receipts r on r.transfer_id=t.id
  left join transfer_seal_checks o on o.shipment=t.id and o.stage='SEND'

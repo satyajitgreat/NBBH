@@ -24,7 +24,7 @@ test("typos suggest titles but do not approximate identifiers or interpret wildc
   assert.equal(geo.skuId, "BK3");
   assert.equal(geo.suggestion, true);
   assert.equal(geo.available, (await search("BK3")).items[0].available);
-  for (const q of ["BK3", "000000000003", "Geography"]) {
+  for (const q of ["BK3", "000000000003", "Geography", " Geography ", " BK3 ", " 000000000003 "]) {
     const { items } = await search(q);
     assert.equal(items[0].skuId, "BK3");
     assert.equal(items[0].suggestion, undefined);
@@ -32,6 +32,17 @@ test("typos suggest titles but do not approximate identifiers or interpret wildc
   }
   for (const q of ["BK999999", "9780306406158", "%", "_"])
     assert.deepEqual((await search(q)).items, []);
+});
+test("extra whitespace in a pasted title keeps literal results on every page", async () => {
+  for (const cursor of [undefined, "50"]) {
+    const normal = await search("Practice title", cursor);
+    assert.equal(normal.items.length, 50);
+    assert(normal.items.every((item) => !item.suggestion));
+    const padded = await search("  Practice   title  ", cursor);
+    assert.deepEqual(padded.items, normal.items);
+    assert.equal(padded.nextCursor, normal.nextCursor);
+    assert.notEqual(padded.requestId, normal.requestId);
+  }
 });
 test("ranked suggestions page without repeating a SKU", async () => {
   const first = await search("Practce title");

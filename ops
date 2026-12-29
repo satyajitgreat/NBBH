@@ -26,14 +26,14 @@ doctor)
  test "$(node -p process.versions.node)" = "$(cat .nvmrc)"
  exit "$failed";;
 plan|deploy|smoke|rollback|reconcile|release-check) exec node scripts/release.mjs "$@";;
-build) [[ $# = 3 && $2 = --release && $3 =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,80}$ ]]||exit 2
+build) [[ $# = 3 && $2 = --release && $3 =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,90}$ ]]||exit 2
  exec bash scripts/build.sh "$3";;
-restore-drill) [[ $# = 5 && $2 = --env && $3 = recovery && $4 = --release && $5 =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,80}$ ]]||exit 2
+restore-drill) [[ $# = 5 && $2 = --env && $3 = recovery && $4 = --release && $5 =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,90}$ ]]||exit 2
  echo "Recovery rehearsal for $5 on last verified synthetic dataset"
  exec bash scripts/restore.sh;;
 up|verify)
  [[ $# = 3 && $2 = --env && ( ( $1 = up && $3 = local ) || ( $1 = verify && $3 = test ) ) ]]||exit 2
- export APP_ENV=$3
+ export APP_ENV=$3 PORT=4100
  mkdir -p -m 700 .local
  exec 9>".local/workspace.lock"
  flock -n 9 || exit 1
@@ -48,7 +48,7 @@ up|verify)
  tsc
  for site in admin customer; do next build apps/$site --webpack; done
  if [ "$1" = verify ];then
- node --test scripts/release.test.mjs tests/unit.mjs tests/archive-delta.mjs tests/family-order.mjs tests/bookshop-simulation.mjs tests/migration-files.mjs tests/opening-review.mjs
+ node --test scripts/release.test.mjs scripts/desktop-check.test.mjs tests/unit.mjs tests/archive-delta.mjs tests/family-order.mjs tests/bookshop-simulation.mjs tests/migration-files.mjs tests/opening-review.mjs
  if [ -d .local/test ];then
  test ! -e .local/test/data/postmaster.pid || { echo 'Check running test server before moving previous data';exit 1; }
  mv .local/test "$(mktemp -d .local/prior-XXXXXX)/test"
@@ -61,8 +61,10 @@ up|verify)
  node tests/identity-ui.mjs
  kill -TERM "${pids[0]}"
  wait "${pids[0]}"
- node dist/apps/api/main.js & pids[0]=$!
- curl --retry 12 --retry-connrefused --retry-delay 1 -sf http://127.0.0.1:4100/readyz >/dev/null
+ PORT=4100 node dist/apps/api/main.js & pids[0]=$!
+ status=$(curl -q --noproxy '*' --max-time 5 --retry-max-time 40 --retry 12 --retry-connrefused --retry-delay 1 -sf -o /dev/null -w '%{http_code}' http://127.0.0.1:4100/readyz)
+ [[ $status == 200 ]]
+ kill -0 "${pids[@]}"
  node --test tests/erp.mjs
  node --test tests/register.mjs
  node --test tests/staff-documents.mjs
@@ -82,6 +84,7 @@ up|verify)
  node tests/planning-ui.mjs
  node --test tests/dock.mjs
  node --test tests/dock-issues.mjs
+ node tests/carton-issues-ui.mjs
  node --test tests/family-access.mjs
  node --test tests/bookshop.mjs
 
@@ -96,8 +99,15 @@ up|verify)
  # mixed-load drill requires a running worker and an empty opening ledger.
  node tests/load.mjs --staff
  node dist/apps/worker/main.js & pids[1]=$!
+ # Freeze the till before computing the control digest for both restore drills.
+ kill -TERM "${pids[0]}"
+ wait "${pids[0]}"
+ pids=("${pids[@]:1}")
  node scripts/wait-test-outbox.mjs
- node scripts/reconcile.mjs | tee .local/test/control
+ kill -TERM "${pids[0]}"
+ wait "${pids[0]}"
+ pids=("${pids[@]:1}")
+ NBBH_RECOVERY_CONTROLS=1 node scripts/reconcile.mjs | tee .local/test/control
  (git rev-parse HEAD 2>/dev/null || echo archive) >.local/test/verified
  ;;
 *) usage;exit 2;;

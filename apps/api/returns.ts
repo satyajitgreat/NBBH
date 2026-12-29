@@ -1,3 +1,5 @@
+import { supplierPositions } from "./register.js";
+import { matchesBookScan } from "./catalogue.js";
 import { check, type DB, uuid } from "./core.js";
 import { openInspection } from "./inspection.js";
 import { claimProjection } from "./publisher.js";
@@ -49,10 +51,9 @@ async function queue(db: DB, a: any) {
     a.role === "ADMIN"
       ? await db.one(`select
  (select coalesce(sum(units*cost),0)::float8 from stock join products using(sku)) inventory,
- (select coalesce(sum(balance),0)::float8 from purchase_balances) payable,
+ (select coalesce(sum(balance),0)::float8 from (${supplierPositions}) positions) payable,
  (select coalesce(sum(case when credit='Payable' then amount else -amount end),0)::float8 from journal
-   where (credit='Payable' or debit='Payable') and (debit='GoodsClearing' or source like 'SUPPLIER:%'
-     or source like 'CREDIT:%' or source like 'REVERSAL:%')) "payableLedger",
+   where credit='Payable' or debit='Payable') "payableLedger",
  (select coalesce(sum(case when debit='Inventory' then amount when credit='Inventory' then -amount else 0 end),0)::float8 from journal) ledger`)
       : null;
   return { items, valuation };
@@ -171,7 +172,7 @@ export async function returnInventory(
     return result;
   }
   check(
-    op === "inspectReturn" && b.barcode === (product.barcode || q.sku),
+    op === "inspectReturn" && matchesBookScan(product.barcode, q.sku, b.barcode),
     "WRONG_BOOK",
     422,
   );

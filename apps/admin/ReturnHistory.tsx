@@ -1,18 +1,22 @@
+import { requireExplicitAction, resetVerification } from "./explicitAction";
 import {PrintLink} from "./PrintLanguage";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
 import { money, useTask } from "../../packages/ui/shared";
-export function ReturnHistory({ admin = false }: { admin?: boolean }) {
+export function ReturnHistory({ adminUser }: { adminUser?: string }) {
+  const admin = !!adminUser;
   const { busy, run, alert } = useTask(),
     [rows, set] = useState<any[]>([]),
     [query, filter] = useState(""),
     [lookup, change] = useState(""),
-    [exact, searched] = useState("");
+    [exact, searched] = useState(""),
+    [pendingCheck, verify] = useState("");
   async function refresh(code = exact) {
     const items = code
       ? (await call("lookupReturn", { id: code })).items
       : (await call("returnHistory")).items;
     set(items);
+    if (items.some((item: any) => item.id === pendingCheck)) verify("");
     searched(code);
     filter("");
   }
@@ -48,13 +52,14 @@ export function ReturnHistory({ admin = false }: { admin?: boolean }) {
       </button>
       {exact && (
         <p>
-          {rows.length} matching records for {exact} (up to 300). Refresh to
+          {rows.length} matching records for {exact} (all open and up to 300 closed). Refresh to
           show the latest returns.
         </p>
       )}
       {alert}
+      {pendingCheck && <p role="alert">Check return {pendingCheck} before continuing. Do not pay again. Refresh or look up this return to verify the payout record.</p>}
       <label>
-        {exact ? "Filter matching rows" : "Filter latest 300 returns"}
+        {exact ? "Filter matching rows" : "Filter open and recent returns"}
         <input value={query} onChange={(e) => filter(e.target.value)} />
       </label>
       {rows
@@ -169,59 +174,66 @@ export function ReturnHistory({ admin = false }: { admin?: boolean }) {
             {admin &&
               x.state === "POSTED" &&
               (x.attestationId && x.attestationApproved === null ? (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const data = new FormData(e.currentTarget);
-                    const approve =
-                      (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
-                        "value",
-                      ) === "approve";
-                    if (
-                      confirm(
-                        approve
-                          ? "Confirm independently verified cash already paid? No additional cash will move."
-                          : "Reject this proof and reopen confirmation?",
+                x.proposer === adminUser ? (
+                  <p>A different administrator must review your payout proof.</p>
+                ) : (
+                  <form
+                    key={x.attestationId}
+                    onKeyDown={requireExplicitAction}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const data = new FormData(e.currentTarget);
+                      const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+                      if (decision !== "approve" && decision !== "reject") return;
+                      const approve = decision === "approve";
+                      if (
+                        confirm(
+                          approve
+                            ? "Confirm independently verified cash already paid? No additional cash will move."
+                            : "Reject this proof and reopen confirmation?",
+                        )
                       )
-                    )
-                      run(async () => {
-                        await call("decidePayoutProof", {
-                          id: x.attestationId,
-                          version: 1,
-                          body: {
-                            approve,
-                            evidence: String(data.get("evidence")),
-                            reason: String(data.get("reason")),
-                          },
+                        run(async () => {
+                          await call("decidePayoutProof", {
+                            id: x.attestationId,
+                            version: 1,
+                            body: {
+                              approve,
+                              evidence: String(data.get("evidence")),
+                              reason: String(data.get("reason")),
+                            },
+                          });
+                          await refresh();
                         });
-                        await refresh();
-                      });
-                  }}
-                >
-                  <label>
-                    Independent payout evidence
-                    <input name="evidence" required maxLength={100} />
-                  </label>
-                  <label>
-                    Verification findings
-                    <input
-                      name="reason"
-                      minLength={3}
-                      maxLength={300}
-                      required
-                    />
-                  </label>
-                  <button type="submit" value="approve" disabled={busy}>
-                    Approve payout proof
-                  </button>
-                  <button type="submit" value="reject" disabled={busy}>
-                    Reject payout proof
-                  </button>
-                </form>
+                    }}
+                  >
+                    <label>
+                      Independent payout evidence
+                      <input name="evidence" required pattern="[A-Za-z0-9._\-]{1,100}" maxLength={100} />
+                    </label>
+                    <label>
+                      Verification findings
+                      <input
+                        name="reason"
+                        minLength={3}
+                        maxLength={300}
+                        required
+                      />
+                    </label>
+                    <button type="submit" value="approve" disabled={busy}>
+                      Approve payout proof
+                    </button>
+                    <button type="submit" value="reject" disabled={busy}>
+                      Reject payout proof
+                    </button>
+                  </form>
+                )
               ) : (
                 <details>
                   <summary>Original cashier unavailable</summary>
                   <form
+                    onKeyDown={requireExplicitAction}
+                    onChange={resetVerification}
                     onSubmit={(e) => {
                       e.preventDefault();
                       const data = new FormData(e.currentTarget);
@@ -241,7 +253,7 @@ export function ReturnHistory({ admin = false }: { admin?: boolean }) {
                   >
                     <label>
                       Signed payout reference
-                      <input name="reference" required maxLength={100} />
+                      <input name="reference" required pattern="[A-Za-z0-9._\-]{1,100}" maxLength={100} />
                     </label>
                     <label>
                       Reason for alternate verification
@@ -264,6 +276,7 @@ export function ReturnHistory({ admin = false }: { admin?: boolean }) {
               ))}
             {!admin &&
               x.state === "POSTED" &&
+              !pendingCheck &&
               !(x.attestationId && x.attestationApproved === null) && (
                 <button
                   disabled={busy}
@@ -276,6 +289,8 @@ export function ReturnHistory({ admin = false }: { admin?: boolean }) {
                     );
                     if (reference)
                       run(async () => {
+                        // Retire the stale action even when only the response or refresh was lost.
+                        verify(x.id);
                         await call("confirmReturnPayment", {
                           id: x.id,
                           body: {
@@ -285,6 +300,7 @@ export function ReturnHistory({ admin = false }: { admin?: boolean }) {
                           },
                         });
                         await refresh();
+                        verify("");
                       });
                   }}
                 >

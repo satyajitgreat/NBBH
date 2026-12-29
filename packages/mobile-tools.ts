@@ -1,3 +1,4 @@
+import { matchesBookScan } from "./sku.ts";
 import type { AllocationLine } from "./offline.ts";
 // A disconnected counter cannot discover a new stop, but a stop already
 // acknowledged on this installation must survive a restart without network.
@@ -87,6 +88,17 @@ export function scanCode(text: string) {
   if (!/^[A-Za-z0-9_.-]{1,100}$/.test(code))
     throw Error("Scan a product barcode or bag ID, or enter it manually.");
   return code;
+}
+// Match the physical scan against the returned product, never a title suggestion.
+// Offline allocations continue to use only their issued SKU and bag identifiers.
+export function matchesCounterScan(
+  product: {skuId:string;barcode?:string|null;suggestion?:boolean},
+  code:string,
+) {
+  return !product.suggestion && (
+    product.skuId.toUpperCase() === code.toUpperCase() ||
+    matchesBookScan(product.barcode ?? null, product.skuId, code)
+  );
 }
 export function scanLeased(
   lines: AllocationLine[],
@@ -184,4 +196,9 @@ export function receiptHTML(receipt: any) {
     amount(receipt.changePaise) +
     "</p></body></html>"
   );
+}
+
+export function validReturnUnits(input: string, remaining: number) {
+  return /^[1-9][0-9]{0,5}$/.test(input) && Number.isSafeInteger(remaining) &&
+    Number(input) <= Math.min(remaining, 100000);
 }

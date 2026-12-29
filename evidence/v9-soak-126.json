@@ -1,0 +1,151 @@
+{
+  "scope": "Synthetic local loopback trial on the 29 December 2026 development snapshot. Temporary storage, concurrent local checks, no external provider, device or hosted validation. Ordinary reconciliation only. Later changes are outside this run.",
+  "contract": "9.38.0",
+  "migration": 126,
+  "archiveSha256": "c1da776bf33efa3c5d6322a211a0b3cdb01e2725a5879f75847e11c96383119d",
+  "logSha256": "bff92bad9fbf7539469af259c98737e69ac3a7bb80c4969fb48d0bd792d8ddfa",
+  "setup": {
+    "sessions": 25,
+    "schools": 4,
+    "rounds": 600,
+    "intervalMs": 12000,
+    "cpu": "Intel(R) Core(TM) i5-6400 CPU @ 2.70GHz",
+    "logical": 4,
+    "memoryMiB": 11921
+  },
+  "roundsCompleted": 600,
+  "checkpoints": [
+    {
+      "round": 75,
+      "elapsedSeconds": 893,
+      "orders": 600,
+      "sales": 675
+    },
+    {
+      "round": 150,
+      "elapsedSeconds": 1793,
+      "orders": 1200,
+      "sales": 1350
+    },
+    {
+      "round": 225,
+      "elapsedSeconds": 2693,
+      "orders": 1800,
+      "sales": 2025
+    },
+    {
+      "round": 300,
+      "elapsedSeconds": 3593,
+      "orders": 2400,
+      "sales": 2700
+    },
+    {
+      "round": 375,
+      "elapsedSeconds": 4492,
+      "orders": 3000,
+      "sales": 3375
+    },
+    {
+      "round": 450,
+      "elapsedSeconds": 5392,
+      "orders": 3600,
+      "sales": 4050
+    },
+    {
+      "round": 525,
+      "elapsedSeconds": 6292,
+      "orders": 4200,
+      "sales": 4725
+    },
+    {
+      "round": 600,
+      "elapsedSeconds": 7192,
+      "orders": 4800,
+      "sales": 5400
+    }
+  ],
+  "resources": {
+    "samples": 28720,
+    "peakConnections": 12,
+    "peakActive": 7,
+    "maxOutstanding": 40,
+    "peakMiB": 2798,
+    "jobs": 58809,
+    "pending": 0,
+    "max_lag_ms": "787",
+    "meanCpuPercentOneCore": 39,
+    "cpuLimit": "200000 100000",
+    "memoryLimit": "4294967296"
+  },
+  "monitor": {
+    "signals": [],
+    "window": [
+      "nbbh_completed_sales_10m 850",
+      "nbbh_slow_sales_10m 0",
+      "nbbh_alarm_server_errors 0",
+      "nbbh_alarm_sale_p95 0",
+      "nbbh_alarm_checkout_review 0",
+      "nbbh_oldest_job_seconds 0",
+      "nbbh_worker_age_seconds 7"
+    ]
+  },
+  "latency": [
+    {
+      "operation": "checkout",
+      "count": 5400,
+      "p50": 45,
+      "p95": 93,
+      "targetMs": 2000,
+      "underTarget": true,
+      "max": 307
+    },
+    {
+      "operation": "approval",
+      "count": 4800,
+      "p50": 101,
+      "p95": 189,
+      "targetMs": 2000,
+      "underTarget": true,
+      "max": 503
+    },
+    {
+      "operation": "queue",
+      "count": 4800,
+      "p50": 1804,
+      "p95": 1863,
+      "targetMs": 3000,
+      "underTarget": true,
+      "max": 2454
+    },
+    {
+      "operation": "guest",
+      "count": 4800,
+      "p50": 11,
+      "p95": 42,
+      "targetMs": null,
+      "underTarget": null,
+      "max": 166
+    }
+  ],
+  "completion": {
+    "elapsed": 7200000,
+    "failures": 0,
+    "orders": 4800,
+    "sales": 5400
+  },
+  "reconciled": true,
+  "controls": {
+    "invoices": "10200",
+    "receipts": "10200",
+    "cash": "534000000",
+    "journal_cash": "534000000",
+    "billed": "534000000",
+    "watermark": "34231",
+    "stock_drift": "0",
+    "missing_journals": "0",
+    "pending": "0",
+    "cash_differences": "0",
+    "bank_reconciled": true,
+    "unsigned_shifts": "0"
+  }
+}

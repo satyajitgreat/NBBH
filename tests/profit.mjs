@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
+import { target } from "../database/target.mjs";
 import { call } from "../packages/api-client/index.ts";
 assert.equal(process.env.APP_ENV, "test");
-const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+const db = new pg.Client(target().config);
 await db.connect();
 after(() => db.end());
 const read = async (sql, ...args) => (await db.query(sql, args)).rows[0];
@@ -27,12 +28,11 @@ async function session(userId) {
       key,
     });
 }
-const [admin, controller, manager, buyer, warehouse] = await Promise.all(
-  ["admin", "controller", "manager", "buyer", "warehouse"].map(session),
+const [admin, controller, manager, warehouse] = await Promise.all(
+  ["admin", "controller", "manager", "warehouse"].map(session),
 );
 import Excel from "exceljs";
-const debtor = "School-A",
-  reason = "Bank reconciliation evidence";
+const reason = "Bank reconciliation evidence";
 const review = (q, approve = true, user = controller) =>
   user("reviewAccounting", { approve, reason }, q);
 const deskRow = async (q) =>
@@ -149,6 +149,7 @@ test("Competing reservations, independent approval, proof rollback, cancellation
     pay(row, "FEE002", 7000),
   ]);
   assert.equal(outcomes.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(outcomes.find((r) => r.status === "rejected").reason.code, "INSUFFICIENT_COMMISSION");
   const request = outcomes.find((r) => r.status === "fulfilled").value;
   await assert.rejects(
     admin("reviewCommissionPayment", { approve: true, reason }, request),
@@ -186,7 +187,7 @@ test("Competing reservations, independent approval, proof rollback, cancellation
     ).n,
     1,
   );
-  await assert.rejects(db.query("delete from commission_results"));
+  await assert.rejects(db.query("delete from commission_results"), { code: "P0001" });
 });
 test("P07 Geography returns stay with predecessor and expose an overpayment without a second bank posting", async () => {
   const old = await read(
@@ -268,6 +269,8 @@ test("P07 Geography returns stay with predecessor and expose an overpayment with
 });
 test("IST period totals tie to all-time economics, fee sources, SKU costs and scoped workbook", async () => {
   await assert.rejects(report({}, manager), { status: 403 });
+  for (const q of [{start:"0000-01-01"}, {asOf:"0000-01-01T00:00:00Z"}, {asOf:"2025-01-01T12:00:00+20:00"}])
+    await assert.rejects(report(q), {status:422});
   await assert.rejects(report({ start: next, end: today }), { status: 422 });
   const current = await report({ start: today, end: today }),
     prior = await report({ start: next });
@@ -554,6 +557,7 @@ test("Partial bank recoveries are reviewed, capped and isolated from contributio
     amend(p, "REC2", "RECOVERY", 1600, "REC02"),
   ]);
   assert.equal(proposals.filter((x) => x.status === "fulfilled").length, 1);
+  assert.equal(proposals.find((x) => x.status === "rejected").reason.status, 412);
   await decide(proposals.find((x) => x.status === "fulfilled").value);
   const partial = await paid("BANK002");
   assert.equal(partial.recoveredPaise, 1600);
@@ -576,7 +580,7 @@ test("Partial bank recoveries are reviewed, capped and isolated from contributio
   await assert.rejects(amend(current, "EXTRA", "RECOVERY", 1, "EXTRABANK"), {
     code: "EXCESS_RECOVERY",
   });
-  await assert.rejects(db.query("delete from commission_decisions"));
+  await assert.rejects(db.query("delete from commission_decisions"), { code: "P0001" });
 });
 test("Declining a void restores the original bank candidate and approval reopens only the original payable", async () => {
   const fixed = (await admin("accountingDesk")).items.find(
@@ -904,7 +908,7 @@ test("Explicit account plus routed invoice links attribute V09 once and keep deb
     admin("reviewTradeLink", { reason, approve: true }, account),
     { status: 403 },
   );
-  await approveTrade(account);
+  assert.equal((await approveTrade({...account,id:account.id.toUpperCase()})).id,account.id);
   assert.deepEqual((await report({ location: "B" })).items, before.items);
   const assign = await proposeTrade("ASSIGN-B", draft.id, "B"),
     stale = await proposeTrade("COMPETE", draft.id, "A");
@@ -1054,7 +1058,9 @@ test("Trade workbook scopes collections, exposure, credits and source lines to t
   );
   assert.equal(exportBook.getWorksheet("School trade exposure").rowCount, 3);
   assert.equal(exportBook.getWorksheet("Recovery receipts").rowCount, 4);
-  assert.equal(exportBook.getWorksheet("School trade links").rowCount, 7);
+  const assignments = exportBook.getWorksheet("School trade links");
+  assert.equal(assignments.rowCount, 7);
+  assert.equal(assignments.getSheetValues().find(row => row?.[1] === "ASSIGN-B")[14], 2026);
   const r = (await admin("accountingDesk")).recoveries.find(
     (x) => x.proof === "NEW-RECEIPT",
   );
@@ -1072,12 +1078,15 @@ test("Changing an event year invalidates a pending trade reassignment without ch
   await approveTrade(pending, false);
   await assert.rejects(approveTrade(pending), { status: 412 });
   await approveLink(await link("D", "UNLINK-D"));
+  const prior = (await tradeDesk()).history.find(x => x.reference === "R-TO-D");
+  assert.equal(prior.eventYear, 2026);
+  assert.equal(prior.eventVersion, 2);
   const live = (await tradeDesk()).invoices.find((x) => x.id === r.id);
   assert.deepEqual(
     [live.event, live.custodyPaise, live.outstandingPaise],
     ["B", 5000000, 17500000],
   );
-  await assert.rejects(db.query("delete from trade_link_reviews"));
+  await assert.rejects(db.query("delete from trade_link_reviews"), { code: "P0001" });
 });
 test("Unconfirmed sales cannot be linked and an unrelated school cannot receive the account’s sales", async () => {
   await approveLink(
@@ -1128,9 +1137,7 @@ const snapshot = async (query) => {
 const decideCost = (q, approve = true, user = controller) =>
   user("reviewSaleCost", { approve, reason }, q);
 const stamp = async () =>
-  (await read("select clock_timestamp()::text at")).at
-    .replace(" ", "T")
-    .replace(/\+00$/, "Z");
+  (await read(`select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as stamp`)).stamp;
 test("Matched supplier charges adjust sales once and historical reports retain the approved basis", async () => {
   const lines = [{ skuId: "BK2", quantity: 2 }];
   const draft = await admin("purchase", {
@@ -1164,7 +1171,7 @@ test("Matched supplier charges adjust sales once and historical reports retain t
     line: sale.id,
     purchase,
   };
-  await assert.rejects(manager("requestSaleCost", body));
+  await assert.rejects(manager("requestSaleCost", body), { status: 403 });
   const q = await admin("requestSaleCost", body);
   await assert.rejects(decideCost(q, true, admin), {
     code: "INDEPENDENT_REVIEW",
@@ -1251,7 +1258,7 @@ test("Matched supplier charges adjust sales once and historical reports retain t
     ).rows.map((x) => x.amount),
     [501, -501, 501, 500],
   );
-  await assert.rejects(db.query("delete from supplier_adjustments"));
+  await assert.rejects(db.query("delete from supplier_adjustments"), { code: "P0001" });
   assert.deepEqual(
     await snapshot({ location: "A", asOf: creditCutoff }),
     linked,
@@ -1304,7 +1311,8 @@ test("Missing and short journal costs require review, reject duplicates and pres
     await assert.rejects(decideCost(a, true, admin), {
       code: "INDEPENDENT_REVIEW",
     });
-    await decideCost(a);
+    await decideCost({...a,id:a.id.toUpperCase()});
+    assert.ok(await read("select id from journal where source=$1","REPAIR:"+a.id));
     await assert.rejects(decideCost(b), { code: "NO_COST_GAP" });
     await decideCost(b, false);
     assert.equal(
@@ -1732,4 +1740,29 @@ test("Channel and cost evidence filters partition totals, supporting records and
     r.entries.length + 1,
   );
   await assert.rejects(report({ channel: "INVALID" }), { status: 422 });
+});
+
+test("School supply exposure counts carried advances only between application and reversal", async () => {
+  const post = async (rows) => {
+    const batch = await admin("proposeBatch", { reference: randomUUID(), reason, rows });
+    const { fingerprint } = (await controller("controlDesk")).batches.find(r => r.id === batch.id);
+    await controller("reviewBatch", { fingerprint, approve: true, reason }, batch);
+  };
+  const balance = async (asOf) => {
+    const book = new Excel.Workbook();
+    const file = await admin("profitExcel", {}, {}, randomUUID(), asOf ? {asOf} : {});
+    await book.xlsx.load(await file.arrayBuffer());
+    return book.getWorksheet("School supplies").getSheetValues().find(row => row?.[3] === "DIRECT28")[14];
+  };
+  const before = await balance(), prior = await stamp();
+  await post([
+    { kind:"CUSTOMER_ADVANCE", reference:"DEPOSIT28", location:"shop", code:"School-A", amountPaise:1000 },
+    { kind:"APPLY_INVOICE", reference:"APPLY28", advance:"DEPOSIT28", item:"DIRECT28", amountPaise:1000 },
+  ]);
+  const applied = await stamp();
+  assert.equal(await balance(), before - 1000);
+  await post([{ kind:"VOID_ADVANCE", reference:"VOID28", item:"APPLY28", amountPaise:1000 }]);
+  assert.equal(await balance(), before);
+  assert.equal(await balance(prior), before);
+  assert.equal(await balance(applied), before - 1000);
 });

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import type { SavedOffer } from "../../packages/contracts/schoolCopy";
-import { SaveOffer, SavedOffers } from "./SchoolOffer";
+import { SaveOffer, SavedOffers, quotationAttempts } from "./SchoolOffer";
 import { call } from "../../packages/api-client";
 import type {
   BookshopResults,
@@ -8,7 +8,7 @@ import type {
 } from "../../packages/contracts/bookshop";
 import type {
   QuotationInput,
-  QuotationResult,
+  QuotationPreview,
 } from "../../packages/contracts/quotation";
 import { money, paise } from "../../packages/ui/shared";
 
@@ -60,6 +60,19 @@ function prepare(
   f: Fields,
   basis: QuotationInput["basis"],
 ): QuotationInput {
+  for (const value of [
+    f.perSet,
+    f.fixed,
+    ...(f.cap ? [f.cap] : []),
+    ...(!school
+      ? [f.cost, f.price, ...(basis === "books" ? [f.books] : [])]
+      : []),
+  ]) {
+    if (paise(value) > 1e12)
+      throw Error("Each amount must be at most ₹10,00,00,00,000.");
+  }
+  if (!school && paise(f.price) === 0)
+    throw Error("Enter a positive selling price.");
   if (school && !rows.length)
     throw Error("Choose at least one published booklist.");
   if (!school && (!f.price || !f.cost))
@@ -115,13 +128,17 @@ function Forecast({
   rows,
   choose,
   onSaved,
+  attempts,
+  manualName,
 }: {
-  onSaved:(value:SavedOffer)=>void;
+  manualName: string;
+  attempts: ReturnType<typeof quotationAttempts>;
+  onSaved: (value: SavedOffer) => void;
   q: QuotationInput;
   rows: Selection[];
   choose: (bps: number) => void;
 }) {
-  const [result, set] = useState<QuotationResult>();
+  const [result, set] = useState<QuotationPreview>();
   const [error, fail] = useState("");
   const [attempt, retry] = useState(0);
   const payload = JSON.stringify(q);
@@ -176,6 +193,9 @@ function Forecast({
   const loss = a.netPaise < 0;
   return (
     <div className="qsStack">
+      {(r.schoolName || manualName.trim()) && (
+        <h3 className="qsSchool">{r.schoolName ?? manualName.trim()}</h3>
+      )}
       <div className={"qsProfit" + (loss ? " isLoss" : "")} aria-live="polite">
         <div className="qsLine">
           <span>Projected net profit</span>
@@ -186,7 +206,11 @@ function Forecast({
         <strong>{money(a.netPaise)}</strong>
         <div>
           {pct(a.marginBps)} net margin ·{" "}
-          {money(Math.round(a.netPaise / r.sets))} per set
+          {money(
+            Math.sign(a.netPaise) * Math.round(Math.abs(a.netPaise) / r.sets) ||
+              0,
+          )}{" "}
+          per set
         </div>
         <div className="qsPair">
           <span>
@@ -199,7 +223,7 @@ function Forecast({
           </span>
         </div>
       </div>
-      <SaveOffer q={q} result={r} onSaved={onSaved} />
+      <SaveOffer q={q} result={r} onSaved={onSaved} attempts={attempts} />
       <div className="qsCard">
         <h3>How much can we offer?</h3>
         {r.eligiblePaise === 0 ? (
@@ -353,10 +377,12 @@ function Forecast({
   );
 }
 
-export function QuotationSimulator() {
-  const [latest,remember]=useState<SavedOffer>();
+export function QuotationSimulator({ userId }: { userId: string }) {
+  const [attempts] = useState(() => quotationAttempts(userId));
+  const [latest, remember] = useState<SavedOffer>();
   const [schools, setSchools] = useState<ShopSchool[]>([]);
   const [school, schoolId] = useState("");
+  const [manualName, nameManual] = useState("");
   const [lists, setLists] = useState<List[]>([]);
   const [page, turn] = useState(1);
   const [more, hasMore] = useState(false);
@@ -366,6 +392,7 @@ export function QuotationSimulator() {
   const [problem, notice] = useState("");
   const [pending, loading] = useState(true);
   const [refresh, again] = useState(0);
+  const [listRetry, retryList] = useState(0);
   useEffect(() => {
     const ac = new AbortController();
     call("shopDesk", { signal: ac.signal })
@@ -389,6 +416,7 @@ export function QuotationSimulator() {
   useEffect(() => {
     if (!school) return;
     const ac = new AbortController();
+    notice("");
     loading(true);
     call("shopLists", {
       query: { school, page: String(page) },
@@ -396,7 +424,12 @@ export function QuotationSimulator() {
     })
       .then((data: BookshopResults) => {
         if (ac.signal.aborted) return;
-        setLists((old) => (page === 1 ? data.items : [...old, ...data.items]));
+        setLists((old) => {
+          const seen = new Set(old.map((l) => l.recipeId));
+          return page === 1
+            ? data.items
+            : [...old, ...data.items.filter((l) => !seen.has(l.recipeId))];
+        });
         hasMore(data.hasMore);
         if (page === 1 && data.items.length)
           select([{ list: data.items[0], sets: "100", includeOptional: true }]);
@@ -409,9 +442,10 @@ export function QuotationSimulator() {
         }
       });
     return () => ac.abort();
-  }, [school, page]);
+  }, [school, page, listRetry]);
   function switchSchool(id: string) {
     select([]);
+    nameManual("");
     setLists([]);
     hasMore(false);
     turn(1);
@@ -492,13 +526,27 @@ export function QuotationSimulator() {
                 ))}
               </select>
             </label>
-            {problem && <p role="alert">{problem}</p>}
+            {problem && (
+              <p role="alert">
+                {problem}
+                {school && (
+                  <button type="button" onClick={() => retryList((n) => n + 1)}>
+                    Retry lists
+                  </button>
+                )}
+              </p>
+            )}
             {pending && <small>Reading published lists…</small>}
             {!pending && !school && (
               <>
                 <label>
                   School name (optional)
-                  <input placeholder="New school" maxLength={120} />
+                  <input
+                    placeholder="New school"
+                    maxLength={120}
+                    value={manualName}
+                    onChange={(e) => nameManual(e.target.value)}
+                  />
                 </label>
                 <div className="qsPair">
                   {field("sets", "Expected sets")}
@@ -594,7 +642,7 @@ export function QuotationSimulator() {
                     </div>
                   );
                 })}
-                {more && (
+                {more && !problem && (
                   <button
                     type="button"
                     className="light"
@@ -686,6 +734,8 @@ export function QuotationSimulator() {
               q={request}
               rows={rows}
               choose={choose}
+              manualName={manualName}
+              attempts={attempts}
               onSaved={remember}
             />
           ) : (

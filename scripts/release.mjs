@@ -3,6 +3,7 @@ import {
   readFileSync,
   writeFileSync,
   realpathSync,
+  statSync,
   mkdirSync,
   existsSync,
 } from "node:fs";
@@ -11,7 +12,9 @@ import { execFileSync } from "node:child_process";
 import { dirname, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { candidateDigests } from "./candidate-digests.mjs";
+import { reviewJson } from "./review-json.mjs";
 import { checkClose } from "./cutover.mjs";
+import { checkEcsIngress } from "./check-ingress.mjs";
 import { checkShopHosts } from "./shop-hosts.mjs";
 
 export const jobs = ["worker", "api", "admin", "customer", "migrate", "report"];
@@ -41,7 +44,36 @@ export const pilot = [
   "signoff",
 ];
 const hash = (v) => createHash("sha256").update(v).digest("hex");
-const json = (f) => JSON.parse(readFileSync(f, "utf8"));
+// Compare decimal values without expanding exponents. A number that loses
+// precision in JSON.parse must not become a different signed control total.
+function decimal(token) {
+  const [mantissa, exponent = "0"] = token.toLowerCase().split("e");
+  const [whole, fraction = ""] = mantissa.replace(/^-/, "").split(".");
+  const digits = (whole + fraction).replace(/^0+/, "");
+  if (!digits) return "0";
+  const significant = digits.replace(/0+$/, "");
+  const power =
+    Number(exponent) - fraction.length + digits.length - significant.length;
+  return (token.startsWith("-") ? "-" : "") + significant + "e" + power;
+}
+
+// Parse exactly the bytes covered by the protected digest. Refuse duplicate
+// names even when they differ only in JSON escaping.
+export function releaseJson(bytes) {
+  return reviewJson(
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+    (key, value, context) => {
+      if (
+        typeof value === "number" &&
+        (!Number.isFinite(value) ||
+          decimal(context.source) !== decimal(String(value)) ||
+          (Number.isInteger(value) && !Number.isSafeInteger(value)))
+      )
+        throw Error("INVALID_NUMBER");
+      return value;
+    },
+  );
+}
 const digest = (f) => hash(readFileSync(f));
 const hex = /^[a-f0-9]{64}$/;
 const validId = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,90}$/;
@@ -49,7 +81,22 @@ const safe = (ok, key) => {
   if (!ok) throw new Error(key);
 };
 const text = (v) => typeof v === "string" && v.trim().length > 0;
-const age = (t) => Date.now() - Date.parse(t);
+const age = (t) => {
+  if (
+    typeof t !== "string" ||
+    !/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))$/.test(
+      t,
+    )
+  )
+    return NaN;
+  const day = new Date(t.slice(0, 10));
+  if (
+    !Number.isFinite(day.getTime()) ||
+    day.toISOString().slice(0, 10) !== t.slice(0, 10)
+  )
+    return NaN;
+  return Date.now() - Date.parse(t);
+};
 export const canonical = (x) =>
   JSON.stringify(x, (_k, v) =>
     v && typeof v === "object" && !Array.isArray(v)
@@ -72,9 +119,124 @@ export function payload(m, a) {
     }),
   );
 }
-function targets(m, t) {
+export function checkTaskRuntime(container, job, m, t) {
+  const role = {
+    api: "app",
+    worker: "app",
+    migrate: "migrate",
+    report: "report",
+  }[job];
+  const env = {
+    APP_ENV: t.environment,
+    SERVICE: job,
+    NBBH_RELEASE_ID: m.releaseId,
+    STAFF_HOST: t.variables.staff,
+    GUEST_HOST: t.variables.guest,
+    CONTAINER: "yes",
+    API_ORIGIN: "http://api.nbbh.internal:4100",
+    NBBH_WEB_API: "http://api.nbbh.internal:4100",
+  };
+  const secrets = {};
+  if (role) {
+    Object.assign(env, {
+      DB_ROLE: role,
+      DB_PROVIDER: "ecs",
+      DB_HOST: t.dbHost,
+    });
+    secrets.NBBH_ECS_CA = "db_ca";
+    secrets.NBBH_ECS_PASSWORD = "password_" + role;
+    if (job === "api") secrets.NBBH_ECS_MFA_KEY = "mfa_key";
+    if (t.environment === "production") secrets.NBBH_ECS_APPROVAL = "approval";
+  }
+  const matches = (entries, expected, check) => {
+    const remaining = new Set(Object.keys(expected));
+    return (
+      Array.isArray(entries) &&
+      entries.every(
+        (item) =>
+          remaining.delete(item.name) && check(item, expected[item.name]),
+      ) &&
+      remaining.size === 0
+    );
+  };
+  const prefix =
+    "arn:aws:secretsmanager:" +
+    t.region +
+    ":" +
+    t.account +
+    ":secret:nbbh-" +
+    t.environment +
+    "/runtime/";
   safe(
-    ["staging", "production"].includes(t.environment) &&
+    jobs.includes(job) &&
+      container.name === job &&
+      container.essential === true &&
+      container.readonlyRootFilesystem === true &&
+      !container.privileged &&
+      !container.entryPoint?.length &&
+      !container.command?.length &&
+      !container.environmentFiles?.length &&
+      !container.mountPoints?.length &&
+      matches(
+        container.environment,
+        env,
+        (item, value) => text(value) && item.value === value,
+      ) &&
+      matches(container.secrets ?? [], secrets, ({ valueFrom }, name) => {
+        const path = prefix + name + "-";
+        return (
+          text(valueFrom) &&
+          valueFrom.startsWith(path) &&
+          /^[A-Za-z0-9]{6}$/.test(valueFrom.slice(path.length))
+        );
+      }),
+    "TASK_RUNTIME_MISMATCH",
+  );
+}
+function validReleaseId(id, target) {
+  return (
+    text(id) &&
+    validId.test(id) &&
+    (target.profile === "lightsail" ? id.length <= 81 : id !== "PREVIOUS_ID")
+  );
+}
+
+// Compose, Caddy and the signature verifier reopen files on disk. Keep the
+// reviewed bytes stable across long pulls, migrations and activation checks.
+export function guardReleaseFiles(paths, read = readFileSync) {
+  const snapshots = new Map(
+    paths.map((path) => [path, Buffer.from(read(path))]),
+  );
+  return {
+    get(path) {
+      safe(snapshots.has(path), "UNREVIEWED_RELEASE_FILE");
+      return Buffer.from(snapshots.get(path));
+    },
+    recheck() {
+      for (const [path, bytes] of snapshots)
+        safe(bytes.equals(read(path)), "RELEASE_INPUT_CHANGED");
+    },
+  };
+}
+
+export function checkLightsailTarget(m, t) {
+  safe(
+    t.profile === "lightsail" &&
+      t.region === "ap-south-1" &&
+      text(t.hostId) &&
+      t.hostId === t.hostId.trim() &&
+      t.hostId === m.hostId,
+    "LIGHTSAIL_TARGET_MISMATCH",
+  );
+  safe(validReleaseId(m.releaseId, t), "BAD_REVISION");
+}
+
+function targets(m, t) {
+  if (t.profile === "lightsail") checkLightsailTarget(m, t);
+  safe(
+    text(t.account) &&
+      text(t.region) &&
+      ["staging", "production"].includes(t.environment) &&
       /^\d{12}$/.test(t.account) &&
       /^[a-z]{2}-[a-z]+-\d$/.test(t.region),
     "TARGET_INVALID",
@@ -82,13 +244,13 @@ function targets(m, t) {
   for (const key of ["environment", "account", "region"])
     safe(m[key] === t[key], "TARGET_MISMATCH");
   safe(
-    validId.test(m.releaseId) &&
-      text(m.releaseId) &&
+    validReleaseId(m.releaseId, t) &&
+      text(m.revision) &&
       /^[a-f0-9]{40}$/.test(m.revision),
     "BAD_REVISION",
   );
   for (const key of ["contractDigest", "migrationDigest", "configDigest"])
-    safe(hex.test(m[key]), "MISSING_DIGEST");
+    safe(text(m[key]) && hex.test(m[key]), "MISSING_DIGEST");
   safe(
     Array.isArray(m.features) &&
       new Set(m.features).size === m.features.length &&
@@ -112,9 +274,16 @@ function targets(m, t) {
       "ARTIFACT_MISMATCH",
     );
   }
-  safe(/^sha256:[a-f0-9]{64}$/.test(m.artifacts.mobile), "MOBILE_REQUIRED");
+  safe(
+    text(m.artifacts.mobile) &&
+      /^sha256:[a-f0-9]{64}$/.test(m.artifacts.mobile),
+    "MOBILE_REQUIRED",
+  );
 }
 export function validate(m, t, dir) {
+  return verifiedRelease(m, t, dir).summary;
+}
+function verifiedRelease(m, t, dir) {
   targets(m, t);
   safe(
     ["deploy", "rollback", "pilot"].includes(m.purpose) &&
@@ -124,18 +293,19 @@ export function validate(m, t, dir) {
     "HOLD",
   );
   safe(
-    hex.test(m.planDigest) && !m.simulated && m.evidenceMode === "measured",
+    text(m.planDigest) &&
+      hex.test(m.planDigest) &&
+      (m.simulated === undefined || m.simulated === false) &&
+      m.evidenceMode === "measured",
     "EVIDENCE_TYPE",
   );
   safe(
-    m.previousRelease === null ||
-      (text(m.previousRelease) && validId.test(m.previousRelease)),
+    m.previousRelease === null || validReleaseId(m.previousRelease, t),
     "PRIOR_REQUIRED",
   );
   const all = m.environment === "production" || m.purpose === "pilot";
   const ids = [...required, ...(all ? pilot : [])];
-  const strictClose =
-    t.profile === "lightsail" && m.environment === "production";
+  const strictClose = m.environment === "production";
   if (strictClose) ids.push("cutover");
   if (m.purpose === "rollback") ids.push("rollback-target");
   const checks = m.checks;
@@ -145,10 +315,11 @@ export function validate(m, t, dir) {
       ids.every((id) => checks.some((c) => c.id === id)),
     "MISSING_CHECK",
   );
+  let closeBytes, controlDigest;
   for (const c of checks) {
     safe(
       c.status === "PASS" &&
-        !c.simulated &&
+        (c.simulated === undefined || c.simulated === false) &&
         [c.id, c.expected, c.observed, c.path, c.role].every(text) &&
         !/(simulat|mock|untested|skipped|placeholder)/i.test(c.observed),
       "CHECK_FAILED",
@@ -161,10 +332,14 @@ export function validate(m, t, dir) {
     const path = realpathSync(resolve(dir, c.path));
     safe(
       path.startsWith(realpathSync(dir) + sep) &&
+        text(c.digest) &&
         hex.test(c.digest) &&
-        digest(path) === c.digest,
+        statSync(path).isFile(),
       "EVIDENCE_DIGEST",
     );
+    const bytes = readFileSync(path);
+    safe(bytes.length > 0 && hash(bytes) === c.digest, "EVIDENCE_DIGEST");
+    if (c.id === "cutover") closeBytes = bytes;
   }
   if (strictClose) {
     const inputs = candidateDigests();
@@ -174,7 +349,7 @@ export function validate(m, t, dir) {
       "CUTOVER_BUILD_MISMATCH",
     );
     const check = checks.find((c) => c.id === "cutover");
-    const record = json(resolve(dir, check.path));
+    const record = releaseJson(closeBytes);
     safe(
       check.role === "accounting" && check.timestamp === record.cutoff,
       "CUTOVER_REVIEW",
@@ -184,19 +359,23 @@ export function validate(m, t, dir) {
         check.observed === "No school shipments at cutoff",
         "EMPTY_HANDOVER_REVIEW",
       );
-    checkClose(record, m, t);
+    controlDigest = checkClose(record, m, t);
   }
   const roles = all
     ? ["technical", "operator", "accounting"]
     : ["technical", "operator"];
   const identities = new Set(),
     keys = new Set();
-  safe(m.approvals?.length === roles.length, "APPROVALS_REQUIRED");
+  safe(
+    Array.isArray(m.approvals) && m.approvals.length === roles.length,
+    "APPROVALS_REQUIRED",
+  );
   for (const role of roles) {
     const a = m.approvals.find((v) => v.role === role);
     safe(
       a &&
         text(a.signer) &&
+        a.signer === a.signer.trim() &&
         a.signer === t.reviewers[role].signer &&
         age(a.timestamp) >= 0 &&
         age(a.timestamp) < 86400000 &&
@@ -208,10 +387,12 @@ export function validate(m, t, dir) {
     const key = createPublicKey(t.reviewers[role].publicKey);
     safe(
       key.asymmetricKeyType === "ed25519" &&
+        text(a.signature) &&
+        Buffer.from(a.signature, "base64").toString("base64") === a.signature &&
         verify(null, payload(m, a), key, Buffer.from(a.signature, "base64")),
       "BAD_SIGNATURE",
     );
-    identities.add(a.signer);
+    identities.add(a.signer.normalize("NFKC").toLowerCase());
     keys.add(key.export({ type: "spki", format: "pem" }));
   }
   safe(
@@ -219,12 +400,50 @@ export function validate(m, t, dir) {
     "SEPARATION_REQUIRED",
   );
   return {
-    status: "PASS",
-    releaseId: m.releaseId,
-    purpose: m.purpose,
-    environment: m.environment,
-    checks: checks.length,
+    controlDigest,
+    summary: {
+      status: "PASS",
+      releaseId: m.releaseId,
+      purpose: m.purpose,
+      environment: m.environment,
+      checks: checks.length,
+    },
   };
+}
+
+export function requireDrained(result, cluster) {
+  safe(
+    result.failures?.length === 0 &&
+      result.services?.length === 2 &&
+      ["api", "worker"].every((job) =>
+        result.services.some(
+          (s) =>
+            s.serviceName === cluster + "-" + job &&
+            s.status === "ACTIVE" &&
+            s.desiredCount === 0 &&
+            s.runningCount === 0 &&
+            s.pendingCount === 0,
+        ),
+      ),
+    "WRITERS_NOT_DRAINED",
+  );
+}
+
+export function checkFrozenRelease(op, verify, drained, once) {
+  const compare = () => {
+    drained();
+    const digest = verify();
+    safe(text(digest) && hex.test(digest), "MISSING_CONTROL_DIGEST");
+    once("report", digest);
+    drained();
+    safe(verify() === digest, "CUTOVER_CHANGED");
+  };
+  safe(["deploy", "rollback"].includes(op), "BAD_OPERATION");
+  compare();
+  if (op === "deploy") {
+    once("migrate");
+    compare();
+  }
 }
 // Keep provider output out of console and redacted evidence. Never invoke a shell.
 function run(command, ...args) {
@@ -239,7 +458,7 @@ function run(command, ...args) {
     throw new Error("COMMAND_FAILED_" + command.toUpperCase());
   }
 }
-function main() {
+async function main() {
   process.umask(0o077);
   const [op, ...args] = process.argv.slice(2);
   const {
@@ -273,7 +492,8 @@ function main() {
     process.env.NBBH_TARGET && existsSync(process.env.NBBH_TARGET),
     "PROTECTED_TARGET_REQUIRED",
   );
-  const t = json(process.env.NBBH_TARGET);
+  const targetFiles = guardReleaseFiles([process.env.NBBH_TARGET]);
+  const t = releaseJson(targetFiles.get(process.env.NBBH_TARGET));
   checkShopHosts(
     t.environment,
     op === "release-check" && t.profile === "lightsail"
@@ -291,8 +511,19 @@ function main() {
 
   if (op === "release-check") {
     safe(text(manifest), "MANIFEST_REQUIRED");
-    return validate(json(manifest), t, dirname(manifest));
+    const candidateFiles = guardReleaseFiles([manifest]);
+    const candidate = releaseJson(candidateFiles.get(manifest));
+    safe(env === undefined || env === t.environment, "BAD_ENVIRONMENT");
+    safe(
+      release === undefined || release === candidate.releaseId,
+      "WRONG_RELEASE",
+    );
+    const summary = validate(candidate, t, dirname(manifest));
+    targetFiles.recheck();
+    candidateFiles.recheck();
+    return summary;
   }
+  safe(manifest === undefined, "UNEXPECTED_MANIFEST");
   safe(
     ["staging", "production"].includes(env) && env === t.environment,
     "BAD_ENVIRONMENT",
@@ -310,9 +541,26 @@ function main() {
     "EXACT_RELEASE_REQUIRED",
   );
   const dir = resolve("release", id),
-    m = json(resolve(dir, "manifest.json"));
+    manifestPath = resolve(dir, "manifest.json"),
+    manifestBytes = readFileSync(manifestPath),
+    m = releaseJson(manifestBytes);
   safe(m.releaseId === id, "WRONG_RELEASE");
   targets(m, t);
+  const recheckInputs = () => {
+    targetFiles.recheck();
+    safe(
+      digest(manifestPath) === hash(manifestBytes),
+      "PROTECTED_APPROVAL_REQUIRED",
+    );
+  };
+  safe(
+    t.region === "ap-south-1" &&
+      text(t.dbHost) &&
+      /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ap-south-1\.rds\.amazonaws\.com$/.test(
+        t.dbHost,
+      ),
+    "DATABASE_TARGET_REQUIRED",
+  );
   const aws = (...params) =>
     run(
       "aws",
@@ -364,7 +612,10 @@ function main() {
       "nbbh-" + env,
     ).DBInstances[0];
     safe(
-      r.StorageEncrypted &&
+      r.Endpoint?.Address === t.dbHost &&
+        r.Endpoint?.Port === 5432 &&
+        !r.PubliclyAccessible &&
+        r.StorageEncrypted &&
         r.BackupRetentionPeriod >= 7 &&
         r.DBInstanceStatus === "available" &&
         age(r.LatestRestorableTime) >= 0 &&
@@ -408,6 +659,7 @@ function main() {
       "-out=" + plan,
     );
     const changes = review();
+    recheckInputs();
     const first = changes.some(
       (c) =>
         c.resource === "aws_db_instance.db" && c.actions.includes("create"),
@@ -418,16 +670,32 @@ function main() {
       planDigest: digest(plan),
       latestRestore: first ? "INITIAL_BOOTSTRAP_REQUIRED" : backup(),
       monthlyBudgetUSD: config.monthly_usd,
-      requires: required,
+      requires:
+        env === "production" ? [...required, ...pilot, "cutover"] : required,
     };
   }
+  recheckInputs();
   validate(m, t, dir);
+  const ecs = (...p) => data("ecs", ...p);
+  const cluster = "nbbh-" + env;
+  const drained = () =>
+    requireDrained(
+      ecs(
+        "describe-services",
+        "--cluster",
+        cluster,
+        "--services",
+        cluster + "-api",
+        cluster + "-worker",
+      ),
+      cluster,
+    );
   const changing = ["deploy", "rollback"].includes(op);
   if (changing) {
     safe(
       m.purpose === op &&
-        process.env.NBBH_APPROVED_MANIFEST ===
-          digest(resolve(dir, "manifest.json")),
+        process.env.NBBH_APPROVED_MANIFEST === hash(manifestBytes) &&
+        digest(manifestPath) === hash(manifestBytes),
       "PROTECTED_APPROVAL_REQUIRED",
     );
     safe(
@@ -437,22 +705,50 @@ function main() {
       "RUNTIME_OR_WINDOW_UNAPPROVED",
     );
     backup();
+    if (env === "production") drained();
     if (op === "deploy") {
       safe(digest(plan) === m.planDigest, "PLAN_CHANGED");
       review();
+      safe(
+        digest(plan) === m.planDigest &&
+          digest(manifestPath) === hash(manifestBytes),
+        "PLAN_CHANGED",
+      );
+      validate(m, t, dir);
+      recheckInputs();
       tf("apply", "-input=false", plan);
     }
   }
   const out = JSON.parse(tf("output", "-json", "rollout"));
   safe(
     out.cluster === "nbbh-" + env &&
+      out.database === out.cluster &&
+      out.databaseHost === t.dbHost &&
+      jobs
+        .slice(0, 4)
+        .every((job) => out.services[job] === cluster + "-" + job) &&
       out.hosts.admin === config.staff &&
       out.hosts.customer === config.guest,
     "STATE_MISMATCH",
   );
   const tasks = m.purpose === "rollback" ? m.rollbackTasks : out.tasks;
-  const ecs = (...p) => data("ecs", ...p);
   for (const k of jobs) {
+    const arnPrefix =
+      "arn:aws:ecs:" +
+      t.region +
+      ":" +
+      t.account +
+      ":task-definition/" +
+      cluster +
+      "-" +
+      k +
+      ":";
+    safe(
+      text(tasks?.[k]) &&
+        tasks[k].startsWith(arnPrefix) &&
+        /^[1-9][0-9]*$/.test(tasks[k].slice(arnPrefix.length)),
+      "TASK_ARN_MISMATCH",
+    );
     const d = ecs(
       "describe-task-definition",
       "--task-definition",
@@ -462,12 +758,34 @@ function main() {
       d.taskDefinitionArn === tasks[k] &&
         d.family === out.cluster + "-" + k &&
         d.status === "ACTIVE" &&
+        d.networkMode === "awsvpc" &&
+        d.executionRoleArn ===
+          "arn:aws:iam::" + t.account + ":role/" + cluster + "-pull-" + k &&
+        d.taskRoleArn ===
+          "arn:aws:iam::" + t.account + ":role/" + cluster + "-run-" + k &&
         d.containerDefinitions.length === 1 &&
         d.containerDefinitions[0].image === m.artifacts[k],
       "TASK_DIGEST_MISMATCH",
     );
+    checkTaskRuntime(d.containerDefinitions[0], k, m, t);
   }
-  function once(name) {
+  function once(name, controlDigest) {
+    const overrides = controlDigest
+      ? [
+          "--overrides",
+          JSON.stringify({
+            containerOverrides: [
+              {
+                name: "report",
+                command: ["scripts/reconcile.mjs", "--cutover"],
+                environment: [
+                  { name: "NBBH_SOURCE_CONTROL_SHA256", value: controlDigest },
+                ],
+              },
+            ],
+          }),
+        ]
+      : [];
     const r = ecs(
       "run-task",
       "--cluster",
@@ -478,6 +796,7 @@ function main() {
       JSON.stringify(out.network),
       "--launch-type",
       "FARGATE",
+      ...overrides,
     );
     safe(!r.failures.length && r.tasks.length === 1, "START_FAILED");
     const arn = r.tasks[0].taskArn;
@@ -492,7 +811,15 @@ function main() {
     );
     const task = ecs("describe-tasks", "--cluster", out.cluster, "--tasks", arn)
       .tasks[0];
-    safe(task.containers[0].exitCode === 0, "TASK_FAILED_" + name);
+    safe(
+      task.taskArn === arn &&
+        task.taskDefinitionArn === tasks[name] &&
+        task.lastStatus === "STOPPED" &&
+        task.containers.length === 1 &&
+        task.containers[0].name === name &&
+        task.containers[0].exitCode === 0,
+      "TASK_FAILED_" + name.toUpperCase(),
+    );
     return arn;
   }
   function healthy(k) {
@@ -513,7 +840,20 @@ function main() {
     );
   }
   if (changing) {
-    if (op === "deploy") once("migrate");
+    recheckInputs();
+    validate(m, t, dir);
+    if (env === "production")
+      checkFrozenRelease(
+        op,
+        () => {
+          recheckInputs();
+          return verifiedRelease(m, t, dir).controlDigest;
+        },
+        drained,
+        once,
+      );
+    else if (op === "deploy") once("migrate");
+    recheckInputs();
     for (const k of ["worker", "api", "admin", "customer"]) {
       aws(
         "ecs",
@@ -541,26 +881,13 @@ function main() {
   }
   if (op !== "reconcile") {
     for (const k of jobs.slice(0, 4)) healthy(k);
-    for (const host of Object.values(out.hosts)) {
-      safe(/^[a-z0-9.-]+$/.test(host), "INVALID_HOST");
-      safe(
-        run(
-          "curl",
-          "--proto",
-          "=https",
-          "--silent",
-          "--max-time",
-          "10",
-          "--output",
-          "/dev/null",
-          "--write-out",
-          "%{http_code}",
-          "https://" + host + "/",
-        ) === "200",
-        "WEB_UNHEALTHY",
-      );
+    try {
+      await checkEcsIngress(out.hosts.admin, out.hosts.customer);
+    } catch {
+      throw new Error("WEB_UNHEALTHY");
     }
   }
+  recheckInputs();
   const report = once("report");
   if (op === "smoke" && env === "staging") {
     safe(
@@ -594,7 +921,7 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   try {
-    console.log(JSON.stringify(main()));
+    console.log(JSON.stringify(await main()));
   } catch (e) {
     console.log(
       JSON.stringify({

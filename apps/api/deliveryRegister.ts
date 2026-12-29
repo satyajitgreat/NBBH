@@ -15,7 +15,7 @@ export async function deliveryRegister(db: DB) {
       when receipt.received is not null then 'ACKNOWLEDGED'
       else 'IN TRANSIT' end as status,
     case when receipt.received is not null and outgoing.matched and incoming.matched
-        and outgoing.seal=incoming.seal then 'VERIFIED'
+        and outgoing.seal=incoming.seal and outgoing.actor=t.sender and incoming.actor=receipt.receiver then 'VERIFIED'
       when issue.transfer_id is not null then 'REJECTED'
       when not t.seal_required then 'LEGACY'
       when receipt.received is null then 'PENDING'

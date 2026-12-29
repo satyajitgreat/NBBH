@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
+import { target } from "../database/target.mjs";
 import { call } from "../packages/api-client/index.ts";
 assert.equal(process.env.APP_ENV, "test");
-const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+const db = new pg.Client(target().config);
 await db.connect();
 after(() => db.end());
 const read = async (sql, ...args) => (await db.query(sql, args)).rows[0];
@@ -19,8 +20,8 @@ async function session(userId) {
   return (op, body = {}, row = {}, key = randomUUID()) =>
     call(op, { base, token, body, id: row.id, version: row.version, key, query:row.query });
 }
-const [admin, controller, manager, buyer, warehouse] = await Promise.all(
-  ["admin", "controller", "manager", "buyer", "warehouse"].map(session),
+const [admin, controller, warehouse] = await Promise.all(
+  ["admin", "controller", "warehouse"].map(session),
 );
 import Excel from "exceljs";
 async function cells(result) {
@@ -106,9 +107,11 @@ test("prompt example: five and three lakh invoices, two lakh payment, fifty thou
   assert.equal((await desk(p)).allocations.length, 2);
   const before = await read("select count(*) n from moves");
   const n = await note(await live(a), "ALLOWANCE", 5000000);
-  await decision(n);
+  const upper = { ...n, id: n.id.toUpperCase() };
+  await decision(upper);
+  assert.equal((await read("select count(*) n from journal where source=$1",n.id)).n,"2");
   assert.deepEqual(await read("select count(*) n from moves"), before);
-  const doc = await cells(await admin("settlementExcel", {}, n));
+  const doc = await cells(await admin("settlementExcel", {}, upper));
   assert.equal(doc.find((r) => r[1] === "Amount INR")[2], 50000);
   for(const [lang,heading,label] of [["hi","ग्राहक क्रेडिट नोट","राशि INR"],["bn","গ্রাহকের ক্রেডিট নোট","পরিমাণ INR"]]){
     const rows=await cells(await admin("settlementExcel",{},{...n,query:{lang}}));
@@ -268,9 +271,11 @@ test("credit review detects intervening payment, rejects duplicate titles and pr
   assert.equal(Number((await live(ref)).outstanding), 0);
   await assert.rejects(
     db.query("update customer_documents set amount=1 where id=$1", [pay.id]),
+    { code: "P0001" },
   );
   await assert.rejects(
     db.query("delete from customer_reviews where document_id=$1", [pay.id]),
+    { code: "P0001" },
   );
 });
 test("a pure advance can be reviewed without an invoice and cannot cross debtors", async () => {

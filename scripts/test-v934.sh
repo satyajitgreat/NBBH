@@ -7,7 +7,7 @@ export PATH="$PWD/node_modules/.bin:$PATH"
 case "${1:-}" in
   finance) cases=(accounting bank-changes costing attribution profit quotation cash-custody shift-control exchange-bank) ;;
   supply) cases=(cartons credit customer-actions fulfilment receivables requisitions routing work-orders) ;;
-  portal) cases=(training-replay family-report accounting-ui attribution-ui finance-ui custody-ui profit-ui quotation-ui routing-ui school-register shift-control-ui) ;;
+  portal) cases=(training-replay family-report accounting-ui attribution-ui finance-ui custody-ui pickup-ui profit-ui quotation-ui routing-ui school-register shift-control-ui staff-purchasing-ui) ;;
   *) exit 2 ;;
 esac
 mkdir -p .local

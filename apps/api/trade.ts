@@ -197,7 +197,7 @@ export async function trade(
   }
   await post(
     loc,
-    id,
+    c.id,
     kind === "COLLECT" ? "Custody" : kind === "SETOFF" ? "Payable" : "Bank",
     kind === "REMIT" || kind === "SETOFF" ? "Custody" : "Receivable",
     amount,

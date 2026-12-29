@@ -1,8 +1,9 @@
 // Rolling one-week comparisons. Model selection never sees the final 13 weeks.
 export function seasonal(units: number[]) {
   if (
+    !Array.isArray(units) ||
     units.length !== 104 ||
-    units.some((n) => !Number.isSafeInteger(n) || n < 0 || n > 99999999)
+    Array.from(units).some((n) => !Number.isSafeInteger(n) || n < 0 || n > 99999999)
   )
     throw Error("Expected 104 complete weekly issue totals");
   const absolute = (from: number, to: number, lag: number) =>

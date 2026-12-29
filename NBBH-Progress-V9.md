@@ -1,6 +1,6 @@
 # Navin Bharati Book House · V9 work in progress
 
-The current local contract is 9.38.0 through migration 125. Administrators can [save school quotations and export PDFs](docs/ops/quotation.md). [V9.38 production controls](docs/ops/cutover-9.38.md) add a release-bound Lightsail profile, strict accounting close and evidence verification. See [payment and customer service](docs/ops/service-9.37.md), [contract verification](evidence/v9-verification-9.38.0.txt) and [release gates](docs/V9_PRODUCTION_READINESS.md). Live payments and production remain on hold.
+The current local contract is 9.38.0 through migration 126. Administrators can [save school quotations and export PDFs](docs/ops/quotation.md). [V9.38 production controls](docs/ops/cutover-9.38.md) add a release-bound Lightsail profile, strict accounting close and evidence verification. See [payment and customer service](docs/ops/service-9.37.md), [contract verification](evidence/v9-verification-9.38.0.txt) and [release gates](docs/V9_PRODUCTION_READINESS.md). Live payments and production remain on hold.
 
 The current local implementation includes the digital payment review workbook, split settlement decisions, printable family cash receipts, private handwritten recovery, partial pickup balances, exchange cash evidence, Hindi and Bengali guide phrases, service restrictions with independent reopening and private rolling health checks. Startup verifies the migration ledger. See [incident controls](docs/ops/incidents.md) and [performance limits](docs/V9_PERFORMANCE_REPORT.md).
 
@@ -30,7 +30,7 @@ The merged database keeps ERP migrations 001–105. The bookshop branch's 066–
 
 The staff and school web clients now support keyboard skip links and narrow-screen checks at 150% text size. The browser runner includes the digital payment queue, school register, accounting, profitability, cost assignment, routing, custody and shift control. See the [local measurements](docs/V9_PERFORMANCE_REPORT.md) for the 30-round pilot, simultaneous order bursts and worker restart with 50,000 school policies.
 
-The [recovery runbook](docs/V9_DISASTER_RECOVERY.md) covers real age encryption with disposable identities, source comparisons across 37 tables and separate agreement and representative evidence. The [rehearsal instructions](docs/ops/external-validation.md) use a local object store fixture. Record hosted measurements separately. Never count a fixture as business approval or proof of live delivery.
+The [recovery runbook](docs/V9_DISASTER_RECOVERY.md) covers real age encryption with disposable identities, source comparisons across 280 tables for restore and 279 for deployment (which excludes migration receipts) and separate agreement and representative evidence. The [rehearsal instructions](docs/ops/external-validation.md) use a local object store fixture. Record hosted measurements separately. Never count a fixture as business approval or proof of live delivery.
 
 ## Earlier checkpoints
 

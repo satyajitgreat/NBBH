@@ -1,5 +1,6 @@
+import { requireExplicitAction } from "./explicitAction";
+import { useFinanceCommand } from "./useFinanceCommand";
 import React from "react";
-import { call } from "../../packages/api-client";
 import { money, useTask } from "../../packages/ui/shared";
 
 type Reload = () => Promise<void>;
@@ -13,6 +14,7 @@ export function BankRequest({
   reload: Reload;
 }) {
   const { run, alert, busy } = useTask();
+  const send = useFinanceCommand();
   return (
     <details>
       <summary>
@@ -25,7 +27,7 @@ export function BankRequest({
           const form = e.currentTarget,
             fields = new FormData(form);
           run(async () => {
-            await call(route ? "correctBankMap" : "undoBankMatch", {
+            await send(route ? "correctBankMap" : "undoBankMatch", {
               id: route ? item.journalId : item.id,
               version: route ? item.revision : item.version,
               body: {
@@ -97,6 +99,7 @@ export function BankChanges({
   reload: Reload;
 }) {
   const { run, busy, alert } = useTask();
+  const send = useFinanceCommand();
   return (
     <details>
       <summary>
@@ -149,16 +152,16 @@ export function BankChanges({
             )}
             {x.version === 1 && x.maker !== user && (
               <form
+                onKeyDown={requireExplicitAction}
                 className="stack"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const reason = new FormData(e.currentTarget).get("reason"),
-                    approve =
-                      (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
-                        "value",
-                      ) === "yes";
+                  const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+                  if (decision !== "yes" && decision !== "no") return;
+                  const reason = new FormData(e.currentTarget).get("reason");
+                  const approve = decision === "yes";
                   run(async () => {
-                    await call("reviewBankChange", {
+                    await send("reviewBankChange", {
                       id: x.id,
                       version: x.version,
                       body: { approve, reason },

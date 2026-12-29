@@ -2,23 +2,26 @@
 # Isolated synthetic till. Never open an existing database.
 set -euo pipefail
 umask 077
-[[ "$APP_ENV" = test && "$NBBH_DRILL" = disposable && ! -e .local/test && ! -e .local/recovery ]]
+unset PGHOSTADDR PGOPTIONS PGSERVICE PGSERVICEFILE PGDATABASE
+[[ "$APP_ENV" = test && "$NBBH_DRILL" = disposable && ! -e .local/test && ! -L .local/test && ! -e .local/recovery && ! -L .local/recovery ]]
 for tool in pg_dump pg_restore; do command -v "$tool" >/dev/null; done
 export NBBH_RECOVERY_CONTROLS=1
 export NBBH_TEST_MFA_KEY=$(openssl rand -hex 32)
 node_modules/.bin/tsc
 source scripts/db.sh
 cleanup(){
+  local failed=0
   if [[ -n ${worker:-} ]];then kill "$worker" || true; wait "$worker" || true;fi
   if [[ -n ${api:-} ]];then kill "$api" || true; wait "$api" || true;fi
   for dir in .local/test .local/recovery .local/test/pitr; do
-    if test -f "$dir/data/postmaster.pid";then pg_ctl -D "$dir/data" stop -m fast;fi
+    if test -f "$dir/data/postmaster.pid";then pg_ctl -D "$dir/data" stop -m fast -t 120 || failed=1;fi
   done
+  return "$failed"
 }
 trap cleanup EXIT
 node database/run.mjs --seed
 # Start from a clean, stopped physical baseline. WAL stays inside the disposable workspace.
-pg_ctl -D "$d/data" stop -m fast
+pg_ctl -D "$d/data" stop -m fast -t 120
 mkdir -m 700 "$d/archive" "$d/pitr"
 cp -a "$d/data" "$d/pitr/data"
 cat >>"$d/data/postgresql.conf" <<'CONF'
@@ -33,6 +36,8 @@ for attempt in {1..60};do
   kill -0 "$api"
   sleep 1
 done
+kill -0 "$api"
+curl -fsS http://127.0.0.1:4100/readyz >/dev/null
 export PGHOST=127.0.0.1 PGPORT=55432 PGUSER=nbbh
 export PGPASSWORD=$(cat "$d/pass")
 node tests/live-drill.mjs
@@ -44,7 +49,7 @@ wait "$api" || true
 unset api
 node scripts/reconcile.mjs >.local/test/live-control
 node tests/live-drill.mjs --mark
-pg_ctl -D "$d/data" stop -m fast
+pg_ctl -D "$d/data" stop -m fast -t 120
 # Recover the independent copy to the named point. Refuse to continue if
 # PostgreSQL skipped the target or included the later marker transaction.
 pitr="$d/pitr"
@@ -59,11 +64,11 @@ pg_ctl -D "$pitr/data" -l "$pitr/replay.log" -o "-h 127.0.0.1 -p 55436 -c unix_s
 (
  export DATABASE_URL="postgresql://nbbh:$PGPASSWORD@127.0.0.1:55436/nbbh_test"
  node tests/live-drill.mjs --replay
- node scripts/reconcile.mjs >.local/test/pitr-control
+ node scripts/reconcile.mjs --verify-sequences >.local/test/pitr-control
  diff -u .local/test/live-control .local/test/pitr-control
  echo 'PASS independent physical replay matches all live reconciliation fields'
 )
-pg_ctl -D "$pitr/data" stop -m fast
+pg_ctl -D "$pitr/data" stop -m fast -t 120
 export APP_ENV=recovery
 source scripts/db.sh
 export PGPORT=55433

@@ -1,3 +1,4 @@
+import { requireExplicitAction } from "./explicitAction";
 import React from "react";
 import type { FamilyGroup } from "../../packages/family-pickup";
 import { Lines } from "../../packages/ui/shared";
@@ -33,7 +34,8 @@ export function FamilyRelease({
         }) => (
           <form
             className="stack"
-            key={childNumber ?? "order"}
+            key={JSON.stringify([childNumber, sealCount, items])}
+            onKeyDown={requireExplicitAction}
             onSubmit={(e) => {
               e.preventDefault();
               const form = new FormData(e.currentTarget);

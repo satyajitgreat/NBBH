@@ -2,7 +2,7 @@ See [V9 readiness](../V9_PRODUCTION_READINESS.md) for the current decision. The 
 
 # Gate review • HOLD
 
-As of 23 December 2026, cloud evidence remains absent. See NBBH-Progress-8.1.6.md and evidence/verify-816.txt for current local results.
+As of 23 December 2026, cloud evidence was absent. The [8.1.6 progress report](../../NBBH-Progress-8.1.6.md) and [verification log](../../evidence/verify-816.txt) describe the historical V8 rehearsal.
 
 | Gate | Implemented locally | Remaining proof and owner |
 |---|---|---|

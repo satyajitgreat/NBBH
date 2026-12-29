@@ -50,8 +50,11 @@ test("Independent bill approval books once, denies duplicates and limits access"
   await assert.rejects(admin("reviewCostBill", approve, row), { status: 403 });
   assert.equal((await desk()).sources.length, 0);
   const key = uuid();
+  const canonical = row.id;
+  row.id = canonical.toUpperCase();
   await controller("reviewCostBill", approve, row, key);
   await controller("reviewCostBill", approve, row, key);
+  assert.equal((await source()).source, "COSTBILL:" + canonical);
   await assert.rejects(
     admin("addCostBill", { ...bill, reference: "COST02", proof: "proof01" }),
     { code: "EXPENSE_ALREADY_BOOKED" },
@@ -93,7 +96,7 @@ test("Verified credit changes the unit basis and prevents stale approval", async
   );
   const targets = (await desk()).purchases.map((g) => ({
     kind: "LANDED",
-    target: g.id,
+    target: g.id.toUpperCase(),
   }));
   const row = await source(),
     stale = await plan(row, "OLD101", targets, "VALUE");
@@ -301,4 +304,24 @@ test("Negotiated partial credits retain their variance and fully credited goods 
     ),
     { code: "NO_RETAINED_GOODS" },
   );
+});
+
+test("A linked estimate must be released before an approved correction", async () => {
+  const estimate = (await db.query(
+    "insert into journal(loc,source,debit,credit,amount,at) values('A','ESTCLOSE','Expense','Accrued',400,'2000-01-01') returning id",
+  )).rows[0].id;
+  const review = (row) => controller("reviewAccounting", approve, row);
+  await review(await admin("requestPeriodClose", {
+    reason, reference: "CLOSEEST", ends: "2000-01-02",
+  }));
+  const correction = await admin("correctExpense", {
+    reason, reference: "FIXEST", journalId: estimate, replacementPaise: 0,
+  });
+  await accept(await plan(await source(), "USEEST", [
+    { kind: "DIRECT", target: "A", amountPaise: 600, estimate },
+  ]));
+  await assert.rejects(review(correction), { code: "RELEASE_COST_PLAN_FIRST" });
+  await accept(await plan(await source(), "FREEEST", []));
+  await review(correction);
+  assert.ok(!(await desk()).estimates.some((x) => x.id === estimate));
 });

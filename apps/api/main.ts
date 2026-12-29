@@ -5,7 +5,7 @@ import { directProbe,recorder,resources } from "./telemetry.js";
 const traffic=recorder();
 import {serviceBacklog} from "./backlog.js";
 import {guestChanges} from "./guestChanges.js";
-import {guestAccess} from "./guestAccess.js";
+import {guestAccess, redeemGuestOrder} from "./guestAccess.js";
 import {payee} from "./payee.js";
 import {paymentScope} from "./paymentRegister.js";
 import { paymentCases } from "./paymentCases.js";
@@ -59,7 +59,7 @@ import { trade } from "./trade.js";
 import "reflect-metadata";
 import { Module } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
-import type { Request, Response } from "express";
+import type { NextFunction, Request, Response } from "express";
 import { scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { routes } from "../../packages/contracts/index.js";
@@ -80,6 +80,22 @@ server.disable("x-powered-by");
 import {claims} from "./claims.js";
 import { admission } from "./admission.js";
 const newGuest = admission(hosted ? 4 : 8, 200, 8000);
+// Multi-query desks and reports must see one committed version across all panels.
+const snapshotOps = new Set([
+  "accountingDesk", "attributionDesk", "bankDesk", "cashDesk", "challanExcel",
+  "checkImport", "collectionDesk", "controlDesk", "costDesk", "creditPickExcel",
+  "creditQuoteExcel", "curriculum", "customerActions", "deliveryDesk", "dockDesk",
+  "editionHistory", "excel", "familyRegister", "familyReport", "financialBooks",
+  "financialExcel", "freezeStatement", "gateStatus", "inspectionCases", "invoice",
+  "offlineReview", "packingDesk", "packingSlipExcel", "partyStatement", "payeeDesk",
+  "paymentExcel", "pdf", "products", "profitExcel", "publisherDirectory",
+  "purchaseExcel", "purchasePdf", "recovery", "report", "requisitionExcel",
+  "requisitionPdf", "returnInventory", "routeAgreements", "routeChecks", "saleCosts",
+  "saveSchoolQuotation", "schoolDirectory", "schoolExcel", "schoolFulfilment", "schoolProfit",
+  "schoolRegister", "schoolRoutes", "schoolSetup", "schoolWorkflow", "settlementDesk",
+  "settlementExcel", "statementArchive", "stockDesk", "stockHistory", "supplierBank",
+  "supplierDesk", "supplyPlan", "tradeList", "tradeSchools", "verifyStatement",
+]);
 const sensitiveOps=new Set(["restoreToFamily","replaceRestoreSecret","proof","refundProof","payGuestRefund","handover","recover","inspectPickup","inspectFamilyPickup","issuePickup","replacePickup","cancelPickup"]);
 const documentOps=new Set(["paymentExcel","guestReceipt","stationReceipt","returnVoucher","guestBill","pdf", "excel","profitExcel","schoolExcel","financialExcel","settlementExcel","creditPickExcel","challanExcel","creditQuoteExcel","packingSlipExcel","requisitionPdf","requisitionExcel","purchasePdf","purchaseExcel"]);
 const limits = new Map<string, number>();
@@ -98,13 +114,26 @@ const paths = Object.entries(routes).map(
     ),
   }),
 );
-async function handler(req: Request, res: Response) {
+// PostgreSQL text and jsonb cannot store NUL. Reject unpaired UTF-16 code
+// units before UTF-8 encoding can silently replace evidence with U+FFFD.
+function checkStoredText(value: unknown): void {
+  if (typeof value === "string") {
+    check(!/[\u0000\uD800-\uDFFF]/u.test(value), "INVALID_INPUT", 422);
+  } else if (value && typeof value === "object") {
+    for (const item of Object.values(value)) checkStoredText(item);
+  }
+}
+function responseHeaders(req: Request, res: Response) {
   const rid = req.get("X-Request-ID") || uuid();
   res.set({
     "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
     "X-Request-ID": rid,
   });
+  return rid;
+}
+async function handler(req: Request, res: Response) {
+  const rid = responseHeaders(req, res);
   if(req.path==="/metrics" || req.path==="/version"){
     if(!directProbe(req))return res.sendStatus(404);
     if(req.path==="/version")return res.json(build);
@@ -139,24 +168,29 @@ async function handler(req: Request, res: Response) {
   const cookie = guest ? "guest" : "staff";
   const id = pattern.exec(req.path)?.[1] || "",
     key = req.get("Idempotency-Key") || "",
-    v = Number(req.get("If-Match"));
+    revision = req.get("If-Match") ?? "",
+    v = Number(revision);
   let a: any = {},
     c,
     ref = id || key;
+  let replayed = false;
   let leaveQueue: undefined | (() => void);
   const audit = () => [a.uid, a.role, a.loc, a.device, a.shift, op, ref, rid];
   try {
     const origin = req.get("Origin");
     const expectedHost = guest ? process.env.GUEST_HOST : process.env.STAFF_HOST;
     if (hosted) check(req.get("Host") === expectedHost, "HOST", 403);
+    const authorization = req.get("Authorization");
+    const bearer = authorization?.match(/^Bearer +([0-9a-f]{48})$/i);
+    if (authorization !== undefined) check(bearer, "UNAUTHENTICATED", 401);
     const token =
-      req.get("Authorization")?.replace(/^Bearer /, "") ||
+      bearer?.[1] ||
       req.headers.cookie
         ?.split("; ")
         .find((x) => x.startsWith(cookie + "="))
         ?.slice(cookie.length + 1) ||
       "";
-    if (origin || (!req.get("Authorization") && schema && token))
+    if (origin || (!bearer && schema && token))
       check(
         hosted ? origin === "https://" + expectedHost : ["127.0.0.1", "localhost"].some(
           (host) =>
@@ -182,7 +216,7 @@ async function handler(req: Request, res: Response) {
     );
     if (schema)
       check(
-        /^[a-zA-Z0-9_.-]{1,100}$/.test(key) &&
+        /^[a-zA-Z0-9_.-]{1,100}$/.test(key) && key !== "." && key !== ".." &&
           req.get("X-Request-ID") &&
           req.is("application/json"),
         "HEADERS_REQUIRED",
@@ -190,20 +224,41 @@ async function handler(req: Request, res: Response) {
       );
     const b: any = schema ? schema.parse(req.body) : {};
     if (versioned)
-      check(Number.isSafeInteger(v) && v > 0, "STALE_VERSION", 412);
+      check(/^[1-9][0-9]*$/.test(revision) && Number.isSafeInteger(v), "STALE_VERSION", 412);
+    // Credentials are hashed separately and never persisted as plain text.
+    if (op !== "login" && op !== "activate") checkStoredText(b);
     const reportQuery={...req.query};
+    checkStoredText(reportQuery);
     if(documentOps.has(op)) delete reportQuery.lang;
     if(documentOps.has(op) && req.query.lang!==undefined)
       check(typeof req.query.lang==="string" && ["en","hi","bn"].includes(req.query.lang),"INVALID_PRINT_LANGUAGE",422);
-    if(op==="guestSession")leaveQueue=await newGuest();
+    if (op === "guestSession") {
+      if (res.destroyed) return;
+      const waiting = new AbortController();
+      const disconnected = () => waiting.abort();
+      res.once("close", disconnected);
+      try {
+        leaveQueue = await newGuest(waiting.signal);
+      } catch (error) {
+        if (waiting.signal.aborted) return;
+        throw error;
+      } finally {
+        res.off("close", disconnected);
+      }
+      if (res.destroyed) return;
+    }
     c = await pool.connect();
+    if (op === "guestSession" && res.destroyed) return;
     const db = sql(c),
       { one, all } = db;
     // Persist sensitive operation limits independently of the business transaction.
     // Recoveries follow the order across session changes and service restarts.
     if(sensitiveOps.has(op)){
-      const scope=op==="recover"?String(b.id).toLowerCase():digest(token);
-      await throttle(db,"sensitive:"+op+":"+scope,15,60);
+      // Joining an existing family and starting a new session redeem the same
+      // secret. Keep the per-session limit and share the order's attempt budget.
+      if(op!=="recover") await throttle(db,"sensitive:"+op+":"+digest(token),15,60);
+      if(op==="recover" || op==="restoreToFamily")
+        await throttle(db,"sensitive:recover:"+String(b.id).toLowerCase(),15,60);
     }
     if(op==='stepUp')await throttle(db,'step:'+digest(token));
     if (op === "activate" || (op==="login" && (hosted || b.otp || b.deviceSecret))) {
@@ -212,7 +267,7 @@ async function handler(req: Request, res: Response) {
     await all(
       // Product reads use the same snapshot for staff authorization and stock.
       // No queued row lock or mutable business data on a cashier lookup.
-      ["saveSchoolQuotation","statementArchive","freezeStatement","verifyStatement","partyStatement","products","paymentExcel","gateStatus","controlDesk","dockDesk","schoolFulfilment","schoolWorkflow","deliveryDesk","returnInventory","routeChecks","routeAgreements","collectionDesk","saleCosts","tradeSchools","schoolDirectory","schoolProfit","profitExcel","accountingDesk","attributionDesk","schoolRegister","schoolExcel","excel","financialExcel","settlementExcel","creditPickExcel","challanExcel","creditQuoteExcel","packingSlipExcel","requisitionPdf","requisitionExcel","purchasePdf","purchaseExcel","supplierDesk","editionHistory","stockHistory","packingDesk","supplyPlan","supplierBank","dockDesk","schoolFulfilment","schoolRoutes","schoolSetup","checkImport","publisherDirectory","schoolWorkflow","deliveryDesk","returnInventory","routeChecks","routeAgreements","collectionDesk","saleCosts","tradeSchools","schoolDirectory","schoolProfit","accountingDesk","attributionDesk","familyRegister","familyReport"].includes(op) ? "begin isolation level repeatable read" : "begin",
+      snapshotOps.has(op) ? "begin isolation level repeatable read" : "begin",
     );
     let result: any;
     let sessionCookie: string | undefined;
@@ -289,22 +344,7 @@ async function handler(req: Request, res: Response) {
           uid,
         );
         if (op === "recover") {
-          const o = await one(
-            "update orders set owner=$1,secret=$2,proof=null,version=version+1,assisted_until=null where id=$3 and secret=$4 and not (detail ? 'accessHold') and (assisted_until is null or assisted_until>clock_timestamp()) returning *",
-            uid,
-            digest(key + uid),
-            b.id,
-            digest(b.secret),
-          );
-          check(o, "INVALID_RECOVERY", 403);
-          if(o.assisted_request)await all("insert into guest_access_redemptions(request) values($1)",o.assisted_request);
-          await all("insert into outbox(loc,op,resource,actor) values($1,'recover',$2,$3)",o.event,b.id,uid);
-          const rotated = secret();
-          await all(
-            "update orders set secret=$2,assisted_request=null where id=$1",
-            b.id,
-            digest(rotated),
-          );
+          const { rotated } = await redeemGuestOrder(db, uid, b.id, b.secret);
           result = {
             ...(await orders(db, "track", a, {}, b.id, 0)),
             secret: rotated,
@@ -361,17 +401,16 @@ async function handler(req: Request, res: Response) {
             "FORBIDDEN",
             403,
           );
-          if (a.role === "GUEST")
-            check(
-              await one(
-                "select 1 from orders where id=$1 and owner=$2 for share",
-                prev.result.id,
-                a.uid,
-              ),
-              "FORBIDDEN",
-              403,
+          if (a.role === "GUEST") {
+            const current = await one(
+              "select detail ? 'accessHold' as held from orders where id=$1 and owner=$2 for share",
+              prev.result.id, a.uid,
             );
+            check(current, "FORBIDDEN", 403);
+            check(!current.held, "GUEST_ACCESS_HOLD");
+          }
           check(prev.digest === fingerprint, "KEY_REUSED");
+          replayed = true;
           result = prev.result;
         }
       }
@@ -435,7 +474,7 @@ async function handler(req: Request, res: Response) {
         else if(["tradeSchools","proposeTradeLink","reviewTradeLink"].includes(op))result=await tradeLinks(db,op,a.uid,b,id,v);
         else if(["changeCommission","decideCommissionChange","schoolDirectory","linkSchool","decideSchoolLink"].includes(op))result=await commissionControl(db,op,a.uid,b,id,v);
         else if(op==="schoolProfit"||op==="profitExcel")result=await schoolProfit(db,reportQuery,op==="profitExcel",op==="profitExcel" ? req.query.lang as "hi"|"bn"|"en"|undefined : "en");
-        else if(op==="schoolRegister"||op==="schoolExcel")result=await schoolRegister(db,reportQuery,op==="schoolExcel");
+        else if(op==="schoolRegister"||op==="schoolExcel")result=await schoolRegister(db,reportQuery,op==="schoolExcel",op==="schoolExcel" ? req.query.lang as "hi"|"bn"|"en"|undefined : "en");
         else if(op==="seasonalReport")result=await seasonalReport(db,req.query);
         else if(["statementArchive","freezeStatement","verifyStatement"].includes(op))result=await archive(db,op,a.uid,op==="statementArchive"?req.query:b);
         else if(op==="partyStatement")result=await statement(db,req.query);
@@ -471,6 +510,8 @@ async function handler(req: Request, res: Response) {
         else result = await sales(db, op, a, b, id, v, key, req.query);
         if (schema) {
           ref = id || result.invoiceId || result.id || key;
+          if (id && ["A16","A17","A18"].includes(group) && result.id===id.toLowerCase())
+            ref = result.id;
           const { secret: omit, proof: omit2, ...safe } = result;
           await all(
             `with recorded as (
@@ -481,6 +522,13 @@ async function handler(req: Request, res: Response) {
         }
       }
     }
+    }
+    // Older immutable cancellation records may still contain the physical
+    // seal. Protect both idempotent retries and command status lookups.
+    if (a.role === "WAREHOUSE" && (op === "command" || (replayed && op === "cancelOpening"))) {
+      const sample = op === "command" ? result.result : result;
+      if (sample?.stage === "DISPATCH" && sample.state === "CANCELLED")
+        sample.seal = null;
     }
     if (responses[op]) {
       const parsed = responses[op].safeParse(
@@ -493,10 +541,19 @@ async function handler(req: Request, res: Response) {
     }
     if (schema || a.role === "ADMIN" || ["guestReceipt","stationReceipt","packingSlipExcel","purchasePdf","purchaseExcel"].includes(op))
       await all(
-        "insert into audit(actor,role,loc,device,shift,op,ref,rid,outcome,reason) values($1,$2,$3,$4,$5,$6,$7,$8,'OK',$9)",
+        "insert into audit(actor,role,loc,device,shift,op,ref,rid,outcome,reason) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
         ...audit(),
+        replayed ? "REPLAY" : "OK",
         b.reason,
       );
+    // Never retire the existing family session or rotate its only recovery
+    // secret when the response is already lost. Payments still commit normally.
+    if (res.destroyed && (op === "guestSession" || op === "recover" ||
+        op === "restoreToFamily" || op === "replaceRestoreSecret" ||
+        (op === "reviewGuestAccess" && b.approve))) {
+      await all("rollback");
+      return;
+    }
     await all("commit");
     if(sessionCookie)res.cookie(cookie,sessionCookie,{
       sameSite:"strict",httpOnly:true,secure:hosted,path:"/api/v1",maxAge:28800000,
@@ -561,6 +618,17 @@ import { json } from "express";
 // Up to 10,000 bag IDs paired with separate physical serials.
 app.use("/api/v1/seal-counts/:id/reading", json({ limit: "2200kb" }));
 app.use(json({ limit: "1500kb" }));
+// Parser failures happen before the route handler. Keep their request ID
+// and error envelope, never include parser messages or the submitted body.
+app.use((error: unknown, req: Request, res: Response, next: NextFunction) => {
+  const status = (error as { status?: number })?.status;
+  if (res.headersSent || (status !== 400 && status !== 413 && status !== 415))
+    return next(error);
+  const code = status === 413 ? "PAYLOAD_TOO_LARGE"
+    : status === 415 ? "UNSUPPORTED_MEDIA_TYPE" : "INVALID_INPUT";
+  const requestId = responseHeaders(req, res);
+  res.status(status).json({ code, message: code, requestId, fieldErrors: [], retryable: false });
+});
 app.use(handler);
 if(!await compatible(pool,hosted))throw Error("API schema or role mismatch");
 await app.listen(

@@ -13,19 +13,18 @@ export async function claims(
     check(a.paired, "PAIRED_DEVICE_REQUIRED", 403);
     check(b.claimId === key, "CLAIM_KEY_REQUIRED", 422);
     const grant = await one(
-      "select * from offline_grants where id=$1 and device=$2 and uid=$3 and loc=$4 and shift=$5 for share",
+      "select issued<=$6::timestamptz and expires>$6::timestamptz as in_window from offline_grants where id=$1 and device=$2 and uid=$3 and loc=$4 and shift=$5 for share",
       id,
       a.device,
       a.uid,
       a.loc,
       b.shiftId,
+      b.observed,
     );
     check(grant, "FORBIDDEN", 403);
     const observed = Date.parse(b.observed);
     check(
-      observed >= grant.issued.getTime() &&
-        observed < grant.expires.getTime() &&
-        observed <= Date.now() + 30000,
+      grant.in_window && observed <= Date.now() + 30000,
       "CLOCK_OR_LEASE_INVALID",
       422,
     );

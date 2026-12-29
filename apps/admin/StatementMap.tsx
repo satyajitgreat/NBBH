@@ -91,6 +91,9 @@ export function StatementMap({
               })
             }
           >
+            {k === "reversalOf" && options.columns[k] === -2 && (
+              <option value="-2" disabled>Choose the original reference column</option>
+            )}
             <option value="-1">
               {k === "reversalOf" ? "No reversals" : "Choose column"}
             </option>

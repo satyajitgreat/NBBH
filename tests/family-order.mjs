@@ -43,6 +43,8 @@ test("Quote checks include the final amount, editions, names, version and exclus
   const list = { ...a, recipeVersion: 3 };
   const quote = { ...row, ...list, totalPaise: 63000 };
   assert(currentQuote(quote, "LV", list, []));
+  const duplicate = { ...list, items: [list.items[0], list.items[0]] };
+  assert(!currentQuote({ ...quote, totalPaise: 38000 }, "LV", duplicate, []));
   for (const change of [
     { totalPaise: 63001 },
     { totalPaise: undefined },

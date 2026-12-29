@@ -1,3 +1,4 @@
+import { useFinanceCommand } from "./useFinanceCommand";
 import { Payments, Balance } from "./Commission";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
@@ -5,6 +6,7 @@ import { money, paise, useTask } from "../../packages/ui/shared";
 
 export function Accounting({ user }: { user: string }) {
   const { busy, alert, run } = useTask();
+  const send = useFinanceCommand();
   const [data, set] = useState<any>({ items: [], schools: [], expenses: [] });
   const [fixed, setFixed] = useState(false);
   const [close, setClose] = useState(false);
@@ -48,9 +50,13 @@ export function Accounting({ user }: { user: string }) {
                 ends: value("ends"),
                 reason: value("reason"),
               };
-              if (close) await call("requestPeriodClose", { body });
+              const school = data.schools.find((s: any) => s.id === value("school"));
+              const nameLength = [...(school?.name?.trim() ?? "")].length;
+              if (!close && !value("payee") && (nameLength < 2 || nameLength > 100))
+                throw Error("Enter a named payee of 2 to 100 characters for this school.");
+              if (close) await send("requestPeriodClose", { body });
               else
-                await call("proposeCommission", {
+                await send("proposeCommission", {
                   body: {
                     ...body,
                     school: value("school"),
@@ -69,6 +75,7 @@ export function Accounting({ user }: { user: string }) {
                   },
                 });
               form.reset();
+              setFixed(false);
               await load();
             });
           }}
@@ -196,9 +203,10 @@ export function Accounting({ user }: { user: string }) {
               className="stack"
               onSubmit={(e) => {
                 e.preventDefault();
-                const fields = new FormData(e.currentTarget);
+                const form = e.currentTarget;
+                const fields = new FormData(form);
                 run(async () => {
-                  await call("correctExpense", {
+                  await send("correctExpense", {
                     body: {
                       reference: fields.get("reference"),
                       reason: fields.get("reason"),
@@ -206,13 +214,15 @@ export function Accounting({ user }: { user: string }) {
                       replacementPaise: paise(String(fields.get("amount"))),
                     },
                   });
+                  form.reset();
                   await load();
                 });
               }}
             >
               <label>
                 Original expense
-                <select name="journalId">
+                <select name="journalId" required defaultValue="">
+                  <option value="">Select a locked expense</option>
                   {data.expenses.map((j: any) => (
                     <option key={j.id} value={j.id}>
                       {j.date} · {j.loc} · {j.source} · {money(j.amountPaise)}
@@ -318,13 +328,12 @@ export function Accounting({ user }: { user: string }) {
                 className="stack"
                 onSubmit={(e) => {
                   e.preventDefault();
+                  const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+                  if (decision !== "yes" && decision !== "no") return;
                   const reason = new FormData(e.currentTarget).get("reason");
-                  const approve =
-                    (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
-                      "value",
-                    ) === "yes";
+                  const approve = decision === "yes";
                   run(async () => {
-                    await call("reviewAccounting", {
+                    await send("reviewAccounting", {
                       id: x.id,
                       version: x.version,
                       body: { reason, approve },
@@ -335,7 +344,12 @@ export function Accounting({ user }: { user: string }) {
               >
                 <label>
                   Accounting decision evidence
-                  <input name="reason" required minLength={3} />
+                  <input name="reason" required minLength={3}
+                    onKeyDown={e => {
+                      // Enter in the note must never activate the default approval button.
+                      if (e.key === "Enter" && !e.nativeEvent.isComposing) e.preventDefault();
+                    }}
+                  />
                 </label>
                 <button value="yes">
                   {x.journalId
@@ -366,7 +380,9 @@ export function Settlement({
   reload: () => Promise<void>;
 }) {
   const { busy, alert, run } = useTask();
-  const [ids, set] = useState<string[]>([]);
+  const send = useFinanceCommand();
+  const [chosen, set] = useState<Record<string, number>>({});
+  const ids = Object.keys(chosen);
   const [values, change] = useState<Record<string, string>>({});
   const [fee, setFee] = useState("");
   const feePaise =
@@ -382,6 +398,14 @@ export function Settlement({
       j.account === row.account &&
       j.rail === row.rail,
   );
+  if (ids.some(id => !available.some(j => j.journalId === id && j.amountPaise === chosen[id]))) {
+    return <div role="alert">
+      A selected journal changed. Check the remaining amounts before matching.
+      <button type="button" disabled={busy} onClick={() => { set({}); change({}); setFee(""); }}>
+        Reset settlement selection
+      </button>
+    </div>;
+  }
   if (!available.length) return null;
   const selected = available.filter((j) => ids.includes(j.journalId));
   const portion = (j: any) => {
@@ -397,6 +421,9 @@ export function Settlement({
     row.amountPaise +
     (row.direction === "IN" ? feePaise : -feePaise) -
     selected.reduce((sum, j) => sum + portion(j), 0);
+  const valid = remaining === 0 && feePaise >= 0 && feePaise <= 1e12 &&
+    selected.every(j => portion(j) > 0 && portion(j) <= j.amountPaise) &&
+    selected.length >= (split || feePaise > 0 ? 1 : 2) && selected.length <= 100;
   return (
     <details>
       <summary>Match journal entries and fees</summary>
@@ -404,9 +431,10 @@ export function Settlement({
         className="stack"
         onSubmit={(e) => {
           e.preventDefault();
+          if (!valid || busy) return;
           const reason = new FormData(e.currentTarget).get("reason");
           run(async () => {
-            await call(split ? "splitBankMatch" : "matchSettlement", {
+            await send(split ? "splitBankMatch" : "matchSettlement", {
               id: row.id,
               version: row.version,
               body: {
@@ -436,13 +464,17 @@ export function Settlement({
             <input
               type="checkbox"
               checked={ids.includes(j.journalId)}
-              onChange={(e) =>
-                set(
-                  e.target.checked
-                    ? [...ids, j.journalId]
-                    : ids.filter((id) => id !== j.journalId),
-                )
-              }
+              onChange={(e) => {
+                const next = { ...chosen };
+                if (e.target.checked) next[j.journalId] = j.amountPaise;
+                else {
+                  delete next[j.journalId];
+                  const amounts = { ...values };
+                  delete amounts[j.journalId];
+                  change(amounts);
+                }
+                set(next);
+              }}
             />{" "}
             {j.reference} · {j.date} · Journal {j.journalId} ·{" "}
             {money(j.amountPaise)}
@@ -491,15 +523,7 @@ export function Settlement({
           <input required minLength={3} name="reason" />
         </label>
         <button
-          disabled={
-            busy ||
-            remaining !== 0 ||
-            selected.some(
-              (j) => !(portion(j) > 0 && portion(j) <= j.amountPaise),
-            ) ||
-            selected.length < (split || feePaise > 0 ? 1 : 2) ||
-            selected.length > 100
-          }
+          disabled={busy || !valid}
         >
           {split ? "Verify split settlement" : "Verify grouped settlement"}
         </button>

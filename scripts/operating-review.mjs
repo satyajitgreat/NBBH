@@ -1,9 +1,11 @@
 // Restricted, read-only operator reports. No order release or journal writes.
 import { z } from "zod";
+import { calendarDate } from "../packages/contracts/calendar.ts";
 import pg from "pg";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
+import { reviewJson } from "./review-json.mjs";
 import { target } from "../database/target.mjs";
 const ref = z.string().regex(/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$/);
 const payments = z
@@ -18,8 +20,10 @@ const payments = z
   )
   .min(1);
 export function compare(raw, records) {
-  const statements = payments.parse(JSON.parse(raw));
+  const source = typeof raw === "string" ? raw : new TextDecoder("utf-8", { fatal: true }).decode(raw);
+  const statements = payments.parse(reviewJson(source));
   const entries = new Map(records.map((x) => [x.payment_id, x]));
+  if (entries.size !== records.length) throw Error("Duplicate evidence payment");
   const refs = new Set(),
     settlements = new Set(),
     ids = new Set(),
@@ -54,8 +58,10 @@ export function compare(raw, records) {
       });
   }
   for (const x of records)
-    if (x.settlement && !ids.has(x.payment_id))
-      issues.push({ id: x.payment_id, reason: "MISSING_BANK_ROW" });
+    if (!ids.has(x.payment_id)) {
+      if (x.settlement) issues.push({ id: x.payment_id, reason: "MISSING_BANK_ROW" });
+      else if (x.status !== "FAILED") issues.push({ id: x.payment_id, reason: x.status });
+    }
   return {
     status: "REVIEW_ONLY",
     postingAllowed: false,
@@ -65,7 +71,7 @@ export function compare(raw, records) {
   };
 }
 export async function weeks(client, cutoff, location) {
-  z.iso.date().parse(cutoff);
+  calendarDate.parse(cutoff);
   ref.parse(location);
   const { rows } = await client.query(
     `with grouped as (
@@ -91,6 +97,13 @@ export async function weeks(client, cutoff, location) {
   }
   return lines.map((x) => x.join(",")).join("\n") + "\n";
 }
+export async function bankReview(client, raw) {
+  // Use the same conflict and deadline decisions as the staff payment desk.
+  const { rows } = await client.query(
+    "select payment_id,amount,settlement,status from payment_status order by payment_id",
+  );
+  return compare(raw, rows);
+}
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
@@ -108,14 +121,7 @@ if (
     let report;
     if (mode === "weeks") report = await weeks(client, input, location);
     else {
-      const result = compare(
-        readFileSync(input, "utf8"),
-        (
-          await client.query(
-            "select payment_id,amount,settlement,status from payment_review order by payment_id",
-          )
-        ).rows,
-      );
+      const result = await bankReview(client, readFileSync(input));
       report = JSON.stringify(result, null, 2) + "\n";
       if (!result.balanced) process.exitCode = 1;
     }

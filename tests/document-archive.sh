@@ -19,6 +19,7 @@ cmp "$root/restored.json" .local/test/route-summary.json
 diff -qr "$source_dir" "$root/restored" >/dev/null
 if bash scripts/document-archive.sh restore "$archive" "$root/restored"; then exit 1; fi
 if NBBH_EXPECTED_DOCUMENT_MANIFEST=$(printf '%064d' 0) bash scripts/document-archive.sh restore "$archive" "$root/wrong" >/dev/null; then exit 1; fi
+[[ ! -e "$root/wrong" ]]
 printf 'changed' >>"$archive"
 if bash scripts/document-archive.sh restore "$archive" "$root/damaged"; then exit 1; fi
 [[ ! -e "$root/damaged" ]]

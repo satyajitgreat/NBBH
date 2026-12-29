@@ -2,9 +2,11 @@
 # Restore the verified synthetic data into an independently initialized cluster.
 set -euo pipefail
 umask 077
+unset PGHOSTADDR PGOPTIONS PGSERVICE PGSERVICEFILE PGDATABASE
 exec 9>.local/workspace.lock
 flock -n 9 || exit 1
 test -f .local/test/verified
+export NBBH_RECOVERY_CONTROLS=1
 test ! -e .local/test/data/postmaster.pid
 for binary in pg_dump pg_restore createdb; do command -v "$binary" >/dev/null; done
 export PATH="$PWD/node_modules/@embedded-postgres/linux-x64/native/bin:$PATH"

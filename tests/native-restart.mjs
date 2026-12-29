@@ -19,9 +19,10 @@ test("native SQLCipher upgrade, process death, protected resume and atomic ackno
  const receipt={commandId:"pending-sale-marker",offlineNumber:number,paymentStatus:"PAID",totalPaise:20000};
  const ack=[saveReceipt,[owner,number,JSON.stringify(receipt)]];
  function run(mode,statements=[],schema=counterSchema){
-   const result=spawnSync("python3",[resolve("tests/cipher-process.py")],{cwd:dir,encoding:"utf8",
+   const result=spawnSync("python3",["-I",resolve("tests/cipher-process.py")],{cwd:dir,encoding:"utf8",timeout:30000,
     input:JSON.stringify({key:mode==="wrong"?randomBytes(32).toString("hex"):key,mode,statements,schema}),
     env:{TEST_SQLCIPHER_LIB:process.env.TEST_SQLCIPHER_LIB,PATH:process.env.PATH}});
+   assert.ifError(result.error);
    assert.equal(result.status,({crash:42,wrong:43,"killed-after-commit":44})[mode]??0,result.stderr);
    if(!result.status)return JSON.parse(result.stdout);
  }
@@ -39,6 +40,12 @@ test("native SQLCipher upgrade, process death, protected resume and atomic ackno
    const {saved}=await resume("cashier","site",JSON.parse(first.books[0][1]));
    const next=acknowledge(saved,receipt);
    run("crash",[ack,put(next)]);
+   // Check durable data and any rollback journal before the recovery read.
+   for (const name of readdirSync(dir)) {
+     const bytes=readFileSync(join(dir,name));
+     for(const marker of [owner,number,receipt.commandId,book.eventCursor,"unsent-online"])
+       assert(!bytes.includes(marker), "Plaintext in "+name);
+   }
    const retry=run("read");
    assert.deepEqual(retry.books,first.books);
    assert.equal(retry.receipts.length,0);

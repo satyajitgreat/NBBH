@@ -1,4 +1,4 @@
-import { checkPayoutReference } from "./cashEvidence.js";
+import { checkPayoutReference, reserveEvidence } from "./cashEvidence.js";
 import { type DB, check } from "./core.js";
 export async function payoutReview(
   db: DB,
@@ -13,17 +13,25 @@ export async function payoutReview(
     const key = op === "lookupReturn" ? id : "";
     check(key.length <= 100, "INVALID_LOOKUP");
     const rows = await all(
-      `select h.*,w.reason "withdrawalReason",w.withdrawn from payout_history h
-      left join counter_withdrawals w on w.request=h.id where ($1='ADMIN' or (uid=$2 and loc=$3))
-      and ($4='' or id::text=$4 or invoice::text=$4 or receipt::text=$4 or reference=upper($4))
-      order by (state='POSTED') desc,expires desc,id limit 300`,
+      `with scoped as (
+        select h.*,w.reason "withdrawalReason",w.withdrawn,
+          (w.request is null and state in ('POSTED','AUTHORIZED','REVIEW')) active
+        from payout_history h left join counter_withdrawals w on w.request=h.id
+        where ($1='ADMIN' or (uid=$2 and loc=$3))
+        and ($4='' or id::text=lower($4) or invoice::text=lower($4) or receipt::text=lower($4) or reference=upper($4))
+      )
+      select * from (
+        select * from scoped where active
+        union all
+        (select * from scoped where not active order by expires desc,id limit 300)
+      ) queue order by active desc,(state='POSTED') desc,expires desc,id`,
       a.role,
       a.uid,
       a.loc,
       key,
     );
     return {
-      items: rows.map((r: any) => {
+      items: rows.map(({active,...r}: any) => {
         if (r.withdrawn) r.state = "WITHDRAWN";
         if (a.role === "ADMIN") return r;
         const {
@@ -39,6 +47,7 @@ export async function payoutReview(
       }),
     };
   }
+  id = id.toLowerCase();
   const decide = op === "decidePayoutProof";
   const proposal = decide
     ? await one("select * from payout_attestations where id=$1", id)
@@ -57,6 +66,7 @@ export async function payoutReview(
       "SEPARATE_EVIDENCE_REQUIRED",
     );
     check(Number(proposal.amount) === row.refundPaise, "CHECK_RETURN_PAYMENT");
+    if (b.approve) await reserveEvidence(db, [proposal.reference, b.evidence]);
     await all(
       "insert into payout_decisions(proposal,reviewer,approved,evidence,reason) values($1,$2,$3,$4,$5)",
       id,
@@ -86,7 +96,7 @@ export async function payoutReview(
       "CHECK_RETURN_PAYMENT",
     );
   }
-  await checkPayoutReference(db, decide ? proposal.reference : b.reference);
+  if (!decide) await checkPayoutReference(db, b.reference);
   check(
     await one(
       "insert into counter_payment_proofs(request,reference,cashier,attestation) values($1,$2,$3,$4) on conflict do nothing returning request",

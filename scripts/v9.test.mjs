@@ -18,6 +18,14 @@ test("Counter release profiles use the staff origin for their own environment",(
     return req(path);
   }
   try {
+    delete process.env.EXPO_NO_CLIENT_ENV_VARS;
+    for (const origin of ["http://10.0.2.2:4100", "https://test.example.invalid:4443"])
+      assert.equal(build("development",origin).android.package,"in.nbbh.counter.development");
+    for (const origin of ["http://staff.example.invalid", "https://staff.nbbh.shop", "https://staff.nbbh.shop.", "https://nbbh.shop", "https://test.example.invalid/api", "https://user@test.example.invalid"])
+      assert.throws(()=>build("development",origin));
+    process.env.EXPO_NO_CLIENT_ENV_VARS="1";
+    assert.throws(()=>build("production","https://staff.nbbh.shop"), /address injection/);
+    delete process.env.EXPO_NO_CLIENT_ENV_VARS;
     for(const channel of ["preview","production"]){
       const host=shopHosts(channel==="preview"?"staging":"production");
       const env=profiles[channel].env;
@@ -30,7 +38,7 @@ test("Counter release profiles use the staff origin for their own environment",(
     }
   } finally {
     delete req.cache[path];
-    for(const key of ["NBBH_CHANNEL","EXPO_PUBLIC_API"]){
+    for(const key of ["NBBH_CHANNEL","EXPO_PUBLIC_API","EXPO_NO_CLIENT_ENV_VARS"]){
       if(before[key]===undefined)delete process.env[key];
       else process.env[key]=before[key];
     }
@@ -113,6 +121,18 @@ test("model cannot escalate a cashier", async () => {
   const a = assistant("local",async () => new Response(JSON.stringify({response:JSON.stringify("reports")})));
   assert.equal((await a.suggest("CASHIER","reports")).intent,null);
   assert.equal((await a.suggest("ADMIN","reports")).intent,"reports");
+});
+test("malformed, oversized and out-of-scope navigation hints count as failures", async () => {
+  const encoded = JSON.stringify({response:JSON.stringify("stock")});
+  for (const body of [
+    new Uint8Array([...new TextEncoder().encode(encoded), 0xe1]),
+    JSON.stringify({response:JSON.stringify("stock"), padding:"ह".repeat(3000)}),
+    JSON.stringify({response:JSON.stringify("reports")})
+  ]) {
+    const a = assistant("local", async () => new Response(body));
+    for(let i=0;i<3;i++) assert.equal((await a.suggest("WAREHOUSE","stock")).intent,null);
+    assert.equal(a.health().open,true);
+  }
 });
 test("AI outage opens circuit and retries after a minute", async () => {
   let calls=0, clock=10;
@@ -198,4 +218,71 @@ test("offline Compute Engine plan separates cutover, restricts SSH and requires 
   }
   assert.throws(()=>gcePlan({...inputs,zone:"asia-south1"}));
   assert.throws(()=>gcePlan({...inputs,retentionDays:"0"}));
+});
+
+import { reportCurrent, interval, timeout } from "./maintenance-health.mjs";
+import { mkdtempSync, rmSync, writeFileSync, statSync, rmdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+test("report probes cover the next run and refuse missing, invalid, future and stale markers", () => {
+  const dir = mkdtempSync(join(tmpdir(),"nbbh-report-"));
+  const path = join(dir,"reconciled");
+  try {
+    assert.equal(reportCurrent(path),false);
+    assert.equal(reportCurrent(dir),false);
+    writeFileSync(path,"xx");
+    assert.equal(reportCurrent(path),false);
+    writeFileSync(path,"ok");
+    const t = statSync(path).mtimeMs;
+    assert.equal(reportCurrent(path,t - 1),false);
+    assert.equal(reportCurrent(path,t),true);
+    assert.equal(reportCurrent(path,t + interval + timeout),true);
+    assert.equal(reportCurrent(path,t + interval + timeout + 1),false);
+  } finally {
+    rmSync(path,{force:true});
+    rmdirSync(dir);
+  }
+  for (const profile of ["staging","production","gce"]) {
+    const source = readFileSync("compose."+profile+".yml","utf8");
+    const service = source.split("\n  report:")[1].split("\n  migrate:")[0];
+    assert.match(service,/start_period: 180s/);
+    assert.ok(service.includes('test: ["CMD","node","scripts/maintenance-health.mjs"]'));
+  }
+});
+
+import { checkPerformanceEvidence } from "./check-performance.mjs";
+
+test("historical queue and soak measurements retain failures and match published tables", () => {
+  const read = path => readFileSync(path, "utf8").replaceAll("\r\n", "\n");
+  const paired = JSON.parse(read("evidence/v9-queue-pilots-123.json"));
+  const soak = JSON.parse(read("evidence/v9-soak-123.json"));
+  const report = read("docs/V9_PERFORMANCE_REPORT.md");
+  const verify = (a, b, text) => checkPerformanceEvidence(a, b, text, "9.37.0");
+  verify(paired, soak, report);
+  for (const change of [
+    (a) => { a.baseline.reconciled = true; },
+    (a) => { a.baseline.missedTargets = []; },
+    (a) => { a.revised.resources.pending++; },
+    (a) => { a.revised.resources.peakMiB = 309; },
+    (a) => { a.baseline.monitor.window[3] = "nbbh_alarm_sale_p95 1"; },
+    (_, b) => { b.monitor.window.push(b.monitor.window[0]); },
+    (_, b) => { b.monitor.window[6] = "nbbh_worker_age_seconds 46"; },
+    (_, b) => { b.resources.jobs--; },
+    (_, b) => { b.resources.cpuLimit = "max 100000"; },
+    (_, b) => { b.resources.peakConnections = "12"; },
+    (_, b) => { b.completion.failures++; },
+    (_, b) => { b.checkpoints[2].sales--; },
+    (_, b) => { b.latency[0].count--; },
+    (_, b) => { b.latency[2].underTarget = false; },
+  ]) {
+    const [a, b] = structuredClone([paired, soak]);
+    change(a, b);
+    assert.throws(() => verify(a, b, report), assert.AssertionError);
+  }
+  const row = report.split("## Two-hour local load test through migration 123\n")[1].split("\n").find(line=>line.startsWith("| Counter checkout | 5,400"));
+  assert.ok(row);
+  assert.throws(() => verify(paired, soak, report.replace(row,row+"\n"+row)), /mismatch/);
+  for (const value of ["1,838", "4324", "58,809", "1309 MiB"])
+    assert.throws(() => verify(paired, soak, report.replaceAll(value, "0")), /mismatch/);
 });

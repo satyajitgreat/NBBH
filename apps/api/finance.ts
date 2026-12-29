@@ -84,6 +84,9 @@ export async function finance(
       "DUPLICATE_BANK_REFERENCE",
       422,
     );
+    const { today } = await one("select (now() at time zone 'Asia/Kolkata')::date::text today");
+    check(rows.every((x: any) => x.date <= today && !x.date.startsWith("0000-")),
+      "INVALID_BANK_DATE", 422);
     // Serialize imports for the same account, including retries with a different batch name.
     await one("select pg_advisory_xact_lock(hashtext($1))", "bank:" + account);
     check(

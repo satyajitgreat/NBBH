@@ -1,3 +1,4 @@
+import { requireExplicitAction, resetVerification } from "./explicitAction";
 import React, { useState, useEffect } from "react";
 import { call } from "../../packages/api-client";
 import { Lines, useTask, stamp, money } from "../../packages/ui/shared";
@@ -13,7 +14,7 @@ export function PaidPickups() {
     run(refresh);
   }, []);
   return (
-    <fieldset disabled={busy} className="stack">
+    <fieldset disabled={busy} className="stack" onKeyDown={requireExplicitAction}>
       <div className="row">
         <h2>My paid pickups</h2>
         <button
@@ -44,7 +45,7 @@ export function PaidPickups() {
       )}
       {!busy && items?.length === 0 && <p>No pending pickups on your till.</p>}
       {items?.map((i) => (
-        <div className="box stack" key={i.id}>
+        <div className="box stack" key={JSON.stringify([i.id, i.version, i.refundRequest, i.refundStatus])}>
           <strong>
             Invoice {i.invoiceNumber} · Prepaid balance{" "}
             {money(i.remainingPaise)}
@@ -61,7 +62,7 @@ export function PaidPickups() {
             </span>
           ))}
           {shown?.id === i.id && (
-            <div role="status" className="note">
+            <div role="status" className="note no-print">
               New customer code <strong>{shown.proof}</strong>
             </div>
           )}
@@ -94,6 +95,8 @@ export function PaidPickups() {
           {i.refundStatus==="REVIEW" ? <strong>Refund under review · Pickup paused</strong> : i.refundStatus==="APPROVED" ? (
             <form className="stack" onSubmit={e=>{e.preventDefault();run(async()=>{
               const result=await call("cancelPickup",{id:i.id,version:i.version,key:i.refundRequest,body:{requestId:i.refundRequest,countConfirmed:true}});
+              // An interrupted list refresh must not offer the posted refund again.
+              setItems(old => old?.filter(row => row.id !== i.id));
               done(result);show(null);await refresh();
             })}}>
               <p>Approved · {i.refundReason}</p>
@@ -263,7 +266,7 @@ export function Handover({ familyAllowed }: { familyAllowed: boolean }) {
                     Prepaid balance {money(ticket.remainingPaise)}. Give this
                     next code privately to the customer.
                   </p>
-                  <strong data-testid="next-code">{ticket.proof}</strong>
+                  <strong className="no-print" data-testid="next-code">{ticket.proof}</strong>
                 </>
               ) : (
                 <p>
@@ -304,6 +307,8 @@ export function Handover({ familyAllowed }: { familyAllowed: boolean }) {
           {ticket.state === "RESERVED" && (
             <form
               className="stack"
+              onChange={resetVerification}
+              onKeyDown={requireExplicitAction}
               onSubmit={(e) => {
                 e.preventDefault();
                 const data = new FormData(e.currentTarget);
@@ -332,7 +337,7 @@ export function Handover({ familyAllowed }: { familyAllowed: boolean }) {
                       id: ticket.id,
                       version: ticket.version,
                       body: {
-                        proof: code.trim(),
+                        proof: code.trim().toLowerCase(),
                         confirmed: true,
                         ...(modern ? { lines } : {}),
                       },

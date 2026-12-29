@@ -2,6 +2,8 @@
 import ctypes as c
 import json, os, re, sys
 
+if not __debug__:
+    raise RuntimeError("The native test requires integrity assertions")
 request = json.load(sys.stdin)
 key = request["key"]
 assert re.fullmatch("[0-9a-f]{64}", key)
@@ -15,7 +17,8 @@ def api(name, result, *args):
     return method
 
 db = ptr()
-assert api("open", num, text, c.POINTER(ptr))(b"counter.db", c.byref(db)) == 0
+if api("open", num, text, c.POINTER(ptr))(b"counter.db", c.byref(db)) != 0:
+    raise RuntimeError("Could not open disposable database")
 prepare = api("prepare_v2", num, ptr, text, num, c.POINTER(ptr), ptr)
 bind = api("bind_text", num, ptr, num, text, num, ptr)
 bind_integer = api("bind_int64", num, ptr, num, c.c_int64)

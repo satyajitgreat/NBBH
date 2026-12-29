@@ -1,7 +1,8 @@
 FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --no-audit
+COPY scripts/check-locks.mjs scripts/review-json.mjs ./scripts/
+RUN node scripts/check-locks.mjs . && npm ci --no-audit
 COPY tsconfig.json ./
 COPY apps/api apps/api
 COPY apps/worker apps/worker

@@ -1,5 +1,6 @@
 """Offline, review-only OCR for the eight-line NBBH A4 invoice layout."""
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -18,7 +19,7 @@ def digit_sheet(img):
     # A second pass isolates the amount column. Windows OCR sometimes drops
     # short groups near commas. Repeat each strip and require identical halves.
     from PIL import Image, ImageOps
-    sheet = Image.new("L", (1550, 2150), 255)
+    sheet = Image.new("L", (2570, 2150), 255)
     for n in range(9):
         cell = (496, 310+26*n, 547, 327+26*n) if n < 8 else (495, 521, 547, 537)
         box = img.crop(tuple(round(k*2400/842) for k in cell))
@@ -37,6 +38,17 @@ def digit_sheet(img):
                 start = None
         strip = sheet.crop((25, n*220+8, offset, n*220+170))
         sheet.paste(strip, (offset-8, n*220+8))
+        if n < 8:
+            # Keep percentages well to the right of the repeated amounts.
+            top = 310 + 26*n
+            percent = ImageOps.autocontrast(img.crop((1190, round(top*2400/842), 1350, round((top+17)*2400/842))))
+            bounds = ImageOps.invert(percent).point(lambda a: 255 if a > 100 else 0).getbbox()
+            if bounds:
+                percent = percent.crop(bounds)
+                if percent.width <= 100:
+                    percent = percent.resize((percent.width*3, percent.height*3))
+                    for j in range(3):
+                        sheet.paste(percent, (1550 + j*(5 + percent.width), n*220+20))
     # Read the identifier prefix independently of the two trailing letters.
     prefix = img.crop(tuple(round(k*2400/842) for k in (465, 73, 538, 86)))
     prefix = ImageOps.autocontrast(prefix)
@@ -108,11 +120,25 @@ def analyze(record, second):
         first = int(raw.replace(",", "")) if re.fullmatch(r"[0-9,]{1,12}", raw) and raw.replace(",", "").isdigit() else None
         if first is not None and india(first) != raw:
             first = None
-        strip = "".join(w["text"] for w in sorted(second["words"], key=lambda w: w["x"]) if w["y"]//220 == i)
+        strip = "".join(w["text"] for w in sorted(second["words"], key=lambda w: w["x"]) if w["y"]//220 == i and w["x"] < 1500)
         alternate = read_amount(strip)
         use_alternate = first is None
         if i < 8:
             serial, rate, discount = integer(120, 240), integer(1000, 1190), integer(1190, 1350, True)
+            # Only the dedicated percent column can use the OCR spelling 0/0.
+            # Require three identical readings plus a matching printed amount.
+            repeated = "".join(w["text"] for w in sorted(second["words"], key=lambda w: w["x"])
+                               if w["y"]//220 == i and w["x"] >= 1550)
+            match = re.fullmatch(r"((100|[1-9]?[0-9])(?:%|0/0))\1\1", repeated)
+            if match and int(match[2]) != discount:
+                copy = int(match[2])
+                if (discount is None and not column(1190, 1350) and qty and rate
+                        and first is not None and 0 <= qty*rate*(100-copy)-first*100 < 100):
+                    discount = copy
+                    words.append(dict(x=1220, y=y+6, h=23, text=str(copy)+"%"))
+                    issues.append(f"SECOND_PASS_DISCOUNT_{i+1}")
+                else:
+                    issues.append(f"DISCOUNT_CONFLICT_{i+1}")
             if qty and rate and discount is not None and 0 <= discount <= 100 and alternate is not None:
                 # Only select a digit reading supported by the other printed fields.
                 # Do not create an amount from the calculated value.
@@ -124,6 +150,11 @@ def analyze(record, second):
             issues.append(f"AMOUNT_CONFLICT_{i+1}")
         if amount is None or not qty:
             issues.append(f"UNREADABLE_{i+1}")
+        if (first is not None and not use_alternate and i < 8 and amt == india(first)
+                and sum(1370 <= w["x"] < 1575 for w in row) > 1):
+            # Rejoin only a fully validated Indian-grouped amount split by OCR.
+            words = [w for w in words if not (w in row and 1370 <= w["x"] < 1575)]
+            words.append(dict(x=1450, y=y+6, h=23, text=amt))
         if use_alternate and alternate is not None:
             words = [w for w in words if not (w in row and 1370 <= w["x"] < 1575)]
             words.append(dict(x=1450, y=y+6, h=23, text=india(alternate) if i < 8 else "₹ "+india(alternate)+"/-"))
@@ -148,13 +179,25 @@ def analyze(record, second):
 
 
 def scan(path):
-    from PIL import Image
-    record = recognize(path)
-    if not layout(record):
-        return {**record, "issues":["UNSUPPORTED_LAYOUT"], "postingAllowed":False}
-    with tempfile.TemporaryDirectory() as tmp, Image.open(path) as image:
+    if path.suffix.lower() not in {".png", ".jpg", ".jpeg"}:
+        raise ValueError("Expected a PNG or JPEG")
+    with path.open("rb") as stream:
+        data = stream.read(12*1024*1024+1)
+    if not data or len(data) > 12*1024*1024:
+        raise ValueError("Expected a nonempty scan of at most 12 MiB")
+    with tempfile.TemporaryDirectory() as tmp:
+        # Both passes must read the same bytes even if the original is replaced.
+        snapshot = Path(tmp) / ("source" + path.suffix)
+        snapshot.write_bytes(data)
+        record = recognize(snapshot)
+        if record["sha256"].lower() != hashlib.sha256(data).hexdigest():
+            raise ValueError("Scan fingerprint mismatch")
+        if not layout(record):
+            return {**record, "issues":["UNSUPPORTED_LAYOUT"], "postingAllowed":False}
+        from PIL import Image
         target = Path(tmp) / "digits.png"
-        digit_sheet(image.convert("L")).save(target)
+        with Image.open(snapshot) as image:
+            digit_sheet(image.convert("L")).save(target)
         result = analyze(record, recognize(target))
         result["method"] = "WINDOWS_OCR"
         return result

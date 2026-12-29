@@ -1,6 +1,26 @@
 # V9.38 production controls · HOLD
 
-The current contract is API 9.38.0 with SQL 001–125. Migration 125 adds immutable school quotations. Rebuild the API and clients together for the new contract fingerprint and include the quotation archive in recovery checks. Keep existing device ledgers, browser sessions, pending commands and original evidence. No hosted environment has been accepted.
+The current contract is API 9.38.0 with SQL 001–126. Migration 125 adds immutable school quotations. Migration 126 includes sealed bins in delivery evidence. Before approving historical costs, refresh the exception list and recheck any open requests against the updated movements. Rebuild the API and clients together for the new contract fingerprint and include the quotation archive in recovery checks. Keep existing device ledgers, browser sessions, pending commands and original evidence. No hosted environment has been accepted.
+
+## Trade and supplier review
+
+Clear pending collections and collection reversals before cutover. Check `open_collections` and `open_collection_reversals` against the settlement register. Reconcile each verified collection to a single matching journal and confirm that declined or pending items have no postings. Check the full purchase amendment sequence against supplier evidence and the approved quantity and date changes. Resolve any duplicate or unsupported expense corrections before closing. Capture new close evidence after review.
+
+## Supervised family access
+
+Resolve each open guest access request through independent review before closing. A valid pending hold is visible as `open_guest_access`. An inconsistent request, decision, redemption or held order raises `guest_access_drift` and fails ordinary reconciliation as well. Preserve the original records and investigate any mismatch before retrying. The recovery comparison now covers 280 tables. The deployment comparison excludes migration receipts because approved schema changes add receipts. The migration runner checks all SQL against the generated `database/schema.json` before applying changes. Capture fresh source controls with the same build used for the restore.
+
+Independently approve or decline outstanding opening and settlement batches (`open_balance_batches`). Investigate `opening_approval_drift` against the original decisions and `opening_item_drift` against the original journal and stock movements before proceeding.
+
+Clear unreviewed statement rows, bank mappings and corrections before closing. Check `open_bank_rows`, `open_bank_maps` and `open_bank_changes`. Resolve outstanding bank journal balances (`open_bank_journals`), safe deposit reviews and corrections, pending accounting decisions, commission payments and amendments. A pending or authorized commission stays open until staff record the actual outcome. Investigate `commission_history_drift` against the sequence of original and replacement journals. A pre-review pickup cancellation without a request is reported as `legacy_cancellations` and blocks cutover. Preserve the original cancellation, reconcile the drawer and escalate to the accountant. Never backdate or invent a decision.
+
+Review pending customer receipts, applications and notes (`open_customer_documents`), returns, refunds and reversals (`open_customer_actions`). Record the actual result of each authorized refund. Resolve disputed routes with a second staff member and supporting evidence. Tie outstanding rejected claims to returned parcels or reviewed disposal certificates. Verify `open_route_disputes` and `open_rejected_claims` are zero before cutover.
+
+Resolve pending supplier payments and advances (`open_supplier_entries`), supplier adjustments (`open_supplier_changes`) and invoice corrections (`open_invoice_corrections`) with independent review before cutover. Check the original payment documents if the split invoice list has grown. A later invoice cannot cover a payment for an exhausted invoice. Keep the original bank reference and investigate discrepancies before deciding.
+
+Check all cartons and resolve open discrepancies before closing a purchase line at its received quantity. Use a fresh shipment reference on every publisher dispatch and resend. Investigate `publisher_dispatch_drift` against the original waybills and `rejected_receipt_drift` against the parent claim, receiving record and both stock moves. Keep all original records. An ETA can pass during a restore, so review overdue cartons separately. The comparison includes stored ETAs and carrier updates.
+
+For older payment findings, decline any settlement whose statement reference duplicates a payment ID in the batch. Submit a fresh finding using an independent statement reference.
 
 ## Release preparation
 
@@ -16,7 +36,7 @@ Pause writes, device sync and background posting after all queues drain. Keep th
 
 Stop the production Compose ingress, API, worker and report services before capture. The production report rejects outstanding application and migration database sessions. Disable other writers outside this single Compose project separately. The deployment command creates /etc/nbbh/production/deployment.lock, stops the services, checks for running writers before and after the comparisons, and keeps the lock through health and ingress verification. On failure, keep external traffic paused. Confirm no deployment is active, inspect the database and service states, resolve any failed migration and obtain fresh approval before removing the empty lock directory for a retry.
 
-Recovery digest v2 covers the customer and supplier masters, publisher profiles, approved history, batches, decisions and service gate state and history. Regenerate both sides of recovery comparisons and capture fresh signed evidence. A v1 report cannot authorize the revised candidate.
+Recovery digest v3 adds shift, catalogue, planning, payee, audit and cost records. It covers the customer and supplier masters, publisher profiles, approved history, batches, decisions and service gate state and history. Regenerate both sides of recovery comparisons and capture fresh signed evidence. A v1 or v2 report cannot authorize the revised candidate.
 
 Use the approved, signature-verified report image and the reviewed production Compose environment. Store the result under the release evidence directory with restrictive permissions and a new filename. Never overwrite a prior signed result.
 
@@ -34,10 +54,13 @@ A nonzero exit or missing report stops promotion. Inspect the blocked list. The 
 |---|---|
 | consistency | Run the ordinary report. Investigate drift, pending work and ledger mismatches. Never edit immutable records to clear a report. |
 | bank or unresolved supplier entries | Reconcile bank debits, supplier payments and statement totals. |
+| physicalEvidence | Compare the underlying shipment, seal, inspection and dock counts with the recorded completion flags. Rebuild incomplete or inconsistent evidence from the frozen database. |
 | dockClear, returnsClear or handoverComplete | Resolve carton checks, missing or quarantined copies, inspection, school receipts, rejected transfers and replacement obligations. |
 | open grants, quarantined grants or offline conflicts | Restore and sync, resolve under supervision, then close allocations. Do not discard a device queue. |
 | open or unsigned shifts and investigations | Count, investigate and obtain independent sign-off. Closed but uncounted shifts remain open for this gate. |
 | disputes, refunds, protected holds, UPI claims and payment reviews | Review the latest evidence, including batch members and escalations. Obtain independent decisions and payout proof. Do not infer payment from a claim. |
+
+For `return_drift`, compare the receiving staff’s original count with the dispatched list. A missing-books report must cover each title once and show a shortage. Keep the warehouse recount separately, even if the quantities differ. A wrong-class replacement must be for another class at the same school in the same academic year and set type. Verify each seal check against the recorded sender or receiver. Follow repeated rejections through to the final replacement receipt.
 
 If every shipment counter is exactly zero, noShipments is true. The cutover gate requires an explicit accounting observation of `No school shipments at cutoff`. This records an empty scope without claiming successful school delivery. The standalone --require-school-clear exercise continues to require real handover activity.
 

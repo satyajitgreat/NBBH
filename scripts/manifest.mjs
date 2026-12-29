@@ -1,17 +1,64 @@
+import { verifyMobileArchive } from "./check-mobile-archive.mjs";
+import {
+  verifyBuildReceipt,
+  verifyLocalArtifacts,
+} from "./local-artifacts.mjs";
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { candidateDigests } from "./candidate-digests.mjs";
 const releaseId = process.argv[2],
   dir = "release/" + releaseId + "/";
+if (
+  process.argv.length !== 8 ||
+  !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,90}$/.test(releaseId)
+)
+  throw Error("Expected release ID, revision and four bundle receipts");
+if (
+  !fs.lstatSync("release").isDirectory() ||
+  !fs.lstatSync("release/" + releaseId).isDirectory()
+)
+  throw Error("Expected a local release directory");
+const expected = [
+  "admin.tgz",
+  "customer.tgz",
+  "mobile.tgz",
+  "server.tgz",
+  "server.cdx.json",
+  "mobile.cdx.json",
+  "inputs.sha256",
+];
+const entries = fs.readdirSync(dir, { withFileTypes: true });
+if (
+  entries.length !== expected.length ||
+  entries.some(
+    (e) =>
+      !expected.includes(e.name) ||
+      !e.isFile() ||
+      !fs.statSync(dir + e.name).size,
+  )
+)
+  throw Error("Missing or unexpected local release artifacts");
+verifyLocalArtifacts(dir);
+verifyMobileArchive(dir + "mobile.tgz");
 const hash = (file) =>
   createHash("sha256").update(fs.readFileSync(file)).digest("hex");
-const localFiles = Object.fromEntries(
-  fs.readdirSync(dir).map((f) => [f, hash(dir + f)]),
+const localFiles = Object.fromEntries(expected.map((f) => [f, hash(dir + f)]));
+const revision = process.argv[3];
+verifyBuildReceipt(
+  revision,
+  execFileSync("git", ["rev-parse", "--verify", "HEAD"], {
+    encoding: "utf8",
+  }).trim(),
+  execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], {
+    encoding: "utf8",
+  }),
+  process.argv.slice(4),
+  localFiles,
 );
 const manifest = {
   releaseId,
-  revision: execFileSync("git", ["rev-parse", "HEAD"]).toString().trim(),
+  revision,
   timestamp: new Date().toISOString(),
   ...candidateDigests(),
   environment: "local",
@@ -48,4 +95,7 @@ const manifest = {
     "See docs/backend/progress.md",
   ],
 };
-fs.writeFileSync(dir + "manifest.json", JSON.stringify(manifest, null, 2));
+fs.writeFileSync(dir + "manifest.json", JSON.stringify(manifest, null, 2), {
+  flag: "wx",
+  mode: 0o600,
+});

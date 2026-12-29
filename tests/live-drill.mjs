@@ -142,8 +142,6 @@ try {
     }
     for (let i = 0; i < 3; i++) await sale();
     await drain();
-    const { stdout } = await run(process.execPath, ["scripts/reconcile.mjs"]);
-    writeFileSync(root + "snapshot-control", stdout);
     await db.query("begin isolation level repeatable read read only");
     const snapshot = (await db.query("select pg_export_snapshot() id")).rows[0]
       .id;
@@ -163,6 +161,15 @@ try {
         for (let i = 0; i < 5; i++) await sale();
       })(),
     ]);
+    // All five later sales have committed. A fresh report would include
+    // them and any worker heartbeats that arrived while the dump ran.
+    const report = (id) => run(process.execPath, ["scripts/reconcile.mjs"], {
+      env: { ...process.env, NBBH_TEST_EXPORTED_SNAPSHOT: id },
+    });
+    await assert.rejects(report(snapshot + "-bad"), /Invalid drill snapshot/);
+    const { stdout } = await report(snapshot);
+    writeFileSync(root + "snapshot-control", stdout);
+    console.log("PASS source report imported the dump snapshot after five later sales");
     assert.deepEqual(await rows(), first);
     await db.query("commit");
     await drain();

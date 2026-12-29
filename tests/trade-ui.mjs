@@ -16,10 +16,12 @@ try {
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByRole("button", { name: "Trade", exact: true }).click();
   const text = await page
+    .locator("div.box.stack")
+    .filter({ has: page.getByRole("heading", { name: "School-A · INV774", exact: true }) })
     .getByText(/Outstanding.*Custody.*Remitted/)
     .innerText();
-  for (const v of ["1,75,000", "50,000", "1,50,000"])
-    assert.ok(text.includes(v));
+  assert.equal(text.replace(/\s+/g, " ").trim(),
+    "Outstanding ₹1,75,000.00 · Custody ₹50,000.00 · Remitted ₹1,50,000.00 · Publisher set-off ₹0.00");
   console.log("PASS browser trade balances for V09");
 } finally {
   await browser.close();

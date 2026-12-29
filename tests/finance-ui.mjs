@@ -19,6 +19,7 @@ async function sign(id) {
   return p;
 }
 
+import { money } from "../packages/ui/rupees.ts";
 import { call } from "../packages/api-client/index.ts";
 const base = "http://127.0.0.1:4100";
 const api = async (userId, op, body, row = {}) => {
@@ -29,8 +30,54 @@ const api = async (userId, op, body, row = {}) => {
   return call(op, { base, token, body, id: row.id, version: row.version });
 };
 try {
+  const { supplier: opening } = await api("admin", "report");
   const a = await sign("admin"),
     c = await sign("controller");
+  await click(a,"Administration");
+  const csv=a.getByLabel("Review and correct CSV");
+  const submit=a.getByRole("button",{name:"Submit batch for review"});
+  await csv.fill("kind,code,location,reference,quantity,amountPaise\nSTOCK,BK1,shop,IMP-STOCK,3,100");
+  await a.getByText(/Fractional unit cost in paise/).waitFor();
+  assert.equal(await submit.isDisabled(),true);
+  await csv.fill("kind,code,location,reference,amountPaise,revision\nBANK,Shop,shop,IMP-B1,100,0\nBANK,SHOP,shop,IMP-B2,200,0");
+  await a.getByText(/Duplicate treasury account/).waitFor();
+  assert.equal(await submit.isDisabled(),true);
+  const sample="kind,code,location,reference,amountPaise\nAP,P2,shop,HIST-AP,12345";
+  await csv.fill(sample+"\nAP,P2,shop,hist-ap,200");
+  await a.getByText(/Duplicate batch reference or account/).waitFor();
+  assert.equal(await submit.isDisabled(),true);
+  await csv.fill(sample+"\nSUPPLIER_ADVANCE,P2,shop,HIST-ADV,2500");
+  await a.getByLabel("Batch reference",{exact:true}).fill("HIST-BATCH");
+  await a.getByLabel("Evidence and reason",{exact:true}).fill("Checked legacy supplier balances");
+  let batchKey;
+  await a.route("**/admin/controls/batches",async route=>{
+    batchKey=route.request().headers()["idempotency-key"];
+    assert.ok((await route.fetch()).ok());
+    await route.abort();
+  },{times:1});
+  await submit.click();
+  await a.locator("fieldset").filter({has:a.getByRole("heading",{name:"Administration controls"})}).getByRole("alert").first().waitFor();
+  const replay=a.waitForRequest(r=>r.url().endsWith("/admin/controls/batches"));
+  await submit.click();
+  assert.ok(batchKey);
+  assert.equal((await replay).headers()["idempotency-key"],batchKey);
+  await a.getByText(/HIST-BATCH.*Awaiting review/).click();
+  await a.getByText("Another administrator must review your batch.").waitFor();
+  await click(c,"Administration");
+  await c.getByText(/HIST-BATCH.*Awaiting review/).click();
+  c.once("dialog",d=>d.accept("Independent totals verified"));
+  await click(c,"Approve and post");
+  await c.getByText(/HIST-BATCH.*Posted/).waitFor();
+  await click(a,"Finance");
+  const suppliers=a.locator("article").filter({hasText:"Supplier accounts"});
+  const { supplier: posted } = await api("admin", "report");
+  assert.equal(posted.payablePaise, opening.payablePaise + 12345);
+  assert.equal(posted.advancePaise, opening.advancePaise + 2500);
+  await suppliers.locator(".statementAmount").getByText(money(posted.payablePaise),{exact:true}).waitFor();
+  await suppliers.locator(".line").filter({hasText:"Unused advances"}).getByText(money(posted.advancePaise),{exact:true}).waitFor();
+  await click(suppliers,"Opening balances");
+  await a.getByRole("heading",{name:"Administration controls"}).waitFor();
+  console.log("PASS historical import validation, interrupted batch retry, separate approval and supplier balances");
   for (const p of [a, c]) await click(p, "Trade");
   await a.getByText("Return windows", { exact: true }).click();
   for (const [label, value] of [
@@ -48,6 +95,7 @@ try {
   await c
     .getByLabel("Policy decision evidence")
     .fill("Checked customer agreement");
+  await c.getByLabel("Policy decision evidence").press("Enter");
   await click(c, "Approve return policy");
   await c.getByText(/AGREE-UI.*APPROVED/).waitFor();
   console.log("PASS browser return policy agreement and independent approval");
@@ -134,6 +182,9 @@ try {
   await c.getByLabel("Independent opening (paise)").fill("0");
   await c.getByLabel("Independent closing (paise)").fill("0");
   await c.getByLabel("Register reference",{exact:true}).fill("PRIVATE-CHECK-40");
+  const evidenceField=c.getByLabel("Register reference",{exact:true});
+  await evidenceField.evaluate(input=>input.form.requestSubmit());
+  await evidenceField.press("Enter");
   await click(c,"Verify cutoff");
   await c.getByText(/Cutoff verified/).waitFor();
   const [verified]=await Promise.all([c.waitForEvent("download"),click(c,"Download printable statement")]);
@@ -152,7 +203,16 @@ try {
   await section.getByText(/Goods received.*RC-UI/).waitFor();
   const [supplierFile]=await Promise.all([a.waitForEvent("download"),click(a,"Download printable statement")]);
   const supplierHtml=fs.readFileSync(await supplierFile.path(),"utf8");
-  assert.match(supplierHtml,/approved publisher mappings/);
+  assert.match(supplierHtml,/publisher corrections approved by the statement cutoff/);
+  for(const [lang,phrase] of [["hi",/\u0905\u0902\u0924\u093f\u092e \u0924\u093e\u0930\u0940\u0916/],
+    ["bn",/\u09b6\u09c7\u09b7 \u09a4\u09be\u09b0\u09bf\u0996/]]){
+    await section.getByLabel("Print language").selectOption(lang);
+    const [copy]=await Promise.all([a.waitForEvent("download"),click(a,"Download printable statement")]);
+    const html=fs.readFileSync(await copy.path(),"utf8");
+    assert.match(html,phrase);
+    assert.doesNotMatch(html,/publisher corrections approved|RC-UI|ORIG-UI|UTR-UI|<script/i);
+  }
+  await section.getByLabel("Print language").selectOption("en");
   assert.doesNotMatch(supplierHtml,/RC-UI|ORIG-UI|UTR-UI|<script/i);
   await a.getByText("Customer statements and supplier history",{exact:true}).click();
   console.log("PASS customer statement, printable export and supplier switch");
@@ -198,6 +258,7 @@ try {
     .getByLabel("Independent check evidence")
     .fill("Returned copy checked");
   await request.getByText(/Exchange · SWAP-UI/).waitFor();
+  await request.getByLabel("Independent check evidence").press("Enter");
   const [approval] = await Promise.all([
     c.waitForResponse(
       (r) =>
@@ -259,7 +320,7 @@ try {
   await a
     .getByLabel("Statement money unit", { exact: true })
     .selectOption("rupees");
-  await a.getByLabel("Payment rail", { exact: true }).selectOption("UPI");
+  await a.locator("details").filter({has:a.getByText("Map a bank or UPI statement",{exact:true})}).last().getByLabel("Payment rail", { exact: true }).selectOption("UPI");
   await a
     .getByLabel("Statement date format", { exact: true })
     .selectOption("DMY");
@@ -268,10 +329,23 @@ try {
     await a.getByLabel("Review statement draft").inputValue(),
     /2026-01-02,UPI,IN,UTR-UI,90.00,/,
   );
+  let importKey;
+  await a.route("**/bank-statements", async request => {
+    importKey = request.request().headers()["idempotency-key"];
+    assert.ok((await request.fetch()).ok());
+    await request.abort();
+  }, { times: 1 });
   await click(a, "Import for independent review");
+  await a.locator("details").filter({has:a.getByLabel("Review statement draft")})
+    .getByRole("alert").first().waitFor();
+  const retry = a.waitForRequest(r => r.url().endsWith("/bank-statements") && r.method()==="POST");
+  await click(a, "Import for independent review");
+  assert.ok(importKey);
+  assert.equal((await retry).headers()["idempotency-key"],importKey);
   await a.getByText(/UTR-UI.*SUGGESTED/).waitFor();
   await c.getByText("Bank and UPI reconciliation", { exact: true }).click();
   await c.getByLabel("Statement review evidence").fill("Bank report compared");
+  await c.getByLabel("Statement review evidence").press("Enter");
   await click(c, "Verify journal match");
   await c.getByText(/UTR-UI · MATCHED$/).waitFor();
   console.log("PASS browser UPI statement CSV and independent verification");

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "NBBH V8 release evidence",
+  "title": "NBBH V9 release evidence",
   "type": "object",
   "required": [
     "releaseId",
@@ -15,7 +15,10 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,90}$"
     },
-    "revision": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
+    "revision": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{40}$"
+    },
     "status": {
       "enum": [
         "BLOCKED",
@@ -33,30 +36,62 @@
     },
     "features": {
       "type": "array",
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "uniqueItems": true
     },
-    "previousRelease": { "type": ["string", "null"] },
-    "risks": { "type": "array", "items": { "type": "string" } },
+    "previousRelease": {
+      "type": ["string", "null"]
+    },
+    "risks": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "checks": {
       "type": "array",
       "items": {
         "type": "object",
         "required": ["id", "status"],
         "properties": {
-          "id": { "type": "string" },
-          "status": { "enum": ["PASS", "FAIL", "BLOCKED", "UNTESTED"] },
-          "expected": { "type": "string" },
-          "observed": { "type": "string" },
-          "digest": { "$ref": "#/$defs/digest" },
-          "timestamp": { "type": "string", "format": "date-time" },
-          "path": { "type": "string" },
-          "role": { "type": "string" }
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "enum": ["PASS", "FAIL", "BLOCKED", "UNTESTED"]
+          },
+          "expected": {
+            "type": "string"
+          },
+          "observed": {
+            "type": "string"
+          },
+          "digest": {
+            "$ref": "#/$defs/digest"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "path": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
         }
       }
     }
   },
-  "if": { "properties": { "status": { "const": "APPROVED" } } },
+  "if": {
+    "properties": {
+      "status": {
+        "const": "APPROVED"
+      }
+    }
+  },
   "then": {
     "required": [
       "purpose",
@@ -73,10 +108,20 @@
       "evidenceMode"
     ],
     "properties": {
-      "purpose": { "enum": ["deploy", "pilot", "rollback"] },
-      "account": { "type": "string", "pattern": "^[0-9]{12}$" },
-      "environment": { "enum": ["staging", "production"] },
-      "region": { "type": "string" },
+      "purpose": {
+        "enum": ["deploy", "pilot", "rollback"]
+      },
+      "account": {
+        "type": "string",
+        "pattern": "^[0-9]{12}$"
+      },
+      "environment": {
+        "enum": ["staging", "production"]
+      },
+      "region": {
+        "type": "string",
+        "pattern": "^[a-z]{2}-[a-z]+-\\d$"
+      },
       "artifacts": {
         "type": "object",
         "required": [
@@ -91,14 +136,55 @@
         "additionalProperties": {
           "type": "string",
           "pattern": "(^|@)sha256:[a-f0-9]{64}$"
+        },
+        "properties": {
+          "mobile": {
+            "type": "string",
+            "pattern": "^sha256:[a-f0-9]{64}$"
+          },
+          "api": {
+            "type": "string",
+            "pattern": "^[0-9]{12}\\.dkr\\.ecr\\.[a-z]{2}-[a-z]+-\\d\\.amazonaws\\.com/nbbh-(staging|production)-api@sha256:[a-f0-9]{64}$"
+          },
+          "worker": {
+            "type": "string",
+            "pattern": "^[0-9]{12}\\.dkr\\.ecr\\.[a-z]{2}-[a-z]+-\\d\\.amazonaws\\.com/nbbh-(staging|production)-worker@sha256:[a-f0-9]{64}$"
+          },
+          "admin": {
+            "type": "string",
+            "pattern": "^[0-9]{12}\\.dkr\\.ecr\\.[a-z]{2}-[a-z]+-\\d\\.amazonaws\\.com/nbbh-(staging|production)-admin@sha256:[a-f0-9]{64}$"
+          },
+          "customer": {
+            "type": "string",
+            "pattern": "^[0-9]{12}\\.dkr\\.ecr\\.[a-z]{2}-[a-z]+-\\d\\.amazonaws\\.com/nbbh-(staging|production)-customer@sha256:[a-f0-9]{64}$"
+          },
+          "migrate": {
+            "type": "string",
+            "pattern": "^[0-9]{12}\\.dkr\\.ecr\\.[a-z]{2}-[a-z]+-\\d\\.amazonaws\\.com/nbbh-(staging|production)-migrate@sha256:[a-f0-9]{64}$"
+          },
+          "report": {
+            "type": "string",
+            "pattern": "^[0-9]{12}\\.dkr\\.ecr\\.[a-z]{2}-[a-z]+-\\d\\.amazonaws\\.com/nbbh-(staging|production)-report@sha256:[a-f0-9]{64}$"
+          }
         }
       },
-      "planDigest": { "$ref": "#/$defs/digest" },
-      "configDigest": { "$ref": "#/$defs/digest" },
-      "migrationDigest": { "$ref": "#/$defs/digest" },
-      "contractDigest": { "$ref": "#/$defs/digest" },
-      "risks": { "maxItems": 0 },
+      "planDigest": {
+        "$ref": "#/$defs/digest"
+      },
+      "configDigest": {
+        "$ref": "#/$defs/digest"
+      },
+      "migrationDigest": {
+        "$ref": "#/$defs/digest"
+      },
+      "contractDigest": {
+        "$ref": "#/$defs/digest"
+      },
+      "risks": {
+        "maxItems": 0
+      },
       "checks": {
+        "minItems": 11,
         "items": {
           "required": [
             "expected",
@@ -108,10 +194,19 @@
             "path",
             "digest"
           ],
-          "properties": { "status": { "const": "PASS" } }
+          "properties": {
+            "status": {
+              "const": "PASS"
+            },
+            "simulated": {
+              "const": false
+            }
+          }
         }
       },
-      "evidenceMode": { "const": "measured" },
+      "evidenceMode": {
+        "const": "measured"
+      },
       "approvals": {
         "type": "array",
         "minItems": 2,
@@ -119,15 +214,169 @@
           "type": "object",
           "required": ["signer", "role", "timestamp", "expires", "signature"],
           "properties": {
-            "signer": { "type": "string" },
-            "role": { "enum": ["technical", "operator", "accounting"] },
-            "timestamp": { "type": "string", "format": "date-time" },
-            "expires": { "type": "string", "format": "date-time" },
-            "signature": { "type": "string", "contentEncoding": "base64" }
+            "signer": {
+              "type": "string"
+            },
+            "role": {
+              "enum": ["technical", "operator", "accounting"]
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "expires": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "signature": {
+              "type": "string",
+              "contentEncoding": "base64"
+            }
+          }
+        },
+        "allOf": [
+          {
+            "contains": {
+              "type": "object",
+              "required": ["role"],
+              "properties": {
+                "role": {
+                  "const": "technical"
+                }
+              }
+            },
+            "minContains": 1,
+            "maxContains": 1
+          },
+          {
+            "contains": {
+              "type": "object",
+              "required": ["role"],
+              "properties": {
+                "role": {
+                  "const": "operator"
+                }
+              }
+            },
+            "minContains": 1,
+            "maxContains": 1
+          }
+        ]
+      },
+      "simulated": {
+        "const": false
+      }
+    },
+    "allOf": [
+      {
+        "if": {
+          "anyOf": [
+            {
+              "properties": {
+                "environment": {
+                  "const": "production"
+                }
+              }
+            },
+            {
+              "properties": {
+                "purpose": {
+                  "const": "pilot"
+                }
+              }
+            }
+          ]
+        },
+        "then": {
+          "properties": {
+            "approvals": {
+              "minItems": 3,
+              "maxItems": 3,
+              "contains": {
+                "type": "object",
+                "required": ["role"],
+                "properties": {
+                  "role": {
+                    "const": "accounting"
+                  }
+                }
+              },
+              "minContains": 1,
+              "maxContains": 1
+            },
+            "checks": {
+              "minItems": 21
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "approvals": {
+              "maxItems": 2
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "properties": {
+            "environment": {
+              "const": "production"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "checks": {
+              "minItems": 22,
+              "contains": {
+                "type": "object",
+                "required": ["id"],
+                "properties": {
+                  "id": {
+                    "const": "cutover"
+                  }
+                }
+              },
+              "minContains": 1,
+              "maxContains": 1
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "properties": {
+            "purpose": {
+              "const": "rollback"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "checks": {
+              "contains": {
+                "type": "object",
+                "required": ["id"],
+                "properties": {
+                  "id": {
+                    "const": "rollback-target"
+                  }
+                }
+              },
+              "minContains": 1,
+              "maxContains": 1
+            }
           }
         }
       }
+    ]
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
     }
   },
-  "$defs": { "digest": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }
+  "description": "Structural validation only. Run release-check against the target and original evidence to verify required checks, digests, freshness and signatures."
 }

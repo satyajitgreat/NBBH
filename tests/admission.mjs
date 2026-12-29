@@ -30,6 +30,22 @@ test("an expired waiter cannot consume a later permit", async () => {
   (await enter())();
 });
 
+test("a disconnected family frees its queue position without releasing another permit", async () => {
+  const enter = admission(1, 1, 1000);
+  const first = await enter();
+  const controller = new AbortController();
+  const pending = enter(controller.signal);
+  controller.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+  await assert.rejects(enter(controller.signal), { name: "AbortError" });
+  const replacement = enter();
+  await assert.rejects(enter(), { code: "SERVICE_BUSY" });
+  first();
+  const release = await replacement;
+  release();
+  (await enter())();
+});
+
 import { recorder, directProbe, resources } from "../apps/api/telemetry.ts";
 test("bounded telemetry counts each request once and never uses user-derived labels", async () => {
   const m = recorder();
@@ -40,7 +56,12 @@ test("bounded telemetry counts each request once and never uses user-derived lab
   m.begin("unknown-private-id", 100)(429, 175);
   m.begin("payGuestRefund", 100)(403, 200);
   m.begin("approve", 100)(0, 101);
+  m.begin("guestSession", 0)(503, 8000);
+  m.begin("guestSession", 0)(200, 4200);
   const raw = m.report();
+  assert.match(raw, /nbbh_http_failed_total\{lane="guest_session"\} 1/);
+  assert.match(raw, /nbbh_http_duration_ms_bucket\{lane="guest_session",le="5000"\} 1/);
+  assert.match(raw, /nbbh_http_duration_ms_count\{lane="guest_session"\} 2/);
   assert.match(raw, /nbbh_inflight 0/);
   assert.match(
     raw,
@@ -126,6 +147,10 @@ test("stop signals use rolling five and ten minute windows and expire without ne
     "probe_unavailable",
   ]);
   assert.deepEqual(healthSignals(sample() + sample()), ["metrics_invalid"]);
+  const healthy = sample(end + 601000);
+  assert.deepEqual(healthSignals(healthy.replaceAll("\n", "\r\n")), []);
+  for (const invalid of ["nbbh_pool_waiting NaN","nbbh_probe_available"," nbbh_service_restricted 1",'nbbh_alarm_sale_p95{source="extra"} 1'])
+    assert.deepEqual(healthSignals(healthy + invalid), ["metrics_invalid"]);
 });
 test("exactly one percent, expected declines and tiny success samples do not alarm", () => {
   const m = recorder();

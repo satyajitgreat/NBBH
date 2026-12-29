@@ -47,6 +47,21 @@ try {
   await click("Sign in");
   await click("Live workflow");
   await page.locator(".wf").getByLabel("Class and booklist").waitFor();
+  let requests = 0, release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route("**/school-workflow", async route => {
+    requests++;
+    await held;
+    await route.continue();
+  });
+  const started = page.waitForRequest(r => r.url().endsWith("/school-workflow"));
+  await click("Refresh workflow");
+  await started;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  release();
+  await page.waitForFunction(() => !document.querySelector(".wf button.light")?.disabled);
+  assert.equal(requests, 1);
+  await page.unroute("**/school-workflow");
   const unexpected = [];
   page.on("request", (r) => {
     if (r.method() !== "GET" || r.url().endsWith("/school-workflow"))

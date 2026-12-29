@@ -1,3 +1,4 @@
+import { requireExplicitAction, resetVerification } from "./explicitAction";
 import { Scanner } from "./Scanner";
 import React, { useRef, useState } from "react";
 import { stamp } from "../../packages/ui/shared";
@@ -106,7 +107,7 @@ export function SealCounts({
         loose copies separately.
       </p>
       {!admin && !items.some((x) => ["OPEN", "RECOUNT"].includes(x.state)) && (
-        <form className="stack" onSubmit={(e) => submit(e, "beginSeals")}>
+        <form onKeyDown={requireExplicitAction} className="stack" onSubmit={(e) => submit(e, "beginSeals")}>
           <label>
             Seal count reference
             <input required name="reference" maxLength={100} />
@@ -133,8 +134,9 @@ export function SealCounts({
               {c.reviewer && " / " + c.reviewer}
             </small>
             {canRead && (
-              <form
+              <form onKeyDown={requireExplicitAction}
                 className="stack"
+                onChange={resetVerification}
                 onSubmit={(e) => submit(e, "countSeals", c)}
               >
                 <p>
@@ -206,7 +208,7 @@ export function SealCounts({
                   <input name="reason" required minLength={3} maxLength={300} />
                 </label>
                 <label>
-                  <input type="checkbox" required /> I counted the physical
+                  <input key={notes[c.id] ?? ""} type="checkbox" required /> I counted the physical
                   seals independently.
                 </label>
                 <button>
@@ -226,7 +228,7 @@ export function SealCounts({
             {open && admin && (
               <details>
                 <summary>Abandon count</summary>
-                <form
+                <form onKeyDown={requireExplicitAction}
                   className="stack"
                   onSubmit={(e) => submit(e, "abandonSeals", c)}
                 >

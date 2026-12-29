@@ -1,25 +1,34 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "$APP_ENV" == test && ! -e .local/test ]]
+[[ "$APP_ENV" == test && ! -e .local/test && ! -L .local/test ]]
+umask 077
+mkdir -p .local
+exec 9>.local/workspace.lock
+flock -n 9 || exit 1
+[[ ! -e .local/test && ! -L .local/test ]]
+export PORT=4100
 export NBBH_TEST_MFA_KEY=$(openssl rand -hex 32)
 export PATH="$PWD/node_modules/.bin:$PATH"
 tsc
+trap 'if [[ -f .local/test/data/postmaster.pid ]]; then pg_ctl -D .local/test/data stop -m fast -t 120; fi' EXIT
 source scripts/db.sh
 if [[ ${1:-identity} == identity ]]; then node tests/merged-migrations.mjs; fi
-node database/run.mjs --seed
+if [[ ${1:-identity} != empty-shop ]]; then node database/run.mjs --seed; fi
 node database/run.mjs
 node dist/apps/api/main.js & api=$!
 node dist/apps/worker/main.js & worker=$!
 trap 'kill "$api" "$worker" 2>/dev/null || true; wait || true; pg_ctl -D "$d/data" stop -m fast -t 120' EXIT
 for attempt in {1..60}; do
-  if curl -sf http://127.0.0.1:4100/readyz >/dev/null; then break; fi
+  if curl -q --noproxy '*' --max-time 3 -sf http://127.0.0.1:4100/readyz >/dev/null; then break; fi
   kill -0 "$api" "$worker"
   sleep 1
 done
-curl -fsS http://127.0.0.1:4100/readyz
+kill -0 "$api" "$worker"
+curl -q --noproxy '*' --max-time 5 -fsS http://127.0.0.1:4100/readyz
 # Each invocation requires an untouched seed. The custody test moves a bag
 # away from the exact opening quantity required by the seal-close rehearsal.
 case "${1:-identity}" in
+  empty-shop) node --test tests/empty-shop.mjs ;;
   pickup) node --test tests/pickup.mjs ;;
   controls) node --test tests/controls.mjs ;;
   guest-service) node --test tests/guest-service.mjs ;;

@@ -127,7 +127,7 @@ do {
     if (pulse) heartbeat = Date.now();
     if (sweep) last = Date.now();
     consecutive = 0;
-    if (process.env.SERVICE === "worker") writeFileSync("/tmp/sweep", "ok");
+    if (process.env.SERVICE === "worker" && process.env.DB_PROVIDER !== "ecs") writeFileSync("/tmp/sweep", "ok");
   } catch (e: any) {
     await all("rollback").catch(() => {});
     consecutive++;

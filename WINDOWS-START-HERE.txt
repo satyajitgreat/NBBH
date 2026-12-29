@@ -1,4 +1,4 @@
-NAVIN BHARATI BOOK HOUSE ERP V8
+NAVIN BHARATI BOOK HOUSE ERP V9.38.0
 Windows Docker Desktop rehearsal only
 
 1. Extract the entire ZIP to a private, writable folder on the PC.
@@ -18,14 +18,14 @@ Windows Docker Desktop rehearsal only
    copy, review, enter 100 rupees of simulated cash and confirm handover.
    Guest ordering uses http://127.0.0.1:4102/?event=A.
 
-To stop, open PowerShell in this folder and run docker compose stop.
+To stop, open PowerShell in this folder and run docker compose -p nbbh-local -f compose.yaml stop.
 Restart by running Start-NBBH.cmd again. Keep the extracted folder and
 Docker volumes together. Do not remove volumes to resolve startup errors.
 The project name nbbh-local is shared with the earlier local Compose setup.
 If you already use that project, use its original directory and password file.
 
 If startup fails, run docker version, docker compose version and
-docker compose ps -a in this folder. Share only the error and service
+docker compose -p nbbh-local -f compose.yaml ps -a in this folder. Share only the error and service
 statuses with secrets removed. Check that ports 4100, 4101 and 4102 are free.
 
 The smoke test signs in and out and checks the guest route and role denial.

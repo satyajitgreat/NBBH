@@ -286,7 +286,7 @@ export function Profit({ directory }: { directory: any[] }) {
               const channels = [
                 ...new Set(
                   entries
-                    .filter((x) => ["SALES", "COGS"].includes(x.kind))
+                    .filter((x) => ["SALES", "COGS", "BASIS"].includes(x.kind))
                     .map((x) => x.channel ?? "Unlinked"),
                 ),
               ];

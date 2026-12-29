@@ -1,10 +1,10 @@
 # Frontend checkpoint · HOLD
 
-See [service workflows](../ops/service-9.37.md) for the current customer, administrator and mobile counter changes.
+See [service workflows](../ops/service-9.37.md) and [9.38 cutover requirements](../ops/cutover-9.38.md). Versioned entries below describe the behavior and test scope at each checkpoint.
 
-Both Next.js clients and the Expo counter import the same generated API client. Contract 9.38.0 at SHA-256 `41d1f144a5a901cf9963757247b8693b4301b240090f23f12fe3887ab8393c9c`. See screens.csv for individual operation coverage. Two browser entry routes, with role-specific views, and one native cashier screen with online and leased offline cash. No third-party analytics or service worker.
+Both Next.js clients and the Expo counter import the same generated API client. Contract 9.38.0 at SHA-256 `5658faa18980ade03f5608a066539f3e68cd5e0f12c4fc1f8cf4bfb63fb77cda`. See screens.csv for individual operation coverage. Two browser entry routes, with role-specific views, and one native cashier screen with online and leased offline cash. No third-party analytics or service worker.
 
-The admin-only [quotation simulator](../ops/quotation.md) is under Accounts. Results refresh when assumptions change and are discarded when the screen closes.
+The admin-only [quotation simulator](../ops/quotation.md) is under Accounts. Results refresh when assumptions change. Leaving the screen discards unsaved inputs. Saved offers remain available under **Saved quotations** for school PDF generation. Check history before retrying an uncertain save.
 
 School packers can scan family codes directly in **Hand over**. Both **Orders** and **Hand over** use the same family release form. See the [employee guide](../employee-guide.md) for partial collections and sealed sets.
 
@@ -148,7 +148,7 @@ The phone builds an allocation list of loose products and sealed bags, shows set
 
 ## Reproduce
 
-Use the repository runtime and run npm ci at the root. Both browser applications use the root lockfile. Use a fresh disposable test DB and API for E2E. The test posts one synthetic invoice and creates a guest draft. Browser builds expect an API at port 4100. Set NBBH_WEB_API to a private origin at build time for a container network. Never put user credentials there.
+Use the Linux x86-64 environment in the [local setup](../../README.md#run-locally). From the root run `node scripts/check-locks.mjs` before `npm ci`. Both browser applications use the root lockfile. Use a fresh disposable test DB and API for E2E. The test posts one synthetic invoice and creates a guest draft. Browser builds expect an API at port 4100. Set NBBH_WEB_API to a private origin at build time for a container network. Never put user credentials there.
 
 ```sh
 npx next build apps/admin --webpack
@@ -157,9 +157,10 @@ npx next start apps/admin -H 127.0.0.1 -p 4101 &
 npx next start apps/customer -H 127.0.0.1 -p 4102 &
 APP_ENV=test CHROMIUM=/usr/bin/chromium node apps/admin/e2e.mjs
 cd apps/mobile
+node ../../scripts/check-locks.mjs .
 npm ci
 npx tsc --noEmit
-npx expo export --platform android --max-workers 2
+NBBH_CHANNEL=development EXPO_PUBLIC_API=http://10.0.2.2:4100 EXPO_NO_DOTENV=1 npx expo export --platform android --max-workers 2
 ```
 
 Web TypeScript and optimized builds passed locally after enabling externalDir for shared source imports. A later bag checkout extension passed TypeScript. Browser test results are recorded separately by the integration runner. Initial execution failed on missing system Chromium binary. Use CHROMIUM to supply a working executable. The harness tests the 360px cashier flow with a dropped response, 320px guest entry, and ADMIN receipt lookup. Do not count these as physical phone tests.
@@ -168,7 +169,9 @@ Expo TypeScript and local Android Hermes export succeeded. The export in apps/mo
 
 ## Native distribution
 
-Android emulator development origin defaults to 10.0.2.2 port 4100. For a physical device supply EXPO_PUBLIC_API as a reachable, protected HTTPS test origin before bundling. The loopback API prohibits remote production usage. Never expose production data to this fixture runtime. Separate app IDs use .development and .preview suffixes. SQLCipher needs a custom build, Expo Go is unsuitable. Set NBBH_CHANNEL through the declared EAS profile and EXPO_PUBLIC_API independently per profile. With explicit service authorization, build each platform using an operator-controlled signing account and protected credentials. Distribute an internal Android preview via a private test track. For iOS use the matching team, bundle identifier and provisioned devices or approved TestFlight group. Disable OTA and require compatible binary rebuilds. Retain old signed artifacts and never uninstall to resolve a pending sale.
+Install from the complete apps/mobile folder. The postinstall script adapts the pinned Metro 0.83.3 image reader to pass file bytes to image-size 2. It checks the original and resulting source hashes and accepts an already adapted installation. If installation scripts are disabled, run `node metro-assets.mjs` there before exporting. A Metro upgrade requires a fresh compatibility review. Verify file and buffer dimensions with `node ../../scripts/verify-android-config.mjs`. Retain the compatibility script and both package manifests with the build inputs.
+
+The development server defaults to the Android emulator at 10.0.2.2 port 4100. Exported bundles require an explicit API address. If a counter reports a missing address, stop billing and preserve the installation and pending sales. Have the administrator verify the build channel and arrange a compatible signed update. For physical development tests set EXPO_PUBLIC_API to a reachable, protected HTTPS test origin before bundling. Preview requires exactly `https://staff.staging.nbbh.shop` and production requires exactly `https://staff.nbbh.shop`. The EAS profiles supply these origins. Do not append a slash or an API path. The loopback API prohibits remote production usage. Never expose production data to this fixture runtime. Separate app IDs use .development and .preview suffixes. SQLCipher needs a custom build, Expo Go is unsuitable. Use the declared EAS profile to select NBBH_CHANNEL. With explicit service authorization, build each platform using an operator-controlled signing account and protected credentials. Use the internal preview distribution for authorized testers. A Play test track requires a separate store build configuration. For iOS use the matching team, bundle identifier and provisioned devices or approved TestFlight group. Disable OTA and require compatible binary rebuilds. Retain old signed artifacts and never uninstall to resolve a pending sale.
 
 Before signing off, install the exact previous binary, interrupt a checkout, upgrade in place and recover with the same user. Test a wrong user, cancellation, loss of network, reboot, permission changes, screen lock, OS text scaling and secure key loss. Reconcile DB effects against the paper record. Block downgrade on storage incompatibility. SQLCipher stores uncertain online commands, offline ledgers and synced receipt acknowledgements. An enrolled signed-in cashier can use leased loose products and sealed bags while disconnected. A full sign-in still needs connectivity. Device execution and upgrade recovery remain unverified.
 

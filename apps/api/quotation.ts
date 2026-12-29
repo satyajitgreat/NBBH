@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { DB } from "./core.js";
 import type {
   QuotationInput,
@@ -102,7 +103,21 @@ export function estimate(q: QuotationInput, lines: Basis[]): QuotationResult {
 }
 
 export async function simulateQuotation(db: DB, q: QuotationInput) {
-  if (q.source.kind === "manual") return estimate(q, []);
+  // Include the ordered publication and product inputs even when changes
+  // offset one another in the displayed totals. Never store this on the offer.
+  function preview(
+    lines: Basis[],
+    inputs: unknown[],
+    schoolName: string | null = null,
+  ) {
+    const result = estimate(q, lines);
+    const previewDigest = createHash("sha256")
+      .update("school-quotation-v1\n")
+      .update(JSON.stringify([q, inputs, result]))
+      .digest("hex");
+    return { ...result, previewDigest, schoolName };
+  }
+  if (q.source.kind === "manual") return preview([], []);
   const { school, lines } = q.source;
   const ids = lines.map((x) => x.recipeId);
   requireValue(new Set(ids).size === ids.length, "QUOTE_DUPLICATE_LIST");
@@ -110,14 +125,20 @@ export async function simulateQuotation(db: DB, q: QuotationInput) {
   // prices. Unit costs are the product costs used at family handover.
   const rows = await db.all(
     `
-    select r.id, r.detail->>'academicYear' as year,
+    with chosen as materialized (
+      select r.id, r.detail, e.name,
+        encode(sha256(convert_to(r.detail::text,'UTF8')),'hex') as publication
+      from published_recipes r join family_events e on e.id=r.event and e.active
+      where r.event=$1 and r.id=any($2::text[])
+    )
+    select r.id, r.name, r.publication, r.detail->>'academicYear' as year,
            (item->>'quantity')::int as units, (item->>'pricePaise')::bigint as price,
            coalesce((item->>'optional')::boolean,false) as optional,
            p.category,p.cost
-    from published_recipes r join family_events e on e.id=r.event and e.active
-    cross join lateral jsonb_array_elements(r.detail->'items') as item
+    from chosen r
+    cross join lateral jsonb_array_elements(r.detail->'items') with ordinality as x(item,position)
     left join products p on p.sku=item->>'skuId'
-    where r.event=$1 and r.id=any($2::text[])`,
+    order by r.id collate "C", x.position`,
     school,
     ids,
   );
@@ -145,8 +166,19 @@ export async function simulateQuotation(db: DB, q: QuotationInput) {
   }
   requireValue(selected.size === lines.length, "QUOTE_LIST_UNAVAILABLE");
   requireValue(years.size === 1, "QUOTE_MIXED_YEARS");
-  return estimate(
-    q,
+  return preview(
     ids.map((id) => selected.get(id)!),
+    rows
+      .filter((r) => !r.optional || options.get(r.id)!.includeOptional)
+      .map((r) => [
+        r.id,
+        r.name,
+        r.publication,
+        r.category,
+        r.cost,
+        r.units,
+        r.price,
+      ]),
+    rows[0].name,
   );
 }

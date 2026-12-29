@@ -7,7 +7,7 @@ import {availableBag,queuePacking} from "./samples.js";
 import { reserve } from "./pickup.js";
 import { priceCounter, priceSet } from "../../packages/discount.js";
 import { type DB, check, uuid, total, sort } from "./core.js";
-import { aliasKey, validISBN, lockCatalogue } from "./catalogue.js";
+import { aliasKey, compactScanMatch, numericScan, validISBN, lockCatalogue } from "./catalogue.js";
 // Call only after acquiring the intent lock. A single statement keeps draft,
  // latest quote and posting status on the same committed snapshot.
 async function cartState(db:DB,intent:string){
@@ -29,6 +29,9 @@ export async function sales(
   const { one, all, move, post } = db,
     l = a.loc;
   if (q.locationId) check(q.locationId === l, "FORBIDDEN", 403);
+  // These identifiers are database UUIDs. Cart intents, SKUs and commands are opaque text.
+  if (["closeShift","reviewEdition","decideCounterDiscount","pdf","invoice"].includes(op))
+    id = id.toLowerCase();
   switch (op) {
     case "openShift": {
       check(b.locationId === l && b.deviceId === a.device, "FORBIDDEN", 403);
@@ -69,7 +72,9 @@ export async function sales(
       check(lookup.length>=2&&!/[\u0000-\u001f]/u.test(b.label),"INVALID_NAME",422);
       check(b.kind!=="ISBN"||validISBN(lookup),"INVALID_ISBN",422);
       check(await one("select 1 from products where sku=$1",b.skuId),"UNKNOWN_PRODUCT",422);
-      check(!(await one("select 1 from products where upper(sku)=upper($1) or upper(barcode)=upper($1) or upper(sku)=upper($2) or upper(barcode)=upper($2)",lookup,b.label)),"RESERVED_CODE");
+      check(!(await one(`select 1 from products p where upper(p.sku)=upper($1)
+        or upper(p.barcode)=upper($1) or ${compactScanMatch}`,
+        lookup,numericScan(lookup)?[lookup]:[])),"RESERVED_CODE");
       return one("insert into catalogue_aliases(loc,sku,label,lookup,kind,author) values($1,$2,$3,$4,$5,$6) returning id,1 version",l,b.skuId,b.label,lookup,b.kind,a.uid);
     }
     case "counterDiscounts":
@@ -98,7 +103,7 @@ export async function sales(
         "select id,kind,value,minimum_paise from counter_discounts where loc=$1 and approved order by decided desc limit 1",
         b.locationId,
       );
-      check((prior?.id ?? null) === b.previous, "STALE_VERSION", 412);
+      check((prior?.id ?? null) === (b.previous?.toLowerCase() ?? null), "STALE_VERSION", 412);
       check(
         !prior || prior.kind !== b.kind || Number(prior.value) !== b.value || Number(prior.minimum_paise) !== b.minimumPaise,
         "UNCHANGED",
@@ -142,41 +147,59 @@ export async function sales(
       check(
         typeof (q.q ?? "") === "string" &&
           (q.q ?? "").length < 200 &&
+          typeof (q.cursor ?? "0") === "string" &&
           /^\d{1,7}$/.test(q.cursor ?? "0"),
         "INVALID_QUERY",
         422,
       );
-      if (q.q) {
+      const term = (q.q ?? "").trim();
+      const name = aliasKey(term);
+      // Keep exact scans intact. Also try collapsed whitespace for pasted titles.
+      const words = term.replace(/\s+/gu, " ");
+      const args = [l, term, Number(q.cursor ?? 0), name, words === term ? null : words];
+      if (term) {
         const exact = await all(
           `select p.sku "skuId",title,price::int "pricePaise",coalesce(units-held,0) available,barcode from products p left join stock s on p.sku=s.sku and loc=$1 where upper(p.sku)=upper($2) or barcode=$2 order by p.sku`,
           l,
-          q.q,
+          term,
         );
         if (exact.length) return { items: Number(q.cursor) ? [] : exact, nextCursor: null };
+        const compact = name;
+        if (validISBN(compact)) {
+          const books = await all(
+            `select p.sku "skuId",title,price::int "pricePaise",coalesce(units-held,0) available,barcode
+             from products p left join stock s on p.sku=s.sku and loc=$1
+             where ${compactScanMatch} order by p.sku limit 51`, l, [compact]);
+          if (books.length) return {items:Number(q.cursor)?[]:books,nextCursor:null};
+        }
         const alias=await one(`select p.sku "skuId",title,price::int "pricePaise",coalesce(units-held,0) available,barcode
           from catalogue_aliases a join products p on a.sku=p.sku left join stock s on s.sku=p.sku and s.loc=a.loc
-          where a.loc=$1 and a.lookup=$2 and retired_by is null`,l,aliasKey(q.q));
+          where a.loc=$1 and a.lookup=$2 and retired_by is null`,l,name);
         if(alias)return {items:Number(q.cursor)?[]:[alias],nextCursor:null};
       }
+      // Both pages and the fallback must agree on what counts as a literal match.
+      const literal = `strpos(lower(p.title),lower($2))>0
+        or ($5::text is not null and strpos(lower(p.title),lower($5))>0)
+        or strpos(lower(p.sku),lower($2))>0 or p.barcode=$2
+        or p.sku in (select sku from catalogue_aliases where loc=$1 and retired_by is null
+          and strpos(lookup,$4)>0 and $4<>'')`;
       let items = await all(
-        `select p.sku "skuId",title,price::int "pricePaise",coalesce(units-held,0) available,barcode from products p left join stock s on p.sku=s.sku and loc=$1 where (strpos(lower(title),lower($2))>0 or strpos(lower(p.sku),lower($2))>0 or barcode=$2 or p.sku in
-          (select sku from catalogue_aliases where loc=$1 and retired_by is null and strpos(lookup,$4)>0 and $4<>'')) order by (p.sku=upper($2) or barcode=$2) desc,coalesce(units-held,0) desc,length(p.sku),p.sku limit 51 offset $3`,
-        l,
-        q.q ?? "",
-        Number(q.cursor ?? 0),aliasKey(q.q??""),
+        `select p.sku "skuId",title,price::int "pricePaise",coalesce(units-held,0) available,barcode
+         from products p left join stock s on p.sku=s.sku and loc=$1
+         where (${literal})
+         order by coalesce(units-held,0) desc,length(p.sku),p.sku limit 51 offset $3`,
+        ...args,
       );
-      // Only suggest names when there are no literal results, including on later pages.
-      const name = aliasKey(q.q ?? "");
       if (!items.length && /^[\p{L}\p{M} .'-]{5,80}$/u.test(name) && /\p{L}/u.test(name)) {
         items = await all(
-          `with needle as (select title_grams($2) grams),
+          `with needle as (select title_grams($4) grams),
            candidates as (
              select sku,search_grams grams from products
-               where search_grams && title_grams($2)
+               where search_grams && title_grams($4)
              union all
              select sku,title_grams(lookup) from catalogue_aliases
                where loc=$1 and retired_by is null and kind='NAME'
-                 and title_grams(lookup) && title_grams($2)
+                 and title_grams(lookup) && title_grams($4)
            ), scored as materialized (
              select sku, max(2.0 * (select count(*) from unnest(c.grams) g where g=any(n.grams))
                  / (cardinality(c.grams)+cardinality(n.grams))) score
@@ -186,10 +209,9 @@ export async function sales(
              barcode,true suggestion
            from scored join products p using(sku) left join stock s on p.sku=s.sku and loc=$1
            where score>=0.45 and not exists (
-             select 1 from products where strpos(lower(title),lower($2))>0 or strpos(lower(sku),lower($2))>0
-             union all select 1 from catalogue_aliases where loc=$1 and retired_by is null and strpos(lookup,$2)>0)
+             select 1 from products p where ${literal})
            order by score desc,p.sku limit 51 offset $3`,
-          l, name, Number(q.cursor ?? 0),
+          ...args,
         );
       }
       return {
@@ -207,6 +229,8 @@ export async function sales(
       return balance;
     }
     case "receive": {
+      // Serialize the open-order check with signPurchase at the same site.
+      await all("select pg_advisory_xact_lock(hashtextextended($1,1))", l);
       b.reference = b.reference.toUpperCase();
       check(
         !(await one(
@@ -415,7 +439,7 @@ export async function sales(
       return {items:items.map(({id,version,detail})=>({id,version,...detail}))};
     }
     case "cancelCart": {
-      check(a.shift===b.shiftId,"SHIFT_REQUIRED",403);
+      check(a.shift===b.shiftId.toLowerCase(),"SHIFT_REQUIRED",403);
       await all("select pg_advisory_xact_lock(hashtextextended($1,1))",id);
       check(await one(`update counter_drafts d set cancelled=true where intent=$1 and shift=$2 and device=$3
         and revision=$4 and not cancelled and not exists(select from invoices i where i.intent=d.intent) returning intent`,
@@ -429,7 +453,7 @@ export async function sales(
       check(new Set(groupIds).size===groupIds.length,"DUPLICATE_GROUP",422);
       check(new Set(bagIds).size===bagIds.length,"DUPLICATE_BAG",422);
       const looseDemand=new Map<string,number>();
-      check(a.shift === b.shiftId, "SHIFT_REQUIRED", 403);
+      check(a.shift === b.shiftId.toLowerCase(), "SHIFT_REQUIRED", 403);
       await all(
         "select pg_advisory_xact_lock(hashtextextended($1,1))",
         b.saleIntentId,
@@ -473,6 +497,26 @@ export async function sales(
           ),
           "NO_PICKUP_STAFF",
         );
+      // Read all prices and availability in one snapshot. Keep repeated SKUs
+      // separate by line, including copies held inside different sealed bags.
+      const skus: string[] = [], locations: string[] = [];
+      for (const group of b.groups) {
+        const location = group.bagId ? l + "#" + group.bagId : l;
+        for (const item of group.items) {
+          skus.push(item.skuId);
+          locations.push(location);
+        }
+      }
+      const quoted = await all(
+        `select p.sku,p.title,p.price::int "pricePaise",
+          coalesce(s.units-s.held,0) available,p.cost is not null costed
+         from unnest($1::text[],$2::text[]) with ordinality as line(sku,loc,position)
+         left join products p on p.sku=line.sku
+         left join stock s on s.sku=line.sku and s.loc=line.loc
+         order by line.position`,
+        skus, locations,
+      );
+      let lineIndex = 0;
       const groups = b.groups;
       for (const g of groups) {
         if (g.bagId) {
@@ -508,18 +552,14 @@ export async function sales(
               "BACKORDER_REQUIRES_LOOSE_PICKUP",
               422,
             );
-          const p = await one(
-            'select title,price::int "pricePaise",coalesce(units-held,0) available,cost is not null as costed from products left join stock on stock.sku=products.sku and loc=$2 where products.sku=$1',
-            i.skuId,
-            g.bagId ? l + "#" + g.bagId : l,
-          );
-          check(p, "UNKNOWN_SKU", 422);
-          check(p.costed, "COST_MISSING", 422);
-          delete p.costed;
-          Object.assign(i, p);
+          const product = quoted[lineIndex++];
+          check(product?.sku === i.skuId, "UNKNOWN_SKU", 422);
+          check(product.costed, "COST_MISSING", 422);
+          const { title, pricePaise, available } = product;
+          Object.assign(i, { title, pricePaise, available });
           if (i.disposition === "HAND_OVER") {
             const need=i.quantity+(g.bagId ? 0 : looseDemand.get(i.skuId) ?? 0);
-            check(p.available >= need, "STOCK_CONFLICT");
+            check(available >= need, "STOCK_CONFLICT");
             if (!g.bagId) looseDemand.set(i.skuId,need);
           }
         }
@@ -602,7 +642,7 @@ export async function sales(
       return result;
     }
     case "checkout": {
-      check(a.shift === b.shiftId, "SHIFT_REQUIRED", 403);
+      check(a.shift === b.shiftId.toLowerCase(), "SHIFT_REQUIRED", 403);
       await all(
         "select pg_advisory_xact_lock(hashtextextended($1,1))",
         b.saleIntentId,
@@ -612,11 +652,13 @@ export async function sales(
       check(r.id && r.uid===a.uid && r.shift===a.shift,"FORBIDDEN",403);
       const draft=r.draft;
       check(!draft||(!draft.cancelled && draft.device===a.device && draft.revision===v),"STALE_VERSION",412);
-      check(r.id === b.quoteId && r.version === v, "STALE_VERSION", 412);
+      check(r.id === b.quoteId.toLowerCase() && r.version === v, "STALE_VERSION", 412);
       check(r.expires > Date.now(), "QUOTE_EXPIRED");
       const { groups, totalPaise } = r.detail,
         invoiceId = uuid(),
         receiptId = uuid();
+      // Keep an approved discount stable until the receipt commits.
+      await all("select pg_advisory_xact_lock_shared(hashtextextended($1,1))", "counter-discount:" + l);
       const activeRule = await one(
         `select p.id from (select * from counter_discounts where loc=$1 and approved order by decided desc limit 1) p where p.value>0`,
         l,

@@ -1,11 +1,11 @@
 group,operationId,method,path,roles,revision,screen,status,denial,recovery,test
-A07,setPrices,get,admin/set-prices,ADMIN,9.38.0,Stock control,implemented,admin only,refresh,pricing
-A07,proposePrice,post,admin/set-prices,ADMIN,9.38.0,Stock control,implemented,admin only,refresh,pricing
-A07,decidePrice,post,admin/set-prices/{id}/decision,ADMIN,9.38.0,Stock control,implemented,independent approval,refresh,pricing
-A04,stockDesk,get,inventory/desk,WAREHOUSE MANAGER ADMIN,9.38.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
+A07,setPrices,get,admin/set-prices,ADMIN,9.38.0,Stock control,implemented,admin only,refresh,warehouse.mjs
+A07,proposePrice,post,admin/set-prices,ADMIN,9.38.0,Stock control,implemented,admin only,refresh,warehouse.mjs
+A07,decidePrice,post,admin/set-prices/{id}/decision,ADMIN,9.38.0,Stock control,implemented,independent approval,refresh,warehouse.mjs
+A04,stockDesk,get,inventory/desk,WAREHOUSE MANAGER ADMIN,9.38.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
 A04,dockDesk,get,dock/{id}/desk,WAREHOUSE ADMIN MANAGER,9.38.0,Carton sorting,local pilot,role and receiving site,refresh and check carton,dock.mjs
-A04,proposeDockIssue,post,dock/{id}/exceptions,WAREHOUSE,9.38.0,Carton sorting,local pilot,role and receiving site,refresh and check carton,dock.mjs
-A04,reviewDockIssue,post,dock/{id}/exceptions/review,ADMIN MANAGER,9.38.0,Carton sorting,local pilot,role and receiving site,refresh and check carton,dock.mjs
+A04,proposeDockIssue,post,dock/{id}/exceptions,WAREHOUSE,9.38.0,Carton sorting,local pilot,role and receiving site,refresh and check carton,dock-issues.mjs
+A04,reviewDockIssue,post,dock/{id}/exceptions/review,ADMIN MANAGER,9.38.0,Carton sorting,local pilot,role and receiving site,refresh and check carton,dock-issues.mjs
 A04,draftShortagePurchase,post,dock/{id}/shortage-purchase,ADMIN,9.38.0,Carton sorting,local pilot,role and receiving site,refresh and check carton,dock.mjs
 A04,addBin,post,dock/{id}/bins,ADMIN,9.38.0,Carton sorting,local pilot,role and receiving site,refresh and check carton,dock.mjs
 A04,updateCarrierEta,post,dock/{id}/eta,ADMIN WAREHOUSE,9.38.0,Carton sorting,local pilot,role and receiving site,refresh and check carton,dock.mjs
@@ -15,10 +15,10 @@ A04,routeStock,post,dock/{id}/place,WAREHOUSE,9.38.0,Carton sorting,local pilot,
 A04,shelfStock,post,dock/{id}/shelf,WAREHOUSE,9.38.0,Carton sorting,local pilot,role and receiving site,refresh and check carton,dock.mjs
 A04,releaseBin,post,dock/{id}/release,WAREHOUSE,9.38.0,Carton sorting,local pilot,role and receiving site,refresh and check carton,dock.mjs
 A04,sendBin,post,dock/{id}/transfer,WAREHOUSE,9.38.0,Carton sorting,local pilot,role and receiving site,refresh and check carton,dock.mjs
-A04,dispatch,post,transfers,WAREHOUSE,9.38.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
-A04,acknowledge,post,transfers/{id}/receive,WAREHOUSE,9.38.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
-A04,countStart,post,counts,WAREHOUSE MANAGER,9.38.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
-A04,countSubmit,post,counts/{id}/submit,WAREHOUSE MANAGER,9.38.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
+A04,dispatch,post,transfers,WAREHOUSE,9.38.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
+A04,acknowledge,post,transfers/{id}/receive,WAREHOUSE,9.38.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
+A04,countStart,post,counts,WAREHOUSE MANAGER,9.38.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
+A04,countSubmit,post,counts/{id}/submit,WAREHOUSE MANAGER,9.38.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
 A04,countReview,post,counts/{id}/review,MANAGER ADMIN,9.38.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
 A04,disposeClaim,post,inventory/inspections/{id}/disposal,ADMIN,9.38.0,Supplier disposal,implemented,independent admin,check certificate,settlement.mjs
 A06,sampleDesk,get,sample-openings,WAREHOUSE MANAGER ADMIN,9.38.0,Sample openings,implemented,location and independent reviewer,inspect and reseal,samples.mjs
@@ -48,7 +48,7 @@ A09,reserveCredit,post,credit-quotes/{id}/reserve,ADMIN,9.38.0,Trade,implemented
 A09,releaseCredit,post,credit-quotes/{id}/release,ADMIN,9.38.0,Trade,implemented,admin,refresh list,fulfilment.mjs
 A09,deliverCreditQuote,post,credit-quotes/{id}/delivery,ADMIN,9.38.0,Trade,implemented,role and revision,refresh list,work-orders.mjs
 A04,changeRate,post,procurement/{id}/rate,ADMIN,9.38.0,Supplier claims and rates,implemented,role and location,check supplier evidence,settlement.mjs
-A06,sealCounts,get,seal-counts,WAREHOUSE MANAGER ADMIN,9.38.0,Physical seal counts,implemented,location and independent review,count again after movement,settlement.mjs
+A06,sealCounts,get,seal-counts,WAREHOUSE MANAGER ADMIN,9.38.0,Physical seal counts,implemented,location and independent review,count again after movement,procurement.mjs
 A06,beginSeals,post,seal-counts,WAREHOUSE MANAGER,9.38.0,Physical seal counts,implemented,location and independent review,count again after movement,settlement.mjs
 A06,countSeals,post,seal-counts/{id}/reading,WAREHOUSE MANAGER ADMIN,9.38.0,Physical seal counts,implemented,location and independent review,count again after movement,settlement.mjs
 A06,abandonSeals,post,seal-counts/{id}/abandon,ADMIN,9.38.0,Physical seal counts,implemented,location and independent review,count again after movement,settlement.mjs
@@ -79,19 +79,19 @@ A04,purchasePdf,get,procurement/{id}/document.pdf,ADMIN WAREHOUSE,9.38.0,Order d
 A04,purchaseExcel,get,procurement/{id}/document.xlsx,ADMIN WAREHOUSE,9.38.0,Order documents and corrections,implemented,role and destination,refresh order,procurement.mjs
 A04,proposeCorrection,post,procurement/{id}/corrections,ADMIN,9.38.0,Order documents and corrections,implemented,role and destination,refresh order,procurement.mjs
 A04,reviewCorrection,post,procurement/{id}/corrections/review,ADMIN,9.38.0,Order documents and corrections,implemented,role and destination,refresh order,procurement.mjs
-A04,resolveCount,post,counts/{id}/resolve,ADMIN,9.38.0,Variance decision,implemented,independent admin,recount after movement,warehouse.mjs
+A04,resolveCount,post,counts/{id}/resolve,ADMIN,9.38.0,Variance decision,implemented,independent admin,recount after movement,procurement.mjs
 A04,purchase,post,procurement,ADMIN,9.38.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
-A04,closePurchaseDraft,post,procurement/{id}/close-draft,ADMIN,9.38.0,Order documents and corrections,implemented,role and destination,refresh order,procurement.mjs
+A04,closePurchaseDraft,post,procurement/{id}/close-draft,ADMIN,9.38.0,Order documents and corrections,implemented,role and destination,refresh order,dock.mjs
 A04,signPurchase,post,procurement/{id}/approve,ADMIN,9.38.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
 A04,acceptGoods,post,procurement/{id}/receive,WAREHOUSE,9.38.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
 A04,splitInvoice,post,procurement/{id}/invoices,ADMIN,9.38.0,Order documents and corrections,implemented,role and destination,refresh order,procurement.mjs
 A04,matchInvoice,post,procurement/{id}/match,ADMIN,9.38.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
-A13,serviceEvents,get,admin/events,ADMIN,9.38.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
+A13,serviceEvents,get,admin/events,ADMIN,9.38.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
 A13,schoolSetup,get,admin/school-setup,ADMIN,9.38.0,School setup,implemented,two administrators,refresh school setup,school-setup.mjs
 A13,proposeSchool,post,admin/school-setup,ADMIN,9.38.0,School setup,implemented,two administrators,refresh school setup,school-setup.mjs
 A13,decideSchool,post,admin/school-setup/{id}/decision,ADMIN,9.38.0,School setup,implemented,two administrators,refresh school setup,school-setup.mjs
-A13,eventSwitch,post,admin/events/{id}/status,ADMIN,9.38.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse
-A09,returnPolicies,get,return-policies,ADMIN,9.38.0,Trade,implemented,independent admin,refresh,exchange-bank.mjs
+A13,eventSwitch,post,admin/events/{id}/status,ADMIN,9.38.0,Stock control,browser-exercised,scope or independent reviewer required,refresh before retry,warehouse-ui.mjs
+A09,returnPolicies,get,return-policies,ADMIN,9.38.0,Trade,implemented,independent admin,refresh,guest-service.mjs
 A09,proposeReturnPolicy,post,return-policies,ADMIN,9.38.0,Trade,implemented,independent admin,refresh,exchange-bank.mjs
 A09,reviewReturnPolicy,post,return-policies/{id}/review,ADMIN,9.38.0,Trade,implemented,independent admin,refresh,exchange-bank.mjs
 A11,correctExpense,post,accounting/corrections,ADMIN,9.38.0,Trade,implemented,independent admin,refresh,accounting.mjs
@@ -173,7 +173,7 @@ A10,collectionDesk,get,collections/history,ADMIN,9.38.0,Trade,implemented,indepe
 A10,declineCollection,post,collections/{id}/decline,ADMIN,9.38.0,Trade,implemented,independent admin,refresh collections,routing.mjs
 A10,reverseCollection,post,collections/{id}/reversals,ADMIN,9.38.0,Trade,implemented,independent admin,refresh collections,routing.mjs
 A10,reviewCollectionReversal,post,collection-reversals/{id}/decision,ADMIN,9.38.0,Trade,implemented,independent admin,refresh collections,routing.mjs
-A09,tradeList,get,trade,ADMIN,9.38.0,Trade,browser-exercised,admin only,refresh authoritative state,V09
+A09,tradeList,get,trade,ADMIN,9.38.0,Trade,browser-exercised,admin only,refresh authoritative state,planning-ui.mjs
 A09,tradeDraft,post,trade,ADMIN,9.38.0,Trade,browser-exercised,admin only,refresh authoritative state,planning-ui.mjs
 A09,tradeConfirm,post,trade/{id}/confirm,ADMIN,9.38.0,Trade,browser-exercised,admin only,refresh authoritative state,planning-ui.mjs
 A10,collection,post,trade/{id}/collections,ADMIN,9.38.0,Trade,browser-exercised,admin only,refresh authoritative state,planning-ui.mjs
@@ -190,12 +190,12 @@ A08,requestRecovery,post,admin/offline/{id}/recovery,ADMIN,9.38.0,Device recover
 A08,decideRecovery,post,admin/recovery/{id}/decision,ADMIN,9.38.0,Device recovery,implemented,independent admins,review and retry,recovery-ui.mjs
 A08,escalateOffline,post,admin/offline/conflicts/{id}/escalate,ADMIN,9.38.0,Offline conflicts,browser-exercised,admin only,reconcile receipts then refresh,recovery-ui.mjs
 A08,resolveOffline,post,admin/offline/conflicts/{id}/resolve,ADMIN,9.38.0,Offline conflicts,browser-exercised,admin only,reconcile receipts then refresh,recovery-ui.mjs
-A13,payeeDesk,get,admin/payees,ADMIN,9.38.0,Physical QR verification,API-tested,cashier or admin,recheck after changes,guest-service.mjs
-A13,proposePayee,post,admin/payees/proposals,ADMIN,9.38.0,Physical QR verification,API-tested,cashier or admin,recheck after changes,guest-service.mjs
-A13,decidePayee,post,admin/payees/{id}/decision,ADMIN,9.38.0,Physical QR verification,API-tested,cashier or admin,recheck after changes,guest-service.mjs
-A13,clearPayeeHold,post,admin/payees/{id}/investigate,ADMIN,9.38.0,Physical QR verification,API-tested,cashier or admin,recheck after changes,guest-service.mjs
-A07,payeeStatus,get,counter/payee,CASHIER,9.38.0,Physical QR verification,API-tested,cashier or admin,recheck after changes,guest-service.mjs
-A07,verifyPayee,post,counter/payee/check,CASHIER,9.38.0,Physical QR verification,API-tested,cashier or admin,recheck after changes,guest-service.mjs
+A13,payeeDesk,get,admin/payees,ADMIN,9.38.0,Physical QR verification,API-tested,admin only,recheck after changes,guest-service.mjs
+A13,proposePayee,post,admin/payees/proposals,ADMIN,9.38.0,Physical QR verification,API-tested,admin only,recheck after changes,guest-service.mjs
+A13,decidePayee,post,admin/payees/{id}/decision,ADMIN,9.38.0,Physical QR verification,API-tested,admin only,recheck after changes,guest-service.mjs
+A13,clearPayeeHold,post,admin/payees/{id}/investigate,ADMIN,9.38.0,Physical QR verification,API-tested,admin only,recheck after changes,guest-service.mjs
+A07,payeeStatus,get,counter/payee,CASHIER,9.38.0,Physical QR verification,API-tested,cashier only,recheck after changes,guest-service.mjs
+A07,verifyPayee,post,counter/payee/check,CASHIER,9.38.0,Physical QR verification,API-tested,cashier only,recheck after changes,guest-service.mjs
 A13,guestAccessDesk,get,admin/guest-access,ADMIN,9.38.0,Guest access recovery,API-tested,two independent administrators,verify customer evidence,guest-service.mjs
 A13,holdGuestAccess,post,admin/guest-access/hold,ADMIN,9.38.0,Guest access recovery,API-tested,two independent administrators,verify customer evidence,guest-service.mjs
 A13,reviewGuestAccess,post,admin/guest-access/{id}/review,ADMIN,9.38.0,Guest access recovery,API-tested,two independent administrators,verify customer evidence,guest-service.mjs
@@ -213,17 +213,17 @@ A13,paymentDesk,get,admin/payment-cases,ADMIN,9.38.0,Payment exceptions,browser-
 A13,openPaymentCase,post,admin/payment-cases/open,ADMIN,9.38.0,Payment exceptions,browser-exercised,independent admin,recheck callbacks,service-ui.mjs
 A13,decidePaymentCase,post,admin/payment-cases/{id}/decision,ADMIN,9.38.0,Payment exceptions,browser-exercised,independent admin,recheck callbacks,service-ui.mjs
 A05,requestSweep,post,admin/replenishment/recheck,ADMIN,9.38.0,Planning worker,API-tested,administrator,refresh queue,controls.mjs
-A13,controlDesk,get,admin/controls,ADMIN,9.38.0,Administration controls,browser-exercised,independent admin,inspect evidence before review,controls.mjs
-A03,proposeBatch,post,admin/controls/batches,ADMIN,9.38.0,Administration controls,browser-exercised,independent admin,inspect evidence before review,controls.mjs
-A03,reviewBatch,post,admin/controls/batches/{id},ADMIN,9.38.0,Administration controls,browser-exercised,independent admin,inspect evidence before review,controls.mjs
+A13,controlDesk,get,admin/controls,ADMIN,9.38.0,Administration controls,browser-exercised,independent admin,inspect evidence before review,service-ui.mjs
+A03,proposeBatch,post,admin/controls/batches,ADMIN,9.38.0,Administration controls,browser-exercised,independent admin,inspect evidence before review,service-ui.mjs
+A03,reviewBatch,post,admin/controls/batches/{id},ADMIN,9.38.0,Administration controls,browser-exercised,independent admin,inspect evidence before review,service-ui.mjs
 A13,reviewAlert,post,admin/controls/alerts/{id},ADMIN,9.38.0,Administration controls,API-tested,independent admin,inspect evidence before review,controls.mjs
 A08,offlineReview,get,admin/offline,ADMIN,9.38.0,Offline conflicts,browser-exercised,admin only,reconcile receipts then refresh,recovery-ui.mjs
 A08,syncOffline,post,offline/grants/{id}/sales,CASHIER,9.38.0,Offline cash,mobile-unverified,paired device and shift,retry with same key,identity-offline.mjs
 A08,returnOffline,post,offline/grants/{id}/return,CASHIER,9.38.0,Offline cash,mobile-unverified,paired device and shift,refresh,identity-offline.mjs
-A01,login,post,sessions,PUBLIC,9.38.0,Session,browser-exercised,refuse outside role,refresh authoritative state,J01
-A01,logout,post,logout,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.38.0,Session,browser-exercised,refuse outside role,refresh authoritative state,J01
-A01,me,get,me,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.38.0,Session,browser-exercised,refuse outside role,refresh authoritative state,J01
-A01,openShift,post,shifts,CASHIER,9.38.0,Till,browser-exercised,refuse outside role,refresh authoritative state,J01
+A01,login,post,sessions,PUBLIC,9.38.0,Session,browser-exercised,refuse outside role,refresh authoritative state,e2e.mjs
+A01,logout,post,logout,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.38.0,Session,browser-exercised,refuse outside role,refresh authoritative state,e2e.mjs
+A01,me,get,me,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.38.0,Session,browser-exercised,refuse outside role,refresh authoritative state,e2e.mjs
+A01,openShift,post,shifts,CASHIER,9.38.0,Till,browser-exercised,refuse outside role,refresh authoritative state,e2e.mjs
 A12,requestPayout,post,cash-payouts,CASHIER,9.38.0,Cash custody,implemented,independent review,refresh,shift-control.mjs
 A12,reviewPayout,post,cash-payouts/{id}/review,ADMIN,9.38.0,Cash custody,implemented,independent review,refresh,shift-control.mjs
 A12,finishPayout,post,cash-payouts/{id}/result,CASHIER ADMIN,9.38.0,Cash custody,implemented,independent review,refresh,shift-control.mjs
@@ -238,10 +238,10 @@ A12,offerCash,post,cash-custody/offers,CASHIER,9.38.0,Cash custody,implemented,o
 A12,signCash,post,cash-custody/{id}/sign,CASHIER ADMIN,9.38.0,Cash custody,implemented,role and independent receipt,refresh,cash-custody.mjs
 A12,recountCash,post,cash-custody/{id}/counts,CASHIER,9.38.0,Cash custody,implemented,own location and shift,refresh,cash-custody.mjs
 A12,closeShift,post,shifts/{id}/close,CASHIER,9.38.0,Till,implemented,own shift only,refresh and recount,custody-ui.mjs
-A02,aliases,get,admin/catalogue/aliases,ADMIN,9.38.0,Catalogue aliases,implemented,admin location,refresh list,erp.mjs
+A02,aliases,get,admin/catalogue/aliases,ADMIN,9.38.0,Catalogue aliases,implemented,admin location,refresh list,guest-service.mjs
 A02,addAlias,post,admin/catalogue/aliases,ADMIN,9.38.0,Catalogue aliases,implemented,admin location,refresh list,erp.mjs
 A02,retireAlias,post,admin/catalogue/aliases/{id}/retire,ADMIN,9.38.0,Catalogue aliases,implemented,admin location,refresh list,erp.mjs
-A02,products,get,products,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.38.0,Checkout,browser-exercised,refuse outside role,refresh authoritative state,J01
+A02,products,get,products,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.38.0,Checkout,browser-exercised,refuse outside role,refresh authoritative state,e2e.mjs
 A04,availability,get,inventory/availability,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.38.0,Counter lookup,browser-exercised,location and sale ownership,verify reference and retry,e2e.mjs
 A04,receive,post,receipts-of-goods,WAREHOUSE,9.38.0,Warehouse,browser-exercised,refuse outside role,refresh authoritative state,service-ui.mjs
 A05,requisitionPdf,get,requisitions/{id}/slip.pdf,ADMIN,9.38.0,Restock,API-tested,see roles and source location,refresh requisitions,requisitions.mjs
@@ -283,26 +283,26 @@ A06,bag,get,bags/{id},ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.38.0,Che
 A07,heldCarts,get,sales/held,CASHIER,9.38.0,Held carts,implemented,own shift and device,reprice before tender,erp.mjs
 A07,holdCart,post,sales/held,CASHIER,9.38.0,Held carts,implemented,own shift and device,reprice before tender,erp.mjs
 A07,cancelCart,post,sales/held/{id}/cancel,CASHIER,9.38.0,Held carts,implemented,own shift and device,reprice before tender,erp.mjs
-A07,quote,post,sales/quotes,CASHIER,9.38.0,Checkout,browser-exercised,refuse outside role,refresh authoritative state,J01
+A07,quote,post,sales/quotes,CASHIER,9.38.0,Checkout,browser-exercised,refuse outside role,refresh authoritative state,e2e.mjs
 A07,counterDiscounts,get,admin/counter-discounts,ADMIN,9.38.0,Counter discounts,implemented,independent admin,refresh rule,counter.mjs
 A07,proposeCounterDiscount,post,admin/counter-discounts,ADMIN,9.38.0,Counter discounts,implemented,independent admin,refresh rule,counter.mjs
 A07,decideCounterDiscount,post,admin/counter-discounts/{id}/decision,ADMIN,9.38.0,Counter discounts,implemented,independent admin,refresh rule,counter.mjs
-A07,checkout,post,sales/checkout,CASHIER,9.38.0,Checkout,browser-exercised,refuse outside role,check original command,J01
+A07,checkout,post,sales/checkout,CASHIER,9.38.0,Checkout,browser-exercised,refuse outside role,check original command,e2e.mjs
 A07,pickupWatch,get,admin/pickup-watch,ADMIN,9.38.0,Pickup review,implemented,admin only,refresh,school.mjs
 A07,reviewPickup,post,admin/pickup-watch/{id},ADMIN,9.38.0,Pickup review,implemented,versioned,refresh,school.mjs
-A07,myPickups,get,sales/pickups,CASHIER,9.38.0,Paid pickups,implemented,owner only,refresh,pickup
+A07,myPickups,get,sales/pickups,CASHIER,9.38.0,Paid pickups,implemented,owner only,refresh,pickup.mjs
 A07,requestCancellation,post,sales/pickups/{id}/refund-request,CASHIER,9.38.0,Pickup refunds,implemented,role and device,review and retry,pickup.mjs
 A07,decideCancellation,post,admin/pickup-refunds/{id}/decision,ADMIN,9.38.0,Pickup refunds,implemented,role and device,review and retry,pickup.mjs
-A07,cancelPickup,post,sales/pickups/{id}/cancel,CASHIER,9.38.0,Paid pickups,implemented,owner only,refresh,pickup
-A07,replacePickup,post,sales/pickups/{id}/replace,CASHIER,9.38.0,Paid pickups,implemented,owner only,refresh,pickup
-A07,inspectPickup,post,sales/pickups/check,PACKER WAREHOUSE,9.38.0,Hand over,implemented,scope and code,scan again,pickup
-A07,issuePickup,post,sales/pickups/{id}/issue,PACKER WAREHOUSE,9.38.0,Hand over,implemented,scope and code,scan again,pickup
-A08,command,get,commands/{id},ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.38.0,Checkout,browser-exercised,refuse outside role,check original command,J01
+A07,cancelPickup,post,sales/pickups/{id}/cancel,CASHIER,9.38.0,Paid pickups,implemented,owner only,refresh,pickup.mjs
+A07,replacePickup,post,sales/pickups/{id}/replace,CASHIER,9.38.0,Paid pickups,implemented,owner only,refresh,pickup.mjs
+A07,inspectPickup,post,sales/pickups/check,PACKER WAREHOUSE,9.38.0,Hand over,implemented,scope and code,scan again,pickup.mjs
+A07,issuePickup,post,sales/pickups/{id}/issue,PACKER WAREHOUSE,9.38.0,Hand over,implemented,scope and code,scan again,pickup.mjs
+A08,command,get,commands/{id},ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.38.0,Checkout,browser-exercised,refuse outside role,check original command,e2e.mjs
 A07,invoice,get,invoices/{id},ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.38.0,Counter lookup,browser-exercised,location and sale ownership,verify reference and retry,e2e.mjs
 A07,pdf,get,receipts/{id}/pdf,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.38.0,Checkout,browser-exercised,refuse outside role,refresh authoritative state,service-ui.mjs
 A07,recovery,get,sales/intents/{id}/recovery,CASHIER,9.38.0,Counter lookup,browser-exercised,location and sale ownership,verify reference and retry,e2e.mjs
 A08,updates,get,events,ADMIN CASHIER MANAGER WAREHOUSE REVIEWER PACKER,9.38.0,Offline reconnect,implemented,staff scope,refresh allocation,identity-offline.mjs
-A12,report,get,reports/shift-control,ADMIN,9.38.0,Finance,browser-exercised,refuse outside role,refresh authoritative state,J01
+A12,report,get,reports/shift-control,ADMIN,9.38.0,Finance,browser-exercised,refuse outside role,refresh authoritative state,e2e.mjs
 A12,excel,get,reports/shift-control.xlsx,ADMIN,9.38.0,Finance,browser-exercised,refuse outside role,refresh authoritative state,e2e.mjs
 A13,audit,get,audit,ADMIN,9.38.0,Finance,browser-exercised,refuse outside role,refresh authoritative state,service-ui.mjs
 A20,economics,get,admin/school-results,ADMIN,9.38.0,Finance,browser-exercised,refuse outside role,refresh authoritative state,service-ui.mjs
@@ -313,29 +313,29 @@ A17,familyRegister,get,admin/bookshop/{id}/orders,ADMIN,9.38.0,Family bookshop,i
 A17,familyReport,get,admin/bookshop/{id}/order-report,ADMIN,9.38.0,Family bookshop,implemented,admin,refresh order evidence and check shift,family-report.mjs
 A17,shopLists,get,admin/bookshop/lists,ADMIN,9.38.0,Family bookshop,implemented,admin,refresh published school details,bookshop.mjs
 A17,publishNotice,post,admin/bookshop/{id}/collection,ADMIN,9.38.0,Family bookshop,implemented,admin,refresh published school details,bookshop.mjs
-A16,events,get,public/events,PUBLIC,9.38.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01
+A16,events,get,public/events,PUBLIC,9.38.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,e2e.mjs
 A16,findBooklists,get,public/booklists,PUBLIC,9.38.0,Family bookshop,implemented,published and open schools,retry search,family-access.mjs
-A16,catalogue,get,public/events/{id}/catalogue,PUBLIC,9.38.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01
-A16,guestSession,post,guest/sessions,PUBLIC,9.38.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01
+A16,catalogue,get,public/events/{id}/catalogue,PUBLIC,9.38.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,e2e.mjs
+A16,guestSession,post,guest/sessions,PUBLIC,9.38.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,e2e.mjs
 A16,guestLogout,post,guest/logout,GUEST,9.38.0,School collection,implemented,current family session,recover with latest secret,family-access.mjs
 A16,familyOrders,get,guest/orders,GUEST,9.38.0,School collection,implemented,current family session,recover with latest secret,family-access.mjs
 A16,restoreToFamily,post,guest/restore,GUEST,9.38.0,School collection,implemented,current family session,recover with latest secret,family-access.mjs
 A16,replaceRestoreSecret,post,guest/orders/{id}/restore-secret,GUEST,9.38.0,School collection,implemented,current family session,recover with latest secret,family-access.mjs
-A16,draft,post,guest/orders,GUEST,9.38.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01
-A16,estimate,post,guest/orders/{id}/quotes,GUEST,9.38.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01
-A16,submit,post,guest/orders/{id}/submit,GUEST,9.38.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01
+A16,draft,post,guest/orders,GUEST,9.38.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,e2e.mjs
+A16,estimate,post,guest/orders/{id}/quotes,GUEST,9.38.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,e2e.mjs
+A16,submit,post,guest/orders/{id}/submit,GUEST,9.38.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
 A16,withdraw,post,guest/orders/{id}/withdraw,GUEST,9.38.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,service-ui.mjs
 A16,recover,post,guest/recover,PUBLIC,9.38.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,service-ui.mjs
 A16,guestUpdates,get,guest/updates,GUEST,9.38.0,Order updates,implemented,owner,refresh on reset,erp.mjs
 A16,guestReceipt,get,guest/orders/{id}/receipt,GUEST,9.38.0,School cash receipt,browser-exercised,owner or authorized counter,original payment only,service-ui.mjs
 A18,stationReceipt,get,orders/cash-receipt/{id},CASHIER ADMIN,9.38.0,School cash receipt,browser-exercised,owner or authorized counter,original payment only,service-ui.mjs
 A16,guestBill,get,guest/orders/{id}/bill,GUEST,9.38.0,Order bill,browser-exercised,current owner only,check invoice after first release,school.mjs
-A16,track,get,guest/orders/{id},GUEST,9.38.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,P01
+A16,track,get,guest/orders/{id},GUEST,9.38.0,Guest,browser-exercised,refuse outside role,refresh authoritative state,e2e.mjs
 A17,queue,get,events/{id}/orders,REVIEWER CASHIER PACKER,9.38.0,Queue,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
 A17,claim,post,orders/{id}/claim,REVIEWER,9.38.0,Queue,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
 A17,approve,post,orders/{id}/approve,REVIEWER,9.38.0,Queue,browser-exercised,refuse outside role,refresh authoritative state,school.mjs
 A17,revise,post,orders/{id}/revise,REVIEWER,9.38.0,Pickup queue,connected,claim required,refresh quote,school.mjs
-A16,amend,post,guest/orders/{id}/amend,GUEST,9.38.0,Guest,connected,owner only,refresh hold,warehouse
+A16,amend,post,guest/orders/{id}/amend,GUEST,9.38.0,Guest,connected,owner only,refresh hold,warehouse.mjs
 A17,reject,post,orders/{id}/reject,REVIEWER,9.38.0,Queue,browser-exercised,refuse outside role,refresh authoritative state,service-ui.mjs
 A16,previewGuestChange,post,guest/orders/{id}/assistant/interpret,GUEST,9.38.0,Guest set changes,API-tested,order owner,short expiry and fresh review,guest-service.mjs
 A16,confirmGuestChange,post,guest/orders/{id}/assistant/confirm,GUEST,9.38.0,Guest set changes,API-tested,order owner,short expiry and fresh review,guest-service.mjs
@@ -361,15 +361,15 @@ A03,publisherDirectory,get,admin/publishers,ADMIN,9.38.0,Catalogue imports,imple
 A03,publish,post,imports/{id}/post,ADMIN,9.38.0,Catalogue imports,implemented,independent admin,check current revision and publisher codes,catalogue-intake.mjs
 A11,refund,post,returns,CASHIER,9.38.0,Returns,browser-exercised,refuse outside role,refresh authoritative state,service-ui.mjs
 A11,lookupReturn,get,returns/lookup/{id},CASHIER ADMIN,9.38.0,Return handover evidence,API-tested,cashier or admin,check history before payout,guest-service.mjs
-A11,proposePayoutProof,post,returns/{id}/attest,ADMIN,9.38.0,Return handover evidence,API-tested,cashier or admin,check history before payout,guest-service.mjs
-A11,decidePayoutProof,post,returns/attestations/{id}/decision,ADMIN,9.38.0,Return handover evidence,API-tested,cashier or admin,check history before payout,guest-service.mjs
+A11,proposePayoutProof,post,returns/{id}/attest,ADMIN,9.38.0,Return handover evidence,API-tested,admin only,check history before payout,guest-service.mjs
+A11,decidePayoutProof,post,returns/attestations/{id}/decision,ADMIN,9.38.0,Return handover evidence,API-tested,admin only,check history before payout,guest-service.mjs
 A11,returnHistory,get,returns/history,CASHIER ADMIN,9.38.0,Return handover evidence,API-tested,cashier or admin,check history before payout,guest-service.mjs
-A11,confirmReturnPayment,post,returns/{id}/paid,CASHIER,9.38.0,Return handover evidence,API-tested,cashier or admin,check history before payout,guest-service.mjs
+A11,confirmReturnPayment,post,returns/{id}/paid,CASHIER,9.38.0,Return handover evidence,API-tested,cashier only,check history before payout,guest-service.mjs
 A11,returnVoucher,get,returns/{id}/voucher,CASHIER ADMIN,9.38.0,Return handover evidence,API-tested,cashier or admin,check history before payout,guest-service.mjs
 A11,returnEligibility,post,returns/eligibility,CASHIER,9.38.0,Return eligibility,API-tested,location and receipt,refresh before request,guest-service.mjs
 A11,withdrawReturn,post,returns/{id}/withdraw,CASHIER,9.38.0,Return payments and vouchers,browser-exercised,original cashier,confirm no handover before posting,service-ui.mjs
-A11,myExchanges,get,returns/exchanges,CASHIER,9.38.0,Counter exchanges,browser-exercised,independent admin,recheck quote and cash,service-ui.mjs
-A11,completeExchange,post,returns/exchanges/{id}/complete,CASHIER,9.38.0,Counter exchanges,browser-exercised,independent admin,recheck quote and cash,service-ui.mjs
+A11,myExchanges,get,returns/exchanges,CASHIER,9.38.0,Counter exchanges,browser-exercised,cashier only,recheck quote and cash,service-ui.mjs
+A11,completeExchange,post,returns/exchanges/{id}/complete,CASHIER,9.38.0,Counter exchanges,browser-exercised,cashier only,recheck quote and cash,service-ui.mjs
 A13,declineReturn,post,approvals/{id}/decline,ADMIN,9.38.0,Counter exchanges,API-tested,independent admin,recheck quote and cash,guest-service.mjs
 A13,requests,get,approvals,ADMIN,9.38.0,Returns,browser-exercised,refuse outside role,refresh authoritative state,service-ui.mjs
 A13,authorize,post,approvals/{id}/confirm,ADMIN,9.38.0,Returns,browser-exercised,refuse outside role,refresh authoritative state,service-ui.mjs

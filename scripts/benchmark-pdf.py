@@ -6,10 +6,9 @@ from pathlib import Path
 import runpy
 import subprocess
 import sys
-import tempfile
 from collections import Counter
 import re
-import pdfplumber
+from invoice_pdf import snapshot_pdf
 
 logging.disable(logging.WARNING)
 tools = runpy.run_path(str(Path(__file__).with_name("validate-samples.py")))
@@ -22,7 +21,8 @@ if not 800 <= scale <= 4000:
 matched = expected = detected = 0
 samples = []
 page_checks = []
-with pdfplumber.open(path) as pdf, tempfile.TemporaryDirectory() as tmp:
+with snapshot_pdf(path) as (pdf, path, digest):
+    tmp = path.parent
     for i, page in enumerate(pdf.pages, 1):
         truth = page.extract_text()
         if not truth.strip():
@@ -42,15 +42,15 @@ with pdfplumber.open(path) as pdf, tempfile.TemporaryDirectory() as tmp:
                      (int(expected_total[1]),int(expected_total[2].replace(",",""))))) if expected_total else 0
         samples.append(dict(sha256=hashlib.sha256(Path(png).read_bytes()).hexdigest(), truth=truth, scan=record))
         a, b = digits(truth), digits(" ".join(record["lines"]))
-        page_checks.append(dict(page=i, referenceRows=len(reference), matchedRowFields=fields, matchedTotals=totals, issues=record.get('issues'), missingNumbers=sum((a-b).values()),
+        page_checks.append(dict(page=i, referenceRows=len(reference), observedRows=len(observed), matchedRowFields=fields, matchedTotals=totals, issues=record.get('issues'), missingNumbers=sum((a-b).values()),
                                 extraNumbers=sum((b-a).values()), checkOrder=digits(truth) == b and
                                 re.findall(r"\d+(?:[.,]\d+)*", truth) != re.findall(r"\d+(?:[.,]\d+)*", " ".join(record["lines"]))))
         matched += sum((a & b).values())
         expected += sum(a.values())
         detected += sum(b.values())
 report = tools["ocr"](samples)
-print(json.dumps(dict(status="REVIEW_ONLY", checks=page_checks, pages=len(samples), characterErrorRate=report["characterErrorRate"],
+print(json.dumps(dict(status="REVIEW_ONLY", postingAllowed=False, sourceDigest=digest, checks=page_checks, pages=len(samples), characterErrorRate=report["characterErrorRate"],
                       numericMismatchPages=report["numericMismatches"], matchedNumbers=matched,
                       referenceNumbers=expected, recognizedNumbers=detected)))
-if report["numericMismatches"] or any(c["referenceRows"] != 8 or c["matchedRowFields"] != 32 or c["matchedTotals"] != 2 for c in page_checks):
+if report["numericMismatches"] or any(c["referenceRows"] != 8 or c["observedRows"] != 8 or c["matchedRowFields"] != 32 or c["matchedTotals"] != 2 for c in page_checks):
     sys.exit(2)

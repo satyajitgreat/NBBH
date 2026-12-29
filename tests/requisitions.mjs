@@ -117,7 +117,7 @@ test("review, reject, supersede stale requests and convert only once with partia
   );
   assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
   for (const [lang,title,tab] of [["hi","आंतरिक माँग पत्र","माँग पत्र"],["bn","অভ্যন্তরীণ চাহিদাপত্র","চাহিদাপত্র"]]){
-    const ref={...active,query:{lang}};
+    const ref={...active,id:active.id.toUpperCase(),query:{lang}};
     const input=Buffer.from(await(await admin("requisitionPdf",{},ref)).arrayBuffer());
     const extract=spawnSync("pdftotext",["-","-"],{input,encoding:"utf8"});
     if (extract.error) throw extract.error;

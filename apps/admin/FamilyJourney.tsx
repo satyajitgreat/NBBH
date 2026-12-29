@@ -41,6 +41,11 @@ const labels: Record<string, [string, string, string]> = {
     "Revised",
     "The family must accept the revised quote before approval.",
   ],
+  confirmGuestChange: [
+    "Family",
+    "Change confirmed",
+    "The family confirmed the revised selection. The updated quote still needs acceptance.",
+  ],
   amend: [
     "Family",
     "Amended",
@@ -94,6 +99,7 @@ const labels: Record<string, [string, string, string]> = {
     "The cashier submitted the drawer count for independent review.",
   ],
   signShift: ["Accounts", "Signed", "A separate reviewer signed the shift."],
+  reopenShift: ["Accounts", "Reopened", "A bank correction reopened the shift for review. The original count is locked."],
   report: [
     "Accounts",
     "Report",
@@ -200,7 +206,7 @@ function Report({
           <h3>{tr("School drawer")}</h3>
           {drawer ? (
             <>
-              <b>{drawer.status}</b>
+              <b>{tr(drawer.status)}</b>
               <small>{training ? tr("Sample shift") : drawer.id}</small>
               <Metric lang={printLang} label="Opening cash" value={drawer.opening} />
               <Metric lang={printLang} label="Expected" value={drawer.expected} />
@@ -233,7 +239,7 @@ function Report({
           <Metric lang={printLang} label="Net cash posted including advances" value={x.adjusted.netCash}/>
         </div>}
         {x.returns.map(r=><article className="stack" key={r.id}>
-          <strong>{r.quantity} × {r.sku} · {r.state}</strong>
+          <strong>{r.quantity} × {r.sku} · {tr(r.state)}</strong>
           <small>{tr("Invoice")} #{r.originalNumber} · {tr("Request")} {r.id}</small>
           <b>{tr("Reconciliation")} · {tr(r.reconciliation)}</b>
           <Metric lang={printLang} label="Return value" value={r.returnPaise}/>
@@ -245,8 +251,8 @@ function Report({
       <div className="box stack">
         <h3>{tr("Order checks")}</h3>
         {x.checks.map((c) => (
-          <div key={tr(c.label)} className="familyMetric">
-            <span>{c.label}</span>
+          <div key={c.label} className="familyMetric">
+            <span>{tr(c.label)}</span>
             <b className={"familyVerdict " + c.status}>{tr(c.status)}</b>
           </div>
         ))}

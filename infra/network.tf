@@ -41,7 +41,7 @@ resource "aws_security_group" "group" {
 }
 locals {
   routes = {
-    webadmin = ["edge", "web", 4101], webguest = ["edge", "web", 4102], api = ["web", "core", 4100],
+    webadmin = ["edge", "web", 4101], webguest = ["edge", "web", 4102], api = ["web", "core", 4100], edgeapi = ["edge", "core", 4100],
     pg       = ["core", "db", 5432], webtls = ["web", "endpoints", 443], coretls = ["core", "endpoints", 443]
   }
 }

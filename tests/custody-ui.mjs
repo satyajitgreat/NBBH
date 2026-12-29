@@ -1,3 +1,4 @@
+import { checkExplicitDecision } from "./explicit-decision.mjs";
 import { chromium } from "playwright-core";
 import fs from "node:fs";
 import assert from "node:assert/strict";
@@ -19,6 +20,7 @@ async function sign(id) {
   return p;
 }
 
+
 try {
   const a = await sign("admin"),
     s = await sign("second");
@@ -32,6 +34,7 @@ try {
   await s.getByText("Pending", { exact: true }).waitFor();
   await click(a, "Cash custody");
   await a.getByLabel("Handover evidence").fill("Physical count witnessed");
+  await checkExplicitDecision(a.getByLabel("Handover evidence"));
   await click(a, "Sign for cash");
   await a.getByText(/Received · admin/).waitFor();
   console.log(
@@ -46,6 +49,7 @@ try {
   const c = await sign("controller");
   await click(c, "Cash custody");
   await c.getByLabel("Independent slip check").fill("Confirmed bank record");
+  await checkExplicitDecision(c.getByLabel("Independent slip check"));
   await click(c, "Approve deposit");
   await c.getByText(/DEPOSIT-SLIP-UI.*Approved/).waitFor();
   console.log("PASS browser safe deposit with independent review");
@@ -76,6 +80,7 @@ try {
   await click(c,"Refresh custody");
   await c.getByText("Review correction",{exact:true}).click();
   await c.getByLabel("Correction evidence").fill("Confirmed posting error");
+  await checkExplicitDecision(c.getByLabel("Correction evidence"));
   await click(c,"Approve reversal");
   await c.getByText(/DEPOSIT-SLIP-UI.*Reversed/).waitFor();
   await c.getByLabel(/SAFE-UI/).waitFor();

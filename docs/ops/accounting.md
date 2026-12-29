@@ -13,7 +13,7 @@ These are management rules for local verification. A pair contains one debit and
 | Counter invoice handed over | Cash or Bank | Sales | 500 | Approve a refund against the original net SKU amount |
 | Paid reservation before issue | Cash or Bank | Advances | 700 | Cancel only unissued value against Advances |
 | First pickup or guest release | Advances | Sales | 500 | Keep the unissued 200 in Advances |
-| Released stock | COGS | Inventory | 350 | Approved physical return moves stock to inspection and reverses cost |
+| Released stock | COGS | Inventory | 350 | Check the original sale channel before assigning returned copies |
 | Reverse a recovery receipt posted in error | Accrued | Bank | 20 | Unmatch first. Preserve the original receipt and review evidence |
 | Corrected recovery receipt | Bank | Accrued | 15 | Match only this incoming entry. No replacement for a void |
 | Verified partial or complete commission recovery | Bank | Accrued | 20 | Match the incoming receipt to its unique proof |
@@ -34,6 +34,7 @@ These are management rules for local verification. A pair contains one debit and
 | Agent collection | Custody | Receivable | 500 | Resolve differences before recognizing remittance |
 | Agent remittance | Bank | Custody | 500 | Verify the bank reference and merchant evidence |
 | Unallocated customer receipt | Bank | CustomerFunds | 500 | Review a linked reversal before using the funds |
+| Approved physical return against a stocked trade invoice | Inventory | COGS | 350 | Restore saleable copies to the issuing site and isolate damaged copies there |
 | Approved customer note | SalesAllowances | CustomerCredits | 100 | Use the linked adjustment workflow |
 | Apply customer funds or credit | CustomerFunds or CustomerCredits | Receivable | 100 | Reverse the application before reversing the source |
 | Completed customer payout | CustomerFunds or CustomerCredits | Bank | 100 | Preserve the payout reference and review exceptions |
@@ -46,6 +47,12 @@ These are management rules for local verification. A pair contains one debit and
 | Reviewed undo of a fee refund | BankFees | Bank | 0.50 | Restore the refundable fee allowance for that deposit |
 | Historical issue cost above inventory standard | Inventory | CostVariance | 5 | Reverse the difference on return using the original allocation |
 | Bank statement verification without fee | No posting | No posting | 0 | Decline an incorrect open row and import corrected evidence |
+
+## Stocked trade returns and exchanges
+
+In **Customer receipts and credit notes**, refresh balances and select the settlement account. Under **Returns, refunds and reversals**, choose the original invoice. A pending return or open route dispute removes it from the list for new physical returns. Review the existing request or resolve the dispute before trying again. Publisher-direct supplies have no warehouse stock to return.
+
+Enter all received copies, including the damaged subset. An independent approver checks the original delivery, quantity, condition and credit amount. Approval reverses the returned cost and creates a credit note. The note first reduces the original invoice balance. For an exchange the ERP applies available credit to the replacement invoice. For example, a fully paid item with ₹90 of remaining return value exchanged for a ₹110 replacement leaves ₹20 receivable. Verify both references and the remaining balance before collecting any difference. A bank refund requires a separate authorization and a recorded bank outcome.
 
 ## Recognition and rounding
 

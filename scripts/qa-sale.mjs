@@ -3,6 +3,7 @@ import { call } from "../packages/api-client/index.ts";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
+import { target } from "../database/target.mjs";
 import pg from "pg";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -12,7 +13,7 @@ assert.equal(process.env.NBBH_DRILL, "disposable");
 assert.equal(process.env.APP_ENV, container ? "local" : "test");
 assert.equal(url.hostname, container ? "postgres" : "127.0.0.1");
 assert.equal(url.pathname, container ? "/nbbh_local" : "/nbbh_test");
-const db = new pg.Client({ connectionString: url.href });
+const db = new pg.Client(target().config);
 await db.connect();
 const scalar = async (sql) => (await db.query(sql)).rows[0].n;
 try {

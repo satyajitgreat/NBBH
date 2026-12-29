@@ -1,3 +1,18 @@
+# Contract 9.38.0 local measurements
+
+## Two-hour local load test through migration 126
+
+On 29 December 2026 the [development snapshot](../evidence/v9-soak-126.json) completed 600 rounds in 7,200 seconds with zero failures. Each 12-second round included nine counter checkouts and eight family orders across four schools. The 25 sessions included four browser queues. The test used two CPUs, 4 GiB memory, temporary PostgreSQL storage and loopback networking. Other local checks overlapped. This run covers the archived snapshot only. It excludes later edits, hosted latency, hardware, durable storage and live payments.
+
+| Operation | Samples | Median ms | p95 ms | Maximum ms | p95 limit ms |
+|---|---:|---:|---:|---:|---:|
+| Counter checkout | 5,400 | 45 | 93 | 307 | 2,000 |
+| Reviewer approval | 4,800 | 101 | 189 | 503 | 2,000 |
+| Submission to visible queue row | 4,800 | 1,804 | 1,863 | 2,454 | 3,000 |
+| Family submission | 4,800 | 11 | 42 | 166 | Unspecified |
+
+Ordinary reconciliation matched 10,200 invoices and receipts. Billed, cash and journal cash totals each reached 534,000,000 paise. Stock drift, missing journals and pending jobs were zero. The worker processed 58,809 jobs with a maximum observed lag of 787 ms. Peak memory reached 2,798 MiB with 12 peak database connections. The final ten-minute window recorded 850 sales, zero slow sales and no active alarms. The fixed workload averaged 85 transactions per minute. Production acceptance remains on hold.
+
 # Contract 9.37.0 local measurements
 
 These synthetic observations use Docker on an Intel Core i5-6400 at 2.70 GHz, 4 logical CPUs and 11,921 MiB visible memory. The network is loopback. Other local jobs could overlap. The pilot and burst exercises used different storage and builds during development. Repeat on the target host before promising service levels.

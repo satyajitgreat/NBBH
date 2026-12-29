@@ -68,3 +68,9 @@ export const quotationResult = z.strictObject({
   ),
 });
 export type QuotationResult = z.infer<typeof quotationResult>;
+export const previewDigest = z.string().regex(/^[a-f0-9]{64}$/);
+export const quotationPreview = quotationResult.extend({
+  previewDigest,
+  schoolName: z.string().min(1).nullable(),
+});
+export type QuotationPreview = z.infer<typeof quotationPreview>;

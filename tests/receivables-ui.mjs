@@ -7,6 +7,15 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
   args: ["--no-sandbox"],
 });
+async function dropCommittedResponse(route) {
+  const response = await route.fetch();
+  if (!response.ok()) {
+    const error = await response.json().catch(() => ({}));
+    assert.fail("Expected a committed transaction before interrupting the response, got " +
+      response.status() + " " + (error.code ?? "UNKNOWN"));
+  }
+  await route.abort();
+}
 const click = (p, name) => p.getByRole("button", { name, exact: true }).click();
 async function sign(id) {
   const p = await browser.newPage({ viewport: { width: 1200, height: 900 } });
@@ -53,7 +62,19 @@ try {
     await a
       .getByLabel("Internal settlement reason")
       .fill("Commercial adjustment");
-    await click(a, "Submit for settlement review");
+    if (ref === "NOTE-A") {
+      let key;
+      await a.route("**/trade/*/credit-notes", async route => {
+        key = route.request().headers()["idempotency-key"];
+        await dropCommittedResponse(route);
+      }, {times:1});
+      await click(a, "Submit for settlement review");
+      await a.getByRole("alert").first().waitFor();
+      const retry = a.waitForRequest(r => r.url().endsWith("/credit-notes"));
+      await click(a, "Submit for settlement review");
+      assert.ok(key);
+      assert.equal((await retry).headers()["idempotency-key"],key);
+    } else await click(a, "Submit for settlement review");
     await a.getByText(new RegExp(ref + ".*PENDING")).waitFor();
     await click(c, "Refresh customer balances");
     const article = c
@@ -62,6 +83,14 @@ try {
     await article
       .getByLabel("Settlement decision evidence")
       .fill("Checked details");
+    await article.getByLabel("Settlement decision evidence").press("Enter");
+    if (ref === "RCPT-A") {
+      await c.route("**/customer-settlements", route => route.abort(), { times: 1 });
+      await click(c, "Refresh customer balances");
+      await c.getByText("Refresh customer balances before continuing.").waitFor();
+      assert.equal(await article.getByRole("button", { name: "Verify and post settlement" }).isDisabled(), true);
+      await click(c, "Refresh customer balances");
+    }
     await click(article, "Verify and post settlement");
     await c.getByText(new RegExp(ref + ".*POSTED")).waitFor();
     await click(a, "Refresh customer balances");
@@ -100,6 +129,9 @@ try {
     (x) => x.reference === "NOTE-A",
   );
   assert.equal(note.remainingPaise, 1000);
+  await a.getByLabel("Adjusted invoice").selectOption(b.id);
+  assert.equal(await a.getByLabel(/Credit BK1/).getAttribute("max"),"70");
+  assert.equal((await api("admin","settlementDesk")).items.filter(x=>x.reference==="NOTE-A").length,1);
   assert.equal(
     Number(
       (await api("admin", "tradeList")).items.find((x) => x.id === b.id)
@@ -170,8 +202,19 @@ try {
   await review("OUT-UI", "Authorize refund", "AUTHORIZED");
   await a.getByLabel("Bank or cancellation reference").fill("TRANSFER-UI");
   await a.getByLabel("Completion evidence").fill("Bank acknowledged");
+  let payoutKey;
+  await a.route("**/customer-actions/*/finish",async route=>{
+    payoutKey = route.request().headers()["idempotency-key"];
+    await dropCommittedResponse(route);
+  },{times:1});
   a.once("dialog", (d) => d.accept());
   await click(a, "Record bank payout");
+  await a.getByRole("alert").first().waitFor();
+  const retry = a.waitForRequest(r=>r.url().endsWith("/finish"));
+  a.once("dialog", (d) => d.accept());
+  await click(a, "Record bank payout");
+  assert.ok(payoutKey);
+  assert.equal((await retry).headers()["idempotency-key"],payoutKey);
   await a.getByText(/OUT-UI.*PAID/).waitFor();
   console.log("PASS browser bank refund authorization and completion");
   await a

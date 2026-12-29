@@ -81,6 +81,35 @@ async function totals(db: DB, invoice: string) {
     invoice,
   );
 }
+// Use the same invoice-to-stock binding before inspection, issue and refund.
+// Historical reservations have no pickup line in the invoice or per-line cost.
+function bindReservations(groups: any[], loc: string, rows: any[]) {
+  const modern = rows.every(r => r.unit_cost !== null);
+  check(modern || rows.every(r => r.unit_cost === null), "RESERVATION_MISMATCH");
+  const lineMap = new Map(rows.map(r => [r.line_no, r]));
+  const used = new Set();
+  const byItem = new Map();
+  for (const group of groups) {
+    const bin = group.bagId ? loc + "#" + group.bagId : loc;
+    for (const item of group.items) {
+      if (item.disposition === "EXCLUDE") continue;
+      const row = modern ? lineMap.get(item.pickupLine)
+        : rows.find(r => r.sku === item.skuId && r.loc === bin && !used.has(r));
+      check(
+        row && !used.has(row) && row.units === item.quantity &&
+          row.sku === item.skuId && row.loc === bin &&
+          (!modern || row.backorder === (item.disposition === "LATER")) &&
+          row.issued >= 0 && row.issued <= row.allocated && row.allocated <= row.units,
+        "RESERVATION_MISMATCH",
+      );
+      used.add(row);
+      byItem.set(item, row);
+    }
+  }
+  check(rows.length && used.size === rows.length, "MISSING_HOLD");
+  return { modern, byItem };
+}
+
 export async function pickup(
   db: DB,
   op: string,
@@ -90,6 +119,26 @@ export async function pickup(
   v: number,
 ) {
   const { one, all, move, post } = db;
+  // All path IDs here are invoice or cancellation UUIDs. Proofs stay case-sensitive.
+  id = id.toLowerCase();
+  // Receipts already hold stock before allocate_prepaid locks a pickup.
+  // Acquire the same rows in the same order before changing custody here.
+  // A cancelled sealed bag also releases its contents to the loose location.
+  if (op === "issuePickup" || op === "cancelPickup") {
+    const cancel = op === "cancelPickup";
+    await all(
+      `select s.loc,s.sku from stock s where (s.loc,s.sku) in (
+         select r.loc,r.sku from pos_reservations r
+         join invoices i on i.id=r.invoice join pos_pickups p using(invoice)
+         where i.id::text=$1 and i.loc=$2 and
+           (($3 and i.uid=$4) or (not $3 and i.uid<>$4 and p.proof_hash=$5))
+         union
+         select i.loc,r.sku from pos_reservations r join invoices i on i.id=r.invoice
+         where $3 and i.id::text=$1 and i.loc=$2 and i.uid=$4 and r.loc<>i.loc
+       ) order by s.loc,s.sku for update of s`,
+      id, a.loc, cancel, a.uid, cancel ? null : digest(b.proof),
+    );
+  }
   if (op === "pickupWatch")
     return {
       items:
@@ -145,7 +194,7 @@ export async function pickup(
   }
   if (op === "cancelPickup" || op === "requestCancellation") {
     const p = await one(
-      `select p.*,i.loc,i.uid,i.shift,i.total,i.number from pos_pickups p join invoices i on i.id=p.invoice
+      `select p.*,i.loc,i.uid,i.shift,i.total,i.number,i.items from pos_pickups p join invoices i on i.id=p.invoice
  where i.id::text=$1 for update of p`,
       id,
     );
@@ -168,6 +217,9 @@ export async function pickup(
         )),
       "SHIFT_CLOSED",
     );
+    bindReservations(p.items, p.loc, await all(
+      "select * from pickup_readiness where invoice=$1 order by line_no", p.invoice,
+    ));
     const balance = Number(
       (
         await one(
@@ -189,7 +241,7 @@ export async function pickup(
         requestId,p.invoice,v,a.uid,b.reason,balance,a.shift);
       return {id:requestId,state:"REVIEW"};
     }
-    check(request?.status==="APPROVED" && request.id===b.requestId &&
+    check(request?.status==="APPROVED" && request.id===b.requestId.toLowerCase() &&
       request.paying_shift===a.shift && request.version===v && request.requested_by===a.uid && request.reviewer!==a.uid &&
       Number(request.amount)===balance,"REFUND_APPROVAL_REQUIRED");
     check(await one(`select from receipts t join invoices i using(intent)
@@ -310,7 +362,7 @@ export async function pickup(
       )
     ).outstanding,
   );
-  const modern = rows.every((r) => r.unit_cost !== null);
+  const { modern, byItem } = bindReservations(p.items, a.loc, rows);
   const selection = new Map<number, number>();
   if (b.lines) {
     check(modern, "FULL_PICKUP_REQUIRED");
@@ -327,25 +379,12 @@ export async function pickup(
   let amount = 0,
     cost = 0,
     remainingUnits = 0;
-  const lineMap = new Map(rows.map((r) => [r.line_no, r]));
   for (const group of p.items) {
     const items: any[] = [];
     let skipped = false;
     for (const i of group.items) {
       if (i.disposition === "EXCLUDE") continue;
-      const row = modern
-        ? lineMap.get(i.pickupLine)
-        : rows.find(
-            (r) =>
-              r.sku === i.skuId &&
-              r.loc === (group.bagId ? a.loc + "#" + group.bagId : a.loc) &&
-              !r.seen,
-          );
-      check(
-        row && !row.seen && row.units === i.quantity,
-        "RESERVATION_MISMATCH",
-      );
-      row.seen = true;
+      const row = byItem.get(i);
       const left = row.units - row.issued;
       const ready = row.allocated - row.issued;
       if (ready < left)
@@ -383,7 +422,6 @@ export async function pickup(
     }
   }
   check(!selection.size, "INVALID_LINE", 422);
-  check(rows.length && rows.every((r) => r.seen), "MISSING_HOLD");
   if (!amount && waiting.length && !issuing)
     return {
       ...ticket,

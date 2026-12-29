@@ -32,6 +32,7 @@ class Extraction(unittest.TestCase):
 
     def test_invalid(self):
         for entries in [[("x", kind)] for kind in (tarfile.LNKTYPE, tarfile.SYMTYPE, tarfile.FIFOTYPE)] + [
+            [(r"terms\agreement", tarfile.REGTYPE)],
             [("a/../../escape", tarfile.REGTYPE)], [("/absolute", tarfile.REGTYPE)],
             [("x", tarfile.REGTYPE), ("./x", tarfile.REGTYPE)]]:
             with tempfile.TemporaryDirectory() as d, self.assertRaises(ValueError):

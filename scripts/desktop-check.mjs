@@ -5,7 +5,7 @@ if(process.env.APP_ENV!=='local') throw Error('Local test accounts only');
 const local=process.env.COMPOSE_LOCAL!=='yes';
 const staff=local?'http://127.0.0.1:4101':'http://admin:4101';
 const guest=local?'http://127.0.0.1:4102':'http://customer:4102';
-const opts=()=>({signal:AbortSignal.timeout(5000),headers:{'X-Request-ID':randomUUID()}});
+const opts=()=>({signal:AbortSignal.timeout(5000),redirect:'error',headers:{'X-Request-ID':randomUUID()}});
 for (const site of [staff,guest]){
  let ready=false;
  for(let i=0;i<45&&!ready;i++){
@@ -50,10 +50,13 @@ if(drill){
   if(desk.location!=='warehouse'||!Array.isArray(desk.cartons)||!Array.isArray(desk.bins))
     throw Error('Unexpected carton desk');
  }finally{if(!(await post('logout',{},token)).ok)throw Error('Warehouse logout failed')}
- // A logout queues an event. Wait for the worker before taking the restart snapshot.
+}
+// Both Compose launchers reconcile immediately after the smoke test.
+// Wait for logout events without acknowledging any work on the worker's behalf.
+if(!local){
  const {default:pg}=await import('pg');
  const {target}=await import('../database/target.mjs');
- const db=new pg.Client(target().config);
+ const db=new pg.Client({...target().config,connectionTimeoutMillis:5000,statement_timeout:3000});
  await db.connect();
  try{
   for(let attempt=0; ;attempt++){
@@ -63,5 +66,5 @@ if(drill){
    await wait(500);
   }
  }finally{await db.end()}
- console.log('PASS warehouse carton access, cashier restriction and worker processing');
+ console.log(drill?'PASS warehouse carton access, cashier restriction and worker processing':'PASS desktop worker processing');
 }

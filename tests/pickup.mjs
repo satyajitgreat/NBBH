@@ -37,6 +37,26 @@ const [school, wh, packer, remote] = await Promise.all(
 const me = await school("me");
 const shiftId = me.activeShiftId ?? (await school("openShift",{deviceId:me.deviceId,locationId:"A",openingCashPaise:0})).shiftId;
 const read = async (q, ...params) => (await db.query(q, params)).rows[0];
+async function whileStockLocked(sku, invoice, action) {
+  await db.query("begin");
+  let pending;
+  try {
+    assert.ok(await read("select 1 from stock where loc='A' and sku=$1 for update",sku));
+    pending = action();
+    let waiting = false;
+    for (let i=0; i<100 && !waiting; i++) {
+      waiting = (await read("select exists(select from pg_stat_activity where pg_backend_pid()=any(pg_blocking_pids(pid))) waiting")).waiting;
+      if (!waiting) await new Promise(resolve => setTimeout(resolve,20));
+    }
+    assert.ok(waiting);
+    // A concurrent receipt can still acquire the pickup and finish allocating.
+    assert.ok(await read("select 1 from pos_pickups where invoice=$1 for update nowait",invoice));
+  } finally {
+    await db.query("rollback");
+    await pending;
+  }
+  return pending;
+}
 const quote = async (groups) => {
   const saleIntentId = uuid();
   const q = await school("quote", {
@@ -109,6 +129,30 @@ test("V04 last copy, proof rotation, role boundaries, competing releases and dup
   const ref = { proof: r.proof };
   await assert.rejects(school("inspectPickup", ref), { status: 403 });
   await assert.rejects(remote("inspectPickup", ref), { status: 404 });
+  // Present altered reservation rows to the actual inspection path without
+  // changing the immutable database records.
+  const { pickup } = await import("../dist/apps/api/pickup.js");
+  const { sql } = await import("../dist/apps/api/core.js");
+  const source = sql(db);
+  for (const mismatch of [{ sku: "BK2" }, { loc: "A#OTHER" }, { backorder: true }, { allocated: 2 }]) {
+    const changed = {
+      ...source,
+      async all(query, ...args) {
+        const rows = await source.all(query, ...args);
+        return query.includes("from pickup_readiness")
+          ? rows.map(row => ({ ...row, ...mismatch })) : rows;
+      },
+    };
+    await assert.rejects(
+      pickup(changed, "inspectPickup", { uid: "packer", loc: "A" }, ref, "", 0),
+      { code: "RESERVATION_MISMATCH" },
+    );
+    await assert.rejects(
+      pickup(changed, "requestCancellation", { uid: "school", loc: "A", shift: shiftId },
+        { reason: "Check reservation" }, r.invoiceId, 1),
+      { code: "RESERVATION_MISMATCH" },
+    );
+  }
   const old = await packer("inspectPickup", ref);
   const pending = (await school("myPickups")).items.find(
     (x) => x.id === r.invoiceId,
@@ -263,6 +307,13 @@ test("mixed bag and loose pickup reserves only included items and restores exclu
     ticket,
   );
   assert.equal(visit.remainingPaise, 20000);
+  const evidence = (await db.query(
+    "select loc,sku,units,moved,recorded from delivery_evidence where invoice=$1 order by sku",
+    [r.invoiceId],
+  )).rows;
+  assert.deepEqual(evidence,items.filter(x=>x.disposition==="HAND_OVER")
+    .map(({skuId:sku,quantity:n})=>({loc:"A",sku,units:n,moved:n,recorded:n}))
+    .sort((a,b)=>a.sku.localeCompare(b.sku)));
   const rest = await wh("inspectPickup", { proof: visit.proof });
   assert.equal(rest.groups.length, 1);
   assert.equal(rest.groups[0].items[0].skuId, "BK6");
@@ -605,7 +656,8 @@ test("prepaid allocation rolls back on failure and two concurrent receipts canno
   assert.equal(rows.length, 1);
   assert.equal(rows[0][4], 1);
   const ticket = await packer("inspectPickup", { proof: sale.proof });
-  await packer("issuePickup", { proof: sale.proof, confirmed: true }, ticket);
+  await whileStockLocked(skuId,sale.invoiceId,() =>
+    packer("issuePickup", { proof: sale.proof, confirmed: true }, ticket));
   assert.deepEqual(await available(), { units: 1, held: 0 });
 });
 async function reconciledPickupReport() {
@@ -669,15 +721,15 @@ test("cashier cancels a pending paid pickup, refunds the uncollected balance and
   await reviewer("decideCancellation",decline,decisionRow);
   await assert.rejects(reviewer("decideCancellation",{...decline,approve:true},decisionRow),{status:412});
   assert.equal((await packer("inspectPickup",{proof:part.proof})).state,"RESERVED");
-  const requested=await school("requestCancellation",{reason},pending);
+  const requested=await school("requestCancellation",{reason},{...pending,id:pending.id.toUpperCase()});
   const checker=await login("admin");
   const review=(reference)=>checker("decideCancellation",{approve:true,reason:"Verified goods and receipt",
-    ...(reference?{cardException:{reference,reason:"Independent terminal check",noCardRefund:true}}:{})},{id:requested.id,version:pending.version});
+    ...(reference?{cardException:{reference,reason:"Independent terminal check",noCardRefund:true}}:{})},{id:requested.id.toUpperCase(),version:pending.version});
   assert.equal((await checker("pickupWatch")).items.find(x=>x.id===sale.invoiceId).originalCardPaise,5000);
   await assert.rejects(review(),{code:"CARD_EXCEPTION_REQUIRED"});
   await assert.rejects(review("pick-slip"),{code:"ORIGINAL_SLIP_REUSED"});
   await review("EX-PICK");
-  const cancel={requestId:requested.id,countConfirmed:true};
+  const cancel={requestId:requested.id.toUpperCase(),countConfirmed:true};
   assert.deepEqual(await inventory(),{units:3,held:2});
   await assert.rejects(other("cancelPickup", cancel, pending), { status: 403 });
   await assert.rejects(remote("cancelPickup", cancel, pending), { status: 403 });
@@ -687,7 +739,8 @@ test("cashier cancels a pending paid pickup, refunds the uncollected balance and
     { status: 412 },
   );
   const key = uuid();
-  const [r,duplicate] = await Promise.all([1,2].map(()=>school("cancelPickup",cancel,pending,key)));
+  const [r,duplicate] = await whileStockLocked(skuId,sale.invoiceId,() =>
+    Promise.all([1,2].map(()=>school("cancelPickup",cancel,pending,key))));
   assert.equal(duplicate.cancelledAt,r.cancelledAt);
   assert.equal(r.state, "CANCELLED");
   assert.equal(r.refundPaise, 20000);
@@ -747,7 +800,7 @@ test("cashier cancels a pending paid pickup, refunds the uncollected balance and
     .filter((x) => x?.[1] === sale.invoiceNumber);
   assert.equal(rows.length, 1);
   assert.equal(rows[0][6], reason);
-  assert.equal(rows[0][9],cancel.requestId);
+  assert.equal(rows[0][9],requested.id);
   assert.equal(rows[0][10],"admin");
   assert.equal(rows[0][12],"Verified goods and receipt");
   assert.equal(rows[0][15],"EX-PICK");

@@ -1,4 +1,39 @@
 import { check, secret, digest, uuid, type DB } from "./core.js";
+// Both a new session and a signed-in family can redeem the same code.
+// Lock first so time spent waiting for another transaction counts toward expiry.
+export async function redeemGuestOrder(db: DB, uid: string, id: string, code: string) {
+  const previous = await db.one(
+    "select assisted_request from orders where id=$1 and secret=$2 for update",
+    id, digest(code),
+  );
+  check(previous, "INVALID_RECOVERY", 403);
+  const rotated = secret();
+  const order = await db.one(
+    `update orders set owner=$1,secret=$2,proof=null,version=version+1,
+       assisted_request=null,assisted_until=null
+     where id=$3 and not (detail ? 'accessHold')
+       and ((assisted_request is null and assisted_until is null)
+         or (assisted_request is not null and assisted_until>clock_timestamp()))
+     returning *`,
+    uid, digest(rotated), id,
+  );
+  check(order, "INVALID_RECOVERY", 403);
+  if (previous.assisted_request)
+    await db.all("insert into guest_access_redemptions(request) values($1)", previous.assisted_request);
+  await db.all("insert into outbox(loc,op,resource,actor) values($1,'recover',$2,$3)", order.event,order.id,uid);
+  return { order, rotated };
+}
+
+// A copied order summary cannot substitute for the recorded payment.
+async function matchReceipt(db: DB, order: any) {
+  check(await db.one(
+    `select from receipts where id=$1 and intent=$2 and loc=$3
+       and uid=$4 and shift=$5 and amount=$6`,
+    order.detail.receiptId, order.id, order.event, order.cashier, order.shift,
+    order.detail.totalPaise,
+  ), "CHECK_PAID_ORDER");
+}
+
 export async function guestAccess(
   db: DB,
   op: string,
@@ -24,7 +59,7 @@ export async function guestAccess(
     check(
       o &&
         o.event === b.eventId &&
-        o.detail.receiptId === b.receiptId &&
+        o.detail.receiptId === b.receiptId.toLowerCase() &&
         o.detail.totalPaise === b.amountPaise &&
         ["FUNDED", "PART_RELEASED"].includes(o.state) &&
         !o.detail.dispute &&
@@ -32,6 +67,7 @@ export async function guestAccess(
         !o.detail.accessHold,
       "CHECK_PAID_ORDER",
     );
+    await matchReceipt(db, o);
     const request = uuid();
     await all(
       "insert into guest_access_requests(id,order_id,original_version,maker,evidence,reason) values($1,$2,$3,$4,$5,$6)",
@@ -66,6 +102,7 @@ export async function guestAccess(
     !b.approve || b.evidence.toUpperCase() !== request.evidence.toUpperCase(),
     "SECOND_EVIDENCE_REQUIRED",
   );
+  if (b.approve) await matchReceipt(db, o);
   const decision = await one(
     `insert into guest_access_decisions(request,reviewer,approved,evidence,reason,valid_until)
    values($1,$2,$3,$4,$5,case when $3 then clock_timestamp()+interval '15 minutes' end) returning valid_until`,

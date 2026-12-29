@@ -1,16 +1,32 @@
+import { signoffDriftSQL } from "../packages/shiftEvidence.ts";
+import { offer } from "../packages/contracts/schoolCopy.ts";
 import { familyQuoteDriftSQL } from "./family-control.mjs";
 import pg from "pg";
 import { target } from "../database/target.mjs";
-import { closeRecord } from "./cutover.mjs";
+import { readFileSync } from "node:fs";
+import { closeRecord, compareGceClose } from "./cutover.mjs";
 const cutover = process.argv.includes("--cutover");
-const flags = new Set(["--cutover","--require-bank-match","--require-dock-clear","--require-school-clear"]);
+const verifyGce = process.argv.includes("--verify-gce-close");
+if (verifyGce && (!cutover || process.env.DB_PROVIDER !== "gce-socket" || process.env.APP_ENV !== "production"))
+  throw Error("Invalid GCE close comparison");
+const flags = new Set(["--verify-sequences","--cutover","--verify-gce-close","--require-bank-match","--require-dock-clear","--require-school-clear"]);
 if (process.argv.slice(2).some(arg => !flags.has(arg))) throw Error("Unknown reconciliation option");
 const managed = ["staging", "production"].includes(process.env.APP_ENV);
 if (managed && process.env.DB_ROLE !== "report") throw Error("Invalid report role");
+// Only the isolated live drill shares pg_dump's exported MVCC snapshot.
+const drillSnapshot = process.env.NBBH_TEST_EXPORTED_SNAPSHOT;
+if (drillSnapshot !== undefined && (
+  process.env.APP_ENV !== "test" || process.env.NBBH_DRILL !== "disposable" ||
+  process.env.NBBH_RECOVERY_CONTROLS !== "1" || process.argv.length !== 2 ||
+  !/^[0-9A-F]{8}-[0-9A-F]{8}-[1-9][0-9]*$/.test(drillSnapshot) ||
+  new URL(process.env.DATABASE_URL).port !== "55432"
+)) throw Error("Invalid drill snapshot");
 const c = new pg.Client(target().config);
 await c.connect();
 try {
   await c.query("begin isolation level repeatable read read only");
+  if (drillSnapshot !== undefined)
+    await c.query("set transaction snapshot '" + drillSnapshot + "'");
   if (cutover && process.env.APP_ENV === "production") {
     const active = await c.query(`select 1 from pg_stat_activity where datname=current_database()
       and pid<>pg_backend_pid() and usename in (current_database()||'_app',current_database()||'_migrate') limit 1`);
@@ -21,7 +37,7 @@ try {
   await c.query("set local jit = off");
   const q = async (s) => (await c.query(s)).rows;
   const [r] = await q(`with cases as (
- select t.id,t.origin,t.destination,t.bag,d.kind,d.expected_recipe,d.created rejected,
+ select t.id,t.origin,t.destination,t.bag,d.kind,d.observed,d.expected_recipe,d.created rejected,
  r.created returned,r.counted,p.bag newbag,p.created packed,x.shipment,
  s.created dispatched,z.received
  from delivery_rejections d join sealed_transfers t on t.id=d.transfer_id
@@ -72,6 +88,21 @@ try {
  or (v.approved and (m.units is distinct from -f.quantity or m.held<>0 or j.loc is distinct from q.origin
    or j.amount is distinct from f.quantity*f.cost or j.debit<>'StockVariance' or j.credit<>'Inventory'))
  or (v.approved is not true and (m.id is not null or j.source is not null))
+), approved_rates as (
+ select q.id,q.purchase_id,q.source_version,q.snapshot,
+   l->>'skuId' sku,(l->>'previousPaise')::numeric previous,(l->>'unitPaise')::numeric rate,
+   (l->>'quantity')::int quantity,(l->>'received')::int received,
+   lag((l->>'unitPaise')::numeric) over rates prior,lead(q.id) over rates following_rate
+ from supplier_changes q join supplier_change_reviews d on d.request_id=q.id and d.approved
+ left join lateral jsonb_array_elements(q.snapshot->'lines') l on true
+ where q.snapshot->>'kind'='RATE'
+ window rates as (partition by q.purchase_id,l->>'skuId' order by q.source_version,q.id)
+), active_claims as (
+ select s.purchase_id,s.id,x->>'skuId' sku,(x->>'quantity')::int quantity,
+   (x->>'unitPaise')::bigint rate,(x->>'through')::int through,
+   sum((x->>'quantity')::int) over(partition by s.purchase_id,x->>'skuId'
+      order by (x->>'through')::int,s.id rows unbounded preceding) cumulative
+ from current_splits s cross join lateral jsonb_array_elements(s.lines) x
 ) select
 (select count(distinct carton) from dock_issue_lines where remaining>0) open_carton_exceptions,
 (select count(*) from dock_cartons c left join dock_checks x on c.id=x.carton where x.carton is null) unchecked_cartons,
@@ -125,11 +156,27 @@ try {
 (select count(*) from inspection_cases i where i.origin in ('DELIVERY_RETURN','RECOVERED') and
  not exists(select from return_inspections ri where ri.inspection=i.id)) orphan_return_inspections,
 (select count(*) from cases c join bags b on b.id=c.bag
- join recipes plan on plan.id=c.expected_recipe
+ join recipes plan on plan.id=c.expected_recipe join recipes original on original.id=b.recipe
  left join bags n on n.id=c.newbag left join sealed_transfers s on s.id=c.shipment
  where exists(select from invalid_custody where id=c.id)
  or exists(select from sealed_receipts where transfer_id=c.id)
  or plan.event<>c.origin or (c.kind='WRONG_CLASS')<>(b.recipe<>c.expected_recipe)
+ or original.event<>c.origin
+ or (c.kind='WRONG_CLASS' and (
+    original.detail->'classLabel' is not distinct from plan.detail->'classLabel'
+    or original.detail->'academicYear' is distinct from plan.detail->'academicYear'
+    or original.detail->'kind' is distinct from plan.detail->'kind'))
+ or (c.kind<>'MISSING_BOOKS' and c.observed<>'[]'::jsonb)
+ -- The receiver's observation and the station's later recount are independent.
+ -- A shortage needs one valid count per title and at least one short line.
+ or (c.kind='MISSING_BOOKS' and (
+   jsonb_array_length(c.observed)<>jsonb_array_length(b.items)
+   or not (select count(distinct x->>'skuId')=jsonb_array_length(b.items)
+      and coalesce(bool_or((y->'quantity')<(x->'quantity')),false)
+     from jsonb_array_elements(b.items) x join jsonb_array_elements(c.observed) y
+       on x->'skuId'=y->'skuId'
+     where jsonb_typeof(y->'quantity')='number' and y->>'quantity' ~ '^[0-9]+$'
+       and (y->'quantity')<=(x->'quantity'))))
  or (c.returned is not null and (c.returned<c.rejected or b.consumed is distinct from 'return:'||c.id
  or b.loc is distinct from 'quarantine:'||c.id or jsonb_array_length(c.counted)<>jsonb_array_length(b.items)
  or exists(select from return_lines l where l.id=c.id and (l.counted is null or l.counted not between 0 and l.expected))
@@ -158,9 +205,28 @@ try {
  or (c.kind='COLLECT' and not (t.methods && array['REMIT','SETOFF']))
  or (c.kind<>'COLLECT' and not c.kind=any(t.methods))
  or exists(select from publisher_offsets o where o.collection=c.id and not o.publisher=any(t.publishers))) publisher_offset_drift,
-(select count(*) from collection_reviews r join collection_reversals x on x.id=r.request join collections c on c.id=x.collection
+(select count(*) from collections c left join collection_declines d on d.collection=c.id
+ where c.verifier is null and d.collection is null) open_collections,
+(select count(*) from collection_reversals x left join collection_reviews r on r.request=x.id
+ where r.request is null) open_collection_reversals,
+(select count(*) from collections c left join trade t on t.id=c.trade_id
+ left join collection_declines d on d.collection=c.id
+ where t.confirmed_by is null or c.creator is null or c.kind is null or c.amount is null
+ or d.reviewer=c.creator or (d.collection is not null and c.verifier is not null)
+ or (c.kind<>'BANK' and (t.channel<>'ROUTED' or t.authority='NONE'))
+ or (select count(*) from journal where source=c.id::text)<>case when c.verifier is null then 0 else 1 end
+ or (c.verifier is not null and not exists(select from journal j where j.source=c.id::text
+   and j.loc='trade/'||t.debtor and j.amount=c.amount
+   and j.debit=case c.kind when 'COLLECT' then 'Custody' when 'SETOFF' then 'Payable' else 'Bank' end
+   and j.credit=case when c.kind in ('REMIT','SETOFF') then 'Custody' else 'Receivable' end))
+ or (select sum(x.amount) from collection_reversals x left join collection_reviews r on r.request=x.id
+     where x.collection=c.id and r.approved is not false)>c.amount) collection_posting_drift,
+(select count(*) from collection_reversals x join collections c on c.id=x.collection
+ left join collection_reviews r on r.request=x.id
  left join journal j on j.id=r.journal_id left join journal o on o.source=c.id::text
- where x.maker=r.reviewer or (r.approved and (o.id is null or (j.source,j.loc,j.debit,j.credit,j.amount) is distinct from (x.id::text,o.loc,o.credit,o.debit,x.amount)))) collection_reversal_drift,
+ where x.maker=r.reviewer or c.verifier is null or upper(x.reference)=upper(c.reference)
+ or (select count(*) from journal where source=x.id::text)<>case when r.approved then 1 else 0 end
+ or (r.approved and (o.id is null or (j.source,j.loc,j.debit,j.credit,j.amount) is distinct from (x.id::text,o.loc,o.credit,o.debit,x.amount)))) collection_reversal_drift,
 (select count(*) from exposure where outstanding<0 or custody<0 or remitted<0 or offset_amount<0 or offset_amount>cost or
  (offset_amount>0 and (channel<>'ROUTED' or exists(select from trade where trade.id=exposure.id and stock_from is not null))) or offset_amount<>coalesce((select sum(case j.debit when 'Payable' then j.amount else -j.amount end) from collection_events ev join journal j on j.source=ev.id::text where ev.trade_id=exposure.id and ev.kind='SETOFF' and ((j.debit='Payable' and j.credit='Custody') or (j.debit='Custody' and j.credit='Payable'))),0)) collection_balance_drift,
 (select count(*) from procurement p
@@ -171,7 +237,37 @@ try {
  where check_event.approved is distinct from true or
  (p.cancelled_at is not null) is distinct from (last_change.snapshot->>'cancel')::boolean
  or p.quantity is distinct from (case when (last_change.snapshot->>'cancel')::boolean then (change.line->>'previousQuantity')::int else (change.line->>'quantity')::int end)
- or p.expected_at is distinct from coalesce((last_change.snapshot->>'expectedAt')::timestamptz,(last_change.snapshot->>'previousExpectedAt')::timestamptz)) amendment_drift,
+ or p.expected_at is distinct from coalesce((last_change.snapshot->>'expectedAt')::timestamptz,(last_change.snapshot->>'previousExpectedAt')::timestamptz))
+ +(select count(*) from supplier_changes sc
+ left join supplier_change_reviews v on v.request_id=sc.id
+ left join purchase_amendments a on a.proposal=sc.id
+ left join procurement h on h.id=sc.purchase_id
+ left join lateral (select prev.snapshot from purchase_amendments pa join supplier_changes prev on prev.id=pa.proposal
+   where pa.purchase_id=a.purchase_id and pa.revision<a.revision order by pa.revision desc limit 1) prior on true
+ where (a.proposal is not null) is distinct from (v.approved is true and sc.snapshot->>'kind' is not distinct from 'AMENDMENT')
+ or (a.proposal is not null and (
+    h.id is null or h.parent_id is not null or h.approver is null or sc.split_id is not null
+    or (a.purchase_id,a.publisher,a.evidence,a.revision) is distinct from
+       (sc.purchase_id,h.publisher,sc.snapshot->>'reference',sc.source_version+1)
+    or (sc.snapshot->>'publisher',sc.snapshot->>'source') is distinct from (h.publisher,h.reference)
+    or a.revision>h.version or sc.snapshot->>'cancel' is null
+    or (sc.snapshot->>'cancel')::boolean is distinct from (sc.snapshot->>'expectedAt' is null)
+    or sc.snapshot->>'previousExpectedAt' is null
+    or (prior.snapshot is not null and ((prior.snapshot->>'cancel')::boolean
+       or date_trunc('milliseconds',(prior.snapshot->>'expectedAt')::timestamptz)
+          is distinct from (sc.snapshot->>'previousExpectedAt')::timestamptz))
+    or jsonb_array_length(sc.snapshot->'lines') is distinct from
+       (select count(*) from procurement l where l.id=h.id or l.parent_id=h.id)
+    or exists(select from procurement l where (l.id=h.id or l.parent_id=h.id) and
+       (select count(*) from jsonb_array_elements(sc.snapshot->'lines') x where x->>'skuId'=l.sku)<>1)
+    or exists(select from jsonb_array_elements(sc.snapshot->'lines') x
+       left join lateral (select y from jsonb_array_elements(prior.snapshot->'lines') y where y->>'skuId'=x->>'skuId') old on true
+       where (prior.snapshot is not null and (old.y->>'quantity')::int is distinct from (x->>'previousQuantity')::int)
+          or (x->>'received')::int not between 0 and least((x->>'quantity')::int,(x->>'previousQuantity')::int)
+          or ((sc.snapshot->>'cancel')::boolean and (x->>'quantity')::int<>0))
+    or (sc.snapshot->>'valuePaise')::numeric is distinct from
+       (select sum((x->>'quantity')::numeric*(x->>'unitPaise')::numeric) from jsonb_array_elements(sc.snapshot->'lines') x)
+ ))) amendment_drift,
 (select count(*) from debtors d where d.credit_limit + coalesce((select sum(amount) from credit_relief where debtor=d.id),0) <
  coalesce((select sum(outstanding) from exposure e where e.debtor=d.id and confirmed_by is not null),0)
  +coalesce((select sum(balance) from opening_due where kind='AR' and code=d.id),0)
@@ -229,11 +325,20 @@ try {
  where l.trade_id=t.id and (coalesce(m.units,0)<>case when t.confirmed_by is not null and (t.channel<>'ROUTED' or t.stock_from is not null) then -l.quantity else 0 end
  or coalesce(m.held,0)<>case when exists(select from credit_deliveries d join credit_holds h using(request_id) where d.invoice_id=t.id)
  then coalesce(m.units,0) else 0 end))) trade_line_drift,
-(select count(*) from expense_corrections c join accounting_reviews r using(request_id) join journal j on j.id=c.original
- left join journal x on x.source='CORRECT:'||c.request_id where r.approved and
- (x.id is null or (x.loc,x.debit,x.credit,x.amount) is distinct from
+(select count(*) from expense_corrections c join accounting_requests q on q.id=c.request_id
+ left join accounting_reviews r on r.request_id=c.request_id join journal j on j.id=c.original
+ left join journal x on x.source='CORRECT:'||c.request_id
+ where j.debit<>'Expense' or j.credit<>'Accrued' or j.source is null or j.source like 'CORRECT:%'
+ or q.school is not null or q.ends is distinct from (j.at at time zone 'Asia/Kolkata')::date
+ or not exists(select from closed_periods p where p.ends>=q.ends)
+ or c.replacement=j.amount or (r.approved is true)<>(x.id is not null)
+ or (r.approved and (exists(select from expense_corrections e join accounting_reviews v using(request_id)
+    where e.original=c.original and e.request_id<>c.request_id and v.approved)
+ or (x.loc,x.debit,x.credit,x.amount) is distinct from
  (j.loc,case when c.replacement>j.amount then 'Expense' else 'Accrued' end,
- case when c.replacement>j.amount then 'Accrued' else 'Expense' end,abs(c.replacement-j.amount)))) correction_drift,
+ case when c.replacement>j.amount then 'Accrued' else 'Expense' end,abs(c.replacement-j.amount)))))
+ +(select count(*) from journal x where x.source like 'CORRECT:%'
+ and not exists(select from expense_corrections c where x.source='CORRECT:'||c.request_id)) correction_drift,
 (select count(*) from closed_periods p cross join lateral close_totals(p.ends) t
  where (p.entries,p.total,p.watermark) is distinct from (t.entries,t.total,t.watermark)) period_drift,
 (select count(*) from accounting_requests q join accounting_reviews r on q.id=r.request_id
@@ -248,12 +353,30 @@ try {
 (select count(*) from commission_transfers p left join journal j on j.id=p.journal_id
  where p.maker=p.reviewer or (p.state in ('AUTHORIZED','PAID','CANCELLED') and p.payee is distinct from (select payee from accounting_register where id=p.agreement)) or p.payee is null or p.actor<>p.maker
  or not exists(select from fee_versions v where v.id=p.agreement)
+ or (p.state in ('PAID','CANCELLED') and not exists(select from commission_authorizations u where u.payment=p.id and u.approved))
+ or (p.state='PAID' and not exists(select from commission_proofs f where f.payment=p.id and f.proof=upper(p.proof)))
  or (p.state='PAID' and (j.source,j.debit,j.credit,j.amount,j.loc) is distinct from ('COMMISSION:'||p.id,'Accrued','Bank',p.amount,p.school)))
  + (select count(*) from journal j where j.source like 'COMMISSION:%' and not exists(select from commission_results where journal_id=j.id)) commission_payment_drift,
 (select count(*) from fee_versions a join fee_versions b on a.id<b.id and array_prepend(a.school,a.additional) && array_prepend(b.school,b.additional)
  where a.starts<=a.effective_end and b.starts<=b.effective_end and a.starts<=b.effective_end and b.starts<=a.effective_end)
  + (select count(*) from fee_versions a left join fee_versions b on a.predecessor=b.id where a.predecessor is not null and
  (b.id is null or a.school<>b.school or a.ends<>b.ends or a.starts<>b.effective_end+1)) revision_drift,
+(select count(*) from (
+ select a.*,p.journal_id first_payment,p.state,
+ row_number() over(partition by a.payment order by a.revision,a.id)+2 expected_revision
+ from commission_changes a join commission_decisions d on d.request=a.id join commission_transfers p on p.id=a.payment where d.approved
+ ) x
+ left join commission_amendments recovery on recovery.id=x.recovery and recovery.payment=x.payment
+ and recovery.approved and recovery.kind='RECOVERY' and recovery.revision<x.revision
+ left join lateral (
+ select a.id,d.replacement from commission_changes a join commission_decisions d on d.request=a.id where a.payment=x.payment and d.approved
+ and a.revision<x.revision and ((x.kind='RECEIPT' and a.recovery=x.recovery and a.kind='RECEIPT')
+ or (x.kind<>'RECEIPT' and a.kind='CORRECTION')) order by a.revision desc limit 1
+ ) prior on true
+ where x.state<>'PAID' or x.revision<>x.expected_revision
+ or (x.kind='RECEIPT' and recovery.id is null)
+ or x.original is distinct from case when prior.id is not null then prior.replacement
+ when x.kind='RECEIPT' then recovery.entry else x.first_payment end) commission_history_drift,
 (select count(*) from commission_amendments a left join journal j on j.id=a.entry left join journal t on t.id=a.replacement
  where a.maker=a.reviewer or a.approved and (
  (j.loc,j.source,j.debit,j.credit,j.amount) is distinct from (a.school,'FEECHANGE:'||a.id,case when a.kind='RECEIPT' then 'Accrued' else 'Bank' end,case when a.kind='RECEIPT' then 'Bank' else 'Accrued' end,case when a.kind='RECOVERY' then a.amount else a.previous end)
@@ -274,29 +397,71 @@ try {
  ((s.event=b.event and s.revision=b.revision) or (s.code=b.code and s.name<>b.name)))
  or s.revision<>(select count(*) from school_links k join school_link_reviews a on a.request=k.id where a.approved and k.event=s.event and k.revision<=s.revision))) school_link_drift,
 (select coalesce(sum(-"balancePaise"),0) from accounting_register where "balancePaise"<0) commission_overpaid,
+(select count(*) from bank_rows b where not exists(select from bank_reviews r where r.row_id=b.id)) open_bank_rows,
+(select count(*) from bank_remaining where available>0) open_bank_journals,
+(select count(*) from safe_deposits s where not exists(select from deposit_reviews d where d.deposit=s.id)) open_deposit_reviews,
+(select count(*) from deposit_changes where approved is null) open_deposit_changes,
+(select count(*) from commission_transfers where state in ('PENDING','AUTHORIZED')) open_commission_payments,
+(select count(*) from bank_maps m where not exists(select from bank_map_reviews r where r.mapping=m.id)) open_bank_maps,
+(select count(*) from bank_changes c where not exists(select from bank_change_reviews r where r.request=c.id)) open_bank_changes,
+(select count(*) from accounting_requests a where not exists(select from accounting_reviews r where r.request_id=a.id)) open_accounting_requests,
+(select count(*) from commission_changes c where not exists(select from commission_decisions d where d.request=c.id)) open_commission_changes,
+(select count(*) from bank_maps m join bank_map_reviews r on r.mapping=m.id
+ where m.maker=r.reviewer or (r.approved and not exists(select from bank_map_lines l where l.mapping=m.id)))
+ + (select count(*) from bank_map_lines l join bank_map_reviews r using(mapping)
+ where r.approved and not exists(select from bank_routes t where t.mapping=l.mapping and t.journal_id=l.journal_id))
+ + (select count(*) from bank_routes t where
+ (t.mapping is not null and not exists(select from bank_maps m join bank_map_reviews r on r.mapping=m.id
+ join bank_map_lines l on l.mapping=m.id where m.id=t.mapping and l.journal_id=t.journal_id
+ and r.approved and (m.account,m.rail)=(t.account,t.rail)))
+ or (t.legacy_row is not null and not exists(select from bank_claims c join bank_rows b on b.id=c.row_id
+ join bank_batches h on h.id=b.batch_id where c.row_id=t.legacy_row and c.journal_id=t.journal_id
+ and (h.account,b.rail)=(t.account,t.rail)))) bank_mapping_drift,
+(select count(*) from (
+ select c.*,row_number() over(partition by c.journal_id order by c.revision,c.seq) expected,
+ lag(c.account,1,t.account) over(partition by c.journal_id order by c.revision,c.seq) prior_account,
+ lag(c.rail,1,t.rail) over(partition by c.journal_id order by c.revision,c.seq) prior_rail
+ from approved_bank_changes c join bank_routes t using(journal_id)) a
+ where a.revision<>a.expected or (a.old_account,a.old_rail) is distinct from (a.prior_account,a.prior_rail)
+ or (a.account,a.rail)=(a.old_account,a.old_rail)) bank_revision_drift,
 (select count(*) from bank_remaining where available<0 or available>amount) overclaimed,
 (select count(*) from bank_changes c join bank_change_reviews r on r.request=c.id
  left join bank_fees f on f.row_id=c.row_id left join bank_reversals rv on rv.row_id=c.row_id
  left join journal prior on prior.id=coalesce(f.journal_id,rv.adjustment)
  left join journal j on j.id=r.adjustment
- where c.maker=r.reviewer or r.approved and ((prior.id is null)<>(j.id is null) or prior.id is not null and
- (j.amount,j.debit,j.credit,j.source) is distinct from (prior.amount,prior.credit,prior.debit,'BANKUNDO:'||c.id))) bank_undo_drift,
+ where c.maker=r.reviewer or (not r.approved and r.adjustment is not null) or r.approved and ((prior.id is null)<>(j.id is null) or prior.id is not null and
+ (j.loc,j.amount,j.debit,j.credit,j.source) is distinct from (prior.loc,prior.amount,prior.credit,prior.debit,'BANKUNDO:'||c.id)))
+ + (select count(*) from (select c.row_id from approved_bank_changes c join bank_rows b on b.id=c.row_id
+ join bank_batches h on h.id=b.batch_id group by c.row_id having count(*)<>1
+ or bool_or(c.revision<>2 or c.old_account<>h.account or c.old_rail<>b.rail)
+ or not exists(select from bank_claims k where k.row_id=c.row_id)) duplicate_undo)
+ + (select count(*) from journal j where j.source like 'BANKUNDO:%' and not exists(
+ select from approved_bank_changes c where c.adjustment=j.id)) bank_undo_drift,
 (select count(*) from bank_reversals r join bank_reviews v on v.row_id=r.original
  join bank_rows b on b.id=r.row_id join bank_rows o on o.id=r.original
- join bank_reviews own on own.row_id=b.id join bank_book j on j.id=own.journal_id
+ join bank_reviews own on own.row_id=b.id left join bank_book j on j.id=own.journal_id
+ join bank_batches payment_batch on payment_batch.id=o.batch_id join bank_batches refund_batch on refund_batch.id=b.batch_id
+ left join customer_reversals reversal on reversal.id::text=j.source
+ left join bank_fees fee on fee.row_id=o.id left join journal charged on charged.id=fee.journal_id
  left join bank_book prior on prior.id=r.prior_journal left join journal adj on adj.id=r.adjustment
  where not exists(select from bank_claims where row_id=o.id and journal_id=r.prior_journal)
- or b.reversal_of<>o.reference or j.reversal_of is distinct from prior.reference or j.amount>prior.amount
+ or j.id is null or prior.id is null or reversal.id is null or prior.source is distinct from reversal.document_id::text
+ or b.direction<>'OUT' or o.direction<>'IN' or j.direction<>'OUT' or prior.direction<>'IN'
+ or payment_batch.account<>refund_batch.account or b.reversal_of is distinct from o.reference or j.reversal_of is distinct from prior.reference or j.amount>prior.amount
  or b.amount+r.refund<>j.amount or r.refund>v.fee or o.booked>b.booked or b.rail<>o.rail
- or (r.refund>0 and (adj.debit,adj.credit,adj.amount,adj.source) is distinct from ('Bank','BankFees',r.refund,'BANKREFUND:'||b.id))
+ or (r.refund>0 and (charged.id is null or (adj.debit,adj.credit,adj.amount,adj.source,adj.loc) is distinct from ('Bank','BankFees',r.refund,'BANKREFUND:'||b.id,charged.loc)))
  or (exists(select from live_bank_claims where row_id=b.id) and (not exists(select from live_bank_claims where row_id=o.id)
  or prior.amount is distinct from (select sum(amount) from live_bank_claims where journal_id=r.prior_journal)
- or v.fee<(select sum(x.refund) from bank_reversals x join live_bank_claims y on y.row_id=x.row_id where x.original=r.original)))) bank_reversal_drift,
+ or v.fee<(select sum(x.refund) from bank_reversals x join live_bank_claims y on y.row_id=x.row_id where x.original=r.original))))
+ + (select count(*) from journal j where j.source like 'BANKREFUND:%' and not exists(
+   select from bank_reversals rv where rv.adjustment=j.id)) bank_reversal_drift,
 (select count(*) from live_bank_claims c join bank_rows b on b.id=c.row_id join bank_batches h on h.id=b.batch_id
  left join current_routes m using(journal_id) where (m.account,m.rail) is distinct from (h.account,b.rail)) route_drift,
 (select count(*) from bank_reviews r left join bank_fees f on f.row_id=r.row_id left join journal j on j.id=f.journal_id
  where (r.fee>0)<>(f.row_id is not null) or (r.fee>0 and (j.amount,j.source,j.debit,j.credit) is distinct from
- (r.fee,'BANKFEE:'||r.row_id,'BankFees','Bank'))) fee_drift,
+ (r.fee,'BANKFEE:'||r.row_id,'BankFees','Bank')))
+ + (select count(*) from journal j where j.source like 'BANKFEE:%' and not exists(
+   select from bank_fees f where f.journal_id=j.id)) fee_drift,
 (select count(*) from supplier_variances v full join supplier_change_totals a using(history,purchase)
  where coalesce(v.delta,0)<>coalesce(a.amount,0)) supplier_adjustment_drift,
 (select count(*) from sale_cost_reviews r join sale_cost_requests q on q.id=r.request left join journal j on j.id=r.posting
@@ -310,7 +475,12 @@ try {
 (select count(*) from bank_reviews r join bank_rows b on r.row_id=b.id
  left join lateral(select count(*) n,sum(coalesce(c.portion,j.amount)) total,bool_and(j.direction=b.direction and j.reversal_of is null) valid
  from bank_claims c join bank_book j on j.id=c.journal_id where c.row_id=b.id) x on true
- where x.n<>cardinality(r.members)+num_nonnulls(r.journal_id) or
+ where x.n<>cardinality(r.members)+num_nonnulls(r.journal_id)
+ or exists(select from bank_claims c join journal j on j.id=c.journal_id where c.row_id=b.id and
+ (not (c.journal_id=any(r.members) or c.journal_id is not distinct from r.journal_id)
+ or (r.portions is null and coalesce(c.portion,j.amount)<>j.amount)))
+ or (r.portions is not null and r.portions is distinct from
+ (select jsonb_object_agg(c.journal_id::text,c.portion) from bank_claims c where c.row_id=b.id)) or
  ((cardinality(r.members)>0 or r.fee>0 or r.portions is not null) and (b.reversal_of is not null or not x.valid or b.amount<>x.total+case when b.direction='IN' then -r.fee else r.fee end))) settlement_drift,
 (select count(*) from bank_reviews r join bank_rows b on b.id=r.row_id join bank_batches h on h.id=b.batch_id
  left join bank_book j on j.id=r.journal_id where r.reviewer=h.maker or
@@ -318,40 +488,87 @@ try {
  ((b.reference,b.direction) is distinct from (j.reference,j.direction)
  or (b.reversal_of is null and (b.amount<>j.amount or j.reversal_of is not null))
  or (b.reversal_of is not null and not exists(select from bank_reversals where row_id=b.id))))) bank_match_drift,
+(select count(*) from customer_documents d where not exists(select from customer_reviews r where r.document_id=d.id)) open_customer_documents,
+(select count(*) from customer_action_status where state in ('PENDING','AUTHORIZED')) open_customer_actions,
+(select count(*) from disputed_routes) open_route_disputes,
+(select count(*) from refused_totals where outstanding>0) open_rejected_claims,
+(select count(*) from route_disputes d join trade t on t.id=d.invoice left join route_resolutions r on r.dispute=d.id
+ where t.channel<>'ROUTED' or t.confirmed_by is null or r.reviewer=d.maker or r.reviewed<d.created
+ or nullif(trim(d.proof),'') is null or (r.dispute is not null and nullif(trim(r.proof),'') is null))
+ + (select count(*) from (select invoice from disputed_routes group by invoice having count(*)>1) duplicates) route_dispute_drift,
 (select count(*) from customer_action_status a join return_terms rt on rt.action_id=a.id
  left join return_policies p on p.id=rt.policy_id left join policy_reviews pr on pr.policy_id=p.id
  left join exchange_postings e on e.action_id=a.id left join trade t on t.id=e.trade_id
  left join trade original on original.id=a.invoice_id
  left join customer_balances d on d.id=e.application left join customer_splits s on s.document_id=d.id and s.trade_id=e.trade_id
- where (p.id is not null and (pr.approved is distinct from true or p.maker=pr.reviewer or
- ((a.created at time zone 'Asia/Kolkata')::date>rt.deadline and (not p.allow_exception or rt.exception is null))))
+ where a.kind<>'RETURN' or (p.id is null and rt.exception is not null)
+ or (p.id is not null and (pr.approved is distinct from true or p.maker=pr.reviewer
+ or original.debtor is distinct from p.debtor or p.effective>(original.at at time zone 'Asia/Kolkata')::date
+ or rt.deadline is distinct from (original.at at time zone 'Asia/Kolkata')::date+p.days
+ or (a.created at time zone 'Asia/Kolkata')::date<=rt.deadline and rt.exception is not null or
+ ((a.created at time zone 'Asia/Kolkata')::date>rt.deadline and (not p.allow_exception or nullif(trim(rt.exception),'') is null))))
  or ((a.state='POSTED' and rt.replacement is not null)<>(e.action_id is not null))
  or (e.action_id is not null and (t.confirmed_by is null or t.reference is distinct from rt.replacement->>'reference'
  or (t.channel,t.stock_from) is distinct from (original.channel,original.stock_from)
  or (original.stock_from is not null and t.authority is distinct from original.authority)
  or t.invoice is distinct from (rt.replacement->>'invoice')::bigint or t.debtor is distinct from rt.replacement->>'debtor'
  or e.applied<>coalesce(s.amount,0) or (e.applied>0 and (d.source_id is distinct from a.credit_note or d.state is distinct from 'POSTED'))))) exchange_drift,
+(select count(*) from customer_action_status a left join customer_reviews r on r.document_id=a.document_id
+ left join action_reviews v on v.action_id=a.id left join refund_results f on f.action_id=a.id
+ where (a.kind='RETURN' and a.state='POSTED') is distinct from (a.credit_note is not null)
+ or (a.kind<>'RETURN' and r.approved is not true)
+ or (f.action_id is not null and (a.kind<>'REFUND' or v.approved is not true))
+ or (a.kind='REFUND' and exists(select from customer_documents d where d.id=a.document_id and d.kind='APPLY'))
+ or (a.kind='RETURN' and a.state='POSTED' and not exists(
+ select from customer_documents n join customer_reviews nr on nr.document_id=n.id
+ where n.id=a.credit_note and n.kind='NOTE' and n.maker=a.maker and nr.reviewer=a.reviewer and nr.approved
+ and n.proof=a.proof and n.reason=a.reason))) customer_evidence_drift,
+(select count(*) from reversal_splits u left join customer_reversals v on v.id=u.action_id
+ left join customer_splits s on s.document_id=v.document_id and s.trade_id=u.trade_id
+ join customer_actions a on a.id=u.action_id
+ where s.amount is null or u.amount>s.amount or u.amount>a.amount)
+ + (select count(*) from customer_reversals v join customer_documents d on d.id=v.document_id
+ join customer_actions a on a.id=v.id where
+ (select coalesce(sum(amount),0) from reversal_splits where action_id=v.id)>a.amount
+ or (d.kind<>'RECEIPT' and (exists(select from customer_splits s where s.document_id=d.id and not exists(
+ select from reversal_splits u where u.action_id=v.id and u.trade_id=s.trade_id and u.amount=s.amount))
+ or (select count(*) from customer_reversals x where x.document_id=d.id)<>1))) customer_reversal_drift,
 (select count(*) from customer_action_status a left join customer_documents d on d.id=a.document_id
  where a.reviewer=a.maker
- or (a.state in ('PENDING','DECLINED','AUTHORIZED','CANCELLED') and exists(select from journal j where j.source=a.id::text))
+ or (select count(*) from journal j where j.source=a.id::text)<>case
+   when a.state='PAID' or (a.kind='RETURN' and a.state='POSTED') then 1
+   when a.kind='REVERSE' and a.state='POSTED' and d.kind='RECEIPT' then 1+(exists(select from reversal_splits where action_id=a.id))::int
+   when a.kind='REVERSE' and a.state='POSTED' then (select count(*) from journal where source=d.id::text)
+   else 0 end
+ or (a.state='PAID' and not exists(select from customer_bank_refs b where b.reference=upper(a.bank_reference)))
+ or exists(select from moves m where m.source=a.id::text and
+   (a.kind<>'RETURN' or a.state<>'POSTED' or m.held is distinct from 0 or m.units is null or m.units<=0
+    or not exists(select from trade t cross join lateral jsonb_array_elements(a.lines) x
+      where t.id=a.invoice_id and x->>'skuId'=m.sku and m.loc in (coalesce(t.stock_from,'shop'),coalesce(t.stock_from,'shop')||'#inspection'))))
  or (a.state='PAID' and not exists(select from journal j where j.source=a.id::text and j.amount=a.amount and j.credit='Bank'
  and j.debit=case when d.kind='NOTE' then 'CustomerCredits' else 'CustomerFunds' end and j.loc='trade/'||d.debtor))
  or (a.kind='REVERSE' and a.state='POSTED' and (case when d.kind='RECEIPT' then
  not exists(select from journal where source=a.id::text and debit='CustomerFunds' and credit='Bank' and amount=a.amount and loc='trade/'||d.debtor)
- or (select coalesce(sum(amount),0) from reversal_splits where action_id=a.id)<>(select coalesce(sum(amount),0) from journal where source=a.id::text and debit='Receivable' and credit='CustomerFunds')
+ or (select coalesce(sum(amount),0) from reversal_splits where action_id=a.id)<>(select coalesce(sum(amount),0) from journal where source=a.id::text and debit='Receivable' and credit='CustomerFunds' and loc='trade/'||d.debtor)
  or exists(select from reversal_totals where document_id=d.id and (principal>d.amount or unused<0))
  or exists(select from reversal_splits u join customer_reversals v on u.action_id=v.id left join customer_splits s on s.document_id=v.document_id and s.trade_id=u.trade_id where v.document_id=d.id group by u.trade_id,s.amount having sum(u.amount)>coalesce(s.amount,0))
  else a.amount<>d.amount or exists(select from posted_splits where document_id=d.id) or exists(select from journal old
  left join journal undo on undo.source=a.id::text and undo.debit=old.credit and undo.credit=old.debit
  where old.source=d.id::text and (undo.amount is distinct from old.amount or undo.loc is distinct from old.loc)) end))
  or (a.kind='RETURN' and a.state='POSTED' and (
- not exists(select from customer_balances n where n.id=a.credit_note and n.state='POSTED' and n.invoice_id=a.invoice_id and n.amount=a.amount)
+ not exists(select from trade t where t.id=a.invoice_id and t.confirmed_by is not null and (t.channel<>'ROUTED' or t.stock_from is not null))
+ or jsonb_array_length(a.lines)<>(select count(distinct x->>'skuId') from jsonb_array_elements(a.lines) x)
+ or jsonb_array_length(a.lines)<>(select count(*) from customer_note_lines where document_id=a.credit_note)
+ or not exists(select from customer_balances n where n.id=a.credit_note and n.state='POSTED' and n.invoice_id=a.invoice_id and n.amount=a.amount)
  or exists(select from jsonb_array_elements(a.lines) x
  left join moves good on good.source=a.id::text and good.sku=x->>'skuId' and good.loc=coalesce((select stock_from from trade where id=a.invoice_id),'shop')
  left join moves bad on bad.source=a.id::text and bad.sku=x->>'skuId' and bad.loc=coalesce((select stock_from from trade where id=a.invoice_id),'shop')||'#inspection'
- where coalesce(good.units,0)<>(x->>'quantity')::int-(x->>'damaged')::int or coalesce(bad.units,0)<>(x->>'damaged')::int
+ where (x->>'quantity')::int<=0 or (x->>'damaged')::int not between 0 and (x->>'quantity')::int
+ or x->>'quantity' is null or x->>'damaged' is null
+ or coalesce(good.units,0)<>(x->>'quantity')::int-(x->>'damaged')::int or coalesce(bad.units,0)<>(x->>'damaged')::int
  or not exists(select from customer_note_lines n where n.document_id=a.credit_note and n.sku=x->>'skuId' and n.amount=(x->>'amountPaise')::bigint))
  or not exists(select from journal j where j.source=a.id::text and j.debit='Inventory' and j.credit='COGS'
+ and j.loc='trade/'||(select debtor from trade where id=a.invoice_id)
  and j.amount=(select sum(l.cost_paise*(x->>'quantity')::int) from jsonb_array_elements(a.lines) x join trade_lines l on l.trade_id=a.invoice_id and l.sku=x->>'skuId'))))) customer_action_drift,
 (select count(*) from return_capacity where units<0 or "netPaise"<0) customer_return_drift,
 (select count(*) from customer_balances d
@@ -359,6 +576,8 @@ try {
  cross join lateral (select coalesce(sum(amount),0) applied from customer_splits where document_id=d.id) x
  cross join lateral (select case when coalesce(src.kind,d.kind)='NOTE' then 'CustomerCredits' else 'CustomerFunds' end liability) k
  where d.remaining<0 or d.maker=d.reviewer or x.applied>d.amount
+ or (d.kind<>'NOTE' and exists(select from customer_note_lines n where n.document_id=d.id))
+ or (d.kind='RECEIPT' and not exists(select from customer_bank_refs b where b.reference=upper(d.reference)))
  or (d.kind='APPLY' and (x.applied<>d.amount or src.kind='APPLY' or (d.state='POSTED' and src.state<>'POSTED') or src.debtor<>d.debtor))
  or (d.kind='NOTE' and (d.amount<>(select coalesce(sum(amount),0) from customer_note_lines where document_id=d.id)
  or not exists(select from trade where id=d.invoice_id and debtor=d.debtor and confirmed_by is not null)))
@@ -397,23 +616,39 @@ try {
 (select count(*) from sealed_transfers t join bags b on b.id=t.bag left join sealed_receipts r on r.transfer_id=t.id
  left join delivery_returns w on w.transfer_id=t.id
  where (r.transfer_id is null and w.transfer_id is null) is distinct from (b.loc='sealed:'||t.id)
- or sender=receiver or exists(select from jsonb_array_elements(b.items) x left join stock s
+ or sender=receiver
+ or exists(select from stock extra where extra.loc='sealed:'||t.id||'#'||b.id and extra.units<>0
+   and not exists(select from jsonb_array_elements(b.items) x where x->>'skuId'=extra.sku))
+ or exists(select from jsonb_array_elements(b.items) x left join stock s
  on s.loc='sealed:'||t.id||'#'||b.id and s.sku=x->>'skuId'
  where s.units is distinct from case when r.transfer_id is null and w.transfer_id is null then (x->>'quantity')::int else 0 end or s.held<>0)) seal_drift,
 (select count(*) from sealed_transfers t where expected_at<now() and not exists(select from sealed_receipts where transfer_id=t.id)
  and not exists(select from delivery_returns where transfer_id=t.id)) overdue_bags,
-(select count(*) from consignments c left join stock s on s.loc='transit:'||c.id::text and s.sku=c.sku where s.units is distinct from c.quantity-c.received or c.received<>coalesce((select sum(quantity) from receiving_notes where transfer_id=c.id),0)) transit_drift,
+(select count(*) from consignments c left join stock s on s.loc='transit:'||c.id::text and s.sku=c.sku where s.units is distinct from c.quantity-c.received or s.held<>0
+ or exists(select from stock extra where extra.loc='transit:'||c.id and extra.sku<>c.sku and extra.units<>0)
+ or exists(select from receiving_notes n where n.transfer_id=c.id and n.receiver=c.sender)
+ or c.received<>coalesce((select sum(quantity) from receiving_notes where transfer_id=c.id),0)) transit_drift,
 (select count(*) from procurement p where received<>coalesce((select sum(quantity) from receiving_notes where po_id=p.id),0) or (quantity>0 and matched_at is not null and not exists(select from current_splits where purchase_id=coalesce(p.parent_id,p.id))) is distinct from exists(select 1 from journal where source=p.id::text||case when p.invoice_generation=0 then '' else ':'||p.invoice_generation end and credit='Payable' and debit='GoodsClearing' and amount=p.quantity*p.unit_cost)) purchase_drift,
 (select count(*) from split_invoices s left join split_matches m on m.invoice_id=s.id
  where (m.invoice_id is not null) is distinct from exists(select from journal j where source='SPLIT:'||s.id and j.amount=s.amount and debit='GoodsClearing' and credit='Payable')
  or s.amount<>(select sum((x->>'quantity')::bigint*(x->>'unitPaise')::bigint) from jsonb_array_elements(s.lines) x)
  or exists(select from current_splits where id=s.id) and (m.invoice_id is not null) is distinct from not exists(select from jsonb_array_elements(s.lines) x left join procurement p
- on coalesce(p.parent_id,p.id)=s.purchase_id and p.sku=x->>'skuId' where p.id is null or p.received<(x->>'through')::int)) split_drift,
-(select count(*) from (select distinct on (loc) state from seal_status order by loc,created desc) latest where state<>'MATCHED') unresolved_seals,
+ on coalesce(p.parent_id,p.id)=s.purchase_id and p.sku=x->>'skuId' where p.id is null or p.received<(x->>'through')::int)
+ or jsonb_array_length(s.lines)=0 or jsonb_array_length(s.lines)<>(select count(distinct x->>'skuId') from jsonb_array_elements(s.lines) x))
+ +(select count(*) from active_claims a left join procurement p on coalesce(p.parent_id,p.id)=a.purchase_id and p.sku=a.sku
+ where p.id is null or a.quantity is null or a.quantity<=0 or a.through is distinct from a.cumulative
+ or a.through>p.quantity or a.rate is distinct from p.unit_cost or p.invoice_cost is distinct from p.unit_cost)
+ +(select count(*) from procurement p where exists(select from current_splits s where s.purchase_id=coalesce(p.parent_id,p.id))
+ and (p.invoice is not null or p.invoiced is distinct from (select max(a.through) from active_claims a
+ where a.purchase_id=coalesce(p.parent_id,p.id) and a.sku=p.sku))) split_drift,
+(select count(*) from (select distinct on (loc) state from seal_status order by loc,created desc,id) latest where state<>'MATCHED') unresolved_seals,
 (select count(*) from physical_counts c left join count_decisions d on d.count_id=c.id
  where (c.state in ('ADJUSTED','RECOUNT')) is distinct from (d.count_id is not null)
  or d.outcome<>c.state or d.actor in (c.counter,c.reviewer)
- or (d.outcome='ADJUSTED' and (c.counted<>c.recount or d.delta<>c.counted-c.expected
+ or (d.count_id is not null and (c.reviewer is null or c.counted is null or c.recount is null))
+ or (d.outcome='RECOUNT' and not exists(select from physical_counts next_count where next_count.id=d.replacement
+   and next_count.loc=c.loc and next_count.sku=c.sku and next_count.id<>c.id))
+ or (d.outcome='ADJUSTED' and (c.counted is distinct from c.recount or d.delta is distinct from c.counted-c.expected
  or not exists(select from moves where source='COUNT:'||c.id and loc=c.loc and sku=c.sku and units=d.delta and held=0)
  or not exists(select from journal where source='COUNT:'||c.id and loc=c.loc and amount=abs(d.delta)*d.cost
  and debit=case when d.delta>0 then 'Inventory' else 'StockVariance' end
@@ -429,21 +664,42 @@ try {
 (select count(*) from sample_status s where s.state in ('PENDING','INVESTIGATE')) pending_openings,
 (select count(*) from sample_status s left join sample_closures f on f.sample=s.id
  left join sealed_transfers t on t.id=f.shipment
- where s.reviewer=s.requester or not exists(select from sample_members where sample=s.id and bag=s.selected)
+ where exists(select from sample_checks k where k.sample=s.id and
+   (k.reviewer=s.requester or exists(select from sample_checks previous
+      where previous.sample=k.sample and previous.attempt=k.attempt-1 and previous.reviewer=k.reviewer)
+    or exists(select from packing_history h where h.bag=s.selected and h.action='PACK' and h.actor=k.reviewer)))
+ or not exists(select from sample_members where sample=s.id and bag=s.selected)
  or (s.state='SENT' and (s.stage<>'DISPATCH' or t.origin<>s.loc or t.destination<>s.destination
- or t.bag<>s.selected or t.sender<>s.requester or s.seal is null))
+ or t.bag<>s.selected or t.sender<>s.requester or f.actor<>t.sender or s.seal is null))
  or exists(select from blocked_seals h join bags b on b.id=h.bag where h.id=s.id and (b.consumed is not null or b.loc<>s.loc))) opening_drift,
+(select count(*) from (
+ select upper(reference) from (
+   select reference from publisher_dispatches union all select reference from replacement_resends
+ ) shipments group by upper(reference) having count(*)>1
+) duplicates) publisher_dispatch_drift,
+(select count(*) from inspection_cases child
+ left join rejection_receipts r on r.inspection=child.id
+ left join inspection_cases parent on parent.id=r.case_id
+ where (child.origin='PUBLISHER_RETURN')<>(r.inspection is not null)
+ or (r.inspection is not null and (
+   (child.sku,child.loc,child.cost) is distinct from (parent.sku,parent.loc,parent.cost)
+   or not exists(select from moves m where m.source='REJECTED:'||child.id
+      and m.loc='publisher:'||parent.id and m.sku=child.sku and m.units=-child.quantity and m.held=0)
+   or not exists(select from moves m where m.source='REJECTED:'||child.id
+      and m.loc='inspection:'||child.id and m.sku=child.sku and m.units=child.quantity and m.held=0)
+ ))) rejected_receipt_drift,
 (select count(*) from inspection_status c
  left join stock i on i.loc='inspection:'||c.id and i.sku=c.sku
  left join stock t on t.loc='publisher:'||c.id and t.sku=c.sku
  where coalesce(i.units,0)<>case when c.state in ('INSPECTION','RETURN_APPROVED') then c.quantity else 0 end
  or coalesce(t.units,0)<>case when c.dispatch_reference is not null then c.quantity-c.credited-c.replaced-c.checking-c.returned-c.disposed else 0 end
+ or c.reported_by=c.reviewer or coalesce(i.held,0)<>0 or coalesce(t.held,0)<>0
  or c.outstanding<0 or (c.rejected is not null and c.quantity<>c.credited+c.replaced+c.rejected)
  or c.credited+c.replaced+c.checking+c.disposed+c.returned>c.quantity
  or (c.outcome='RETURN' and not exists(select from procurement p where p.id=c.purchase_line
       and p.sku=c.sku and p.destination=c.loc and p.matched_at is not null and p.valuation_cost=c.cost))
  or (c.dispatch_reference is not null and (
-   not exists(select from moves where source='SEND:'||c.id and sku=c.sku and loc='inspection:'||c.id and units=-c.quantity and held=0)
+   c.outcome is distinct from 'RETURN' or not exists(select from moves where source='SEND:'||c.id and sku=c.sku and loc='inspection:'||c.id and units=-c.quantity and held=0)
    or not exists(select from moves where source='SEND:'||c.id and sku=c.sku and loc='publisher:'||c.id and units=c.quantity and held=0)))
  or exists(select from publisher_credits k where k.case_id=c.id and (k.publisher<>c.publisher
    or k.verified_by in (c.reviewer,c.sender,c.reported_by) or not exists(select from moves m
@@ -457,13 +713,44 @@ try {
     where source='CREDIT:'||c.id||case when k.seq=1 then '' else ':'||k.seq end) is distinct from k.amount
    or (k.amount<>coalesce(k.units,c.quantity)*c.cost and not exists(select from supplier_changes q join supplier_change_reviews d
      on q.id=d.request_id where q.id=k.adjustment and q.case_id=c.id and d.approved and (snapshot->>'creditPaise')::bigint=k.amount))))
- or c.credited>c.quantity ) inspection_drift,
-(select count(*) from publisher_replacements r join inspection_status c on c.id=r.case_id
+ or c.credited>c.quantity )
+ -- Matching the net payable alone can hide an incorrect variance account
+ -- or two unrelated entries that cancel. Compare every posting with its note.
+ + (with expected_credit as (
+   select g.source,i.loc,v.debit,v.credit,v.amount
+   from credited_goods g join inspection_cases i on i.id=g.case_id
+   cross join lateral (values
+     ('Payable','Inventory',g.inventory),
+     ('Payable','ReturnVariance',g.amount-g.inventory),
+     ('ReturnVariance','Payable',g.inventory-g.amount)
+   ) v(debit,credit,amount) where v.amount>0
+ ), actual_credit as (
+   select source,loc,debit,credit,amount from journal
+   where source like 'CREDIT:%' or debit='ReturnVariance' or credit='ReturnVariance'
+ )
+ select count(*) from (select distinct source from (
+    (select * from expected_credit except all select * from actual_credit)
+    union all
+    (select * from actual_credit except all select * from expected_credit)
+ ) different) affected) inspection_drift,
+(select count(*) from (
+ select p.*,count(*) over(partition by p.publisher,upper(p.reference)) reference_count,
+   lead(p.received) over(partition by p.case_id order by p.received,
+     case when review.approved then review.reviewed else resend.sent end nulls last,p.id) next_parcel
+ from publisher_replacements p
+ left join replacement_reviews review on review.receipt=p.id
+ left join replacement_resends resend on resend.receipt=p.id
+ ) r join inspection_status c on c.id=r.case_id
+ join publisher_dispatches dispatch on dispatch.case_id=r.case_id
  left join replacement_reviews v on v.receipt=r.id left join replacement_resends s on s.receipt=r.id
  left join stock b on b.sku=c.sku and b.loc='replacement:'||r.id
- where r.publisher<>c.publisher or v.reviewer in (r.receiver,c.sender,c.reported_by,c.reviewer)
+ where r.publisher is distinct from c.publisher or v.reviewer in (r.receiver,c.sender,c.reported_by,c.reviewer)
+ or r.reference_count>1 or r.received<dispatch.sent or v.reviewed<r.received or s.sent<v.reviewed
+ -- A rejected parcel occupies the inspection shelf until physical redispatch.
+ or (r.next_parcel is not null and
+   (case when v.approved then v.reviewed else s.sent end <= r.next_parcel) is not true)
  or (s.receipt is not null and v.approved is distinct from false)
- or coalesce(b.units,0)<>case when v.approved or s.receipt is not null then 0 else r.quantity end
+ or coalesce(b.held,0)<>0 or coalesce(b.units,0)<>case when v.approved or s.receipt is not null then 0 else r.quantity end
  or not exists(select from moves where source='EXCHANGE:'||r.id and sku=c.sku and loc='publisher:'||c.id and units=-r.quantity and held=0)
  or not exists(select from moves where source='EXCHANGE:'||r.id and sku=c.sku and loc='replacement:'||r.id and units=r.quantity and held=0)
  or exists(select from (values ('ACCEPT-EXCHANGE:'||r.id, c.loc, v.approved is true),
@@ -473,26 +760,72 @@ try {
  or exists(select from journal where source in ('EXCHANGE:'||r.id,'ACCEPT-EXCHANGE:'||r.id,'RESEND-EXCHANGE:'||r.id))
 ) publisher_replacement_drift,
 (select count(*) from supplier_changes q left join supplier_change_reviews d on q.id=d.request_id
- where q.proposer=d.reviewer or (coalesce(d.approved,false) and q.snapshot->>'kind'='REVERSAL' and (snapshot->>'matched')::boolean)
+ left join inspection_status claim on claim.id=q.case_id
+ where q.proposer=d.reviewer
+ or (d.approved and q.case_id is not null and (
+   d.reviewer in (claim.sender,claim.reported_by,claim.reviewer)
+   or q.snapshot->>'publisher' is distinct from claim.publisher
+   or q.snapshot->>'source' is distinct from claim.reference
+   or (q.snapshot->>'valuePaise')::bigint is distinct from claim.cost*(q.snapshot->>'quantity')::bigint))
+ or (coalesce(d.approved,false) and q.snapshot->>'kind'='REVERSAL' and (snapshot->>'matched')::boolean)
  is distinct from exists(select from journal where source='REVERSAL:'||q.id and debit='Payable' and credit='GoodsClearing'
  and amount=(q.snapshot->>'valuePaise')::bigint)
  or (coalesce(d.approved,false) and q.snapshot->>'kind'='DISPOSAL') is distinct from exists(
  select from supplier_disposals z join inspection_cases i on i.id=z.case_id
  join journal j on j.source='DISPOSAL:'||z.proposal and j.loc=i.loc and debit='Damage' and credit='Inventory'
  join moves m on m.source=j.source and m.loc='publisher:'||z.case_id and m.sku=i.sku
- where z.proposal=q.id and z.case_id=q.case_id and z.quantity=(q.snapshot->>'quantity')::int and z.cost=i.cost
+ where z.proposal=q.id and z.case_id=q.case_id and z.publisher=claim.publisher
+ and z.reference=q.snapshot->>'reference' and z.quantity=(q.snapshot->>'quantity')::int and z.cost=i.cost
  and j.amount=z.quantity*z.cost and m.units=-z.quantity and m.held=0)
  or (coalesce(d.approved,false) and q.snapshot->>'kind'='DISPOSAL') is distinct from exists(select from supplier_disposals where proposal=q.id)
- or (coalesce(d.approved,false) and q.snapshot->>'kind'='REJECTION') is distinct from exists(select from claim_rejections where proposal=q.id and case_id=q.case_id and quantity=(snapshot->>'quantity')::int)
- or (coalesce(d.approved,false) and q.snapshot->>'kind'='CREDIT') is distinct from exists(select from publisher_credits where adjustment=q.id)) adjustment_drift,
+ or (coalesce(d.approved,false) and q.snapshot->>'kind'='REJECTION') is distinct from exists(
+ select from claim_rejections r where r.proposal=q.id and r.case_id=q.case_id and r.publisher=claim.publisher
+ and r.reference=q.snapshot->>'reference' and r.quantity=(q.snapshot->>'quantity')::int)
+ or exists(select from claim_rejections r where r.proposal=q.id and (d.approved is not true or q.snapshot->>'kind'<>'REJECTION'))
+ or (coalesce(d.approved,false) and q.snapshot->>'kind'='CREDIT') is distinct from exists(select from publisher_credits where adjustment=q.id)
+ or exists(select from publisher_credits k where k.adjustment=q.id and (
+   (k.case_id,k.reference,k.verified_by,k.units,k.amount) is distinct from
+   (q.case_id,q.snapshot->>'reference',d.reviewer,(q.snapshot->>'quantity')::int,(q.snapshot->>'creditPaise')::bigint)))
+) adjustment_drift,
 (select count(*) from procurement p left join (
  select split_part(source,':',2) line,sum(case when debit='PurchaseVariance' then amount else -amount end) variance
  from journal where (source like 'GRV:%' or source like 'RATE:%') and (debit='PurchaseVariance' or credit='PurchaseVariance')
- group by 1) v on v.line=p.id::text where coalesce(v.variance,0)<>p.received*(p.unit_cost-p.valuation_cost)) rate_drift,
+ group by 1) v on v.line=p.id::text where coalesce(v.variance,0)<>p.received*(p.unit_cost-p.valuation_cost))
+ +(select count(*) from approved_rates r left join procurement h on h.id=r.purchase_id
+ left join procurement p on coalesce(p.parent_id,p.id)=r.purchase_id and p.sku=r.sku
+ left join journal j on j.source='RATE:'||p.id||':'||r.id
+ where p.id is null or h.parent_id is not null or h.approver is null or h.version<=r.source_version
+ or (r.snapshot->>'publisher',r.snapshot->>'source') is distinct from (h.publisher,h.reference)
+ or jsonb_array_length(r.snapshot->'lines')<>1 or r.quantity is null or r.quantity<=0
+ or r.received is null or r.received not between 0 and least(p.received,r.quantity)
+ or r.previous is null or r.rate is null or r.rate<=0 or r.previous<=0 or r.rate=r.previous
+ or (r.snapshot->>'valuePaise')::numeric is distinct from r.rate*r.quantity
+ or (r.prior is not null and r.previous<>r.prior)
+ or (r.following_rate is null and p.unit_cost<>r.rate)
+ or (r.received>0)<>(j.id is not null)
+ or (j.id is not null and (j.loc,j.debit,j.credit,j.amount) is distinct from
+    (p.destination,case when r.rate>r.previous then 'PurchaseVariance' else 'GoodsClearing' end,
+     case when r.rate>r.previous then 'GoodsClearing' else 'PurchaseVariance' end,abs(r.rate-r.previous)*r.received)))
+ +(select count(*) from journal j where j.source like 'RATE:%' and not exists(
+    select from approved_rates r join procurement p on coalesce(p.parent_id,p.id)=r.purchase_id and p.sku=r.sku
+    where j.source='RATE:'||p.id||':'||r.id)) rate_drift,
 (select count(*) from inspection_status where state in ('INSPECTION','DISPATCHED','RETURN_APPROVED','RETURN_DUE','REPLACEMENT_REVIEW','REPLACEMENT_REJECTED')) pending_inspections,
+(select count(*) from supplier_entries e where not exists(select from supplier_decisions d where d.entry=e.id)) open_supplier_entries,
+(select count(*) from control_batches b where not exists(select from control_reviews r where r.batch=b.id)
+ and exists(select from jsonb_array_elements(b.payload) x where x->>'kind' in
+ ('AR','AP','STOCK','CASH','BANK','CUSTOMER_ADVANCE','SUPPLIER_ADVANCE','PAYMENT',
+  'REVISE_DUE','VOID_PAYMENT','APPLY_INVOICE','APPLY_ADVANCE','VOID_ADVANCE'))) open_balance_batches,
+(select count(*) from supplier_changes c where not exists(select from supplier_change_reviews d where d.request_id=c.id)) open_supplier_changes,
+(select count(*) from pending_invoice_corrections) open_invoice_corrections,
+(select count(*) from invoice_corrections c join invoice_reviews r on r.correction=c.id
+ where r.reviewer=c.proposer) invoice_review_drift,
 (select count(*) from supplier_entries e left join supplier_decisions d on d.entry=e.id
+ left join supplier_payment_documents doc on doc.entry_id=e.id
  left join procurement p on p.id=e.purchase_id left join available_advances a on a.id=e.advance_id
- where d.reviewer=e.proposer or (d.approved and (p.creator=d.reviewer or p.publisher<>e.publisher or
+ where d.reviewer=e.proposer
+ or (e.kind='PAYMENT' and d.approved is distinct from false and doc.entry_id is null)
+ or (e.kind<>'PAYMENT' and doc.entry_id is not null)
+ or (d.approved and (p.creator=d.reviewer or p.publisher<>e.publisher or
  (e.kind='ALLOCATE' and (a.id is null or a.publisher<>e.publisher))))
  or coalesce(d.approved,false) is distinct from exists(select from journal j where j.source='SUPPLIER:'||e.id
  and j.loc=e.loc and j.amount=e.amount and j.debit=case when e.kind='ADVANCE' then 'SupplierAdvances' else 'Payable' end
@@ -513,7 +846,10 @@ try {
 (select invalid from supplier_bank_control) supplier_bank_drift,
 (select count(*) from purchase_balances where balance<0) supplier_credits_due,
 (select count(*) from procurement where invoice is not null and matched_at is null) disputed_invoices,
-(select count(*) from physical_counts c where state in ('REVIEW','INVESTIGATE') or (state='OPEN' and exists(select 1 from count_decisions d where d.replacement=c.id))) unresolved_counts,
+(select count(*) from physical_counts c where state in ('REVIEW','INVESTIGATE') or (
+  c.state in ('OPEN','STALE') and exists(select 1 from count_decisions d where d.replacement=c.id)
+  and not exists(select from physical_counts later where later.loc=c.loc and later.sku=c.sku
+    and later.created>c.created and later.state in ('MATCHED','CONFIRMED','ADJUSTED')))) unresolved_counts,
 (select count(*) from consignments where received<quantity and expected_at<now()) overdue_transfers,
 (select max(id) from moves) watermark,
 (select count(*) from invoices) invoices,
@@ -549,7 +885,41 @@ try {
  + (select count(*) from (values ('CustomerDeposit','CUSTOMER_ADVANCE',1),('SupplierPrepayment','SUPPLIER_ADVANCE',-1)) t(ledger,kind,signum)
  where coalesce((select sum(balance) from legacy_advance_balances a where a.kind=t.kind),0)
  <> t.signum*coalesce((select sum(case when credit=t.ledger then amount when debit=t.ledger then -amount end) from journal),0)) advance_drift,
+(select count(*) from (
+ select source from journal where source like 'OPENFUND:%' or source like 'OPENREV:%' or source like 'OPENVOID:%'
+    or source like 'ADVANCE:%' or source like 'ADVVOID:%'
+ group by source having count(*)<>1 or not exists(
+    select from treasury_openings t where source='OPENFUND:'||t.reference
+    union all select from opening_revisions a where source='OPENREV:'||a.reference
+    union all select from opening_payment_voids v where source='OPENVOID:'||v.reference
+    union all select from legacy_advances a where source='ADVANCE:'||a.reference
+    union all select from advance_applications a where source='ADVANCE:'||a.reference
+    union all select from advance_reversals a where source='ADVVOID:'||a.reference)
+ ) bad) opening_journal_drift,
 (select count(*) from opening_due where balance<0 or balance>amount) opening_balance_drift,
+(select count(*) from (
+ select batch from opening_items
+ union all select batch from opening_payments
+ union all select batch from opening_revisions
+ union all select batch from opening_payment_voids
+ union all select batch from treasury_openings
+ union all select batch from legacy_advances
+ union all select batch from advance_applications
+ union all select batch from advance_reversals
+ ) d left join control_reviews r using(batch) left join control_batches b on b.id=d.batch
+ where r.approved is not true or r.reviewer=b.maker or b.id is null) opening_approval_drift,
+(select count(*) from opening_items i where
+ not exists(select from journal j where j.source='OPENITEM:'||i.reference and j.amount=i.amount and j.loc=i.loc
+ and j.debit=case i.kind when 'AR' then 'Receivable' when 'AP' then 'Opening' else 'Inventory' end
+ and j.credit=case i.kind when 'AP' then 'Payable' else 'Opening' end)
+ or (i.kind='STOCK' and (i.quantity is null or i.quantity<=0 or i.amount%nullif(i.quantity,0)<>0
+ or not exists(select from moves m where m.source='OPENITEM:'||i.reference and m.sku=i.code
+ and m.loc=i.loc and m.units=i.quantity and m.held=0))))
+ + (select count(*) from (select j.source from journal j left join opening_items i on i.reference=substr(j.source,10)
+ where j.source like 'OPENITEM:%' group by j.source having count(*)<>1 or count(i.reference)=0) bad)
+ + (select count(*) from moves m where m.source like 'OPENITEM:%' and not exists(
+ select from opening_items i where i.reference=substr(m.source,10) and i.kind='STOCK' and i.loc=m.loc and i.code=m.sku))
+ opening_item_drift,
 (select count(*) from (select a.*,lag(a.amount,1,i.amount) over(partition by a.item order by a.revision) prior,
  row_number() over(partition by a.item order by a.revision) seq,i.loc,i.kind
  from opening_revisions a join opening_items i on i.reference=a.item) x
@@ -562,7 +932,10 @@ try {
  when delta>0 then row('Opening'::text,'Payable'::text)
  else row('Payable'::text,'Opening'::text) end)) opening_revision_drift,
 (select count(*) from opening_payments p left join opening_settlements s using(reference)
- where s.journal_id is null) opening_payment_drift,
+ where s.journal_id is null or not exists(select from opening_items i where i.reference=p.item and i.kind in ('AR','AP')))
+ + (select count(*) from (select j.source from journal j left join opening_payments p on p.reference=substr(j.source,9)
+ where j.source like 'OPENPAY:%' group by j.source having count(*)<>1 or count(p.reference)=0) bad)
+ opening_payment_drift,
 (select count(*) from opening_payment_voids v join control_reviews r on r.batch=v.batch join control_batches b on b.id=v.batch
  join journal o on o.id=v.original join journal j on j.id=v.adjustment join opening_payments p on p.reference=v.payment
  where not r.approved or r.reviewer=b.maker or o.source<>'OPENPAY:'||p.reference
@@ -571,13 +944,26 @@ try {
  or exists(select from mapped_book m where m.id in(v.original,v.adjustment))) opening_void_drift,
 (select count(*) from counter_claim_status where approved is not true) unverified_claims,
 (select count(*) from counter_claim_status c where
- c.maker=c.reviewer or (c.approved and c.action='DUPLICATE' and not exists(select from counter_claim_status s
+ exists(select from counter_claims raw join offline_grants g on g.id=raw.grant_id
+   where raw.id=c.id and (raw.observed<g.issued or raw.observed>=g.expires))
+ or exists(select from claim_findings f join claim_checks k on k.finding=f.id where f.claim=c.id
+   and (k.reviewer=f.maker or k.reviewed<f.created or k.proof is distinct from case when k.approved then f.proof end
+   or k.reference is distinct from case when k.approved and f.action<>'DUPLICATE' then c.reference end))
+ or (c.approved and c.action='DUPLICATE' and not exists(select from counter_claim_status s
  where s.id=c.related and s.reference=c.reference and s."amountPaise"=c."amountPaise" and s.approved and s.action<>'DUPLICATE'))
  or exists(select from journal j where j.source=c.id::text)
  or exists(select from receipts r where r.intent=c.id::text)) claim_drift,
 (select count(*) from payment_cases c join payment_decisions d on d.case_id=c.id
  left join payment_return_checks rc on rc.case_id=c.id
- where (c.action='EXTERNAL_RETURN' and d.approved and
+ where (d.approved and (
+   (c.snapshot->>'payment_id',c.snapshot->>'fingerprint') is distinct from (c.payment_id,c.fingerprint)
+   or d.bank_proof is distinct from case when c.action<>'ESCALATE' and not (c.snapshot ? 'recheckOf') then upper(c.reference) end
+   or (c.action='BANK_MATCHED' and (c.snapshot->>'status' is distinct from 'BANK_REVIEW' or c.net<=0 or c.fee<0))
+   or (c.action='NO_DEBIT' and c.snapshot->>'status' is distinct from 'FAILED')
+   or (c.action='REVERSAL_VERIFIED' and c.snapshot->>'status' is distinct from 'REVERSAL')
+   or (c.action<>'BANK_MATCHED' and (c.net<>0 or c.fee<>0))))
+ or (not d.approved and d.bank_proof is not null)
+ or (c.action='EXTERNAL_RETURN' and d.approved and
  (rc.amount is distinct from (c.snapshot->>'amount')::bigint or rc.amount is distinct from (c.snapshot->>'returnedPaise')::bigint
  or rc.independent_proof=upper(c.reference)
  or case when c.snapshot ? 'recheckOf' then d.bank_proof is not null or not exists(
@@ -588,8 +974,13 @@ try {
  and prior_case.snapshot->>'order_id'=c.snapshot->>'order_id')
  else d.bank_proof is distinct from upper(c.reference) end))
  or (rc.case_id is not null and (not d.approved or c.action<>'EXTERNAL_RETURN'))
+ or (d.approved and c.action<>'ESCALATE' and
+   (upper(c.reference)=upper(c.payment_id) or rc.independent_proof=upper(c.payment_id)
+    or exists(select from payment_batch_members m where m.case_id=c.id and upper(m.payment_id)=upper(c.reference))))
  or c.maker=d.reviewer or (c.snapshot ? 'members' and
- (jsonb_array_length(c.snapshot->'members')<>1+(select count(*) from payment_batch_members m where m.case_id=c.id)
+ (c.action<>'BANK_MATCHED' or not (c.snapshot->'members' @> jsonb_build_array(jsonb_build_object('paymentId',c.payment_id,'fingerprint',c.fingerprint)))
+ or jsonb_array_length(c.snapshot->'members')<>(select count(distinct v->>'paymentId') from jsonb_array_elements(c.snapshot->'members') v)
+ or jsonb_array_length(c.snapshot->'members')<>1+(select count(*) from payment_batch_members m where m.case_id=c.id)
  or (select sum((v->>'amount')::bigint) from jsonb_array_elements(c.snapshot->'members') v)<>c.net+c.fee
  or exists(select from payment_batch_members m where m.case_id=c.id and not (c.snapshot->'members' @>
  jsonb_build_array(jsonb_build_object('paymentId',m.payment_id,'amount',m.amount::text,'fingerprint',m.fingerprint))))))
@@ -647,6 +1038,22 @@ try {
       and s.proposer is not distinct from case when l.action in ('REQUEST_OPEN','REQUEST_PICKUP') then l.actor end)
  ) incidents) gate_drift,
 (select count(*) from exchange_tenders e join counter_replacements p using(request) where e.tendered-e.returned<>p.difference) exchange_tender_drift,
+(select count(*) from (
+ select ref from (
+   select upper(proof) ref from guest_refunds
+   union all select upper(reference) from counter_payment_proofs
+   union all select upper(proof) from counter_route_exceptions
+   union all select upper(proof) from pickup_card_exceptions
+   union all select upper(evidence) from payout_decisions where approved
+ ) proofs group by ref having count(*)>1 or exists(select from receipt_tenders t where upper(t.reference)=proofs.ref)
+) reused) payout_reference_drift,
+(select count(*) from payout_attestations a join refunds f on f.id=a.request
+ left join payout_decisions d on d.proposal=a.id
+ left join counter_payment_proofs p on p.attestation=a.id
+ where a.amount<>f.amount or f.approved is null or d.reviewer=a.proposer
+ or (d.approved is true)<>(p.request is not null)
+ or (d.proposal is null and exists(select from counter_payment_proofs h where h.request=a.request))
+) payout_attestation_drift,
 (select count(*) from counter_payment_proofs h join refunds f on f.id=h.request
  left join payout_attestations a on a.id=h.attestation left join payout_decisions d on d.proposal=a.id
  where (h.attestation is not null and (d.approved is not true or a.request<>h.request or a.reference<>h.reference or a.amount<>f.amount or a.proposer=d.reviewer or d.evidence=h.reference))
@@ -660,10 +1067,40 @@ try {
  where d.reviewer=g.reporter or d.reviewer=o.cashier or (d.dispute is null and
  (o.detail#>>'{dispute,id}' is distinct from g.id::text or o.state<>g.prior_state or o.proof is not null))
  or (d.dispute is not null and o.detail#>>'{dispute,id}'=g.id::text)) dispute_drift,
+(select count(*) from guest_access_requests r left join guest_access_decisions d on d.request=r.id
+ where d.request is null) open_guest_access,
+(select count(*) from (
+ select o.id from orders o left join (
+   select r.order_id,count(*) n,max(r.original_version) v from guest_access_requests r
+   where not exists(select from guest_access_decisions d where d.request=r.id) group by r.order_id
+ ) h on h.order_id=o.id
+ where (o.detail ? 'accessHold') is distinct from (h.order_id is not null)
+    or (h.order_id is not null and (h.n<>1 or o.version<>h.v+1 or o.proof is not null
+      or o.detail->>'accessHold' is distinct from 'true' or o.state not in ('FUNDED','PART_RELEASED')))
+    or (o.assisted_request is null)<>(o.assisted_until is null)
+    or (o.assisted_request is not null and (o.owner is not null or not exists(
+      select from guest_access_decisions d join guest_access_requests r on r.id=d.request
+      where r.order_id=o.id and d.request=o.assisted_request and d.approved
+        and d.valid_until=o.assisted_until and not exists(select from guest_access_redemptions x where x.request=r.id))))
+ union all
+ select r.order_id from guest_access_requests r join guest_access_decisions d on d.request=r.id
+ left join guest_access_redemptions x on x.request=r.id
+ where r.maker=d.reviewer or d.approved<>(d.valid_until is not null)
+    or (d.approved and upper(d.evidence)=upper(r.evidence))
+    or (x.request is not null and (not d.approved or x.redeemed<d.reviewed))
+) inconsistent_access) guest_access_drift,
 (select count(*) from guest_disputes g where not exists(select from guest_resolutions d where d.dispute=g.id)) open_guest_disputes,
 (select count(*) from counter_return_status where state='POSTED') awaiting_cash_confirmation,
-(select count(*) from refunds f where f.approved is not null and not exists
- (select 1 from journal j where j.source=f.id::text and j.debit='Sales' and j.credit='Cash' and j.amount=f.amount)) refund_drift,
+(select count(*) from refunds f left join invoices i on i.id=f.invoice
+ left join shifts s on s.id=coalesce(f.paying_shift,i.shift)
+ left join counter_reviews v on v.request=f.id
+ where i.id is null or f.uid is null or f.qty is null or f.qty<=0 or f.amount is null or f.amount<=0
+ or v.reviewer=f.uid or (f.approved is not null and (v.approved is false or (s.uid,s.loc) is distinct from (f.uid,i.loc)))
+ or (f.approved is not null) is distinct from exists(select from journal j where j.source=f.id::text
+   and j.loc=i.loc and j.debit='Sales' and j.credit='Cash' and j.amount=f.amount)
+ or (f.approved is null and (exists(select from journal where source=f.id::text) or exists(select from moves where source=f.id::text)))
+ or (f.approved is not null and not exists(select from moves m where m.source=f.id::text
+   and m.loc=i.loc||'#inspection' and m.sku=f.sku and m.units=f.qty and m.held=0))) refund_drift,
 (select count(*) from receipts) receipts,
 (select coalesce(sum(amount-card),0) from receipts) cash,
 (select coalesce(sum(card),0) from receipts) card_receipts,
@@ -682,9 +1119,22 @@ try {
 (select count(*) from receipts r left join invoices i using(intent) left join orders o on o.id::text=r.intent where i.id is null and o.state is distinct from 'FUNDED' and not exists(select from guest_refunds f where f.receipt=r.id)) unmatched,
 (select count(*) from guest_refunds f join guest_refund_codes t on t.id=f.code_id
  where f.case_id<>t.case_id or f.paid<t.issued or f.paid>=t.expires) refund_code_drift,
-(select count(*) from guest_refunds f join guest_cases c on c.id=f.case_id join orders o on o.id=c.order_id
- left join journal j on j.source=f.case_id::text and j.debit='Advances' and j.credit='Cash'
- where (o.state<>'REFUNDED' and not exists(select from jsonb_array_elements(o.detail->'refundHistory') h where h->>'id'=c.id::text and (h->>'amountPaise')::bigint=f.amount)) or f.receipt<>c.receipt or c.amount<>f.amount or j.amount is distinct from f.amount) guest_refund_drift,
+(select count(*) from guest_cases c join orders o on o.id=c.order_id join receipts t on t.id=c.receipt
+ left join guest_decisions d on d.case_id=c.id left join guest_refunds f on f.case_id=c.id
+ left join shifts s on s.id=f.shift
+ left join journal j on j.source=c.id::text
+ where t.intent is distinct from o.id::text or t.loc is distinct from o.event or t.uid is distinct from o.cashier
+ or t.amount<c.amount or d.reviewer=o.cashier or d.reviewed<c.created
+ or (f.case_id is not null)<>(j.id is not null)
+ or (f.case_id is not null and (
+   d.approved is not true or d.reviewer=f.cashier or f.paid<d.reviewed
+   or (s.uid,s.loc) is distinct from (f.cashier,o.event) or f.paid<s.started or f.paid>s.closed
+   or f.receipt<>c.receipt or c.amount<>f.amount
+   or (j.loc,j.debit,j.credit,j.amount) is distinct from (o.event,'Advances','Cash',f.amount)
+   or (select sum(amount) from guest_refunds where receipt=c.receipt)>t.amount
+   or ((o.state<>'REFUNDED' or c.selection is not null) and 1<>(select count(*) from jsonb_array_elements(o.detail->'refundHistory') h
+      where h->>'id'=c.id::text and (h->>'amountPaise')::bigint=f.amount))
+ ))) guest_refund_drift,
 (select count(*) from receipts r left join invoices i using(intent) where
  (r.amount-r.card>0 and not exists(select 1 from journal where debit='Cash' and amount=r.amount-r.card and source in (r.intent,i.id::text)))
  or (r.card>0 and not exists(select 1 from journal where debit='Bank' and amount=r.card and credit in ('Sales','Advances') and source in (r.intent,i.id::text)))) missing_journals,
@@ -694,6 +1144,20 @@ try {
  + (select coalesce(sum(outstanding),0) from pickup_balances) owed,
 (select count(*) from pickup_balances b join invoices i on i.id=b.invoice join pos_pickups p using(invoice)
 where b.outstanding<0 or not exists(select from pos_reservations where invoice=b.invoice)
+or (not exists(select from pos_reservations r where r.invoice=b.invoice and r.unit_cost is null)
+ and exists(
+   with expected as (
+     select item->>'pickupLine' line,item->>'skuId' sku,item->>'quantity' units,
+       case when g->>'bagId' is null then i.loc else i.loc||'#'||(g->>'bagId') end loc,
+       item->>'disposition'='LATER' backorder
+     from jsonb_array_elements(i.items) g cross join lateral jsonb_array_elements(g->'items') item
+     where item->>'disposition' is distinct from 'EXCLUDE'
+   ), reserved as (
+     select line_no::text,sku,units::text,loc,backorder from pos_reservations where invoice=b.invoice
+   )
+   (select * from expected except all select * from reserved)
+   union all (select * from reserved except all select * from expected)
+ ))
 or not exists(select from invoices ii join receipts r using(intent) where ii.id=b.invoice and (r.card=ii.total or exists(select from journal where source=b.invoice::text and debit='Cash' and credit='Advances' and amount=ii.total-r.card)) and (r.card=0 or exists(select from journal where source=b.invoice::text and debit='Bank' and credit='Advances' and amount=r.card)))
 or exists(select from (select loc,sku,sum(units) n from pos_reservations where invoice=b.invoice and not backorder group by loc,sku) r
  left join moves m on m.loc=r.loc and m.sku=r.sku and m.source='reserve:'||b.invoice
@@ -718,14 +1182,17 @@ or (exists(select from pos_releases where invoice=b.invoice) and (
  where l.invoice=b.invoice and l.version=x.version group by r.loc,r.sku) z
  left join moves m on m.loc=z.loc and m.sku=z.sku and m.source=x.source where m.units is distinct from -z.n or m.held is distinct from -z.n)
  ))))) pickup_drift,
+(select count(*) from pos_cancellations c join previous_pickup_cancellations using(invoice) where c.request is null) legacy_cancellations,
 (select count(*) from pos_cancellations c join invoices i on i.id=c.invoice join pos_pickups p using(invoice)
 where c.version<>p.version or not exists(select from shifts s where s.id=c.shift and s.uid=c.cancelled_by and s.loc=i.loc and c.cancelled_at>=s.started and (s.closed is null or c.cancelled_at<=s.closed)) or c.cancelled_by<>i.uid
- or not exists(select 1 from pickup_refund_requests r join pickup_refund_decisions d on d.request=r.id
+ or (case when c.request is null then not exists(select from previous_pickup_cancellations h where h.invoice=c.invoice)
+ else not exists(select 1 from pickup_refund_requests r join pickup_refund_decisions d on d.request=r.id
   where r.id=c.request and r.invoice=c.invoice and r.version=c.version and r.amount=c.amount
-  and coalesce(r.paying_shift,i.shift)=c.shift and r.requested_by=c.cancelled_by and r.reason=c.reason and d.approved and d.reviewer<>r.requested_by)
+  and coalesce(r.paying_shift,i.shift)=c.shift and r.requested_by=c.cancelled_by and r.reason=c.reason and d.approved and d.reviewer<>r.requested_by) end)
  or c.amount<>i.total-coalesce((select sum(amount) from pos_releases where invoice=c.invoice),0)
  or exists(select from pos_issues where invoice=c.invoice)
- or not exists(select from journal where source='cancel:'||c.invoice and debit='Advances' and credit='Cash' and amount=c.amount)
+ or not exists(select from journal where source='cancel:'||c.invoice and debit='Advances' and credit='Cash' and amount=c.amount and loc=i.loc)
+ or (select count(*) from journal where source='cancel:'||c.invoice)<>1
  or exists(select from (
   select loc,sku,sum(units) units,sum(held) held from moves where source='cancel:'||c.invoice group by loc,sku
  ) m full join (
@@ -737,7 +1204,9 @@ where c.version<>p.version or not exists(select from shifts s where s.id=c.shift
    from pickup_readiness r where r.invoice=c.invoice and r.loc like '%#%' and r.units>r.issued
   ) x group by loc,sku
  ) e using(loc,sku)
- where coalesce(m.units,0)<>coalesce(e.units,0) or coalesce(m.held,0)<>coalesce(e.held,0))) cancellation_drift,
+ where coalesce(m.units,0)<>coalesce(e.units,0) or coalesce(m.held,0)<>coalesce(e.held,0)))
+ + (select count(*) from journal j where j.source like 'cancel:%'
+ and not exists(select from pos_cancellations c where j.source='cancel:'||c.invoice)) cancellation_drift,
 (select count(*) from pickup_balances where not complete) pending_pickups,
 (select count(*) from pending_pickup_refunds) refunds_in_review,
 (select coalesce(sum(amount),0) from pos_cancellations) pickup_refunds,
@@ -755,17 +1224,27 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
  left join moves lease on lease.loc=g.loc and lease.sku=g.sku and lease.source='lease:'||g.id
  left join moves returned on returned.loc=g.loc and returned.sku=g.sku and returned.source='return:'||g.id
  where g.next_seq<>a.n+1 or a.highest<>a.n or a.sold>g.quantity
+ or exists(select from recovery_requests req left join recovery_decisions d on d.request=req.id
+   where req.grant_id=g.id and (req.proposer=d.reviewer or d.decided<req.created
+    or (d.approved and g.state<>'CLOSED') or (d.request is null and g.state<>'QUARANTINED')))
+ or exists(select from offline_conflicts c join offline_resolutions r on r.conflict=c.id
+   where c.grant_id=g.id and (r.reviewer=g.uid or r.resolved<c.observed
+    or (g.state<>'CLOSED' and not exists(select from offline_sales s where s.grant_id=g.id and s.seq=c.seq and s.intent=c.intent))))
  or (g.lines is not null and (exists(select from offline_component_errors e where e.id=g.id) or g.quantity<>(select sum(units) from offline_components where id=g.id)))
  or (g.lines is null and (lease.units is distinct from 0 or lease.held is distinct from g.quantity))
  or (g.state='CLOSED') is distinct from (g.closed_at is not null)
  or (g.state='CLOSED' and (g.remaining<>0 or (g.lines is null and coalesce(returned.held,0)<>a.sold-g.quantity) or coalesce(returned.units,0)<>0))
  or (g.state<>'CLOSED' and (returned.id is not null or g.remaining<>g.quantity-a.sold))
  or exists(select from offline_sales s join invoices i on i.id=s.invoice
+  left join offline_sales prior on prior.grant_id=s.grant_id and prior.seq=s.seq-1
   left join receipts r on r.intent=s.intent::text
   left join moves m on m.loc=g.loc and m.sku=g.sku and m.source=i.id::text
-  where s.grant_id=g.id and (s.sold_at<g.issued or s.sold_at>=g.expires or i.intent<>s.intent::text
+  where s.grant_id=g.id and (s.sold_at<g.issued or s.sold_at>=g.expires or s.sold_at<prior.sold_at
+    or (g.lines is null)<>(s.quantities is null)
+    or exists(select from jsonb_array_elements_text(s.quantities) q where q is null or q::int<0) or i.intent<>s.intent::text
     or i.uid<>g.uid or i.loc<>g.loc or i.shift<>g.shift or (g.lines is null and i.total<>g.price*s.quantity)
-    or r.amount is distinct from i.total or r.shift is distinct from g.shift
+    or r.amount is distinct from i.total or (r.shift,r.uid,r.loc,r.card) is distinct from (g.shift,g.uid,g.loc,0::bigint)
+    or not exists(select from journal j where j.source=i.id::text and j.loc=g.loc and j.debit='Cash' and j.credit='Sales' and j.amount=i.total)
     or (g.lines is null and (m.units is distinct from -s.quantity or m.held is distinct from -s.quantity))))) offline_drift,
  (select count(*) from school_route_drift) school_route_drift,
  (select count(*) from blind_count_drift) blind_count_drift,
@@ -783,11 +1262,34 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
   where r.id=o.recipe and x->>'skuId'=o.sku and x @> jsonb_strip_nulls(o.snapshot)
     and x->>'edition' is not distinct from o.snapshot->>'edition')) edition_drift,
 (select count(*) from statement_snapshots s left join statement_verifications v using(id)
+ cross join lateral (
+   select coalesce(sum(greatest(delta,0)),0) increases,coalesce(sum(greatest(-delta,0)),0) decreases,
+    count(*)<>count(distinct item->>'journal') duplicate,
+    bool_or(jsonb_typeof(item->'change') is distinct from 'number'
+      or jsonb_typeof(item->'balance') is distinct from 'number'
+      or jsonb_typeof(item->'amount') is distinct from 'number'
+      or (item->>'amount')::numeric<=0
+      or (delta<>0 and abs(delta)<>(item->>'amount')::numeric)
+      or (item->>'balance')::numeric is distinct from (s.report->>'opening')::numeric+running
+      or item->>'day' is null or item->>'day'<s.report->>'start' or item->>'day'>s.report->>'end'
+      or item->>'day'<prior_day) invalid
+   from (
+     select item,(item->>'change')::numeric delta,
+       sum((item->>'change')::numeric) over(order by pos) running,
+       lag(item->>'day') over(order by pos) prior_day
+     from jsonb_array_elements(s.report->'entries') with ordinality as rows(item,pos)
+   ) entries
+ ) totals
  where s.maker=v.reviewer or v.decided<s.captured
  or (v.approved and (v.opening is distinct from (s.report->>'opening')::bigint
     or v.closing is distinct from (s.report->>'closing')::bigint))
- or (s.report->>'closing')::numeric is distinct from (s.report->>'opening')::numeric
-    + coalesce((select sum((x->>'change')::numeric) from jsonb_array_elements(s.report->'entries') x),0)
+ or jsonb_typeof(s.report->'entries') is distinct from 'array'
+ or jsonb_typeof(s.report->'opening') is distinct from 'number'
+ or jsonb_typeof(s.report->'closing') is distinct from 'number'
+ or totals.invalid or totals.duplicate
+ or (s.report->'increases') is distinct from to_jsonb(totals.increases)
+ or (s.report->'decreases') is distinct from to_jsonb(totals.decreases)
+ or (s.report->>'closing')::numeric is distinct from (s.report->>'opening')::numeric+totals.increases-totals.decreases
  ) statement_drift,
 (select count(*) from deposit_register d where d.maker=d.reviewer or
  d.amount is distinct from (select sum(amount) from cash_handover where id=any(d.members) and accepted and recipient is null and loc=d.loc)
@@ -827,16 +1329,23 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
  is distinct from (p.loc,'PAYOUT-'||p.id,'Expense','Cash',p.amount)))
  or (p.state in ('PENDING','AUTHORIZED') and s.closed is not null)
  or (p.state<>'PAID' and exists(select from journal where source='PAYOUT-'||p.id))) payout_drift,
-(select count(*) from shift_control s where status='SIGNED' and
- (cardinality(unmatched)>0 or not exists(select from shift_reviews r where r.shift=s.id and r.action='SIGN'
- and r.revision=s.version-s.attempt-1 and r.expected=s.expected and r.counted=s.latest and r.actor<>s.uid
- and r.actor is distinct from s.investigator and (not s.discrepancy or exists(select from shift_reviews f
- where f.shift=s.id and f.revision=r.revision-1 and f.action='FINDING' and f.attempt=s.attempt))))) signoff_drift,
+(${signoffDriftSQL}) signoff_drift,
 (select count(*) from shift_control where counted<>expected) first_count_differences,
 (select count(*) from shift_control where discrepancy and status<>'SIGNED') open_investigations,
 (select count(*) from shift_control where status<>'SIGNED') unsigned_shifts,
 (select count(*) from shift_control where status='SIGNED' and latest<>expected) signed_variances,
 (select count(*) from shift_control where latest<>expected) cash_differences`);
+  // Use the PDF's strict public schema, including nested field and amount
+  // checks. Count exceptions without logging any school terms.
+  let invalidOffers = 0;
+  await c.query("declare offer_rows no scroll cursor for select offer from school_quotation_copies");
+  for (;;) {
+    const {rows} = await c.query("fetch forward 100 from offer_rows");
+    for (const row of rows) if (!offer.safeParse(row.offer).success) invalidOffers++;
+    if (rows.length < 100) break;
+  }
+  await c.query("close offer_rows");
+  r.school_quotation_drift = String(invalidOffers);
   const bank_reconciled = Number(r.supplier_bank_drift)===0 && Number(r.bank_match_drift)===0 &&
     Number(r.unresolved_bank_debits)===0 && Number(r.unreconciled_supplier_payments)===0 &&
     r.supplier_statement_paise===r.supplier_bank_paise;
@@ -846,15 +1355,16 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
     (!process.argv.includes("--require-dock-clear") || physical.dockClear) &&
     (!process.argv.includes("--require-school-clear") || (physical.handoverComplete && physical.returnsClear)) &&
     [
-      "dock_issue_drift","school_route_drift","blind_count_drift",
-      "dock_sort_drift",
-      "pickup_drift","cancellation_drift","allocation_drift","offline_drift","offline_return_drift",
+      "payout_reference_drift","payout_attestation_drift","guest_access_drift","school_quotation_drift","dock_issue_drift","school_route_drift","blind_count_drift",
+      "dock_sort_drift","collection_posting_drift",
+      "pickup_drift","cancellation_drift","route_dispute_drift","customer_evidence_drift","customer_reversal_drift","bank_mapping_drift","bank_revision_drift","commission_history_drift","allocation_drift","offline_drift","offline_return_drift",
       "price_drift",
     "family_quote_drift",
-      "refund_drift","return_window_drift","route_exception_drift","return_proof_drift","exchange_tender_drift","withdrawal_drift","gate_drift","exchange_cash_drift","pickup_card_drift","pickup_return_drift","refund_code_drift","counter_intake_drift","counter_exchange_drift","payment_review_drift","claim_drift","advance_drift","opening_balance_drift","opening_revision_drift","opening_payment_drift","opening_void_drift","treasury_drift",
+      "refund_drift","return_window_drift","route_exception_drift","return_proof_drift","exchange_tender_drift","withdrawal_drift","gate_drift","exchange_cash_drift","pickup_card_drift","pickup_return_drift","refund_code_drift","counter_intake_drift","counter_exchange_drift","payment_review_drift","claim_drift","advance_drift","opening_balance_drift","opening_journal_drift","opening_approval_drift","opening_item_drift","opening_revision_drift","opening_payment_drift","opening_void_drift","treasury_drift",
       "stock_drift",
       "transit_drift","seal_drift","seal_check_drift","return_drift","orphan_return_inspections",
-      "purchase_drift","split_drift","adjustment_drift","rate_drift","disposal_drift","pending_openings","opening_drift","variance_drift","inspection_drift","publisher_replacement_drift","supplier_drift","overallocated_advances",
+      "publisher_dispatch_drift","rejected_receipt_drift",
+      "invoice_review_drift","purchase_drift","split_drift","adjustment_drift","rate_drift","disposal_drift","pending_openings","opening_drift","variance_drift","inspection_drift","publisher_replacement_drift","supplier_drift","overallocated_advances",
       "disputed_invoices",
       "unresolved_counts","unresolved_seals",
       "overdue_transfers","overdue_bags",
@@ -884,6 +1394,11 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
     r.cash === r.journal_cash &&
     r.card_receipts === r.card_journal &&
     r.dispute_drift==="0" && r.guest_refund_drift==="0" && r.advances === r.owed;
+  if (process.env.APP_ENV === "recovery" || process.argv.includes("--verify-sequences")) {
+    if (managed) throw Error("Check sequences on an isolated restore");
+    const { verifyRecoverySequences } = await import("./recovery-controls.mjs");
+    await verifyRecoverySequences(c);
+  }
   const expected = process.env.NBBH_SOURCE_CONTROL_SHA256;
   if (cutover || expected !== undefined || process.env.NBBH_RECOVERY_CONTROLS === "1") {
     if (expected !== undefined && !/^[a-f0-9]{64}$/.test(expected)) throw Error("Invalid recovery control");
@@ -905,7 +1420,7 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
         (select count(*) from shifts where closed is null or counted is null) open_shifts`);
       Object.assign(r, counts);
     }
-    r.controlDigest = await recoveryDigest(c, cutover ? {...r, physical} : r);
+    r.controlDigest = await recoveryDigest(c, cutover ? {...r, physical} : r, {cutover});
     if (expected !== undefined && r.controlDigest !== expected) throw Error("Recovery control mismatch");
   }
   const report = { ...r, physical, bank_reconciled, ok };
@@ -913,6 +1428,7 @@ where a.invoice=r.invoice and a.line_no=r.line_no and (m.units is distinct from 
   if (cutover) {
     const [snapshot] = await q("select transaction_timestamp() as cutoff");
     output = closeRecord(report, snapshot.cutoff.toISOString(), process.env);
+    if (verifyGce) compareGceClose(readFileSync(0), output, process.env);
   }
   await c.query("commit");
   console.log(JSON.stringify(output));

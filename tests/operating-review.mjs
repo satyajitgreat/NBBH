@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compare, weeks } from "../scripts/operating-review.mjs";
+import { bankReview, compare, weeks } from "../scripts/operating-review.mjs";
 import { target } from "../database/target.mjs";
 import pg from "pg";
 test("bank batch balances fees, holds conflicts and rejects duplicate payment IDs", () => {
@@ -26,8 +26,37 @@ test("bank batch balances fees, holds conflicts and rejects duplicate payment ID
     run([{ ...row, paymentIds: ["p1"], netPaise: 990 }]).issues[0].reason,
     "MISSING_BANK_ROW",
   );
+  const source = Buffer.from(JSON.stringify([row]));
+  assert.deepEqual(compare(source, records), run());
+  assert.throws(() => compare(source.toString().replace('"feePaise":10','"feePaise":50,"feePaise":10'), records), /Duplicate JSON/);
+  assert.throws(() => compare(source.toString().replace('"feePaise":10','"feePaise":10.00000000000000001'), records), /exact integer/);
+  assert.throws(() => compare(Buffer.from([0xff]), records));
+  assert.throws(() => compare(source, records.concat(records)), /Duplicate evidence/);
+  for (const status of ["REVERSAL","EVENT_CONFLICT","AWAITING_SETTLEMENT"]) {
+    const extra = {payment_id:"other",settlement:null,status};
+    assert.equal(compare(source, [...records,extra]).issues[0].reason, status);
+  }
   records[0].status = "REVERSAL";
   assert.equal(run().issues[0].reason, "REVERSAL");
+});
+test("bank comparison uses the conflict and deadline aware payment desk", async () => {
+  assert.equal(process.env.APP_ENV, "test");
+  const c = new pg.Client(target().config);
+  await c.connect();
+  try {
+    await c.query(`create temp table payment_review as select 'p'::text payment_id, 100 amount, 'S'::text settlement, 'BANK_REVIEW'::text status;
+      create temp table payment_status as select * from payment_review`);
+    const raw = Buffer.from(JSON.stringify([{settlement:"S",bankReference:"B",feePaise:0,netPaise:100,paymentIds:["p"]}]));
+    assert.equal((await bankReview(c,raw)).balanced,true);
+    for(const status of ["EVENT_CONFLICT","LATE_OR_CLOSED"]) {
+      await c.query("update payment_status set status=$1",[status]);
+      const report = await bankReview(c,raw);
+      assert.equal(report.balanced,false);
+      assert.equal(report.issues[0].reason,status);
+    }
+  } finally {
+    await c.end();
+  }
 });
 test("104 weeks use Kolkata calendar, exclude current day and isolate locations", async () => {
   if (process.env.APP_ENV !== "test") throw Error("test only");
@@ -46,6 +75,7 @@ test("104 weeks use Kolkata calendar, exclude current day and isolate locations"
     assert.equal(row.at(-1), "4");
     assert.equal(row[2], "6");
     await assert.rejects(weeks(c, "2024-01-02", "UNKNOWN"));
+    await assert.rejects(weeks(c, "0000-01-01", "X"), {name:"ZodError"});
   } finally {
     await c.end();
   }

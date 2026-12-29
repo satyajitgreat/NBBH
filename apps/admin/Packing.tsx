@@ -1,3 +1,4 @@
+import {requireExplicitAction} from "./explicitAction";
 import {WorkOrders} from "./WorkOrders";
 import {Scanner} from "./Scanner";
 import {PrintLanguage} from "./PrintLanguage";
@@ -19,6 +20,11 @@ function Label({bag,lang}:{bag:any;lang:string}){
     {bag.items.map((x:any)=><span key={x.skuId}>{x.quantity} × {x.skuId} · {x.title} {x.edition}</span>)}
   </div>
 }
+function invalidateChecks(e:React.FormEvent<HTMLFormElement>){
+  const changed=e.target;
+  if(changed instanceof HTMLInputElement && changed.type==="checkbox")return;
+  e.currentTarget.querySelectorAll<HTMLInputElement>('input[type="checkbox"][required]').forEach(box=>{box.checked=false});
+}
 export function Packing({location,user}:{location:string;user:any}){
   const [lang,setLang]=useState("en");
   const [lookup,enter]=useState(""),[incoming,arrivals]=useState<Record<string,string>>({});
@@ -29,6 +35,7 @@ export function Packing({location,user}:{location:string;user:any}){
   async function load(){
     const [packing,transfers,openings]=await Promise.all([call("packingDesk"),call("bagTransfers"),call("sampleDesk")]);
     set({...packing,transfers,samples:openings.items});
+    update(previous=>Object.fromEntries(Object.entries(previous).filter(([id])=>packing.recipes.some((r:any)=>r.id===id))));
   }
   function transfer(e:React.FormEvent<HTMLFormElement>,shipment?:any){
     e.preventDefault();
@@ -50,7 +57,11 @@ export function Packing({location,user}:{location:string;user:any}){
     const form=e.currentTarget,fields=new FormData(form);
     if(!passed){
       run(async()=>{
-        await call("requestOpening",{body:{bagId:bag.id,destination:route},key:crypto.randomUUID()});
+        const body={bagId:bag.id,destination:route};
+        const signature=JSON.stringify(["requestOpening",body]);
+        if(intent.current.signature!==signature)intent.current={signature,key:crypto.randomUUID()};
+        await call("requestOpening",{body,key:intent.current.key});
+        intent.current.signature="";
         await load();
       });
       return;
@@ -114,7 +125,7 @@ export function Packing({location,user}:{location:string;user:any}){
         <summary>Transfer sealed bag</summary>
         {bag.routeState==="TRAINING"&&<p className="note">Training only · No approved receiving points for this school yet.</p>}
         {blocked||!destinations.length?<p className="note">Dispatch paused. Check the school’s receiving points and staffing. Cancel outdated checks in Stock control.</p>:
-        <form className="stack" onSubmit={e=>ship(e,passed)}>
+        <form className="stack" key={JSON.stringify(tasks.map((t:any)=>[t.id,t.version]))} onKeyDown={requireExplicitAction} onChange={invalidateChecks} onSubmit={e=>ship(e,passed)}>
           <label>Send to<select name="destination" required value={route} onChange={e=>setRoute(e.target.value)}><option value="">Choose warehouse</option>
             {destinations.map((x:string)=><option key={x} value={x}>{x}</option>)}</select></label>
           {passed?<>
@@ -129,7 +140,7 @@ export function Packing({location,user}:{location:string;user:any}){
           </>}
         </form>}
       </details>}
-      {!bag.used&&!awaiting&&!dispatchPassed&&<form className="stack" onSubmit={e=>submit(e,bag)}>
+      {!bag.used&&!awaiting&&!dispatchPassed&&<form className="stack" key={JSON.stringify(desk?.recipes.map((r:any)=>r.id))} onChange={invalidateChecks} onKeyDown={requireExplicitAction} onSubmit={e=>submit(e,bag)}>
         <label>After opening<select name="recipeId"><option value="">Return to loose stock</option>
           {desk?.recipes.map((r:any)=><option key={r.id} value={r.id}>Repack · {r.id}</option>)}</select></label>
         <label>Reason<input name="reason" minLength={3} required/></label>
@@ -137,7 +148,7 @@ export function Packing({location,user}:{location:string;user:any}){
         <button>Unpack or repack</button>
       </form>}
     </div>}
-    <button className="light" onClick={()=>run(load)}>Refresh stock</button>
+    <button className="light" onClick={()=>{inspect(undefined);setRoute("");show([]);run(load)}}>Refresh stock</button>
     {desk&&<details className="box">
       <summary>Sealed transfers · {desk.transfers.items.filter((x:any)=>!x.received).length} in transit</summary>
       <p>Use Check bag to dispatch. Confirm receipt only after checking the physical seal. Report damage separately and leave the transfer open.</p>
@@ -146,7 +157,7 @@ export function Packing({location,user}:{location:string;user:any}){
         <small>{x.bagId} · {x.sender} · {stamp(x.created)}</small>
         {x.received?<p>Received {x.receipt} · {x.receiver} · {stamp(x.received)}</p>:<>
           <strong>{Date.parse(x.expectedAt)<Date.now()?"Overdue":"Due"} {stamp(x.expectedAt)}</strong>
-          {x.destination===location&&<form className="stack" onSubmit={e=>transfer(e,x)}>
+          {x.destination===location&&<form className="stack" onChange={invalidateChecks} onKeyDown={requireExplicitAction} onSubmit={e=>transfer(e,x)}>
             <Scanner label="Scan delivery label" onStart={()=>arrivals(prev=>({...prev,[x.id]:""}))} onCode={id=>arrivals(prev=>({...prev,[x.id]:id}))}/>
             <label>Scan incoming bag<input name="scan" value={incoming[x.id]??""} onChange={e=>arrivals({...incoming,[x.id]:e.target.value})} required/></label>
             <div key={incoming[x.id]??""} className="stack">
@@ -160,7 +171,7 @@ export function Packing({location,user}:{location:string;user:any}){
         </>}
       </article>)}
     </details>}
-    {desk&&<form className="box stack" onSubmit={e=>submit(e)}>
+    {desk&&<form className="box stack" onChange={invalidateChecks} onKeyDown={requireExplicitAction} onSubmit={e=>submit(e)}>
       <p>Buildable quantities are alternatives. The combined plan checks shared items across all selected sets.</p>
       {!desk.recipes.length&&<p>No published sets at this location.</p>}
       {desk.recipes.map((r:any)=><div key={r.id} className="line stack">
@@ -175,7 +186,7 @@ export function Packing({location,user}:{location:string;user:any}){
       {total>50&&<p>Pack at most 50 bags at once.</p>}
       {shortages.map(([sku,n])=><p key={sku}>{sku} · {n} copies needed across these sets. Reduce quantities.</p>)}
       <label>Batch reference or reason<input name="reason" minLength={3} required/></label>
-      <label className="actions"><input type="checkbox" required/>I checked all editions and quantities</label>
+      <label className="actions"><input key={JSON.stringify(plans)} type="checkbox" required/>I checked all editions and quantities</label>
       <button disabled={!total||total>50||!!shortages.length}>Seal selected bags</button>
     </form>}
   </fieldset>

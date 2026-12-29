@@ -1,3 +1,4 @@
+import { requireExplicitAction, resetVerification } from "./explicitAction";
 import {PrintLanguage} from "./PrintLanguage";
 import {schoolPrint} from "./schoolPrint";
 import React, { useEffect, useRef, useState } from "react";
@@ -220,9 +221,9 @@ const reason = (title: string) => (
     />
   </label>
 );
-const check = (title: string) => (
+const check = (title: string, barcode?: string) => (
   <label className="row">
-    <input type="checkbox" required />
+    <input key={barcode} type="checkbox" required />
     {title}
   </label>
 );
@@ -254,6 +255,8 @@ function Warehouse({ task: t, save }: { task: Task; save: Save }) {
     <>
       {missing && (
         <form
+          onChange={resetVerification}
+          onKeyDown={requireExplicitAction}
           className="stack"
           onSubmit={(e) => {
             e.preventDefault();
@@ -288,6 +291,8 @@ function Warehouse({ task: t, save }: { task: Task; save: Save }) {
       {(!missing || t.searches.length > 0) && (
         <>
           <form
+            onChange={resetVerification}
+            onKeyDown={requireExplicitAction}
             className="stack"
             onSubmit={(e) => {
               e.preventDefault();
@@ -341,7 +346,7 @@ function Warehouse({ task: t, save }: { task: Task; save: Save }) {
                 : "Binding, edition and page checks",
             )}
             {check(
-              "I have these copies and checked the edition, binding and pages.",
+              "I have these copies and checked the edition, binding and pages.", barcode,
             )}
             <button>
               {missing
@@ -353,6 +358,8 @@ function Warehouse({ task: t, save }: { task: Task; save: Save }) {
             <details>
               <summary>Still missing after search</summary>
               <form
+                onChange={resetVerification}
+                onKeyDown={requireExplicitAction}
                 className="stack"
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -426,6 +433,8 @@ function Findings({
               <details>
                 <summary>Request publisher return</summary>
                 <form
+                  onChange={resetVerification}
+                  onKeyDown={requireExplicitAction}
                   className="stack"
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -453,6 +462,8 @@ function Findings({
                 </form>
               </details>
               <form
+                onChange={resetVerification}
+                onKeyDown={requireExplicitAction}
                 className="stack"
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -499,6 +510,8 @@ function Findings({
           )}
           {admin && l.approved === null && l.actor !== user.userId && (
             <form
+              onChange={resetVerification}
+              onKeyDown={requireExplicitAction}
               className="stack"
               onSubmit={(e) => {
                 e.preventDefault();

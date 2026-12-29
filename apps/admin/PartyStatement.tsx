@@ -1,3 +1,5 @@
+import { requireExplicitAction } from "./explicitAction";
+import { useFinanceCommand } from "./useFinanceCommand";
 import {PrintLanguage} from "./PrintLanguage";
 import {statementText} from "./statementLabels";
 import React,{useState} from "react";
@@ -36,7 +38,7 @@ function save(s:PartyStatement,lang:string,record?:Snapshot){
   add(doc.body,"h2",s.label+" ("+s.code+")");
   add(doc.body,"p",[s.start??t("Beginning"),t("to"),s.end??t("latest posting"),"· IST · INR"].join(" "));
   add(doc.body,"p",t(direction(s)));
-  if(s.kind==="SUPPLIER")add(doc.body,"p",t("Routed supplies reflect approved publisher mappings at the time of this report, including corrections to earlier invoices."));
+  if(s.kind==="SUPPLIER")add(doc.body,"p",t("Routed supplies include publisher corrections approved by the statement cutoff, even for earlier invoices."));
   if(record)add(doc.body,"p",[t("Verified snapshot"),record.id,"·",t("Captured"),record.captured,"·",t("Reviewed"),record.decided].join(" "));
   add(doc.body,"p",[t("Opening"),money(s.opening),"·",t("Increases"),money(s.increases),"·",t("Decreases"),money(s.decreases)].join(" "));
   const table=doc.createElement("table");
@@ -57,6 +59,7 @@ function save(s:PartyStatement,lang:string,record?:Snapshot){
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
 export function PartyStatements(){
+  const send=useFinanceCommand();
   const {busy,run,alert}=useTask();
   const [data,set]=useState<PartyStatement>();
   const [limit,show]=useState(50);
@@ -108,27 +111,31 @@ export function PartyStatements(){
         <h3>{data.label} · {data.code}</h3>
         <small>{period(data)} · {data.entries.length} postings</small>
         <p>{direction(data)} An allocation between balances has zero net change.</p>
-        {data.kind==="SUPPLIER" && <small>Routed supplies use publisher mappings approved when this report was prepared.</small>}
+        {data.kind==="SUPPLIER" && <small>Routed supplies include publisher corrections approved by the statement cutoff, even for earlier invoices.</small>}
         <div className="row"><span>Opening {money(data.opening)}</span><span>Increases {money(data.increases)}</span><span>Decreases {money(data.decreases)}</span></div>
         <strong>Closing balance {money(data.closing)}</strong>
         {data.expected===null ? !record ? <>
           <small>Historical reconstruction. Save a copy for independent verification before issuing it.</small>
           <button onClick={()=>run(async()=>{
             const {kind,code,start,end,opening,closing}=data;
-            const {id}=await call("freezeStatement",{body:{kind,code,...(start?{start}:{}),end,opening,closing,previewDigest:data.previewDigest}});
+            const {id}=await send("freezeStatement",{body:{kind,code,...(start?{start}:{}),end,opening,closing,previewDigest:data.previewDigest}});
+            clear();
             await loadArchive({kind,code},id);
           })}>Save historical snapshot</button>
         </> : <>
           <p>Snapshot {record.id} · {record.captured}</p>
           {record.approved!==null?<strong>{record.approved?"Cutoff verified":"Snapshot rejected"} · {record.decided}</strong>
           :record.own?<small>Waiting for another administrator to verify the cutoff.</small>
-          :<form key={record.id} className="stack" onSubmit={e=>{
+          :<form key={record.id} className="stack" onKeyDown={requireExplicitAction} onSubmit={e=>{
             e.preventDefault();
             const f=new FormData(e.currentTarget);
-            const approve=(e.nativeEvent as SubmitEvent).submitter?.getAttribute("value")==="approve";
+            const decision=(e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+            if(decision!=="approve"&&decision!=="reject")return;
+            const approve=decision==="approve";
             run(async()=>{
-              await call("verifyStatement",{body:{snapshot:record.id,evidence:f.get("evidence"),approve,
+              await send("verifyStatement",{body:{snapshot:record.id,evidence:f.get("evidence"),approve,
                 opening:Number(f.get("opening")),closing:Number(f.get("closing"))}});
+              clear();
               await loadArchive({kind:data.kind,code:data.code},record.id);
             });
           }}>

@@ -1,4 +1,4 @@
-import {catalogueSkuKey,catalogueText as text} from "../../packages/sku.js";
+import {aliasKey,validISBN,catalogueSkuKey,catalogueText as text} from "../../packages/sku.js";
 import { parse } from "csv-parse/sync";
 import { check, type DB, digest } from "./core.js";
 
@@ -12,32 +12,13 @@ type Row = {
   costPaise?: string;
   barcode?: string;
 };
-export function aliasKey(label: string) {
-  const name = label
-    .normalize("NFKC")
-    .trim()
-    .replace(/\s+/gu, " ")
-    .toLowerCase();
-  return /^[\d x-]+$/.test(name) && /\d/.test(name)
-    ? name.replace(/[ -]/g, "")
-    : name;
-}
-export function validISBN(code: string) {
-  if (/^(978|979)\d{10}$/.test(code))
-    return (
-      [...code].reduce((sum, c, i) => sum + Number(c) * (i % 2 ? 3 : 1), 0) %
-        10 ===
-      0
-    );
-  return (
-    /^\d{9}[\dx]$/.test(code) &&
-    [...code].reduce(
-      (sum, c, i) => sum + (c === "x" ? 10 : Number(c)) * (10 - i),
-      0,
-    ) %
-      11 ===
-      0
-  );
+export {aliasKey,validISBN,matchesBookScan} from "../../packages/sku.js";
+// aliasKey strips separators only for numeric labels (including ISBN-10 X).
+// The argument array must contain only compact numeric keys.
+export const compactScanMatch = `(translate(lower(p.sku),' -','')=any($2::text[])
+  or translate(lower(p.barcode),' -','')=any($2::text[]))`;
+export function numericScan(key: string) {
+  return /^[0-9x]+$/.test(key) && /[0-9]/.test(key);
 }
 const legacy = ["skuId", "title", "pricePaise", "publisher"];
 const full = [...legacy, "publisherName", "category", "costPaise", "barcode"];
@@ -102,8 +83,9 @@ export function parseTitles(csv: string, admin: boolean, previous?: Row[]) {
       );
       check(/^[1-9]\d{0,8}$/.test(r.costPaise!), "CHECK_UNIT_COST", 422);
       check(/^[a-zA-Z0-9][\w.-]{1,99}$/.test(r.barcode!), "CHECK_BARCODE", 422);
-      if (/^(978|979)\d{10}$/.test(r.barcode!))
-        check(validISBN(r.barcode!), "INVALID_ISBN", 422);
+      const scan = aliasKey(r.barcode!);
+      if (/^(978|979)\d{10}$/.test(scan))
+        check(validISBN(scan), "INVALID_ISBN", 422);
     }
   }
   check(
@@ -183,13 +165,15 @@ export async function assess(db: DB, rows: Row[], version: number) {
     `select p.sku,p.title,p.category,p.price,p.cost,p.publisher,p.barcode,
     exists(select from moves m where m.sku=p.sku) or exists(select from stock s where s.sku=p.sku)
       or exists(select from procurement q where q.sku=p.sku) used
-    from products p where upper(p.sku)=any($1) or upper(p.barcode)=any($1) order by p.sku`,
+    from products p where upper(p.sku)=any($1) or upper(p.barcode)=any($1)
+      or ${compactScanMatch} order by p.sku`,
     keys,
+    [...aliasClaims.keys()].filter(numericScan),
   );
   const byId = new Map(rows.map((r) => [r.skuId, r]));
   for (const p of products) {
-    const skuId = claims.get(p.sku.toUpperCase());
-    const barcode = p.barcode ? claims.get(p.barcode.toUpperCase()) : null;
+    const skuId = aliasClaims.get(aliasKey(p.sku));
+    const barcode = p.barcode ? aliasClaims.get(aliasKey(p.barcode)) : null;
     if (barcode && barcode !== skuId)
       issues.push({
         skuId: barcode,

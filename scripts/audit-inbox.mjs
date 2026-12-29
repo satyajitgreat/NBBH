@@ -1,5 +1,6 @@
 // Run independently for the alert and archive roles. Bind only to loopback,
 // behind the receiver's TLS proxy. Acknowledge after durable local persistence.
+import { reviewJson } from "./review-json.mjs";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { link, open, readFile, unlink, lstat, readdir } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -7,9 +8,10 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
 const sum = (data) => createHash("sha256").update(data).digest("hex");
+const timestamp = z.iso.datetime({ offset: true });
 const base = {
   id: z.string().regex(/^[1-9]\d{0,18}$/),
-  at: z.iso.datetime({ offset: true }),
+  at: timestamp,
   outcome: z.string().max(32),
   op: z.string().regex(/^[A-Za-z0-9_.-]{1,100}$/),
 };
@@ -25,18 +27,21 @@ const archive = z.strictObject({
   attempts: z.null(),
   record: z.record(z.string(), z.unknown()),
 });
-function envelope(raw, channel, environment) {
+export function envelope(raw, channel, environment) {
   const data = z
     .strictObject({
       channel: z.literal(channel),
       environment: z.literal(environment),
       event: channel === "alert" ? alert : archive,
     })
-    .parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw)));
+    .parse(reviewJson(new TextDecoder("utf-8", { fatal: true }).decode(raw)));
   const e = data.event;
   if (
     channel === "archive" &&
-    (String(e.record.id) !== e.id ||
+    ((typeof e.record.id !== "string" && !Number.isSafeInteger(e.record.id)) ||
+      String(e.record.id) !== e.id ||
+      !timestamp.safeParse(e.record.at).success ||
+      Date.parse(e.record.at) !== Date.parse(e.at) ||
       e.record.op !== e.op ||
       e.record.outcome !== e.outcome)
   )

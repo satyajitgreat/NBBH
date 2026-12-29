@@ -7,7 +7,7 @@ import {healthSignals} from "./health-signals.mjs";
 import {checkIngress,certificateSignals} from "./check-ingress.mjs";
 import {checkShopHosts} from "./shop-hosts.mjs";
 import { applyClose, frozenActivation } from "./cutover.mjs";
-import { jobs, validate } from "./release.mjs";
+import { guardReleaseFiles, checkLightsailTarget, jobs, releaseJson, validate } from "./release.mjs";
 
 const [, , action, stage, release] = process.argv;
 assert(["plan","deploy","rollback","health"].includes(action));
@@ -15,15 +15,25 @@ assert(["staging","production"].includes(stage));
 assert(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,80}$/.test(release ?? ""));
 const root = "/etc/nbbh/" + stage;
 const file = resolve(root, "releases", release, "manifest.json");
-const read = p => JSON.parse(readFileSync(p,"utf8"));
-const t = read(root + "/target.json");
+const compose = "compose." + stage + ".yml";
+const targetFile = root + "/target.json";
+const approvalFile = resolve(dirname(file), "approved");
+const changing = action === "deploy" || action === "rollback";
+const inputs = guardReleaseFiles([
+  file, targetFile, compose, "Caddyfile",
+  ...(changing ? [root + "/image.pub"] : []),
+  ...(changing && stage === "production" ? [approvalFile] : []),
+]);
+const t = releaseJson(inputs.get(targetFile));
 checkShopHosts(stage,t);
-const m = read(file);
+const manifestBytes = inputs.get(file);
+const m = releaseJson(manifestBytes);
+assert(m.environment === stage && m.account === t.account && m.region === t.region);
 assert(t.environment === stage && t.region === "ap-south-1" && t.profile === "lightsail");
-assert(m.releaseId === release && m.hostId === t.hostId && t.hostId);
+assert(m.releaseId === release);
+checkLightsailTarget(m,t);
 if (action === "health" || action === "plan") assert(["deploy","rollback"].includes(m.purpose));
 else assert(m.purpose === action);
-const compose = "compose." + stage + ".yml";
 const env = {
   PATH: "/usr/local/bin:/usr/bin:/bin", HOME: process.env.HOME,
   COMPOSE_DISABLE_ENV_FILE: "1", SECRET_DIR: root, NBBH_RELEASE_ID: release,
@@ -38,26 +48,34 @@ assert(t.staffHost !== t.guestHost && t.dbHost.endsWith(".ap-south-1.rds.amazona
 const run = (...args) => execFileSync("docker", ["compose","-f",compose,...args], { env, encoding:"utf8", timeout:300000 });
 const plan = run("--profile","ops","config","--format","json");
 const hash = s => createHash("sha256").update(s).digest("hex");
-const digests = { planDigest: hash(plan), configDigest: hash(readFileSync("Caddyfile")) };
+const digests = { planDigest: hash(plan), configDigest: hash(inputs.get("Caddyfile")) };
+inputs.recheck();
 if (action === "plan") {
   console.log(JSON.stringify(digests));
   process.exit(0);
 }
-assert(process.env.NBBH_APPROVED_MANIFEST === hash(readFileSync(file)), "Approval digest mismatch");
+function checkApproval() {
+  inputs.recheck();
+  assert(process.env.NBBH_APPROVED_MANIFEST === hash(manifestBytes), "Approval digest mismatch");
+}
+checkApproval();
 if (action !== "health") validate(m,t,dirname(file));
 assert(m.planDigest === digests.planDigest && m.configDigest === digests.configDigest);
 if (action !== "health") {
   if (stage === "production") {
-    const approved = readFileSync(resolve(dirname(file),"approved"),"utf8").trim();
+    const approved = inputs.get(approvalFile).toString("utf8").trim();
     assert.equal(approved, ["lightsail",t.guestHost,t.dbHost,release,m.revision].join(" "));
   }
   run("--profile","ops","pull");
   for (const job of jobs)
     execFileSync("cosign",["verify","--key",root+"/image.pub",m.artifacts[job]],{env,stdio:"ignore"});
+  checkApproval();
   validate(m,t,dirname(file));
   if (stage === "production") {
     const evidence = m.checks.find(c => c.id === "cutover");
-    const signed = read(resolve(dirname(file),evidence.path));
+    const bytes = readFileSync(resolve(dirname(file),evidence.path));
+    assert.equal(hash(bytes), evidence.digest, "Accounting evidence changed");
+    const signed = releaseJson(bytes);
     const lock = root + "/deployment.lock";
     await frozenActivation({
       acquire:()=>mkdirSync(lock,{mode:0o700}),
@@ -65,18 +83,25 @@ if (action !== "health") {
       stop:()=>run("stop","--timeout","45","caddy","api","worker","report"),
       running:()=>run("ps","--status","running","--services","api","worker","report","caddy").trim(),
       activate:async()=>{
-        run("up","-d","--no-build","--wait","--wait-timeout","150");
+        checkApproval();
+        validate(m,t,dirname(file));
+        run("up","-d","--no-build","--wait","--wait-timeout","220");
         await verifyActivation();
+        checkApproval();
       },
       close:()=>applyClose({
         manifest:m, target:t, signed,
         report:()=>JSON.parse(run("run","--rm","--no-deps","-T","report","scripts/reconcile.mjs","--cutover")),
         migrate:()=>run("run","--rm","--no-deps","migrate"),
-        revalidate:()=>validate(m,t,dirname(file)),
+        revalidate:()=>{checkApproval(); validate(m,t,dirname(file));},
       }),
     });
   } else if (action === "deploy") run("run","--rm","--no-deps","migrate");
-  if(stage !== "production") run("up","-d","--no-build","--wait","--wait-timeout","150");
+  if(stage !== "production") {
+    checkApproval();
+    validate(m,t,dirname(file));
+    run("up","-d","--no-build","--wait","--wait-timeout","220");
+  }
 }
 async function verifyActivation(){
   for (const service of [...jobs.filter(x=>x!=="migrate"),"caddy"]) {
@@ -97,4 +122,5 @@ if(action==="health"){
    process.exit(3);
  }
 }
+checkApproval();
 console.log(JSON.stringify({stage,release,action,healthy:true}));

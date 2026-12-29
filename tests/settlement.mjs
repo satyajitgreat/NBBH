@@ -1,3 +1,4 @@
+import {inspection} from "../dist/apps/api/inspection.js";
 import {verifyPacked,verifyDispatch,fixtureSerials} from "./openings.mjs";
 import {test,after} from "node:test";
 import assert from "node:assert/strict";
@@ -137,7 +138,20 @@ test("A bag QR alone cannot verify a recorded seal, and a fresh opening invalida
   const clean=await bags("countSeals",read,await start());
   const check=await verifyDispatch(admin,bags,selected,"shop");
   assert.equal((await admin("countSeals",read,clean)).state,"STALE");
-  await bags("cancelOpening",{reason},check);
+  const cancellationKey=uuid(), historicalKey=uuid();
+  const cancelled=await bags("cancelOpening",{reason},check,cancellationKey);
+  assert.equal(cancelled.state,"CANCELLED");
+  assert.equal(cancelled.seal,null);
+  const stored=await db.query("select result from commands where key=$1",[cancellationKey]);
+  assert.equal(stored.rows[0].result.seal,null);
+  // Reproduce a pre-fix immutable response without changing the original command.
+  await db.query(`insert into commands select $2,uid,role,loc,digest,
+    jsonb_set(result,'{seal}',to_jsonb($3::text)) from commands where key=$1`,
+    [cancellationKey,historicalKey,check.seal]);
+  const replay=await bags("cancelOpening",{reason},check,historicalKey);
+  assert.equal(replay.seal,null);
+  assert.equal((await bags("command",{},{id:historicalKey})).result.seal,null);
+  assert.equal((await admin("sampleDesk")).items.find(x=>x.id===check.id).seal,check.seal);
   const wrong=await bags("countSeals",read,await start());
   const fresh={...read,serials:serials.with(index,check.seal.toLowerCase())};
   const reviewed=await admin("countSeals",fresh,wrong);
@@ -186,7 +200,7 @@ test("Two rejected parcels and verified supplier disposal close only the residua
   const proposal=await admin("disposeClaim",disposal,next);
   await assert.rejects(admin("reviewChange",approve,proposal),{status:403});
   await assert.rejects(admin("supplierEntry",pay),{code:"PUBLISHER_RETURN_PENDING"});
-  const race=await Promise.allSettled([1,2].map(()=>controller("reviewChange",approve,proposal)));
+  const race=await Promise.allSettled([1,2].map(()=>controller("reviewChange",approve,{...proposal,id:proposal.id.toUpperCase()})));
   assert.equal(race.filter(x=>x.status==="fulfilled").length,1);
   const final=await status();
   assert.equal(final.state,"RETURN_SETTLED");assert.equal(final.disposed,3);assert.equal(final.outstanding,0);
@@ -216,7 +230,9 @@ test("Publisher exchanges require checked parcels, independent release and exact
     const item=await warehouse("isolateStock",{skuId,reference:ref,origin:"LOOSE",reason,quantity:n});
     const accepted=await admin("decideInspection",{outcome:"RETURN",purchaseReference:reference,reason},item);
     assert.equal(accepted.claim.accounts.balancePaise,(await order()).balancePaise);
-    return warehouse("dispatchReturn",{reference:"SEND-"+ref},accepted);
+    if (ref === "EX-AGAIN")
+      await assert.rejects(warehouse("dispatchReturn",{reference:"ex-resend"},accepted),{code:"NEW_DISPATCH_REQUIRED"});
+    return warehouse("dispatchReturn",{reference:"SEND-"+ref},{...accepted,id:accepted.id.toUpperCase()});
   };
   const sent=await initiate(3,"EX-CLAIM");
   const parcel={barcode:"000000000450",checked:true,quantity:1,reference:"EX-PARCEL",reason};
@@ -238,7 +254,8 @@ test("Publisher exchanges require checked parcels, independent release and exact
   const failed=await controller("reviewPublisherReplacement",review,hold);
   assert.equal(failed.state,"REPLACEMENT_REJECTED");
   const resend={receipt:review.receipt,reference:"EX-RESEND",checked:true};
-  const again=await warehouse("resendPublisherReplacement",resend,failed);
+  await assert.rejects(warehouse("resendPublisherReplacement",{...resend,reference:"ship99"},failed),{code:"NEW_DISPATCH_REQUIRED"});
+  const again=await warehouse("resendPublisherReplacement",{...resend,receipt:resend.receipt.toUpperCase()},failed);
   assert.equal(again.claim.transit,3);
   assert.equal(again.claim.checking,0);
   await assert.rejects(receipt(parcel,again),{status:409});
@@ -260,7 +277,9 @@ test("Publisher exchanges require checked parcels, independent release and exact
   assert.equal((await order()).returnPending,false);
   await assert.rejects(receipt(parcel,final),{code:"DISPATCH_REQUIRED"});
   const single=await initiate(1,"EX-AGAIN");
-  const last=await receipt({...parcel,reference:"EX-PARCEL3"},single);
+  await db.query("update products set barcode='978-0-306-40615-7' where sku=$1",[skuId]);
+  await assert.rejects(receipt({...parcel,barcode:"9780306406158",reference:"EX-PARCEL3"},single),{code:"WRONG_BOOK"});
+  const last=await receipt({...parcel,barcode:"9780306406157",reference:"EX-PARCEL3"},single);
   const complete=await controller("reviewPublisherReplacement",{...good,receipt:last.claim.replacements[0].id},last);
   assert.equal(complete.state,"REPLACED");
   assert.equal(complete.claim.accounts.balancePaise,14000);
@@ -275,10 +294,40 @@ test("Publisher exchanges require checked parcels, independent release and exact
   assert.equal(statement.expected,statement.closing);
   assert.equal(statement.closing,total(desk.orders)-total(desk.advances));
   assert.ok(statement.entries.some(e=>e.activity==="Supplier credit"));
+  const parcelHistory=statement.history.filter(e=>e.source==="EX-CLAIM" &&
+    (e.event.startsWith("Replacement ") || e.event==="Return dispatched"));
+  assert.deepEqual(parcelHistory.map(e=>[e.event,e.reference,e.quantity]),[
+    ["Replacement released","EX-PARCEL2",2],
+    ["Replacement received","EX-PARCEL2",2],
+    ["Replacement sent back","EX-RESEND",1],
+    ["Replacement rejected","EX-PARCEL",1],
+    ["Replacement received","EX-PARCEL",1],
+    ["Return dispatched","SEND-EX-CLAIM",3],
+  ]);
+  assert.ok(parcelHistory.every(e=>e.sku===skuId));
+  assert.ok(statement.history.some(e=>e.event==="Refused copies received" && e.reference==="BACK99B" && e.quantity===1));
   const rates=statement.history.filter(e=>e.event==="RATE approved" && e.source==="PO98");
   assert.deepEqual(rates.map(r=>[r.previousPaise,r.unitPaise]),[[6500,7200],[7000,6500]]);
   assert.ok(statement.history.some(e=>e.reference==="AMEND98" && e.event==="RATE declined"));
   assert.equal(statement.history.filter(e=>e.event==="Goods received" && e.source==="PO98")
     .reduce((s,e)=>s+e.quantity,0),4);
   assert.equal(statement.entries.at(-1).balance,statement.closing);
+});
+
+test("Active inspections survive the history limit without crossing locations",async()=>{
+  await db.query("begin");
+  try {
+    await db.query(`insert into inspection_cases(id,reference,loc,sku,quantity,cost,origin,reported_by,reason,created)
+      select gen_random_uuid(),'QUEUE-'||i,case when i=0 then 'warehouse' else 'shop' end,
+        'BK1',1,7000,'LOOSE','warehouse','Queue test',now()-i*interval '1 day'
+      from generate_series(0,201) i`);
+    const reader={all:async(sql,...params)=>(await db.query(sql,params)).rows};
+    const result=await inspection(reader,"inspectionCases",{role:"WAREHOUSE",loc:"shop"});
+    const queue=result.items.filter(x=>x.reference.startsWith("QUEUE-"));
+    assert.equal(queue.length,201);
+    assert.ok(queue.every(x=>x.loc==="shop"&&x.valuePaise===undefined));
+    assert.ok(queue.some(x=>x.reference==="QUEUE-201"));
+  } finally {
+    await db.query("rollback");
+  }
 });

@@ -1,3 +1,4 @@
+import { requireExplicitAction } from "./explicitAction";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
 import { money, useTask } from "../../packages/ui/shared";
@@ -11,7 +12,12 @@ export function SaleCosts({
   const [data, set] = useState<any>(),
     [line, choose] = useState("");
   const { run, busy, alert } = useTask();
-  const load = async () => set(await call("saleCosts"));
+  const load = async () => {
+    const latest = await call("saleCosts");
+    set(latest);
+    setSplit(false);
+    choose("");
+  };
   const sale = data?.lines.find((x: any) => x.id === line);
   const [split, setSplit] = useState(false);
   function form(x: any, link: boolean) {
@@ -37,7 +43,7 @@ export function SaleCosts({
               body: {
                 source: x.source,
                 line: x.id,
-                purchase: purchase || undefined,
+                purchase: purchase === "unlink" ? undefined : purchase || undefined,
                 parts: multiple
                   ? options
                       .map((p: any) => ({
@@ -51,8 +57,6 @@ export function SaleCosts({
               },
             });
             el.reset();
-            setSplit(false);
-            choose("");
             await load();
           });
         }}
@@ -100,10 +104,9 @@ export function SaleCosts({
         {link && !multiple && (
           <label>
             Matched supplier line
-            <select name="purchase" required={!x.purchase} defaultValue="">
-              <option value="">
-                {x.purchase ? "Remove current link" : "Select a purchase"}
-              </option>
+            <select name="purchase" required defaultValue="">
+              <option value="">Select a purchase</option>
+              {x.purchase && <option value="unlink">Remove current link</option>}
               {data.purchases
                 .filter(
                   (p: any) =>
@@ -193,7 +196,7 @@ export function SaleCosts({
                 {data.lines.map((x: any) => (
                   <option key={x.id} value={x.id}>
                     {x.loc} · Invoice {x.invoice} · {x.sku} × {x.units} ·{" "}
-                    {money(x.booked)} · #{x.id} · {x.reference ?? "Unlinked"}
+                    {money(x.booked)} · #{x.id} · {x.purchase ? x.reference : "Unlinked"}
                   </option>
                 ))}
               </select>
@@ -215,16 +218,14 @@ export function SaleCosts({
                 </p>
                 {x.state === "PENDING" && user !== x.maker && (
                   <form
+                    onKeyDown={requireExplicitAction}
                     className="row"
                     onSubmit={(e) => {
                       e.preventDefault();
-                      const reason = new FormData(e.currentTarget).get(
-                          "reason",
-                        ),
-                        approve =
-                          (
-                            e.nativeEvent as SubmitEvent
-                          ).submitter?.getAttribute("value") === "yes";
+                      const action = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+                      if (action !== "yes" && action !== "no") return;
+                      const approve = action === "yes";
+                      const reason = new FormData(e.currentTarget).get("reason");
                       run(async () => {
                         await call("reviewSaleCost", {
                           id: x.id,

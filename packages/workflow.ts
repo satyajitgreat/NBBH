@@ -36,6 +36,9 @@ const stageByKind: Record<Event["kind"], number> = {
 };
 export const stageOf = (e: Event) => stageByKind[e.kind];
 const order = Object.keys(stageByKind);
+// A repeated scan is possible only after receipt, even when both share a millisecond.
+const rank = (e: Event) =>
+  e.kind === "DENIED" && e.cause === "DUPLICATE" ? order.length : order.indexOf(e.kind);
 export const recipeOf = (e: Event) => ("recipeId" in e ? e.recipeId : null);
 export function timeline(data: Workflow) {
   // Millisecond timestamps can coincide. Keep dependencies in order and use
@@ -43,7 +46,7 @@ export function timeline(data: Workflow) {
   return [...data.events].sort(
     (a, b) =>
       Date.parse(a.at) - Date.parse(b.at) ||
-      order.indexOf(a.kind) - order.indexOf(b.kind) ||
+      rank(a) - rank(b) ||
       a.id.localeCompare(b.id),
   );
 }
@@ -226,7 +229,7 @@ export function project(
       // Each bin must independently cover all required quantities. Two
       // incomplete bins at different sites cannot make a complete set.
       bin.sorted = Math.min(
-        bin.target,
+        lane.plan.items.length ? bin.target : 0,
         ...lane.plan.items.map((i) =>
           Math.floor((bin.parts.get(i.skuId) ?? 0) / i.quantity),
         ),

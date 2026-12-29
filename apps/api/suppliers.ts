@@ -19,10 +19,15 @@ export async function suppliers(db:DB,op:string,a:any,b:any,id:string,v:number){
         paid::float8 "paidPaise",balance::float8 "balancePaise",${heldForReturn} "returnPending" from purchase_balances b order by reference`),
       advances:await all(`select reference,publisher,amount::float8 "amountPaise",balance::float8 "balancePaise"
         from available_advances order by reference`),
-      entries:await all(entryQuery+" order by (d.entry is null) desc,e.created desc limit 200")
+      entries:await all(`with entries as (${entryQuery})
+        select * from entries where state='PENDING'
+        union all (select * from entries where state<>'PENDING' order by created desc,id limit 200)
+        order by version,created desc,id`)
     };
   }
   async function validate(e:any,approving:boolean){
+    // Lock the order before the publisher, just as proposal and receipt do.
+    if(approving&&e.purchase_id)await one("select id from procurement where id=$1 for update",e.purchase_id);
     // Credits and payments take this same lock before re-reading balances.
     check(await one("select id from publishers where id=$1 for update",e.publisher),"UNKNOWN_PUBLISHER",422);
     if(e.kind!=="ADVANCE"){
@@ -30,6 +35,21 @@ export async function suppliers(db:DB,op:string,a:any,b:any,id:string,v:number){
       check(order,"MATCHED_PURCHASE_REQUIRED");
       if(e.kind==="PAYMENT"&&!approving&&b.expectedInvoice!==undefined)
         check(order.invoice===b.expectedInvoice,"INVOICE_LIST_CHANGED",412);
+      if(approving&&e.kind==="PAYMENT"){
+        const doc=await one("select invoice from supplier_payment_documents where entry_id=$1",e.id);
+        check(doc,"PAYMENT_DOCUMENT_REQUIRED",422);
+        if(doc.invoice!==order.invoice){
+          // A later matched split must not fund a second payment against an
+          // already exhausted invoice. Keep the original list for bank matching.
+          const covered=await one(`select sum(i.amount) billed,
+            string_agg(i.reference,', ' order by i.created) documents
+            from current_splits i join split_matches m on m.invoice_id=i.id
+            where i.purchase_id=$1 and i.reference=any(string_to_array($2,', '))`,order.id,doc.invoice);
+          check(covered.documents===doc.invoice &&
+            BigInt(covered.billed)>=BigInt(order.paid)+BigInt(order.credited)+BigInt(e.amount),
+            "INVOICE_LIST_CHANGED",412);
+        }
+      }
       check(!order.pending,"PUBLISHER_RETURN_PENDING");
       check(Number(order.balance)>=Number(e.amount),"EXCEEDS_PAYABLE");
       if(approving){
@@ -59,7 +79,7 @@ export async function suppliers(db:DB,op:string,a:any,b:any,id:string,v:number){
     if(b.approve){
       check(b.verified,"EVIDENCE_REQUIRED",422);
       await validate(entry,true);
-      await post(entry.loc,"SUPPLIER:"+id,entry.kind==="ADVANCE"?"SupplierAdvances":"Payable",
+      await post(entry.loc,"SUPPLIER:"+entry.id,entry.kind==="ADVANCE"?"SupplierAdvances":"Payable",
         entry.kind==="ALLOCATE"?"SupplierAdvances":"Bank",Number(entry.amount));
     }
     await all("insert into supplier_decisions(entry,reviewer,approved,reason) values($1,$2,$3,$4)",id,a.uid,b.approve,b.reason);

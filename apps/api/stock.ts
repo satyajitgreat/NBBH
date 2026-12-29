@@ -106,7 +106,8 @@ export async function stockDesk(
     form +
     (a.role === "WAREHOUSE"
       ? ""
-      : `,case when counted is not null then expected end expected,counted,recount,reason,cutoff,reviewer,
+      : `,case when counted is not null and state<>'REVIEW' then expected end expected,
+        case when state<>'REVIEW' then counted end counted,recount,reason,cutoff,reviewer,
         (select actor from count_decisions where count_id=physical_counts.id) "resolvedBy",
         (select reason from count_decisions where count_id=physical_counts.id) resolution,
         (select delta from count_decisions where count_id=physical_counts.id) delta,
@@ -118,13 +119,20 @@ export async function stockDesk(
       loc,
     );
     const transfers = await all(
-      `select ${shipment} from consignments where $1 or $2 in(origin,destination) order by (quantity>received) desc,created desc limit 200`,
+      `select ${shipment} from (
+        select *,row_number() over (partition by (quantity>received) order by created desc,id) recency
+        from consignments where $1 or $2 in(origin,destination)
+      ) scoped where quantity>received or recency<=200 order by (quantity>received) desc,created desc,id`,
       admin,
       loc,
     );
     const purchases=await purchaseList(db,a);
     const checks = await all(
-      `select ${counts} from physical_counts where $1 or loc=$2 order by (state in ('OPEN','REVIEW','INVESTIGATE')) desc,created desc limit 200`,
+      `select ${counts} from (
+        select *,row_number() over (partition by (state in ('OPEN','REVIEW','INVESTIGATE')) order by created desc,id) recency
+        from physical_counts where $1 or loc=$2
+      ) physical_counts where state in ('OPEN','REVIEW','INVESTIGATE') or recency<=200
+      order by (state in ('OPEN','REVIEW','INVESTIGATE')) desc,created desc,id`,
       admin,
       loc,
     );
@@ -177,6 +185,7 @@ export async function stockDesk(
       loc,
     );
     check(t && t.sender !== a.uid, "FORBIDDEN", 403);
+    id = t.id;
     check(t.version === v, "STALE_VERSION", 412);
     check(t.received + b.quantity <= t.quantity, "EXCESS_RECEIPT");
     await all(
@@ -227,6 +236,7 @@ export async function stockDesk(
     loc,
   );
   check(item, "FORBIDDEN", 403);
+  id = item.id;
   check(item.version === v, "STALE_VERSION", 412);
   const s = await snapshot(item.loc, item.sku);
   if(op==="resolveCount"){
@@ -259,7 +269,7 @@ export async function stockDesk(
   if (op === "countSubmit") {
     check(item.counter === a.uid && item.state === "OPEN", "FORBIDDEN", 403);
     const state =
-      s.cutoff !== item.cutoff
+      s.cutoff !== item.cutoff || s.units !== item.expected
         ? "STALE"
         : item.expected === b.quantity
           ? "MATCHED"
@@ -277,7 +287,7 @@ export async function stockDesk(
     403,
   );
   const state =
-    s.cutoff === item.cutoff && item.expected === b.quantity
+    s.cutoff === item.cutoff && s.units === item.expected && item.expected === b.quantity
       ? "CONFIRMED"
       : "INVESTIGATE";
   return one(

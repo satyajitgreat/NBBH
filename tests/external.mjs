@@ -17,7 +17,8 @@ try {
   await test("callback integrity, replay, late capture, multiple attempts and settlement ordering", async () => {
     const key = randomBytes(32),
       orderId = randomUUID();
-    const server = inbox(c, key);
+    const callbacks = new pg.Pool({...target().config,max:4});
+    const server = inbox(callbacks, key);
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     try {
       const event = {
@@ -30,7 +31,7 @@ try {
         kind: "CAPTURED",
       };
       const post = async (extra = {}, age = 0, k = key) => {
-        const body = JSON.stringify({ ...event, ...extra }),
+        const body = typeof extra === "string" ? extra : JSON.stringify({ ...event, ...extra }),
           ts = String(Math.floor(Date.now() / 1000) - age);
         const sig = createHmac("sha256", k)
           .update(ts + ".")
@@ -60,6 +61,15 @@ try {
       assert.equal(await post({}, 301), 401);
       assert.equal(await post({}, 0, randomBytes(32)), 401);
       assert.equal(await post({ currency: "USD" }), 400);
+      const raw = JSON.stringify(event);
+      for (const invalid of [
+        raw.replace(":5123,", ":5123.0000000000000000001,"),
+        raw.replace(":5123,", ":5123e0,"),
+        raw.replace("{", '{"amount\\u0050aise":1,'),
+        "\uFEFF" + raw,
+        { occurred:"0000-01-01T00:00:00Z" },
+        { occurred:"2000-01-01T00:00:00+16:00" },
+      ]) assert.equal(await post(invalid),400);
       assert.equal(await state(), undefined);
       assert.equal(
         await post({ eventId: "settle", kind: "SETTLED", settlement: "bank" }),
@@ -72,7 +82,14 @@ try {
       );
       assert.equal(await state(), "MISSING_CAPTURE");
       assert.deepEqual(await Promise.all([post(), post()]), [204, 204]);
-      assert.equal(await post({ amountPaise: 100 }), 409);
+      const alternate = randomUUID();
+      await c.query("insert into orders(id,state,detail,deadline) values($1,'APPROVED',$2,now()+interval '5 min')",
+        [alternate,{totalPaise:100}]);
+      const changed={amountPaise:100,orderId:alternate};
+      assert.deepEqual(await Promise.all([post(changed),post(changed)]),[409,409]);
+      assert.equal((await c.query("select outstanding_payment($1) held",[alternate])).rows[0].held,true);
+      assert.equal((await c.query("select status from payment_status where payment_id='pay'")).rows[0].status,"EVENT_CONFLICT");
+      assert.equal((await c.query("select count(*) from payment_conflicts")).rows[0].count,"1");
       assert.equal(
         (
           await c.query(
@@ -102,6 +119,7 @@ try {
       assert.equal(report.cleared,false);
     } finally {
       server.close();
+      await callbacks.end();
     }
   });
   await test("separate notification and archive acknowledgements survive interrupted delivery", async () => {
@@ -110,6 +128,7 @@ try {
       token: "a".repeat(32),
     };
     assert.throws(() => receiver({ ...target, url: "http://example.invalid" }));
+    assert.throws(() => receiver({ ...target, url: [target.url] }));
     await assert.rejects(
       receiver(target, async () => new Response(null, { status: 204 }))(
         "a",
@@ -144,6 +163,31 @@ try {
     assert.equal(alerts[0].priority, "HIGH");
     assert.ok(!("ref" in alerts[0]));
     fail = false;
+    await c.query("begin");
+    try {
+      const {rows:[entry]}=await c.query("insert into audit(op,outcome) values('stub','INCIDENT') returning id");
+      await c.query(`insert into audit_dispatch(event_id,channel,payload)
+        select $1,channel,payload from audit_dispatch where channel='alert' limit 1`,[entry.id]);
+      await assert.rejects(relay(c,"test",sinks),/scope mismatch/);
+      assert.equal((await c.query("select from audit_receipts where event_id=$1",[entry.id])).rowCount,0);
+    } finally { await c.query("rollback"); }
+    for (const channel of ["alert","archive"]) {
+      await c.query("begin");
+      try {
+        const {rows:[row]}=await c.query(`insert into audit(actor,op,outcome)
+          values('private','stub',$1) returning id,at,op,outcome`,[channel==="alert"?"INCIDENT":"OK"]);
+        const event = channel === "alert"
+          ? {...row,record:null,attempts:0,priority:"HIGH",privateField:"restricted"}
+          : {...row,record:{...row,actor:"changed"},attempts:null};
+        await c.query("insert into audit_dispatch(event_id,channel,payload) values($1,$2,$3)",
+          [row.id,channel,JSON.stringify({environment:"test",channel,event})]);
+        let transmitted=false;
+        await assert.rejects(relay(c,"test",{...sinks,[channel]:async body=>{
+          if(JSON.parse(body).event.id===row.id) transmitted=true;
+        }}),channel==="alert"?/Unrecognized key/:/archive content mismatch/);
+        assert.equal(transmitted,false);
+      } finally { await c.query("rollback"); }
+    }
     const retry = await relay(c, "test", sinks);
     assert.equal(retry.alert, 0);
     assert.equal(retry.archive, seen.size);
@@ -193,7 +237,7 @@ try {
           };
         }
         await c.query(
-          "insert into audit(op,outcome) values('payeeMismatch','INCIDENT')",
+          "insert into audit(id,op,outcome) values(9007199254740993,'payeeMismatch','INCIDENT')",
         );
         assert.equal((await relay(c, "production", sinks)).failed, 2);
         assert.deepEqual(await relay(c, "production", sinks), {

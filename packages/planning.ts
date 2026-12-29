@@ -38,11 +38,15 @@ export function reorder(
     !pack
   )
     throw Error("Check policy");
-  const need = Math.max(0, target + committed - usable - inbound);
+  // Combine before rounding so large offsetting balances keep the last unit.
+  const net = BigInt(target) + BigInt(committed) - BigInt(usable) - BigInt(inbound);
+  const need = net > BigInt(0) ? Number(net) : 0;
+  if (!Number.isSafeInteger(need)) throw Error("Check policy");
   const transfer = Math.min(need, spare);
   const residual = need - transfer;
   const purchase = residual
-    ? Math.ceil(Math.max(residual, min) / pack) * pack
+    ? Number(((BigInt(Math.max(residual, min)) + BigInt(pack) - BigInt(1)) / BigInt(pack)) * BigInt(pack))
     : 0;
+  if (!Number.isSafeInteger(purchase)) throw Error("Check policy");
   return { need, transfer, purchase, excess: purchase - residual };
 }

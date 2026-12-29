@@ -1,3 +1,4 @@
+import { requireExplicitAction, resetVerification } from "./explicitAction";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
 import { stamp, useTask } from "../../packages/ui/shared";
@@ -47,7 +48,14 @@ export function ReceivingPoints({ user }: { user: string }) {
     [id, choose] = useState(""),
     [notice, say] = useState("");
   const { run, busy, alert } = useTask();
-  const refresh = async () => set(await call("schoolRoutes"));
+  const refresh = async () => {
+    try {
+      set(await call("schoolRoutes"));
+    } catch (error) {
+      set(undefined);
+      throw error;
+    }
+  };
   const current = data?.schools.find((s) => s.id === id);
   const history = data?.requests.filter((r) => r.school === id) ?? [];
   const pending = history.find((r) => r.approved === null);
@@ -70,13 +78,21 @@ export function ReceivingPoints({ user }: { user: string }) {
           : "Propose pausing all school dispatches";
       if (!confirm(confirmText + " for " + current.name + " (" + id + ")?"))
         return;
+      const intent = JSON.stringify([id, current.routeId, request?.id, destinations, approve, reason]);
+      if (form.dataset.intent !== intent) {
+        form.dataset.intent = intent;
+        form.dataset.key = crypto.randomUUID();
+      }
+      const key = form.dataset.key;
       try {
         const result = request
           ? await call("decideSchoolRoute", {
+              key,
               id: request.id,
               body: { approve, reason, checked: true },
             })
           : await call("proposeSchoolRoute", {
+              key,
               body: {
                 school: id,
                 previous: current.routeId,
@@ -85,6 +101,7 @@ export function ReceivingPoints({ user }: { user: string }) {
                 reason,
               },
             });
+        delete form.dataset.intent;
         form.reset();
         say(
           result.status === "PENDING"
@@ -163,7 +180,7 @@ export function ReceivingPoints({ user }: { user: string }) {
             {current && (
               <div
                 className="stack"
-                key={current.id + ":" + (pending?.id ?? current.routeId)}
+                key={JSON.stringify([current.id, pending?.id, current.routeId, visibleSites])}
               >
                 <div className="sf-highlight">
                   <b>
@@ -186,7 +203,7 @@ export function ReceivingPoints({ user }: { user: string }) {
                   )}
                 </div>
                 {pending ? (
-                  <form
+                  <form onKeyDown={requireExplicitAction} onChange={resetVerification}
                     className="stack"
                     onSubmit={(e) => {
                       e.preventDefault();
@@ -233,7 +250,7 @@ export function ReceivingPoints({ user }: { user: string }) {
                     </button>
                   </form>
                 ) : (
-                  <form
+                  <form onKeyDown={requireExplicitAction} onChange={resetVerification}
                     className="stack"
                     onSubmit={(e) => {
                       e.preventDefault();

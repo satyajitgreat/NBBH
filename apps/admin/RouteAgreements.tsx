@@ -1,3 +1,4 @@
+import { requireExplicitAction } from "./explicitAction";
 import { Evidence, ReviewEvidence, documentFingerprint } from "./RouteChecks";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
@@ -58,7 +59,7 @@ export function SettlementForm({
 }) {
   const [kind, choose] = useState("");
   return (
-    <form
+    <form onKeyDown={requireExplicitAction}
       onSubmit={(e) => {
         e.preventDefault();
         const form = e.currentTarget;
@@ -145,7 +146,14 @@ export function RouteAgreements({
   const [data, set] = useState<any>(),
     [filter, search] = useState("");
   const { busy, run, alert } = useTask();
-  const load = async () => set(await call("routeAgreements"));
+  const load = async () => {
+    try {
+      set(await call("routeAgreements"));
+    } catch (error) {
+      set(undefined);
+      throw error;
+    }
+  };
   const match = (x: any) =>
     [
       x.authority,
@@ -178,7 +186,7 @@ export function RouteAgreements({
         {alert}
         <details>
           <summary>Propose agreement or revision</summary>
-          <form
+          <form onKeyDown={requireExplicitAction}
             className="stack"
             onSubmit={(e) => {
               e.preventDefault();
@@ -262,7 +270,7 @@ export function RouteAgreements({
           />
         </label>
         {data?.items.filter(match).map((x: any) => (
-          <article key={x.id} className="box">
+          <article key={x.id + ":" + x.version} className="box">
             <strong>
               {x.reference} · {x.state} · Revision {x.revision}
             </strong>
@@ -282,12 +290,13 @@ export function RouteAgreements({
               {x.identity_ref} · {x.display_name} · {x.issuer} · {x.issued}
             </p>
             <small style={{ overflowWrap: "anywhere" }}>
-              {x.fingerprint
-                ? "SHA-256 " + x.fingerprint
+              {x.state === "PENDING" && x.fingerprint
+                ? "Fingerprint withheld during review."
+                : x.fingerprint ? "SHA-256 prefix " + x.fingerprint
                 : "Legacy terms require new evidence."}
             </small>
             {x.state === "PENDING" && x.maker !== user && (
-              <ReviewEvidence
+              <ReviewEvidence run={run}
                 label={"agreement " + x.reference}
                 submit={async (body) => {
                   await call("reviewRouteTerms", {

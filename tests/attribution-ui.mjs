@@ -1,3 +1,4 @@
+import { checkExplicitDecision } from "./explicit-decision.mjs";
 import { chromium } from "playwright-core";
 import fs from "node:fs";
 import assert from "node:assert/strict";
@@ -33,7 +34,18 @@ try {
     "Bill reason": "Checked courier invoice",
   }))
     await fill(a, key, v);
+  let originalKey;
+  await a.route("**/costs/bills", async route => {
+    originalKey = route.request().headers()["idempotency-key"];
+    assert.ok((await route.fetch()).ok());
+    await route.abort();
+  }, { times:1 });
   await click(a, "Submit bill");
+  await a.getByRole("alert").waitFor();
+  const retry = a.waitForRequest(r => r.url().endsWith("/costs/bills"));
+  await click(a, "Submit bill");
+  assert.ok(originalKey);
+  assert.equal((await retry).headers()["idempotency-key"], originalKey);
   await a.getByText("Awaiting independent review").waitFor();
   assert.equal(
     await a.getByRole("button", { name: "Approve CART101" }).count(),
@@ -41,6 +53,7 @@ try {
   );
   await click(c, "Economics");
   await fill(c, "Decision on CART101", "Checked delivery record");
+  await checkExplicitDecision(c.getByLabel("Decision on CART101"));
   await click(c, "Approve CART101");
   await c.getByText("controller · Checked delivery record").waitFor();
   await c.getByText(/CART101 .*POSTED/).waitFor();
@@ -60,10 +73,18 @@ try {
   await fill(a, "Share rupees", "70.00");
   await click(a, "Submit assignment");
   await a.getByText(/SCHOOL101 .*PENDING/).waitFor();
+  await a.getByLabel("Expense source").selectOption({ index: 1 });
+  await fill(a, "Plan reference", "OLD-DRAFT");
   await click(c, "Refresh");
   await fill(c, "Decision on SCHOOL101", "Delivery receipt checked");
   await click(c, "Approve SCHOOL101");
   await c.getByText(/SCHOOL101 .*ACTIVE/).waitFor();
+  await click(a, "Refresh");
+  await a.getByText(/Expense source changed/).waitFor();
+  assert.equal(await a.getByLabel("Plan reference").count(), 0);
+  await a.getByLabel("Expense source").selectOption({ index: 1 });
+  assert.equal(await a.getByLabel("Plan reference").inputValue(), "");
+  console.log("PASS bill retry and stale assignment invalidation");
   await c.getByText(/School A .*Contribution .*70.00/).waitFor();
   await c
     .getByText(/Unassigned expenses/)

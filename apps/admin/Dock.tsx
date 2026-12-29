@@ -1,3 +1,4 @@
+import { resetVerification, requireExplicitAction } from "./explicitAction";
 import {PrintLanguage} from "./PrintLanguage";
 import React, { useEffect, useRef, useState } from "react";
 import { call, type Operation } from "../../packages/api-client";
@@ -205,6 +206,8 @@ function Count({
         </div>
       ))}
       <form
+        onChange={resetVerification}
+        onKeyDown={requireExplicitAction}
         onSubmit={(e) => {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
@@ -254,7 +257,7 @@ function Count({
           for review. They do not enter stock.
         </small>
         <label className="row">
-          <input type="checkbox" required />I checked the carton, edition and
+          <input key={JSON.stringify(lines)} type="checkbox" required />I checked the carton, edition and
           counts.
         </label>
         <button disabled={!!code}>Confirm carton receipt</button>
@@ -267,11 +270,13 @@ function Count({
 }
 function BinScan() {
   const [label, set] = useState("");
+  const input = useRef<HTMLInputElement>(null);
   return (
     <>
       <label>
         Confirm physical bin
         <input
+          ref={input}
           name="label"
           value={label}
           required
@@ -279,7 +284,11 @@ function BinScan() {
           placeholder="Scan or enter bin code"
         />
       </label>
-      <Scanner label="Scan bin label" onCode={set} />
+      <Scanner label="Scan bin label" onCode={(code) => {
+        const verified = input.current?.form?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+        if (verified) verified.checked = false;
+        set(code);
+      }} />
     </>
   );
 }
@@ -524,7 +533,7 @@ export function Dock({
       {page === "Deliveries" && (
         <>
           {(admin || worker) && (
-            <details className="box" open={!loads.length}>
+            <details key={d.location} className="box" open={!loads.length}>
               <summary>Register a publisher dispatch</summary>
               {!outstanding.length ? (
                 <p>
@@ -555,7 +564,8 @@ export function Dock({
                 >
                   <label>
                     Approved purchase order
-                    <select name="po">
+                    <select name="po" required defaultValue="">
+                      <option value="">Choose purchase order</option>
                       {outstanding.map((o) => (
                         <option key={o.id} value={o.id}>
                           {o.reference} · {o.publisher}
@@ -621,7 +631,7 @@ export function Dock({
           )}
           {worker && selected && !selected.checked && order && (
             <Count
-              key={selected.id}
+              key={selected.id + order.version}
               carton={selected}
               order={order}
               submit={submit}
@@ -806,7 +816,7 @@ export function Dock({
               const bin = d.bins.find((x) => x.id === t.bin)!;
               return (
                 <div
-                  key={[t.carton, t.bin, t.skuId, bin.version].join("/")}
+                  key={JSON.stringify([t.carton, t.bin, t.skuId, bin.version, t.units])}
                   className="box route stack"
                 >
                   <small>{title(t.carton)}</small>
@@ -825,7 +835,7 @@ export function Dock({
                     </p>
                   </div>
                   {worker && (
-                    <form
+                    <form onChange={resetVerification} onKeyDown={requireExplicitAction}
                       onSubmit={(e) => {
                         e.preventDefault();
                         const f = new FormData(e.currentTarget);
@@ -853,7 +863,7 @@ export function Dock({
           {surplus
             .filter((t) => !filter || filter === t.carton)
             .map((t) => (
-              <div key={t.carton + t.skuId} className="box stack">
+              <div key={JSON.stringify([t.carton, t.skuId, t.units, d.stacks.find(x => x.carton === t.carton && x.skuId === t.skuId)?.version])} className="box stack">
                 <b>
                   General shelf · {t.units} × {t.skuId}
                 </b>
@@ -861,7 +871,7 @@ export function Dock({
                   {title(t.carton)} · No remaining bin demand for these copies.
                 </p>
                 {worker && (
-                  <form
+                  <form onChange={resetVerification} onKeyDown={requireExplicitAction}
                     onSubmit={(e) => {
                       e.preventDefault();
                       const f = new FormData(e.currentTarget),
@@ -881,6 +891,9 @@ export function Dock({
                       Shelf reference or reason
                       <input name="reason" minLength={3} required />
                     </label>
+                    <label className="row">
+                      <input type="checkbox" required />I verified the shelf and count
+                    </label>
                     <button>Confirm shelved</button>
                   </form>
                 )}
@@ -891,7 +904,7 @@ export function Dock({
       {page === "School bins" && (
         <>
           {admin && (
-            <details className="box" open={!d.bins.length}>
+            <details key={d.location} className="box" open={!d.bins.length}>
               <summary>Assign a school bin</summary>
               <p>
                 Plan only additional sets to prepare here after checking
@@ -919,7 +932,8 @@ export function Dock({
               >
                 <label>
                   Published booklist
-                  <select name="recipe" required>
+                  <select name="recipe" required defaultValue="">
+                    <option value="">Choose booklist</option>
                     {d.recipes
                       .filter((r) => !d.bins.some((x) => x.recipeId === r.id))
                       .map((r) => (
@@ -962,7 +976,7 @@ export function Dock({
             </p>
           )}
           {d.bins.map((b) => (
-            <div key={b.id + b.version} className="box stack">
+            <div key={JSON.stringify([b.id, b.version, b.active])} className="box stack">
               <div className="row">
                 <h2>
                   {b.label} · {b.school}
@@ -995,7 +1009,7 @@ export function Dock({
                   {worker && i.placed > 0 && (
                     <details>
                       <summary>Send to school or release to shelf</summary>
-                      <form
+                      <form onChange={resetVerification} onKeyDown={requireExplicitAction}
                         onSubmit={(e) => {
                           e.preventDefault();
                           const f = new FormData(e.currentTarget),

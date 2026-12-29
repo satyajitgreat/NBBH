@@ -282,6 +282,8 @@ export async function dock(
       "select e.id from events e join recipes r on r.event=e.id join sort_bins b on b.recipe=r.id where b.loc=$1 order by e.id for share of e",
       loc,
     );
+  // These operations address UUIDs, unlike the case-sensitive location routes above.
+  id = id.toLowerCase();
   const s = await state(db, loc);
   const { routes, surplus } = allocate(s.bins, s.stacks, s.supply, s.today);
   const sku = b.skuId,
@@ -308,7 +310,7 @@ export async function dock(
         (r) =>
           r.bin === id &&
           r.skuId === sku &&
-          r.carton === (b.carton ?? "") &&
+          r.carton === (b.carton?.toLowerCase() ?? "") &&
           r.units >= n,
       ),
       "CHECK_DESTINATIONS",

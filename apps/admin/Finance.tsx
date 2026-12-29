@@ -1,3 +1,5 @@
+import { requireExplicitAction } from "./explicitAction";
+import { useFinanceCommand } from "./useFinanceCommand";
 import { BankRequest, BankChanges } from "./BankChanges";
 import { BankMapping, Costing } from "./Costing";
 import {PartyStatements} from "./PartyStatement";
@@ -24,6 +26,7 @@ export function Finance({ user }: { user: string }) {
   );
 }
 function Policies({ user }: { user: string }) {
+  const send = useFinanceCommand();
   const { busy, run, alert } = useTask();
   const [items, set] = useState<any[]>([]);
   const load = async () => set((await call("returnPolicies")).items);
@@ -52,7 +55,7 @@ function Policies({ user }: { user: string }) {
             const form = e.currentTarget;
             const f = Object.fromEntries(new FormData(form));
             run(async () => {
-              await call("proposeReturnPolicy", {
+              await send("proposeReturnPolicy", {
                 body: {
                   ...f,
                   days: Number(f.days),
@@ -106,15 +109,15 @@ function Policies({ user }: { user: string }) {
             {x.maker !== user && x.state === "PENDING" && (
               <form
                 className="stack"
+                onKeyDown={requireExplicitAction}
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const reason = new FormData(e.currentTarget).get("reason"),
-                    approve =
-                      (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
-                        "value",
-                      ) === "yes";
+                  const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+                  if (decision !== "yes" && decision !== "no") return;
+                  const approve = decision === "yes";
+                  const reason = new FormData(e.currentTarget).get("reason");
                   run(async () => {
-                    await call("reviewReturnPolicy", {
+                    await send("reviewReturnPolicy", {
                       id: x.id,
                       version: x.version,
                       body: { approve, reason },
@@ -140,6 +143,7 @@ function Policies({ user }: { user: string }) {
   );
 }
 function Bank({ user }: { user: string }) {
+  const send = useFinanceCommand();
   const [draft,writeDraft]=useState("");
   const [reading,setReading]=useState(false);
   const [fileError,setFileError]=useState("");
@@ -191,11 +195,12 @@ function Bank({ user }: { user: string }) {
           className="stack"
           onSubmit={(e) => {
             e.preventDefault();
+            if (reading || !preview.rows.length) return;
             const form = e.currentTarget,
               f = new FormData(form);
             run(async () => {
               const rows = standardStatement(draft);
-              await call("importBankStatement", {
+              await send("importBankStatement", {
                 body: {
                   account: f.get("account"),
                   reference: f.get("reference"),
@@ -323,16 +328,17 @@ function Bank({ user }: { user: string }) {
               })}
               {x.version === 1 && x.maker !== user && (
                 <form
+                  key={JSON.stringify([x.state, x.candidates, x.feeRefundPaise])}
                   className="stack"
+                  onKeyDown={requireExplicitAction}
                   onSubmit={(e) => {
                     e.preventDefault();
-                    const reason = new FormData(e.currentTarget).get("reason"),
-                      approve =
-                        (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
-                          "value",
-                        ) === "yes";
+                    const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+                    if (decision !== "yes" && decision !== "no") return;
+                    const approve = decision === "yes";
+                    const reason = new FormData(e.currentTarget).get("reason");
                     run(async () => {
-                      await call("reviewBankRow", {
+                      await send("reviewBankRow", {
                         id: x.id,
                         version: x.version,
                         body: {

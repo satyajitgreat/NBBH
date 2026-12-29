@@ -11,7 +11,7 @@ const pickup = new Set([
 ]);
 export async function permit(db: DB, op: string, b: any) {
   if (
-    ["logout", "stepUp", "changeGate", "reviewAlert"].includes(op) ||
+    ["logout", "guestLogout", "stepUp", "changeGate", "reviewAlert"].includes(op) ||
     (op === "manageStaff" && b.action === "REVOKE")
   )
     return;

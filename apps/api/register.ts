@@ -10,8 +10,23 @@ import type Excel from "exceljs";
 import type { DB } from "./core.js";
 import {openPayments} from "./bank.js";
 import {deliveryRegister,addDeliveryRegister} from "./deliveryRegister.js";
+// Use the same gross balances for the Finance overview and workbook.
+// Keep advances separate until an approved application reduces both sides.
+export const supplierPositions = `
+  select publisher,reference,invoice,billed,credited,paid,balance,'PO' origin from purchase_balances
+  union all
+  select code,reference,null,amount,0,amount-balance,balance,'AP' from opening_due where kind='AP'
+  union all
+  select r.publisher,t.reference,null,r.cost,0,r.applied,r.remaining,'ROUTED'
+    from route_payables r join trade t on t.id=r.trade_id`;
+export const supplierAdvances = `
+  select publisher,reference,amount,balance,'ADVANCE' origin from available_advances
+  union all
+  select code,reference,amount,balance,'SUPPLIER_ADVANCE' from legacy_advance_balances
+    where kind='SUPPLIER_ADVANCE' and cancellation is null`;
+
 export async function registerData(db: DB) {
-  const {tickets,bags,collections,returns}=await schoolData(db);
+  const {tickets,bags,collections,returns,cancellations:schoolCancellations}=await schoolData(db);
   return {
     advances:await db.all(`select a.*,b.maker,r.reviewer,v.recorded reversed,vb.maker void_by,vr.reviewer void_check
  from legacy_advance_entries a left join legacy_advances l using(reference) left join advance_applications p using(reference)
@@ -23,7 +38,8 @@ export async function registerData(db: DB) {
     waybills:await db.all(`select l.id,p.destination,p.reference,l.carrier,l.lr,l.mode,l.cartons,l.eta,l.effective_eta,l.updated_by,l.update_reason,
       (select count(*)::int from dock_cartons c join dock_checks x on c.id=x.carton where c.load_id=l.id) checked
       from current_loads l join procurement p on p.id=l.purchase_id order by l.effective_eta,l.id`),
-    supplierBalances:await db.all("select publisher,reference,invoice,billed,credited,paid,balance from purchase_balances order by publisher,reference"),
+    supplierBalances:await db.all(supplierPositions+" order by publisher,reference,origin"),
+    supplierAdvances:await db.all(supplierAdvances+" order by publisher,reference,origin"),
     bankEvidence:await db.all(`select d.*,to_char(d.value_date,'YYYY-MM-DD') day_ist,s.reason import_note from supplier_bank_status d join supplier_statements s on d.statement_id=s.id order by d.imported,d.reference,d.id`),
     bankUnmatched:await db.all(openPayments),
     attribution:await attributionData(db),eventResults:await db.all("select * from event_cost_results order by loc"),
@@ -75,6 +91,7 @@ export async function registerData(db: DB) {
       coalesce((select sum(f.amount) from return_drawers f where f.refund_shift=s.id and f.approved is not null),0) returns,
       coalesce((select sum(c.amount) from pos_cancellations c where c.shift=s.id),0) cancelled
       from shift_control s where s.closed is not null order by s.started,s.id`),
+    schoolCancellations,
     tickets,
     bags,
     collections,
@@ -104,11 +121,14 @@ export async function registerData(db: DB) {
       `select t.debtor,t.reference invoice,c.reference carton,x->>'skuId' sku,(x->>'quantity')::int quantity
        from delivery_cartons c join trade t on t.id=c.invoice_id cross join lateral jsonb_array_elements(c.lines) x
        order by t.debtor,t.reference,c.reference,sku`),
+    openingReceivables:await db.all("select code,reference,balance from opening_due where kind='AR' order by code,reference"),
     creditBalances:await db.all(
       `select d.id,d.credit_limit,coalesce(e.debt,0) debt,coalesce(e.custody,0) custody,
        coalesce(h.reserved,0) reserved,d.credit_limit-coalesce(e.debt,0)-coalesce(h.reserved,0) available
-       from debtors d left join (select debtor,sum(outstanding) debt,sum(custody) custody from exposure
-       where confirmed_by is not null group by debtor) e on e.debtor=d.id
+       from debtors d left join (select debtor,sum(outstanding) debt,sum(custody) custody from (
+         select debtor,outstanding,custody from exposure where confirmed_by is not null
+         union all select code,balance,0 from opening_due where kind='AR'
+       ) due group by debtor) e on e.debtor=d.id
        left join (select debtor,sum(amount) reserved from credit_reserved group by debtor) h on h.debtor=d.id
        order by d.id`),
     backorders:await db.all(
@@ -116,15 +136,28 @@ export async function registerData(db: DB) {
        l.sku,l.remaining,p.available,p.unallocated,w.detail->>'dueDate' due from current_requests w join credit_remaining l on w.id=l.request_id
        left join credit_picks p on p.request_id=w.id and p.sku=l.sku where w.state in ('ACCEPTED','CREDIT_REVIEW','CREDIT_APPROVED','CREDIT_DECLINED','RESERVED','PARTIAL') and l.remaining>0 order by debtor,w.number,l.sku`),
     statement:await db.all(
-      `with entries as (
-       select debtor,reference invoice,reference document,at,id,'INVOICE' kind,invoice delta from trade where confirmed_by is not null
+      `with carried as (
+       select i.code,i.reference invoice,i.reference document,'OPENITEM:'||i.reference src,'OPENING' kind from opening_items i where i.kind='AR'
+       union all select i.code,i.reference,r.reference,'OPENREV:'||r.reference,'OPENING_CORRECTION'
+         from opening_revisions r join opening_items i on i.reference=r.item where i.kind='AR'
+       union all select i.code,i.reference,p.reference,'OPENPAY:'||p.reference,'OPENING_PAYMENT'
+         from opening_payments p join opening_items i on i.reference=p.item where i.kind='AR'
+       union all select i.code,i.reference,v.reference,'OPENVOID:'||v.reference,'PAYMENT_REVERSAL'
+         from opening_payment_voids v join opening_payments p on p.reference=v.payment join opening_items i on i.reference=p.item where i.kind='AR'
+       union all select code,item,reference,'ADVANCE:'||reference,kind from legacy_advance_entries where credit='Receivable'
+       union all select code,item,cancellation,'ADVVOID:'||cancellation,'ADVANCE_REVERSAL' from legacy_advance_entries where credit='Receivable' and cancellation is not null
+       ), entries as (
+       select t.debtor,t.reference invoice,t.reference document,coalesce(j.at,t.at) at,t.id,'INVOICE' kind,t.invoice delta
+       from trade t left join journal j on j.source=t.id::text and j.debit='Receivable' and j.credit='Sales' where t.confirmed_by is not null
+       union all select c.code,c.invoice,c.document,j.at,null::uuid,c.kind,case when j.debit='Receivable' then j.amount else -j.amount end
+         from carried c join journal j on j.source=c.src
        union all select t.debtor,t.reference,c.reference,c.at,c.id,c.kind,-c.amount from collection_events c
        join trade t on t.id=c.trade_id where c.verifier is not null and c.kind in ('BANK','COLLECT')
        union all select d.debtor,t.reference,d.reference,r.posted,d.id,d.kind,-s.amount from customer_splits s join trade t on t.id=s.trade_id
        join customer_documents d on d.id=s.document_id join customer_reviews r using(document_id) where r.approved
        union all select t.debtor,t.reference,v.reference,v.reviewed,v.id,'REVERSAL',s.amount from customer_reversals v
        join reversal_splits s on s.action_id=v.id join trade t on t.id=s.trade_id)
-       select *,sum(delta) over(partition by debtor order by at,id,invoice) balance from entries order by debtor,at,id,invoice`),
+       select *,sum(delta) over(partition by debtor order by at,id,invoice,document) balance from entries order by debtor,at,id,invoice,document`),
     creditActivity:await db.all(
       `select t.debtor,t.reference,c.reference payment,c.kind,c.amount,c.creator,c.verifier,c.proof,c.at
        from collection_events c join trade t on t.id=c.trade_id where c.verifier is not null
@@ -158,14 +191,16 @@ export function addRegisters(wb: Excel.Workbook, data: any) {
     for(const h of x.history)dockHistory.addRow([x.carton,x.line_no,h.action,h.quantity,h.skuId,h.reference,h.actor,h.reason,
       new Date(h.created).toISOString(),h.approved===null?"Pending":h.approved?"Accepted":"Declined",h.reviewer,h.decision,h.decided?new Date(h.decided).toISOString():null,h.receipt]);
   }
-  const balances=tab("Supplier balances",["Publisher","PO reference","Invoice","Billed INR","Credits INR","Paid or allocated INR","Balance INR"]);
-  for(const x of data.supplierBalances)balances.addRow([x.publisher,x.reference,x.invoice,Number(x.billed)/100,Number(x.credited)/100,Number(x.paid)/100,Number(x.balance)/100]);
+  const balances=tab("Supplier balances",["Publisher","Reference","Invoice","Billed INR","Credits INR","Paid or allocated INR","Balance INR","Kind"]);
+  for(const x of data.supplierBalances)balances.addRow([x.publisher,x.reference,x.invoice,Number(x.billed)/100,Number(x.credited)/100,Number(x.paid)/100,Number(x.balance)/100,x.origin]);
+  const prepayments=tab("Supplier prepayments",["Publisher","Reference","Original INR","Available INR","Kind"]);
+  for(const x of data.supplierAdvances)prepayments.addRow([x.publisher,x.reference,Number(x.amount)/100,Number(x.balance)/100,x.origin]);
   const supplierBank=tab("Supplier bank",["Statement","Reference","Date IST","Publisher","Invoice","Debit INR","ERP INR","Status","Imported by","Import note","Proposed by","Approved by","Reviewed by","Review UTC","Review note","Payment invoices","Invoice source"]);
   for(const x of data.bankEvidence)supplierBank.addRow([x.statement_ref,x.reference,x.day_ist,x.publisher,x.invoice,Number(x.amount)/100,
     x.posted_amount===null?null:Number(x.posted_amount)/100,x.state,x.importer,x.import_note,x.proposer,x.approver,x.reviewer,x.reviewed?.toISOString(),x.reason,x.ledger_invoice,x.document_source]);
   const open=tab("Unmatched payments",["Reference","Publisher","Invoice","ERP INR"]);
   for(const x of data.bankUnmatched)open.addRow([x.reference,x.publisher,x.invoice,x.amountPaise/100]);
-  for(const sheet of [balances,supplierBank,open,dockCases,dockHistory,carriers]){
+  for(const sheet of [balances,prepayments,supplierBank,open,dockCases,dockHistory,carriers]){
     sheet.views=[{state:"frozen",ySplit:1}];
     sheet.autoFilter={from:{row:1,column:1},to:{row:1,column:sheet.columnCount}};
     sheet.columns.forEach((col,i)=>{
@@ -369,7 +404,7 @@ export function addRegisters(wb: Excel.Workbook, data: any) {
       x.decided_at?.toISOString(),
       x.decision_reason,x.payment_shift,x.paying_shift,x.exception_proof,x.exception_reason,x.exception_by,
     ]);
-  schoolTabs(tab,{tickets:data.tickets,bags:data.bags,collections:data.collections,returns:data.returns});
+  schoolTabs(tab,{tickets:data.tickets,bags:data.bags,collections:data.collections,returns:data.returns,cancellations:data.schoolCancellations});
   const windows=tab("Return policies",["Party","Reference","Effective IST","Days","Late requests","State","Proposed by","Terms","Reviewer","Decision"]);
   for(const p of data.policies)windows.addRow([p.debtor,p.reference,p.effective,p.days,p.allowException,p.state,p.maker,p.reason,p.reviewer,p.decision]);
   const exchange=tab("Exchanges",["Return","Original","Replacement","SKU","Units","Unit INR","Replacement INR","Credit applied INR","State","Policy","Return deadline","Exception"]);
@@ -384,8 +419,8 @@ export function addRegisters(wb: Excel.Workbook, data: any) {
   for(const a of data.commission.changes)feeChanges.addRow([a.reference,a.voucher,a.contract,a.payee,a.kind,a.state,a.original,a.previousPaise,a.amountPaise,a.proof,a.maker,a.reason,a.created,a.reviewer,a.decision,a.reviewed,a.entry,a.replacement,a.recovery]);
   const recovered=tab("Recovery receipts",["ID","Voucher ID","Reference","Active proof","Active journal","Net receipt paise"]);
   for(const r of data.commission.recoveries)recovered.addRow([r.id,r.payment,r.reference,r.proof,r.journalId,r.amountPaise]);
-  const assignments=tab("School trade links",["Reference","Account","Invoice ID","School code","Event","Revision","State","Maker","Reason","Created UTC","Reviewer","Decision","Reviewed UTC"]);
-  for(const h of data.tradeSchools.history)assignments.addRow([h.reference,h.debtor,h.invoice,h.code,h.event,h.revision,h.state,h.maker,h.reason,h.created,h.reviewer,h.decision,h.reviewed]);
+  const assignments=tab("School trade links",["Reference","Account","Invoice ID","School code","Event","Revision","State","Maker","Reason","Created UTC","Reviewer","Decision","Reviewed UTC","Academic year beginning"]);
+  for(const h of data.tradeSchools.history)assignments.addRow([h.reference,h.debtor,h.invoice,h.code,h.event,h.revision,h.state,h.maker,h.reason,h.created,h.reviewer,h.decision,h.reviewed,h.eventYear]);
   const supplies=tab("School trade exposure",["Invoice","Account","Channel","School code","Event","Link","Posted UTC","Evidence","Authority","Invoice paise","Cost paise","Collected paise","Remitted paise","Custody paise","Outstanding paise","Invoice ID","Publisher set-off paise"]);
   for(const s of data.tradeSchools.invoices)supplies.addRow([s.reference,s.debtor,s.channel,s.code,s.event,s.assignment,s.at,s.proof,s.authority,s.invoicePaise,s.costPaise,s.collectedPaise,s.remittedPaise,s.custodyPaise,s.outstandingPaise,s.id,s.offsetPaise]);
   const directoryHistory=tab("School link history",["Reference","Event","School code","Name","Year starting","Revision","State","Maker","Reason","Created UTC","Reviewer","Decision","Reviewed UTC"]);
@@ -435,7 +470,8 @@ export function addRegisters(wb: Excel.Workbook, data: any) {
   for(const r of data.backorders)backlog.addRow([r.debtor,r.customer_order,r.reference,r.state,r.channel,r.sku,r.remaining,r.due,r.available,r.unallocated]);
   const statement=tab("Party statements",["Party","Recorded UTC","Invoice","Document","Type","Debit INR","Credit INR","Running debt INR"]);
   for(const e of data.statement)statement.addRow([e.debtor,e.at,e.invoice,e.document,e.kind,Math.max(0,Number(e.delta))/100,Math.max(0,-Number(e.delta))/100,Number(e.balance)/100]);
-  const ageing=tab("Credit ageing",["Party","Reference","Due IST","Outstanding INR","Current","1-30","31-60","61-90","91+","Custody INR"]);
+  const ageing=tab("Credit ageing",["Party","Reference","Due IST","Outstanding INR","Current","1-30","31-60","61-90","91+","Custody INR","Undated opening INR"]);
+  for(const x of data.openingReceivables)ageing.addRow([x.code,x.reference,null,Number(x.balance)/100,0,0,0,0,0,0,Number(x.balance)/100]);
   for(const t of data.trade){
     const outstanding=Number(t.outstanding)/100;
     const bucket=t.age===0?0:t.age<=30?1:t.age<=60?2:t.age<=90?3:4;
@@ -448,11 +484,11 @@ export function addRegisters(wb: Excel.Workbook, data: any) {
   }
   const creditLines=tab("Credit lines",["Reference","Party","Channel","SKU","Units","Rate INR","Cost per unit INR","Billed INR","Cost INR"]);
   for(const t of data.trade) for(const l of t.lines)creditLines.addRow([t.reference,t.debtor,t.channel,l.skuId,l.quantity,l.unitPaise/100,l.costPaise/100,l.quantity*l.unitPaise/100,l.quantity*l.costPaise/100]);
-  const checks=tab("Authority and supplier checks",["Kind","Reference","Revision","State","School","Authority","Representative","Name","Expiry","Disabled","Invoice","SKU","Previous publisher","Verified publisher","Issuer","Issued","Document","SHA-256","Maker","Reason","Created","Reviewer","Decision","Reviewed"]);
+  const checks=tab("Authority and supplier checks",["Kind","Reference","Revision","State","School","Authority","Representative","Name","Expiry","Disabled","Invoice","SKU","Previous publisher","Verified publisher","Issuer","Issued","Document","SHA-256 prefix","Maker","Reason","Created","Reviewer","Decision","Reviewed"]);
   for(const x of data.routeChecks.items)checks.addRow([x.kind,x.reference,x.revision,x.state,x.debtor,x.authority,x.representative,x.display_name,x.expires,x.disabled,x.invoice_ref,x.sku,x.prior,x.publisher,x.issuer,x.issued,x.proof,x.fingerprint,x.maker,x.reason,x.created,x.reviewer,x.decision,x.reviewed]);
   const mapped=tab("Invoice publisher history",["Invoice","School","SKU","Snapshot","Current publisher","Revision","Review required","Cost paise"]);
   for(const x of data.routeChecks.lines)mapped.addRow([x.reference,x.debtor,x.sku,x.original,x.publisher,x.revision,x.needs_review,x.cost]);
-  const agreementsSheet=tab("Route agreements",["School","Authority","Representative","Reference","Revision","Methods","Publishers","Expires IST","State","Proof","Reason","Maker","Requested","Reviewer","Decision","Reviewed","Identity check","Issuer","Issued","SHA-256"]);
+  const agreementsSheet=tab("Route agreements",["School","Authority","Representative","Reference","Revision","Methods","Publishers","Expires IST","State","Proof","Reason","Maker","Requested","Reviewer","Decision","Reviewed","Identity check","Issuer","Issued","SHA-256 prefix"]);
   for(const x of data.routeTerms.items)agreementsSheet.addRow([x.debtor,x.authority,x.representative,x.reference,x.revision,x.methods.join(", "),x.publishers.join(", "),x.expires,x.state,x.proof,x.reason,x.maker,x.created,x.reviewer,x.decision,x.reviewed,x.identity_ref,x.issuer,x.issued,x.fingerprint]);
   const routeExposure=tab("Routed exposure",["Invoice","School","Authority","Representative","Due","Debt paise","Custody paise","Oldest custody days FIFO","Remitted paise","Set-off paise"]);
   for(const x of data.routeTerms.exposure)routeExposure.addRow([x.invoice,x.debtor,x.authority,x.representative,x.due,x.debt,x.custody,x.days,x.remitted,x.applied]);

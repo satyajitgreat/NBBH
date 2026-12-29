@@ -1,3 +1,4 @@
+import { requireExplicitAction, resetVerification } from "../explicitAction";
 import {PrintLink} from "../PrintLanguage";
 import {RouteAgreements,SettlementForm} from "../RouteAgreements";
 import {RouteChecks} from "../RouteChecks";
@@ -73,8 +74,39 @@ type Line = Product & { quantity: number; later?: boolean };
 const uid = () => crypto.randomUUID();
 const loc = (u: User) => u.locations[0];
 const pendingKey = (u: User) => "nbbh:pending:" + u.userId + ":" + u.deviceId;
-const getPending = (u: User) =>
-  JSON.parse(localStorage.getItem(pendingKey(u)) || "null");
+const getPending = (u: User) => {
+  try {
+    const raw = localStorage.getItem(pendingKey(u));
+    if (raw === null) return null;
+    const pending = JSON.parse(raw);
+    if (typeof pending?.key === "string" && pending.key &&
+        typeof pending.body?.saleIntentId === "string" &&
+        typeof pending.body?.quoteId === "string" &&
+        typeof pending.body?.shiftId === "string" &&
+        Number.isInteger(pending.version) &&
+        Array.isArray(pending.body.tenders) && pending.body.tenders.length &&
+        Array.isArray(pending.lines) && Array.isArray(pending.bags)) return pending;
+  } catch {
+    // Treat unreadable evidence as unresolved. Never overwrite it with a new sale.
+  }
+  return { unreadable: true };
+};
+function clearPending(u: User, key: string) {
+  if (getPending(u)?.key === key) localStorage.removeItem(pendingKey(u));
+}
+function useStaffCommand() {
+  const keys = useRef(new Map<string, {intent:string; key:string}>());
+  return async (op: Operation, options: {id?:string; version?:number; body?:unknown}) => {
+    const scope = op + "/" + (options.id ?? "");
+    const intent = JSON.stringify(options);
+    const prior = keys.current.get(scope);
+    const attempt = prior?.intent === intent ? prior : { intent, key: uid() };
+    keys.current.set(scope, attempt);
+    const result = await call(op, { ...options, key: attempt.key });
+    if (keys.current.get(scope) === attempt) keys.current.delete(scope);
+    return result;
+  };
+}
 export default function Staff() {
   const [u, user] = useState<User | null>(),
     { run, alert, busy } = useTask();
@@ -100,17 +132,24 @@ export default function Staff() {
   }, []);
   useEffect(() => {
     if (!u) return;
+    let active = true, verifying = false;
     const verify = () => {
-      if (!document.hidden)
-        call("me")
-          .then((m) => {
-            if (m.userId !== u.userId) location.reload();
-          })
-          .catch(() => user(null));
+      if (document.hidden || verifying) return;
+      verifying = true;
+      call("me")
+        .then((m) => {
+          if (!active) return;
+          if (m.userId !== u.userId || m.role !== u.role || m.deviceId !== u.deviceId ||
+              JSON.stringify(m.locations) !== JSON.stringify(u.locations) ||
+              m.activeShiftId !== u.activeShiftId) location.reload();
+        })
+        .catch(() => { if (active) user(null); })
+        .finally(() => { verifying = false; });
     };
     const t = setInterval(verify, 30000);
     document.addEventListener("visibilitychange", verify);
     return () => {
+      active = false;
       clearInterval(t);
       document.removeEventListener("visibilitychange", verify);
     };
@@ -186,6 +225,7 @@ export default function Staff() {
   );
 }
 function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
+  const send = useStaffCommand();
   const [float, setFloat] = useState(""),
     [pieces,setPieces]=useState<Piece[]>([]),
     [closed, close] = useState(false);
@@ -216,7 +256,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
         onSubmit={(e) => {
           e.preventDefault();
           run(async () => {
-            await call("openShift", {
+            await send("openShift", {
               body: {
                 locationId: loc(u),
                 deviceId: u.deviceId,
@@ -293,7 +333,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       {cashier && (
         <div hidden={view !== "Checkout"}>
           {u.activeShiftId&&<CheckPayee key={u.activeShiftId}/>}
-          <Counter u={u} />
+          <Counter key={u.activeShiftId} u={u} />
         </div>
       )}
       {view==="Cash custody"&&<Custody u={u}/>}
@@ -305,7 +345,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
             run(async () => {
               if (getPending(u))
                 throw Error("Resolve the pending checkout first.");
-              await call("closeShift", {
+              await send("closeShift", {
                 id: u.activeShiftId,
                 version: 1,
                 body: { countPaise: countTotal(pieces),pieces },
@@ -326,7 +366,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       {view === "Orders" && queue && <Queue u={u} />}
       {view==="Packing bench"&&warehouse&&<Packing location={loc(u)} user={u}/>}
       {view === "School setup" && admin && <SchoolSetup user={u.userId} navigate={tab}/>}
-      {view === "Quotation simulator" && admin && <QuotationSimulator key={u.userId}/>}
+      {view === "Quotation simulator" && admin && <QuotationSimulator key={u.userId} userId={u.userId}/>}
       {view === "Family bookshop" && admin && <FamilyShop navigate={tab}/>}
       {view === "Family pickup replay" && (admin||queue) && <FamilyReplay navigate={tab}/>}
       {view === "Booklists" && admin && <Curriculum user={u.userId}/>}
@@ -357,7 +397,7 @@ function Desk({ u, refresh }: { u: User; refresh: () => Promise<void> }) {
       {view === "Hand over" && <Handover familyAllowed={u.role === "PACKER"} />}
       {view === "Paid pickups" && <PaidPickups />}
       {view === "Pickup review" && admin && <PickupWatch />}
-      {view==="Administration" && admin && <Controls/>}
+      {view==="Administration" && admin && <Controls user={u.userId}/>}
       {view === "Staff access" && admin && <StaffAccess userId={u.userId}/>}
       {["Imports","Import old records"].includes(view) && <Imports admin={admin} user={u.userId}/>}
       {view==="Search names"&&admin&&<Aliases location={loc(u)}/>}
@@ -470,6 +510,7 @@ function CounterLookup({locationId}:{locationId:string}){
   </details>
 }
 function Counter({ u }: { u: User }) {
+  const send = useStaffCommand();
   const [term, search] = useState(""),
     [cursor,page]=useState<string|null>(null),
     [loaded, set] = useState<Product[]>(),
@@ -549,12 +590,12 @@ function Counter({ u }: { u: User }) {
     renew(d.id);rev.current=d.version;mode(d.fulfilmentMode==="SEPARATE");
     price(null);clearPay();scan("");search("");
   }
-  function finish(r: any) {
+  function finish(r: any, key: string) {
+    clearPending(u, key);
     setBags([]);
     mode(false);
     issue(r);
     hold(null);
-    localStorage.removeItem(pendingKey(u));
     update([]);
     price(null);
     clearPay();
@@ -563,10 +604,12 @@ function Counter({ u }: { u: User }) {
   }
   async function post(req: any) {
     try {
-      finish(await call("checkout", req));
+      finish(await call("checkout", req), req.key);
     } catch (e: any) {
       if (
         [
+          "CARD_SLIP_USED",
+          "PROOF_USED",
           "STOCK_CONFLICT",
           "BAG_CONFLICT",
           "SHORT_STOCK",
@@ -577,8 +620,11 @@ function Counter({ u }: { u: User }) {
           "MODE_MISMATCH",
         ].includes(e.code)
       ) {
+        clearPending(u, req.key);
         hold(null);
-        localStorage.removeItem(pendingKey(u));
+        renew(req.body.saleIntentId);
+        rev.current = req.version;
+        clearPay();
         price(null);
         if (!cart.length) update(req.lines || []);
         mode(!!req.body.reservationConfirmed);
@@ -588,17 +634,17 @@ function Counter({ u }: { u: User }) {
     }
   }
   useEffect(() => {
-    if (!pending || busy) return;
+    if (!pending || pending.unreadable || busy) return;
     call("command", { id: pending.key })
       .then((c) => {
-        if (c.result && getPending(u)?.key === pending.key) finish(c.result);
+        if (c.result?.receiptId && getPending(u)?.key === pending.key) finish(c.result, pending.key);
       })
       .catch((e) => setError(explain(e)));
   }, [pending]);
   if (receipt)
     return (
       <div className="box stack" role="status">
-        <span className="tag">Cash receipt · {receipt.paymentStatus}</span>
+        <span className="tag">Sale receipt · {receipt.paymentStatus}</span>
         <h2>Invoice {receipt.invoiceNumber}</h2>
         <small>{receipt.invoiceId}</small>
         {receipt.fulfilmentStatus === "RESERVED" && (
@@ -656,6 +702,8 @@ function Counter({ u }: { u: User }) {
         </button>
       </div>
     );
+  if (pending?.unreadable)
+    return <p role="alert">Checkout recovery data cannot be read. Keep this device and its records intact. Ask a supervisor to reconcile the last sale before taking payment.</p>;
   if (pending)
     return (
       <div className="box stack">
@@ -670,8 +718,10 @@ function Counter({ u }: { u: User }) {
           onClick={() =>
             run(async () => {
               const c = await call("command", { id: pending.key });
-              if (c.result) finish(c.result);
-              else await post(pending);
+              if (c.result?.receiptId) finish(c.result, pending.key);
+              else if (c.state === "NOT_SEEN" && getPending(u)?.key === pending.key)
+                await post(pending);
+              else throw Error("Checkout status changed. Reload and check the original receipt.");
             })
           }
         >
@@ -693,7 +743,7 @@ function Counter({ u }: { u: User }) {
       <CounterLookup locationId={loc(u)}/>
       {!!(bags.length||cart.length)&&<div className="actions">
         <button onClick={()=>run(async()=>{
-          await call("holdCart",{body:draftBody()});resetDraft();await refreshCarts();
+          await send("holdCart",{body:draftBody()});resetDraft();await refreshCarts();
         })}>Hold cart</button>
         <button className="light" onClick={()=>run(async()=>{
           if(!confirm("Cancel this draft?"))return;
@@ -946,7 +996,7 @@ function Counter({ u }: { u: User }) {
                 <button
                   onClick={() =>
                     run(async () => {
-                      const next=await call("quote",{body:draftBody()});
+                      const next=await send("quote",{body:draftBody()});
                       rev.current=next.version;price(next);
                       setSaved(list=>list.map(d=>d.id===intent?{...d,version:next.version}:d));
                     })
@@ -955,7 +1005,7 @@ function Counter({ u }: { u: User }) {
                   Review sale
                 </button>
               ) : (
-                <form
+                <form onKeyDown={requireExplicitAction}
                   onSubmit={(e) => {
                     e.preventDefault();
                     run(async () => {
@@ -968,7 +1018,7 @@ function Counter({ u }: { u: User }) {
                         tenders = [{ kind: "CASH", amountPaise }];
                       } else {
                         const reference = cardRef.trim();
-                        if (!reference) throw Error("Enter the card reference.");
+                        if (!/^[\w.-]{1,100}$/.test(reference)) throw Error("Enter the card reference using letters, digits, periods, underscores or hyphens.");
                         const cardPaise = paise(card);
                         if (method === "CARD") {
                           if (cardPaise !== total)
@@ -1008,7 +1058,13 @@ function Counter({ u }: { u: User }) {
                         lines: cart,
                         bags,
                       };
-                      localStorage.setItem(pendingKey(u), JSON.stringify(req));
+                      if (tenders.some(t => t.amountPaise <= 0 || t.amountPaise > 1e12)) throw Error("Enter a positive payment within the supported amount.");
+                      const reserve = () => {
+                        if (getPending(u)) throw Error("Another checkout is unresolved. Recover it before taking payment.");
+                        localStorage.setItem(pendingKey(u), JSON.stringify(req));
+                      };
+                      if (navigator.locks) await navigator.locks.request(pendingKey(u), reserve);
+                      else reserve();
                       hold(req);
                       await post(req);
                     });
@@ -1077,7 +1133,7 @@ function Counter({ u }: { u: User }) {
                       ) : null;
                     })()}
                   <label className="actions">
-                    <input type="checkbox" required />
+                    <input key={JSON.stringify([method,card,cardRef,cash])} type="checkbox" required />
                     {method === "CASH"
                       ? quote.warnings.length
                         ? "I confirm cash received and available items set aside"
@@ -1107,6 +1163,7 @@ function Counter({ u }: { u: User }) {
   );
 }
 function Queue({ u }: { u: User }) {
+  const send = useStaffCommand();
   const [board, set] = useState<{
       items: any[]; ready: number; matched: number; grades: string[]; nextCursor: string | null;
     }>(),
@@ -1133,7 +1190,7 @@ function Queue({ u }: { u: User }) {
         fail("");
       }
     } catch (e) {
-      if (n === seq.current) fail(explain(e));
+      if (n === seq.current) { set(undefined); fail(explain(e)); }
     } finally {
       if(inFlight.current===n)inFlight.current=0;
     }
@@ -1216,7 +1273,7 @@ function Queue({ u }: { u: User }) {
                 run(async () => {
                   done("");
                   try {
-                    const x = await call(op, {
+                    const x = await send(op, {
                       id: o.id,
                       body,
                       version: o.version,
@@ -1284,7 +1341,7 @@ function Queue({ u }: { u: User }) {
                         if(reason)act("decideGuestRefund",{approve,reason});
                       }}>{approve?"Authorize cash refund":"Decline refund"}</button>)}
                     {!o.accessHold && u.role==="CASHIER" && o.exception.state==="AUTHORIZED" && !o.refundCodeReady && <p>Ask the guest to generate a fresh refund code. Wait for the verification form before paying.</p>}
-                    {!o.accessHold && u.role==="CASHIER" && o.exception.state==="AUTHORIZED" && o.refundCodeReady && <form onSubmit={e=>{
+                    {!o.accessHold && u.role==="CASHIER" && o.exception.state==="AUTHORIZED" && o.refundCodeReady && <form onChange={resetVerification} onKeyDown={requireExplicitAction} onSubmit={e=>{
                       e.preventDefault();act("payGuestRefund",{recipientCode:new FormData(e.currentTarget).get("recipientCode"),reference:new FormData(e.currentTarget).get("reference"),amountPaise:o.exception.amountPaise,verified:true});
                     }}>
                       <p>Post once before paying. If the response is lost, check Guest cash history before handing over money.</p>
@@ -1371,16 +1428,14 @@ function Queue({ u }: { u: User }) {
                   {u.role === "CASHIER" &&
                     o.state === "APPROVED" && !o.paymentReview && o.remainingSeconds>0 &&
                     (o.cashDue ? (
-                      <form
+                      <form onKeyDown={requireExplicitAction}
                         onSubmit={(e) => {
                           e.preventDefault();
-                          act("cash", {
-                            amountPaise: paise(
-                              new FormData(e.currentTarget).get(
-                                "paid",
-                              ) as string,
-                            ),
-                          });
+                          try {
+                            act("cash", { amountPaise: paise(String(new FormData(e.currentTarget).get("paid"))) });
+                          } catch (error) {
+                            run(async () => { throw error; });
+                          }
                         }}
                       >
                         <b>Due {money(o.totalPaise)}</b>
@@ -1403,7 +1458,7 @@ function Queue({ u }: { u: User }) {
                   {o.dispute && <div className="stack">
                     <strong>Pickup paused · {o.dispute.category} dispute</strong>
                     <p>Case {o.dispute.id} · Receipt {o.receiptId}</p>
-                    {u.role==="REVIEWER" && <form onSubmit={e=>{
+                    {u.role==="REVIEWER" && <form onChange={resetVerification} onKeyDown={requireExplicitAction} onSubmit={e=>{
                       e.preventDefault();
                       const f=new FormData(e.currentTarget);
                       act("resumeGuestOrder",{caseId:o.dispute.id,verified:true,evidence:f.get("evidence"),reason:f.get("reason")});
@@ -1491,12 +1546,14 @@ function RecordFields({ row }: { row: any }) {
   );
 }
 function Tools({ view,u,navigate }: { view: string;u:User;navigate:(name:string)=>void }) {
+  const send = useStaffCommand();
   const [eligibility,previewReturn]=useState<any>();
   const role=u.role, source=role==="WAREHOUSE"&&loc(u)==="warehouse";
   const [data, set] = useState<any>(),
     { run, busy, alert } = useTask();
   async function load() {
-    set(await call(lists[view]));
+    try { set(await call(lists[view])); }
+    catch (error) { set(undefined); throw error; }
   }
   useEffect(() => {
     if (lists[view]) run(load);
@@ -1504,7 +1561,8 @@ function Tools({ view,u,navigate }: { view: string;u:User;navigate:(name:string)
   if (forms[view]) {
     const [op, fields] = forms[view];
     return (
-      <form
+      <>
+      <form onKeyDown={requireExplicitAction}
         className="box"
         onSubmit={(e) => {
           e.preventDefault();
@@ -1515,7 +1573,7 @@ function Tools({ view,u,navigate }: { view: string;u:User;navigate:(name:string)
           if(op==="refund")for(const name of ["receiptId","replacementSkuId"])if(!body[name])delete body[name];
           run(async () => {
             set(null);
-            set(await call(op, { body }));
+            set(await send(op, { body }));
             form.reset();
           });
         }}
@@ -1564,8 +1622,9 @@ function Tools({ view,u,navigate }: { view: string;u:User;navigate:(name:string)
             <RecordFields row={data} />
           </div>
         )}
-        {op==="refund"&&<><ReturnHistory/><ExchangeQueue/></>}
       </form>
+      {op==="refund"&&<><ReturnHistory/><ExchangeQueue/></>}
+      </>
     );
   }
   const { items, nextCursor, requestId, serverTime, ...summary } = data || {};
@@ -1594,14 +1653,14 @@ function Tools({ view,u,navigate }: { view: string;u:User;navigate:(name:string)
       {view === "Restock" && (
         <><p className="note">Draft quantities do not reserve stock. Review existing supply before conversion.</p>{(role==="ADMIN"||source)&&<Requisitions user={u.userId} source={source} reload={load}/>}{["ADMIN","MANAGER"].includes(role)&&<Forecast/>}</>
       )}
-      {view==="Approvals"&&<><GuestCashHistory/><ReturnHistory admin/></>}
+      {view==="Approvals"&&<><GuestCashHistory/><ReturnHistory adminUser={u.userId}/></>}
       {["Finance","Economics"].includes(view) ? null : items?.length === 0
         ? "No records"
         : items?.map((r: any, i: number) => (
             <div key={r.id??i} className="box stack">
               <RecordFields row={r} />
               {view==="Restock"&&["ADMIN","MANAGER"].includes(role)&&<Planning id={r.id} admin={role==="ADMIN"} reload={load}/>}
-              {view==="Approvals"&&<button className="soft" onClick={()=>{const reason=prompt("Reason for declining this return");if(reason)run(async()=>{await call("declineReturn",{id:r.id,version:r.version,body:{reason}});await load()})}}>Decline return</button>}
+              {view==="Approvals"&&<button className="soft" onClick={()=>{const reason=prompt("Reason for declining this return");if(reason)run(async()=>{await send("declineReturn",{id:r.id,version:r.version,body:{reason}});await load()})}}>Decline return</button>}
               {view === "Approvals" && (
                 <button
                   onClick={() =>
@@ -1617,7 +1676,7 @@ function Tools({ view,u,navigate }: { view: string;u:User;navigate:(name:string)
                           if(!reason)return;
                           body.cardException={reference,reason,noCardRefund:true};
                         }
-                        await call(
+                        await send(
                           "authorize",
                           { id: r.id, version: r.version, body },
                         );
@@ -1636,13 +1695,24 @@ function Tools({ view,u,navigate }: { view: string;u:User;navigate:(name:string)
 }
 
 function Trade({ user }: { user: string }) {
+  const send = useStaffCommand();
   const [quotation,quoteMode]=useState(false),[sequence,refreshQuotes]=useState(0);
   const [party,choose]=useState("");
   const [rows, setRows]=useState([0]);
   const nextRow=useRef(1);
   const [data, set] = useState<any>(),
     { run, alert, busy } = useTask();
-  const load = async () => set(await call("tradeList"));
+  const generation = useRef(0);
+  const [blocked, block] = useState(false);
+  const load = async () => {
+    const request = ++generation.current;
+    block(true);
+    const next = await call("tradeList");
+    if (request === generation.current) {
+      set(next);
+      block(false);
+    }
+  };
   useEffect(() => {
     run(load);
   }, []);
@@ -1657,7 +1727,7 @@ function Trade({ user }: { user: string }) {
           "Have you independently verified the evidence and amount? This posts to the ledger.",
         )
       ) {
-        await call(op, { id, version });
+        await send(op, { id, version });
         await load();
       }
     });
@@ -1668,6 +1738,8 @@ function Trade({ user }: { user: string }) {
         <button onClick={() => run(load)}>Refresh</button>
       </div>
       {alert}
+      {blocked && !busy && <p role="status">Trade balances unavailable. Refresh before continuing.</p>}
+      <fieldset className="stack" disabled={blocked}>
       {data&&<><label>Credit account<select value={party} onChange={e=>choose(e.target.value)}><option value="">All accounts</option>
         {Array.from(new Set<string>(data.items.map((x:any)=>x.debtor))).sort().map(id=><option key={id}>{id}</option>)}
       </select></label>
@@ -1680,7 +1752,7 @@ function Trade({ user }: { user: string }) {
       <WorkOrders user={user} reload={load} revision={sequence}/>
       <details className="box">
         <summary>Record delivered order</summary>
-        <form
+        <form onKeyDown={requireExplicitAction}
           onSubmit={(e) => {
             e.preventDefault();
             const f = e.currentTarget;
@@ -1694,9 +1766,9 @@ function Trade({ user }: { user: string }) {
               });
               if(quotation){
                 body.expires=new Date(body.expires+"+05:30").toISOString();
-                await call("quoteCredit",{body});
+                await send("quoteCredit",{body});
                 refreshQuotes(n=>n+1);quoteMode(false);
-              }else await call("tradeDraft", { body });
+              }else await send("tradeDraft", { body });
               setRows([0]);choose("");
               f.reset();
               await load();
@@ -1799,16 +1871,17 @@ function Trade({ user }: { user: string }) {
                 {money(Number(x.custody))} · Remitted{" "}
                 {money(Number(x.remitted))} · Publisher set-off {money(Number(x.offset_amount))}
               </p>
-              {x.channel==="ROUTED"&&!x.dispute&&<details><summary>Open settlement dispute</summary><form className="row" onSubmit={e=>{e.preventDefault();const body=Object.fromEntries(new FormData(e.currentTarget));run(async()=>{await call("disputeRoute",{body,id:x.id,version:x.version});await load();});}}><label>Case reference<input required name="reference"/></label><label>Dispute reason<input required minLength={3} name="reason"/></label><label>Dispute proof<input required name="proof"/></label><button>Hold settlements</button></form></details>}
+              {x.channel==="ROUTED"&&!x.dispute&&<details><summary>Open settlement dispute</summary><form onKeyDown={requireExplicitAction} key={x.version} className="row" onSubmit={e=>{e.preventDefault();const body=Object.fromEntries(new FormData(e.currentTarget));run(async()=>{await send("disputeRoute",{body,id:x.id,version:x.version});await load();});}}><label>Case reference<input required name="reference"/></label><label>Dispute reason<input required minLength={3} name="reason"/></label><label>Dispute proof<input required name="proof"/></label><button>Hold settlements</button></form></details>}
               {x.channel==="ROUTED"&&<p>{x.terms?x.terms.reference+" · "+x.terms.representative+" · "+(!x.terms.valid?"Expired":x.terms.methods.join(", ")||"Suspended"):"Agent collection requires approved terms."}</p>}
               {x.dispute?<p>Settlement held · {x.dispute}. Review under Collection history and reversals.</p>:x.channel==="ROUTED"&&x.authority!=="NONE"&&(!x.terms?.valid||!x.terms.methods.some((m:string)=>m!=="SETOFF"||!x.stock_from))?null:<details>
                 <summary>Report settlement</summary>
-                <SettlementForm key={x.terms?.reference??"direct"} x={x} load={load} run={run}/>
+                <SettlementForm key={JSON.stringify([x.id,x.version,x.terms?.reference])} x={x} load={load} run={run}/>
               </details>}
             </>
           )}
         </div>
       ))}
+      </fieldset>
     </fieldset>
   );
 }

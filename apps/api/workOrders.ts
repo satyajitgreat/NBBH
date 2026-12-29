@@ -122,6 +122,8 @@ export async function workOrders(
   v: number,
 ) {
   const { one, all } = db;
+  // Work requests and delivery paths both carry UUIDs. Keep movement keys canonical.
+  id = id.toLowerCase();
   const isPack = packOps.includes(op),
     kind = isPack ? "PACK" : "QUOTE",
     admin = a.role === "ADMIN";
@@ -287,6 +289,10 @@ export async function workOrders(
     reason: string,
     invoice: string | null = null,
   ) {
+    // The current_requests view uses transaction time, which can predate a
+    // long wait for inventory or the request lock. Accepted orders stay valid.
+    if (["APPROVED", "ACCEPTED", "PACKED"].includes(state))
+      check(r.expires.getTime() > Date.now(), "EXPIRED", 422);
     await all(
       "insert into work_decisions(request_id,version,actor,state,reason,customer_order,debtor,invoice_id) values($1,$2,$3,$4,$5,$6,$7,$8)",
       id,

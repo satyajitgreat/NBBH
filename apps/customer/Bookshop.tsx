@@ -50,8 +50,8 @@ export function ShopHeader({
           href={active ? "#order-detail" : "/"}
           aria-label={
             active
-              ? "Navin Bharati Book House · My order"
-              : "Navin Bharati Book House home"
+              ? t("Navin Bharati Book House · My order")
+              : t("Navin Bharati Book House home")
           }
         >
           <svg viewBox="0 0 54 51" width="54" height="51" aria-hidden="true">

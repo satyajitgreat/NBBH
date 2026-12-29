@@ -1,3 +1,5 @@
+import { requireExplicitAction } from "./explicitAction";
+import { useFinanceCommand } from "./useFinanceCommand";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
 import { money, paise, useTask } from "../../packages/ui/shared";
@@ -17,6 +19,7 @@ function Decision({
   reload: Reload;
 }) {
   const { run, busy, alert } = useTask();
+  const send = useFinanceCommand();
   const title = legacy
     ? "historical costs"
     : bank
@@ -34,16 +37,16 @@ function Decision({
       )}
       {row.version === 1 && row.maker !== user && (
         <form
+          onKeyDown={requireExplicitAction}
           className="stack"
           onSubmit={(e) => {
             e.preventDefault();
+            const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+            if (decision !== "yes" && decision !== "no") return;
             const reason = new FormData(e.currentTarget).get("reason");
-            const approve =
-              (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
-                "value",
-              ) === "yes";
+            const approve = decision === "yes";
             run(async () => {
-              await call(
+              await send(
                 legacy
                   ? "reviewLegacyCost"
                   : bank
@@ -86,6 +89,7 @@ export function BankMapping({
   reload: Reload;
 }) {
   const { run, alert, busy } = useTask();
+  const send = useFinanceCommand();
   const pending = new Set(
     desk.mappings
       .filter((r: any) => r.version === 1)
@@ -99,7 +103,7 @@ export function BankMapping({
       <summary>Bank account mapping · {available.length} unassigned</summary>
       <small>
         Use the merchant evidence to link each journal to its account alias and
-        rail before matching. Approved mappings are permanent. Never enter
+        rail before matching. Use a reviewed correction to change an unused mapping. Never enter
         account numbers or credentials.
       </small>
       {alert}
@@ -114,7 +118,7 @@ export function BankMapping({
               const journalIds = f.getAll("journal");
               if (!journalIds.length || journalIds.length > 100)
                 throw Error("Select 1 to 100 journal entries.");
-              await call("mapBankEntries", {
+              await send("mapBankEntries", {
                 body: {
                   account: f.get("account"),
                   rail: f.get("rail"),
@@ -186,6 +190,7 @@ export function BankMapping({
 }
 export function Costing({ user }: { user: string }) {
   const { busy, run, alert } = useTask();
+  const send = useFinanceCommand();
   const [desk, set] = useState<any>({
     items: [],
     history: [],
@@ -222,7 +227,7 @@ export function Costing({ user }: { user: string }) {
               f = new FormData(form);
             const value = (key: string) => String(f.get(key) ?? "").trim();
             run(async () => {
-              await call("proposePublisherTerm", {
+              await send("proposePublisherTerm", {
                 body: {
                   reference: value("reference"),
                   publisher: value("publisher"),
@@ -240,6 +245,7 @@ export function Costing({ user }: { user: string }) {
                 },
               });
               form.reset();
+              mode(false);
               await load();
             });
           }}
@@ -360,7 +366,7 @@ export function Costing({ user }: { user: string }) {
                 Investigate missing records before correcting the journal.
               </p>
               {desk.exceptions.map((x: any) => (
-                <p key={x.source + x.sku}>
+                <p key={JSON.stringify([x.invoice, x.source, x.sku])}>
                   {x.loc} · Invoice {x.invoice} · {x.source} · {x.sku} ·
                   Delivered {x.expected} · Moved {x.moved} · Costed {x.recorded}
                 </p>
@@ -369,13 +375,13 @@ export function Costing({ user }: { user: string }) {
           )}
           {desk.unallocated.map((x: any) => (
             <form
-              key={x.invoice + x.source}
+              key={JSON.stringify([x.invoice, x.source, x.partial, x.missing, x.totalPaise, x.lines])}
               className="box stack"
               onSubmit={(e) => {
                 e.preventDefault();
                 const f = new FormData(e.currentTarget);
                 run(async () => {
-                  await call("allocateLegacyCost", {
+                  await send("allocateLegacyCost", {
                     body: {
                       reference: f.get("reference"),
                       reason: f.get("reason"),
@@ -409,7 +415,7 @@ export function Costing({ user }: { user: string }) {
                   <input
                     name={"unit" + i}
                     type="number"
-                    min="0"
+                    min={x.partial || !x.totalPaise ? "0.01" : "0"}
                     step="0.01"
                     required
                   />
@@ -443,7 +449,7 @@ export function Costing({ user }: { user: string }) {
         <details>
           <summary>Purchase cost comparison</summary>
           {desk.purchases.map((p: any) => (
-            <article className="box stack" key={p.reference}>
+            <article className="box stack" key={JSON.stringify([p.reference, p.sku])}>
               <strong>
                 {p.reference} · {p.sku} {p.edition} · {p.term || "Standard"}
               </strong>

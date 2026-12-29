@@ -48,7 +48,7 @@ export function StockHistory(){
       const id=String(new FormData(e.currentTarget).get("sku")).trim();
       run(async()=>{set(undefined);set(await call("stockHistory",{id}))});
     }}>
-      <label>Exact SKU<input name="sku" required pattern="[a-zA-Z0-9_.\-]+" maxLength={100}/></label>
+      <label>Exact SKU<input disabled={busy} name="sku" required pattern="[a-zA-Z0-9_.\-]+" maxLength={100}/></label>
       <button disabled={busy}>Check stock history</button>
     </form>
     {alert}

@@ -73,6 +73,7 @@ try {
   await reviewer
     .getByLabel("Decision reason")
     .fill("Verified supplier and quantity");
+  await reviewer.getByLabel("Decision reason").press("Enter");
   await click(reviewer, "Approve requisition");
   await click(reviewer, "Create approved purchase order");
   await reviewer.getByText(/BK10 · AWAITING RECEIPT/).waitFor();

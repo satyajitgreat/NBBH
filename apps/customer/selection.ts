@@ -115,6 +115,7 @@ export function currentQuote(
   const exclude = order.exclude || [];
   const lines = selection.items.filter((i) => !removed.includes(i.skuId));
   return (
+    new Set(selection.items.map((i) => i.skuId)).size === selection.items.length &&
     new Set(removed).size === removed.length &&
     new Set(exclude).size === exclude.length &&
     selection.recipeVersion === order.recipeVersion &&

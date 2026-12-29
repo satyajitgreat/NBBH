@@ -9,7 +9,7 @@ import {returnCost} from "./costing.js";
 import {booksWorkbook} from "./books.js";
 import {reverseCommission} from "./accounting.js";
 import { returnValue } from "../../packages/discount.js";
-import { registerData, addRegisters } from "./register.js";
+import { registerData, addRegisters, supplierPositions, supplierAdvances } from "./register.js";
 import {bankTotals} from "./bank.js";
 import { type DB, digest, uuid, check } from "./core.js";
 import { assess, parseTitles, publishTitles } from "./catalogue.js";
@@ -54,7 +54,7 @@ summary.bank=await bankTotals(db);
     summary.physical=await one("select * from physical_control");
     summary.supplier=await one(`select coalesce(sum(greatest(balance,0)),0)::float8 "payablePaise",
       coalesce(sum(greatest(-balance,0)),0)::float8 "creditPaise",
-      (select coalesce(sum(balance),0)::float8 from available_advances) "advancePaise" from purchase_balances`);
+      (select coalesce(sum(balance),0)::float8 from (${supplierAdvances}) advances) "advancePaise" from (${supplierPositions}) positions`);
     if (op === "excel") summary.register = await registerData(db);
     return summary;
   }
@@ -138,7 +138,7 @@ summary.bank=await bankTotals(db);
     );
     check(a.shift,"SHIFT_CLOSED");
     check(i, "FORBIDDEN", 403);
-    if(i.uid!==a.uid||!i.items[0]?.items||b.receiptId)check(b.receiptId && await one("select from receipts where intent=$1 and id::text=$2",i.intent,b.receiptId),"ORIGINAL_RECEIPT_REQUIRED",422);
+    if(i.uid!==a.uid||!i.items[0]?.items||b.receiptId)check(b.receiptId && await one("select from receipts where intent=$1 and id::text=$2",i.intent,b.receiptId.toLowerCase()),"ORIGINAL_RECEIPT_REQUIRED",422);
     const issued=await soldLines(db,i);
     const returns=await all(`select sku,coalesce(sum(qty) filter(where approved is not null),0)::int n,
       bool_or(approved is null and expires>now()) pending from refunds where invoice=$1 group by sku`,i.id);
@@ -190,11 +190,27 @@ summary.bank=await bankTotals(db);
     await all("update refunds set expires=$2 where id=$1",request.id,quote.expiresAt);
     return {...request,refundPaise:amount,replacementPaise:quote.totalPaise,differencePaise:quote.totalPaise-amount};
   }
-  if(op==="myExchanges")return {items:await all(`select f.id,f.invoice,f.sku,f.qty,f.expires,x.replacement,x.total::float8 "replacementPaise",f.amount::float8 "refundPaise",
-    (x.total-f.amount)::float8 "differencePaise",r.approved,r.reason,p.invoice "replacementInvoice",rr.id "replacementReceipt",e.tendered::float8 "cashReceivedPaise",e.returned::float8 "changePaise",h.reference "payoutReference",2 version
-    from refunds f join counter_exchanges x on x.request=f.id join invoices i on i.id=f.invoice
-    left join counter_reviews r on r.request=f.id left join counter_replacements p on p.request=f.id left join invoices ri on ri.id=p.invoice left join receipts rr on rr.intent=ri.intent left join exchange_tenders e on e.request=p.request left join counter_payment_proofs h on h.request=f.id
-    where f.uid=$1 and i.loc=$2 and (f.expires>now() or p.invoice is not null or r.approved=false) order by f.expires desc limit 100`,a.uid,a.loc)};
+  if(op==="myExchanges"){
+    // History caps must not hide an approved handover behind later requests.
+    const rows=await all(`with exchanges as (
+      select f.id,f.invoice,f.sku,f.qty,f.expires,x.replacement,x.total::float8 "replacementPaise",f.amount::float8 "refundPaise",
+        (x.total-f.amount)::float8 "differencePaise",r.approved,r.reason,p.invoice "replacementInvoice",rr.id "replacementReceipt",
+        e.tendered::float8 "cashReceivedPaise",e.returned::float8 "changePaise",h.reference "payoutReference",
+        case when r.request is null then 1 else 2 end version,
+        (p.invoice is null and r.approved is not false) active
+      from refunds f join counter_exchanges x on x.request=f.id join invoices i on i.id=f.invoice
+      left join counter_reviews r on r.request=f.id left join counter_replacements p on p.request=f.id
+      left join invoices ri on ri.id=p.invoice left join receipts rr on rr.intent=ri.intent
+      left join exchange_tenders e on e.request=p.request left join counter_payment_proofs h on h.request=f.id
+      where f.uid=$1 and i.loc=$2 and (f.expires>now() or p.invoice is not null or r.approved=false)
+    )
+    select * from (
+      select * from exchanges where active
+      union all
+      (select * from exchanges where not active order by expires desc,id limit 100)
+    ) queue order by active desc, expires desc,id`,a.uid,a.loc);
+    return {items:rows.map(({active,...row})=>row)};
+  }
   if (op === "requests")
     return {
       items: await all(
@@ -204,6 +220,8 @@ summary.bank=await bankTotals(db);
       ),
     };
   const f = await one("select * from refunds where id=$1 for update", id);
+  // Journal sources and stock movements are text even though the request is a UUID.
+  if (f) id = f.id;
   if(op==="withdrawReturn"){
     check(f && f.uid===a.uid && f.paying_shift===a.shift && !f.approved,"WITHDRAWAL_UNAVAILABLE");
     const review=await one("select approved from counter_reviews where request=$1",id);
@@ -337,7 +355,7 @@ export async function sendFile(op: string, result: any, res: Response) {
         [tr("Currently unapplied INR"),x.remainingPaise/100],
         [tr("Above allocations are as originally issued.")],
       ]:[]),
-      ...(x.kind==="NOTE"?[[tr("Commercial adjustment only. No cash refund or goods receipt.")]]:[])
+      ...(x.kind==="NOTE"?[x.physicalReturn ? [tr("Physical return reference"),x.physicalReturn] : [tr("Commercial adjustment only. No cash refund or goods receipt.")]]:[])
     ]);
     sheet.columns.forEach(c=>{c.width=36;c.alignment={wrapText:true}});
     sheet.getRow(1).font={bold:true};
@@ -357,7 +375,7 @@ export async function sendFile(op: string, result: any, res: Response) {
      ...result.lines.map((l:any)=>[l.sku,d.titles.find((x:any)=>x.sku===l.sku)?.title,l.quantity]),
      [tr("Total units"),"",result.lines.reduce((n:number,l:any)=>n+l.quantity,0)],
      ...result.cartons.flatMap((c:any)=>[[tr("Carton"),c.reference],...c.lines.map((l:any)=>[l.skuId,d.titles.find((p:any)=>p.sku===l.skuId)?.title,l.quantity])]),
-     [tr("Prepared by"),"",pick?"Checked by":"Received by"]
+     [tr("Prepared by"),"",pick?tr("Checked by"):tr("Received by")]
     ]);
     sheet.columns.forEach((col,i)=>{col.width=i===1?45:30;col.alignment={wrapText:true}});
     sheet.getRow(1).font={bold:true};

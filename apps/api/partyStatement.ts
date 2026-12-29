@@ -35,7 +35,16 @@ const suppliers = `
   union all select 'REVERSAL:'||s.id,'Invoice reversal',s.snapshot->>'reference',null from supplier_changes s
     join procurement p on p.id=s.purchase_id where p.publisher=$1
   union all select t.id::text,'Routed supply',t.reference,sum(l.quantity::numeric*l.cost_paise)
-    from mapped_route_lines l join trade t on t.id=l.trade_id where l.publisher=$1 group by t.id
+    from trade_lines l join trade t on t.id=l.trade_id
+    -- Reconstruct the approved publisher as of the statement's IST cutoff.
+    left join lateral (
+      select c.publisher from route_checks c join route_findings f on f.proposal=c.id and f.approved
+      where c.invoice=l.trade_id and c.sku=l.sku and c.kind='MAPPING'
+        and ($5::date is null or f.reviewed < (($5::date+1)::timestamp at time zone 'Asia/Kolkata'))
+      order by c.revision desc limit 1
+    ) m on true
+    where t.channel='ROUTED' and t.stock_from is null and t.confirmed_by is not null
+      and coalesce(m.publisher,l.supplier_code)=$1 group by t.id
   union all select c.id::text,'Publisher setoff',coalesce(c.reference,c.id::text),p.amount
     from publisher_offsets p join collections c on c.id=p.collection where p.publisher=$1
   union all select r.id::text,'Setoff reversal',r.reference,u.amount
@@ -128,7 +137,13 @@ export async function statement(db:DB, input:unknown) {
   // Physical events and reviewed amendments explain the posting history,
   // but are not journal entries. Never count a receipt as a supplier invoice.
   const history=customer ? [] : await db.all(`
-    with events as (
+    with claims as (
+      select i.id,i.reference,i.sku,i.quantity,d.sent,d.reference dispatch
+      from inspection_cases i join inspection_decisions k on k.case_id=i.id
+      join procurement p on p.id=k.purchase_line
+      join publisher_dispatches d on d.case_id=i.id
+      where p.publisher=$1 and k.outcome='RETURN'
+    ), events as (
       select p.created at_time, 'Purchase order' event, p.reference, p.reference as source,
         null::text sku,null::int quantity,null::bigint previous,null::bigint rate
         from procurement p where p.parent_id is null and p.publisher=$1
@@ -137,6 +152,19 @@ export async function statement(db:DB, input:unknown) {
       union all select n.at,'Goods received',n.reference,h.reference,p.sku,n.quantity,null,null
         from receiving_notes n join procurement p on p.id=n.po_id
         join procurement h on h.id=coalesce(p.parent_id,p.id) where h.publisher=$1
+      union all select c.sent,'Return dispatched',c.dispatch,c.reference,c.sku,c.quantity,null,null
+        from claims c
+      union all select i.created,'Refused copies received',i.reference,c.reference,i.sku,i.quantity,null,null
+        from claims c join rejection_receipts x on x.case_id=c.id join inspection_cases i on i.id=x.inspection
+      union all select e.stamp,e.activity,e.ref,c.reference,c.sku,p.quantity,null,null
+        from claims c join publisher_replacements p on p.case_id=c.id and p.publisher=$1
+        left join replacement_reviews v on v.receipt=p.id
+        left join replacement_resends a on a.receipt=p.id
+        cross join lateral (values
+          (p.received,'Replacement received',p.reference),
+          (v.reviewed,case when v.approved then 'Replacement released' else 'Replacement rejected' end,p.reference),
+          (a.sent,'Replacement sent back',a.reference)
+        ) e(stamp,activity,ref) where e.stamp is not null
       union all select r.decided, coalesce(s.snapshot->>'kind','CREDIT')||
         case when r.approved then ' approved' else ' declined' end,
         coalesce(s.snapshot->>'reference',s.id::text),coalesce(s.snapshot->>'source',s.id::text),
@@ -165,7 +193,7 @@ export async function archive(db:DB,op:string,uid:string,b:any){
       from statement_snapshots s left join statement_verifications v using(id)
       where s.report->>'kind'=$1 and s.report->>'code'=$2 order by s.captured desc,s.id`,kind,code,uid);
     if(!snapshot)return {records,report:null};
-    check(records.some(x=>x.id===snapshot),"SNAPSHOT_NOT_FOUND",404);
+    check(records.some(x=>x.id===snapshot.toLowerCase()),"SNAPSHOT_NOT_FOUND",404);
     const {report}=await db.one("select report from statement_snapshots where id=$1",snapshot);
     return {records,report};
   }
@@ -178,7 +206,7 @@ export async function archive(db:DB,op:string,uid:string,b:any){
     await db.all("insert into statement_snapshots(id,maker,report) values($1,$2,$3)",id,uid,report);
     return {id};
   }
-  const id=b.snapshot;
+  const id=b.snapshot.toLowerCase();
   const row=await db.one("select maker,report from statement_snapshots where id=$1 for update",id);
   check(row,"SNAPSHOT_NOT_FOUND",404);
   check(row.maker!==uid,"INDEPENDENT_REVIEW",403);

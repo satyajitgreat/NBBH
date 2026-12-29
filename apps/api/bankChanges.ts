@@ -86,7 +86,7 @@ values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id,1 version`,
         const posted = await one(
           "insert into journal(loc,source,debit,credit,amount) values($1,$2,$3,$4,$5) returning id",
           prior.loc,
-          "BANKUNDO:" + id,
+          "BANKUNDO:" + request.id,
           prior.credit,
           prior.debit,
           prior.amount,

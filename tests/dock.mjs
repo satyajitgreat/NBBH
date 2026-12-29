@@ -135,6 +135,7 @@ test("Approved PO → split carton → protected bins → school acknowledgement
     const label = event + "-" + ref;
     const fields = { label, recipeId, sets: qty, due };
     await assert.rejects(wh("addBin", loc, fields), { status: 403 });
+    await assert.rejects(admin("addBin", loc, {...fields, due:"0000-01-01"}), {status:422});
     const bin = await admin("addBin", loc, fields);
     lists.push({ ...fields, id: bin.id });
   }
@@ -159,6 +160,8 @@ test("Approved PO → split carton → protected bins → school acknowledgement
     status: 403,
   });
   const po = await review("signPurchase", draft.id, {}, draft.version);
+  for (const eta of ["0000-01-01T00:00:00Z", "2030-04-01T10:00:00+20:00"])
+    await assert.rejects(wh("addLoad", po.id, {...input, eta}, po.version), {status:422});
   const load = await wh("addLoad", po.id, input, po.version);
   await assert.rejects(wh("addLoad", po.id, input, po.version), {
     status: 409,
@@ -275,11 +278,11 @@ test("Approved PO → split carton → protected bins → school acknowledgement
     quantity: 3,
     reason: "Shelf Z1",
   };
-  await wh("shelfStock", carton, shelf, 1);
+  await wh("shelfStock", carton.toUpperCase(), shelf, 1);
   const b = lists[0],
     place = {
       label: b.label,
-      carton,
+      carton: carton.toUpperCase(),
       skuId: testSku,
       quantity: 40,
       checked: true,
@@ -310,7 +313,7 @@ test("Approved PO → split carton → protected bins → school acknowledgement
   );
   await wh(
     "releaseBin",
-    second.id,
+    second.id.toUpperCase(),
     {
       label: second.label,
       quantity: 1,
@@ -500,6 +503,7 @@ test("School shortages produce one draft per request, never an automatic order o
   });
   const withdrawn = await admin(close, manual.id, why, manual.version);
   assert.equal(withdrawn.state, "WITHDRAWN");
+  assert.ok(withdrawn.lines.every(line => line.remaining === 0));
   assert.equal(withdrawn.closure.actor, "admin");
   await assert.rejects(
     review("signPurchase", manual.id, {}, withdrawn.version),
@@ -508,6 +512,7 @@ test("School shortages produce one draft per request, never an automatic order o
   assert.equal((await need()).pending, 10);
   const declined = await review(close, draft.id, why, draft.version);
   assert.equal(declined.state, "DECLINED");
+  assert.ok(declined.lines.every(line => line.remaining === 0));
   assert.equal(declined.closure.reason, why.reason);
   assert.equal(draftLimit(await need()), 10);
   assert.equal(

@@ -67,7 +67,7 @@ const approve = (row, approve = true) =>
   admin("reviewPayout", { approve, reason }, row);
 test("expense requires authorization, cash reservation and physical payment proof", async () => {
   const shift = await till(first, "shop", 100000);
-  const req = await request(shift.id, "EXPENSE1", 30000);
+  const req = await request(shift.id.toUpperCase(), "EXPENSE1", 30000);
   await assert.rejects(approve({ ...req, version: 2 }), { status: 412 });
   await assert.rejects(first("reviewPayout", { approve: true, reason }, req), {
     status: 403,
@@ -107,7 +107,7 @@ test("expense requires authorization, cash reservation and physical payment proo
   );
   const key = randomUUID();
   const pay = () =>
-    first("finishPayout", { paid: true, reason, proof }, approved, key);
+    first("finishPayout", { paid: true, reason, proof }, {...approved,id:approved.id.toUpperCase()}, key);
   await pay();
   await pay();
   assert.deepEqual(
@@ -262,7 +262,7 @@ test("deposit matching gates sign-off and bank undo reopens the signed shift bef
   await controller(
     "decideDepositCorrection",
     { approve: true, reason },
-    approved,
+    {...approved,id:approved.id.toUpperCase()},
   );
   await assert.rejects(correct("REPEAT"), { status: 412 });
   assert.equal(await open("DEPOSIT-SLIP"), undefined);
@@ -273,6 +273,30 @@ test("deposit matching gates sign-off and bank undo reopens the signed shift bef
     ),
     { debit: "Cash", credit: "Bank", amount: "10000" },
   );
+  // A converted slip can carry a correct drop but point at a different posting.
+  const { sql } = await import("../dist/apps/api/core.js");
+  const { shiftControl } = await import("../dist/apps/api/shiftControl.js");
+  const { custody } = await import("../dist/apps/api/custody.js");
+  await db.query("begin");
+  try {
+    const ctx = sql(db), id = randomUUID(), fix = randomUUID();
+    await read("insert into safe_deposits(id,reference,maker,reason,loc,amount) select $1,'OLD-SLIP','admin','Archive',loc,10000 from cash_handover where id=$2", id, drop.id);
+    const mismatch = { code: "DEPOSIT_EVIDENCE_MISMATCH" };
+    await assert.rejects(custody(ctx, "reviewDeposit", { uid: "controller", role: "ADMIN" },
+      { approve: true, reason }, id, 1), mismatch);
+    await read("insert into deposit_members values($1,$2)", id, drop.id);
+    const wrong = await read("insert into journal(loc,source,debit,credit,amount) select loc,'DEPOSIT-OTHER','Bank','Cash',10000 from safe_deposits where id=$1 returning id", id);
+    await read("insert into deposit_reviews(deposit,reviewer,approved,reason,journal_id) values($1,'controller',true,'Archive',$2)", id, wrong.id);
+    await assert.rejects(shiftControl(ctx, "correctDeposit", { uid: "admin" },
+      { reference: "BAD", reason }, id, 2), mismatch);
+    await read("insert into deposit_corrections(id,deposit,reference,maker,reason) values($1,$2,'OLD-FIX','admin','Archive')", fix, id);
+    await assert.rejects(shiftControl(ctx, "decideDepositCorrection", { uid: "controller" },
+      { approve: true, reason }, fix, 1), mismatch);
+    await shiftControl(ctx, "decideDepositCorrection", { uid: "controller" },
+      { approve: false, reason }, fix, 1);
+  } finally {
+    await db.query("rollback");
+  }
   await controller(
     "reviewDeposit",
     { approve: true, reason },
@@ -355,4 +379,27 @@ test("a fresh recount invalidates submitted findings even if the original count 
   await action(admin, await current(s.id), "FINDING");
   await sign(controller, await current(s.id));
   assert.equal((await current(s.id)).attempts.length, 3);
+});
+
+test("a single expense proof cannot post both a till payout and an accrued bill", async () => {
+  const shift = await till(first, "shop", 10000);
+  const payout = await approve(await request(shift.id, "RACE-EXP", 10000));
+  const bill = await admin("addCostBill", {
+    reference:"RACE-BILL", payee:"Delivery service", proof:"Race-Slip", amountPaise:10000, reason,
+  });
+  const results = await Promise.allSettled([
+    first("finishPayout", { paid:true, proof:"race-slip", reason }, payout),
+    controller("reviewCostBill", { approve:true, reason }, bill),
+  ]);
+  assert.equal(results.filter(x=>x.status==="fulfilled").length,1);
+  assert.equal(results.find(x=>x.status==="rejected").reason.status,409);
+  const paid = results[0].status === "fulfilled";
+  const rows = await db.query("select source from journal where source=any($1)", [
+    ["PAYOUT-"+payout.id, "COSTBILL:"+bill.id],
+  ]);
+  assert.deepEqual(rows.rows,[{source:paid ? "PAYOUT-"+payout.id : "COSTBILL:"+bill.id}]);
+  if (paid) await controller("reviewCostBill", { approve:false, reason }, bill);
+  else await first("finishPayout", { paid:false, reason }, payout);
+  await close(shift, paid ? 0 : 1);
+  await sign(controller,await current(shift.id));
 });

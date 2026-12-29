@@ -84,6 +84,7 @@ try {
   await c.getByText("Packing requests", { exact: true }).click();
   await click(c, "Refresh packing requests");
   await c.getByLabel("Review note").fill("Checked assembly");
+  await c.getByLabel("Review note").press("Enter");
   await click(c, "Approve packing");
   await c.getByText(/BATCH-UI.*APPROVED/).waitFor();
   await click(b, "Refresh packing requests");
@@ -192,6 +193,7 @@ try {
   await reviewer
     .getByLabel("Exception decision reason")
     .fill("Verified authorised order");
+  await reviewer.getByLabel("Exception decision reason").press("Enter");
   await click(reviewer, "Approve credit exception");
   await reviewer.getByText(/WHO-UI.*CREDIT_APPROVED/).waitFor();
   await click(a, "Refresh credit quotations");

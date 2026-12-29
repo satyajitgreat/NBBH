@@ -15,11 +15,11 @@ python -B scripts/benchmark-pdf.py input.pdf 2400
 
 PDF preparation uses the embedded text when the layout and numeric checks succeed. A page that fails those checks is rendered for Windows OCR. Each page has one transcript source. Image-only mode always renders and does not read reference values to infer figures. Direct PNG or JPEG input needs the 2400-pixel tall template. Check the reported page count against the original. Abandon any partial output after a failed run. Never assume an unsupported page is empty.
 
-The second image pass segments the amount column, repeats each digit strip and checks that both halves agree. This checks recognition consistency on the same pixels. It does not provide independent samples. A separate crop checks an ambiguous identifier prefix. The proposed transcript retains warnings about disagreements. The original reading remains available. Arithmetic can select between observed amounts and never fills a missing amount by calculation.
+The second image pass segments the amount column, repeats each digit strip and checks that both halves agree. This checks recognition consistency on the same pixels. It does not provide independent samples. A missing percentage can be proposed only when three repeated crops agree, the printed quantity, rate and primary amount agree with that percentage, and the first pass saw an empty discount column. Check every SECOND_PASS_DISCOUNT and DISCOUNT_CONFLICT warning against the original. A separate crop checks an ambiguous identifier prefix. The proposed transcript retains warnings about disagreements. The original reading remains available. Arithmetic can select between observed amounts and never fills a missing amount by calculation.
 
 ## Review in Administration
 
-Open **Review invoice OCR** and choose one page JSON. Compare the source document, both transcripts, the identifier, all serials, quantities, rates, discounts, amounts and totals. Differences below one rupee are flagged for review. No rounding rule changes the ledger. Re-scan or review manually if serials or printed totals are unreadable. Enter corrections and verification notes. Download review notes saves the original fields and edits locally when sums match. Files contain private invoice information. Clear the tab when finished. This export has no approval authority.
+Open **Review invoice OCR** and choose one UTF-8 page JSON. Duplicate field names and fractional readings are refused. Use the original scanner output and correct individual fields in the review screen. Compare the source document, both transcripts, the identifier, all serials, quantities, rates, discounts, amounts and totals. Differences below one rupee are flagged for review. No rounding rule changes the ledger. Re-scan or review manually if serials or printed totals are unreadable. Enter corrections and verification notes. Download review notes saves the original fields and edits locally when sums match. Files contain private invoice information. Clear the tab when finished. This export has no approval authority.
 
 ## Score new samples
 
@@ -30,11 +30,11 @@ Run `python -B scripts/score-invoices.py cases.json`. Each entry of the JSON arr
 For a local, recovery or test database configured using APP_ENV and DATABASE_URL, run the following with a read-only operator account.
 
 ```powershell
-node scripts/operating-review.mjs weeks weekly.csv 2026-01-01 SHOP
+node scripts/operating-review.mjs weeks weekly.csv 2026-01-01 shop
 python -B scripts/validate-samples.py seasonal weekly.csv review.json
 node scripts/operating-review.mjs bank exceptions.json bank.json
 ```
 
 Replace the cutoff and location with verified values. The cutoff is exclusive in Kolkata time. The 104 seven-day windows include positive cost-history issues only. Missing activity is zero. Confirm coverage and stockouts before forecasting. Files with nonstandard identifiers are refused.
 
-The bank input is a JSON array with one record per settlement containing settlement, bankReference, feePaise, netPaise and paymentIds. Use the full payment evidence scope. Compare confirmed gross to the bank net plus fees. Duplicate references and payment IDs are refused. Missing payments, disputed captures, reversals and differences keep review open. This report reads the local simulator's evidence and never funds orders, maps bank accounts or posts fees.
+The bank input is a JSON array with one record per settlement containing settlement, bankReference, feePaise, netPaise and paymentIds. Use the full payment evidence scope. Compare confirmed gross to the bank net plus fees. Duplicate references and payment IDs are refused. Use the same conflict and expiry checks as the payment desk. Missing payments, disputed captures, unsettled attempts other than failed-only payments, reversals and differences keep review open. This report reads the local simulator's evidence and never funds orders, maps bank accounts or posts fees.

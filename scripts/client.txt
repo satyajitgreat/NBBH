@@ -2,15 +2,30 @@ export type Operation=keyof typeof operations
 export type Options={signal?:AbortSignal;id?:string;body?:unknown;query?:Record<string,string>;key?:string;version?:number|string;base?:string;token?:string;newId?:()=>string}
 export async function call(op:Operation,o:Options={}):Promise<any>{
  const [path,method]=operations[op]
+ // A URL parser resolves dot segments even after encodeURIComponent.
+ if(path.includes('{id}') && (o.id == null || ['', '.', '..'].includes(String(o.id))))
+   throw Object.assign(new Error('Invalid record identifier'),{code:'INVALID_INPUT',status:422})
  const newId=o.newId??(()=>crypto.randomUUID())
  const h:Record<string,string>={'X-Request-ID':newId()}
  if(method==='POST'){h['Content-Type']='application/json';h['Idempotency-Key']=o.key??newId()}
  if(o.version!=null)h['If-Match']=String(o.version)
  if(o.token)h.Authorization='Bearer '+o.token
  const query=Object.entries(o.query??{}).map(([k,v])=>encodeURIComponent(k)+'='+encodeURIComponent(v)).join('&')
- const r=await fetch((o.base??'')+'/api/v1/'+path.replace('{id}',encodeURIComponent(o.id??''))+(query?'?'+query:''),{method,headers:h,signal:o.signal,credentials:o.token?'omit':'include',body:method==='POST'?JSON.stringify(o.body??{}):undefined,cache:'no-store'})
- if(r.ok&&(op==="schoolQuotationPdf"||op==='returnVoucher'||op==='paymentExcel'||op==='guestReceipt'||op==='stationReceipt'||op==='guestBill'||op==='pdf'||op==='excel'||op==='profitExcel'||op==='schoolExcel'||op==='financialExcel'||op==='settlementExcel'||op==='creditPickExcel'||op==='challanExcel'||op==='creditQuoteExcel'||op==='packingSlipExcel'||op==='requisitionPdf'||op==='requisitionExcel'||op==='purchasePdf'||op==='purchaseExcel'))return r.blob()
+ const r=await fetch((o.base??'')+'/api/v1/'+path.replace('{id}',encodeURIComponent(o.id??''))+(query?'?'+query:''),{method,headers:h,signal:o.signal,credentials:o.token?'omit':'include',body:method==='POST'?JSON.stringify(o.body??{}):undefined,cache:'no-store',redirect:'error'})
+ const expected = documentTypes[op]
+ if (r.ok && expected) {
+   if (r.status !== 200 || r.headers.get('x-request-id') !== h['X-Request-ID'] || r.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== expected)
+     throw Error('Unexpected document response')
+   const file = await r.blob()
+   if (!file.size) throw Error('Empty document response')
+   return file
+ }
  const data=await r.json()
+ // An unconfirmed write must stay eligible for recovery with its original key.
+ if (!data || typeof data !== 'object' || Array.isArray(data) ||
+     data.requestId !== h['X-Request-ID'] ||
+     (r.ok && (r.status !== 200 || r.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json')))
+   throw Error('Unexpected API response')
  if(!r.ok)throw Object.assign(new Error(data.message??data.code),data,{status:r.status})
  return data
 }

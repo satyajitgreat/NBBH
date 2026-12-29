@@ -1,3 +1,4 @@
+import { calendarDate, instant } from "../../packages/contracts/calendar.js";
 import {heading} from "./reportLanguage.js";
 import type {PrintLanguage} from "./printSale.js";
 import Excel from "exceljs";
@@ -6,13 +7,13 @@ import { type DB, check } from "./core.js";
 
 const range = z.strictObject({
   schoolCode: z.string().trim().min(1).max(100).toUpperCase().optional(),
-  year: z.coerce.number().int().min(1900).max(2199).optional(),
+  year: z.string().regex(/^(?:19|20|21)[0-9]{2}$/).transform(Number).optional(),
   location: z.string().trim().min(1).max(100).optional(),
   channel: z.enum(["RETAIL", "SCHOOL", "ROUTED", "COMMON"]).optional(),
   completeness: z.enum(["COMPLETE", "REVIEW"]).optional(),
-  asOf: z.iso.datetime({ offset: true }).optional(),
-  start: z.iso.date().optional(),
-  end: z.iso.date().optional(),
+  asOf: instant.optional(),
+  start: calendarDate.optional(),
+  end: calendarDate.optional(),
 });
 export async function schoolProfit(db: DB, query: unknown, excel: boolean, lang:PrintLanguage="en") {
   const {
@@ -33,15 +34,20 @@ export async function schoolProfit(db: DB, query: unknown, excel: boolean, lang:
     );
     check(cutoff.valid, "FUTURE_CUTOFF", 422);
   }
-  const schools = (await db.all("select id from events order by id")).map(
+  // Legacy events have no creation evidence. Reviewed registrations start at approval.
+  const schools = (await db.all(`select e.id from events e where not exists (
+    select from school_proposals p join school_decisions d on d.request=p.id
+    where p.code=e.id and d.approved and d.decided>profit_cutoff()
+  ) order by e.id`)).map(
     (s) => s.id,
   );
   check(!location || schools.includes(location), "UNKNOWN_SCHOOL", 422);
   const links = await db.all(
-    "select event,code,name,academic_year as year,reference from historical_school_directory where ($1::text is null or event=$1) and ($2::text is null or code=$2) and ($3::int is null or academic_year=$3) order by event",
+    "select event,code,name,academic_year as year,reference from historical_school_directory where event=any($4::text[]) and ($1::text is null or event=$1) and ($2::text is null or code=$2) and ($3::int is null or academic_year=$3) order by event",
     location,
     schoolCode,
     year,
+    schools,
   );
   const selected = links.map((x) => x.event),
     unlinked = links.filter((x) => !x.code).map((x) => x.event);
@@ -79,7 +85,7 @@ export async function schoolProfit(db: DB, query: unknown, excel: boolean, lang:
   );
   const key = (loc: string, source: string) => JSON.stringify([loc, source]);
   const supported = await db.all(
-    `select i.loc,h.source,sum(h.units*h.unit_cost)::float8 expected
+    `select i.loc,h.source,sum(h.units::numeric*h.unit_cost)::text expected
     from cost_history h join invoices i on i.id=h.invoice where h.at<=profit_cutoff() and i.loc=any($1::text[]) group by i.loc,h.source`,
     selected,
   );
@@ -90,14 +96,17 @@ export async function schoolProfit(db: DB, query: unknown, excel: boolean, lang:
     ).map((x) => key(x.loc, x.source)),
   );
   const expected = new Map(
-    supported.map((x) => [key(x.loc, x.source), x.expected]),
+    supported.map((x) => [key(x.loc, x.source), BigInt(x.expected)]),
   );
-  const actual = new Map<string, number>();
-  for (const e of allRows)
+  // Cost corrections can cross the safe integer limit before cancelling out.
+  const actual = new Map<string, bigint>();
+  for (const e of allRows) {
+    check(Number.isSafeInteger(e.amount), "REPORT_VALUE_LIMIT");
     if (e.kind === "COGS") {
       const k = key(e.loc, e.origin);
-      actual.set(k, (actual.get(k) ?? 0) + e.amount);
+      actual.set(k, (actual.get(k) ?? 0n) + BigInt(e.amount));
     }
+  }
   const sources = new Set<string>();
   const matches = (group: string, complete: boolean) =>
     (!channel || channel === group) &&
@@ -110,7 +119,7 @@ export async function schoolProfit(db: DB, query: unknown, excel: boolean, lang:
       : !!trade ||
         (!disputed.has(k) &&
           expected.has(k) &&
-          expected.get(k) === (actual.get(k) ?? 0));
+          expected.get(k) === (actual.get(k) ?? 0n));
     if (!matches(trade ?? (shared ? "COMMON" : "RETAIL"), complete)) return [];
     sources.add(k);
     if ((start && e.day < start) || (end && e.day > end)) return [];
@@ -144,7 +153,7 @@ export async function schoolProfit(db: DB, query: unknown, excel: boolean, lang:
  ${["SALES", "COGS", "COMMISSION", "DIRECT", "ESTIMATE", "SHARED", "FEES"].map((k, i) => "coalesce(sum(amount) filter(where kind='" + k + "'),0) " + ["sales", "cost", "commission", "direct", "estimated", "shared", "fees"][i]).join(",")}
  from scoped join historical_school_directory d on d.event=scoped.loc group by grouping sets((loc),(code,name,academic_year),())),
  totals as(select *,sales-cost gross,sales-cost-commission-direct-estimated-fees contribution from sums)
- select event_row,code,name,year,events,coalesce(loc,'TOTAL') loc,sales::float8,cost::float8,commission::float8,direct::float8,estimated::float8,shared::float8,fees::float8,gross::float8,contribution::float8,
+ select event_row,code,name,year,events,coalesce(loc,case when 'TOTAL'=any(events) then 'TOTAL (all events)' else 'TOTAL' end) loc,sales::float8,cost::float8,commission::float8,direct::float8,estimated::float8,shared::float8,fees::float8,gross::float8,contribution::float8,
  case when sales>0 then round(100*contribution/sales,2)::float8 end margin,(contribution-shared)::float8 "afterShared",
  case when sales>0 then round(100*(contribution-shared)/sales,2)::float8 end "operatingMargin" from totals order by grouped,loc,code,year`,
     JSON.stringify(
@@ -161,6 +170,14 @@ export async function schoolProfit(db: DB, query: unknown, excel: boolean, lang:
     end,
   );
   const unassigned = matches("COMMON", false) ? poolBalance : 0;
+  const isPercent = (key: string) => key === "margin" || key === "operatingMargin";
+  function checkNumbers(rows: Record<string,unknown>[]) {
+    for (const row of rows)
+      for (const [key, value] of Object.entries(row))
+        if (typeof value === "number" && !isPercent(key))
+          check(Number.isSafeInteger(value), "REPORT_VALUE_LIMIT");
+  }
+  for (const rows of [totals, lines, fees, variances, [{unassigned}]]) checkNumbers(rows);
   if (!excel)
     return {
       excluded,
@@ -189,7 +206,17 @@ export async function schoolProfit(db: DB, query: unknown, excel: boolean, lang:
       fgColor: { argb: "FF075840" },
     };
     ws.views = [{ state: "frozen", ySplit: 1, xSplit: 1 }];
-    ws.addRows(rows);
+    checkNumbers(rows);
+    // Spreadsheet numbers retain only 15 significant digits. Preserve larger
+    // integer amounts as decimal text, including negative adjustments.
+    for (const row of rows) {
+      const cells = keys.map(key => {
+        const value = row[key];
+        return typeof value === "number" && !isPercent(key) && Math.abs(value) >= 1e15
+          ? String(value) : value;
+      });
+      ws.addRow(cells);
+    }
     ws.autoFilter = {
       from: { row: 1, column: 1 },
       to: { row: ws.rowCount, column: keys.length },
@@ -343,7 +370,9 @@ export async function schoolProfit(db: DB, query: unknown, excel: boolean, lang:
  select s.invoice-coalesce(sum(c.amount) filter(where c.kind in ('COLLECT','BANK')),0)-
  coalesce((select sum(t.amount-coalesce((select sum(u.amount) from reversal_splits u join customer_reversals v on v.id=u.action_id
  where v.document_id=t.document_id and u.trade_id=t.trade_id and v.reviewed<=profit_cutoff()),0))
- from customer_splits t join customer_reviews r using(document_id) where t.trade_id=s.id and r.approved and r.posted<=profit_cutoff()),0) outstanding,
+ from customer_splits t join customer_reviews r using(document_id) where t.trade_id=s.id and r.approved and r.posted<=profit_cutoff()),0)-
+ coalesce((select sum(p.amount) from advance_applications p where p.trade_id=s.id and p.recorded<=profit_cutoff()
+ and not exists(select from advance_reversals v where v.application=p.reference and v.recorded<=profit_cutoff())),0) outstanding,
  coalesce(sum(case c.kind when 'COLLECT' then c.amount when 'REMIT' then -c.amount when 'SETOFF' then -c.amount else 0 end),0) custody,
  coalesce(sum(c.amount) filter(where c.kind='REMIT'),0) remitted,coalesce(sum(c.amount) filter(where c.kind='SETOFF'),0) offset_amount
  from collection_events c where c.trade_id=s.id and c.verifier is not null and c.at<=profit_cutoff()

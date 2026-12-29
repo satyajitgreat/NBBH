@@ -39,6 +39,10 @@ export type CartonIssue = {
   outstanding: { skuId: string; title: string; remaining: number }[];
 };
 type Context = { user: { role: string; userId: string }; submit: Submit };
+function resetVerification(e: React.FormEvent<HTMLFormElement>) {
+  const checked = e.currentTarget.elements.namedItem("checked");
+  if (checked instanceof HTMLInputElement && e.target !== checked) checked.checked = false;
+}
 function Proposal({ item, submit }: { item: CartonIssue; submit: Submit }) {
   const [action, setAction] = useState("");
   const [sku, select] = useState("");
@@ -53,6 +57,7 @@ function Proposal({ item, submit }: { item: CartonIssue; submit: Submit }) {
     <details>
       <summary>Record a physical check</summary>
       <form
+        onChange={resetVerification}
         onSubmit={(e) => {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
@@ -119,7 +124,7 @@ function Proposal({ item, submit }: { item: CartonIssue; submit: Submit }) {
           </>
         )}
         {action && limit > 0 && (
-          <>
+          <React.Fragment key={JSON.stringify([action, sku, limit])}>
             <label>
               Copies checked
               <input
@@ -152,7 +157,7 @@ function Proposal({ item, submit }: { item: CartonIssue; submit: Submit }) {
               edition, physical count and evidence.
             </label>
             <button>Send for independent review</button>
-          </>
+          </React.Fragment>
         )}
       </form>
     </details>
@@ -170,6 +175,7 @@ function Review({
   const action = proposal.action === "RECOUNT";
   return (
     <form
+      onChange={resetVerification}
       onSubmit={(e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);

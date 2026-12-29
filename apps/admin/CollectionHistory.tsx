@@ -1,3 +1,4 @@
+import { requireExplicitAction } from "./explicitAction";
 import { PublisherAmounts, publisherAmounts } from "./RouteAgreements";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
@@ -38,7 +39,7 @@ export function CollectionHistory({
       }}
     >
       <summary>Collection history and reversals</summary>
-      <fieldset disabled={busy} className="stack">
+      <fieldset disabled={busy} className="stack" onKeyDown={requireExplicitAction}>
         <button onClick={() => run(load)}>Refresh collections</button>
         <p>
           Decline an unverified instrument or document an actual reversal. For
@@ -115,11 +116,10 @@ export function CollectionHistory({
                   className="row"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    const reason = new FormData(e.currentTarget).get("reason"),
-                      approve =
-                        (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
-                          "value",
-                        ) === "yes";
+                    const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+                    if (decision !== "yes" && decision !== "no") return;
+                    const approve = decision === "yes";
+                    const reason = new FormData(e.currentTarget).get("reason");
                     run(() =>
                       update("reviewCollectionReversal", r, {
                         reason,

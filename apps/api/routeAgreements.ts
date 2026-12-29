@@ -1,4 +1,4 @@
-import { validateEvidence } from "./routeChecks.js";
+import { reviewReference, validateEvidence } from "./routeChecks.js";
 import { type DB, check, uuid } from "./core.js";
 
 export async function routeRegister(db: DB) {
@@ -27,7 +27,7 @@ export async function routeRegister(db: DB) {
  from aged r where r.trade_id=e.id and r.cumulative>e.remitted+e.offset_amount and r.net>0 order by r.at,r.id limit 1) days
  from exposure e left join current_route_terms a using(debtor,authority)
  where e.channel='ROUTED' and e.confirmed_by is not null order by days desc nulls last,due,invoice`);
-  return { items, balances, exposure };
+  return { items: items.map(reviewReference), balances, exposure };
 }
 
 export async function routeAgreement(

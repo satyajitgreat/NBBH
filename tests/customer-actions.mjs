@@ -165,6 +165,11 @@ test("inspection uses net unit allocation, separates damaged copies and blocks d
     (x) => x.reference === ref,
   );
   assert.equal(credit.remainingPaise, 17999);
+  for (const lang of ["en","hi","bn"]) {
+    const rows = await cells(await admin("settlementExcel", {}, {...credit,query:{lang}}));
+    assert.ok(rows.some(row=>row[2]==="RMA"));
+    assert.ok(!JSON.stringify(rows).includes("Commercial adjustment only"));
+  }
   await assert.rejects(reverse(credit, "BAD-UNDO"), {
     code: "PHYSICAL_RETURN_LINKED",
   });
@@ -202,9 +207,10 @@ test("refund authorization reserves funds, races, cancellation and payment retry
   });
   await assert.rejects(finish(auth, "bank-paid"), { status: 409 });
   const key = randomUUID();
+  const upper = { ...auth, id: auth.id.toUpperCase() };
   await Promise.all([
-    finish(auth, "PAYOUT-1", true, key),
-    finish(auth, "PAYOUT-1", true, key),
+    finish(upper, "PAYOUT-1", true, key),
+    finish(upper, "PAYOUT-1", true, key),
   ]);
   assert.equal((await action(auth)).state, "PAID");
   assert.equal(
@@ -216,9 +222,10 @@ test("refund authorization reserves funds, races, cancellation and payment retry
     ).n,
     "1",
   );
-  const getStatement=()=>admin("partyStatement",{}, {query:{kind:"CUSTOMER",code:debtor}});
+  const getStatement=()=>admin("partyStatement",{}, {query:{kind:"CUSTOMER",code:credit.debtor}});
   const before=await getStatement();
   assert.equal(before.closing,before.expected);
+  assert.equal(before.closing,-12499); // The two returns less the paid disbursement.
   const unused = await approve(await refund(credit, "PAY-C", 3999));
   const reserved=await getStatement();
   assert.equal(reserved.closing,before.closing);
@@ -249,6 +256,8 @@ test("reverse allocations before receipts, restore invoice debt and retain compe
   });
   await assert.rejects(admin("settlementExcel", {}, p), { status: 404 });
   const cn = await decision(await note(await live(a), "ADJ", 20000));
+  const commercial = await cells(await admin("settlementExcel", {}, cn));
+  assert.ok(JSON.stringify(commercial).includes("Commercial adjustment only"));
   await approve(await reverse(cn, "UNDO-ADJ"));
   assert.equal(Number((await live(a)).outstanding), 20000);
   await decision(await note(await live(a), "REVISED", 1000));
@@ -390,4 +399,41 @@ test("refund and balance allocation approvals compete on the same source", async
   }
   assert.equal((await desk(p)).remainingPaise, 10000);
   assert.equal(Number((await live(a)).outstanding), 10000);
+});
+
+test("refunds, reversals and allocations require the exact original posting", async () => {
+  const { sql } = await import("../dist/apps/api/core.js");
+  const { customerActions } = await import("../dist/apps/api/customerActions.js");
+  const { settlements } = await import("../dist/apps/api/settlements.js");
+  const ctx = sql(db);
+  const actor = { uid: "admin" };
+  const id = randomUUID();
+  const mismatch = { code: "SETTLEMENT_JOURNAL_MISMATCH" };
+  await db.query("begin");
+  try {
+    await db.query(`insert into customer_documents(id,kind,debtor,reference,proof,reason,maker,amount)
+      values($1,'RECEIPT',$2,'LEGACY-CHECK','SLIP','Archived receipt','admin',1000)`, [id, debtor]);
+    await db.query(`insert into customer_reviews(document_id,reviewer,approved,reason)
+      values($1,'controller',true,'Legacy approval')`, [id]);
+    const request = () => customerActions(ctx, "requestDisbursement", actor,
+      { ...evidence("CHECK-REFUND"), amountPaise: 100 }, id, 2);
+    await assert.rejects(request(), mismatch);
+    await assert.rejects(customerActions(ctx, "requestSettlementReversal", actor,
+      evidence("CHECK-UNDO"), id, 2), mismatch);
+    const bill = await read("select id from trade where debtor=$1 and confirmed_by is not null limit 1", debtor);
+    await assert.rejects(settlements(ctx, "applyCustomerBalance", actor,
+      { reference: "CHECK-APPLY", reason, allocations: [split(bill, 100)] }, id, 2), mismatch);
+    await db.query("savepoint journal_check");
+    await ctx.post("trade/" + debtor, id, "Bank", "CustomerFunds", 999);
+    await assert.rejects(request(), mismatch);
+    await db.query("rollback to journal_check");
+    await ctx.post("trade/" + debtor, id, "Bank", "CustomerFunds", 1000);
+    const pending = await request();
+    await ctx.post("trade/" + debtor, id, "Bank", "Receivable", 1);
+    await assert.rejects(customerActions(ctx, "reviewCustomerAction", {uid:"controller"},
+      {approve:true, reason}, pending.id, pending.version), mismatch);
+    assert.equal((await read("select state from customer_action_status where id=$1",pending.id)).state,"PENDING");
+  } finally {
+    await db.query("rollback");
+  }
 });

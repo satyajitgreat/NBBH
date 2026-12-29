@@ -26,7 +26,7 @@ export function PaymentCases() {
         x.reference,
         x.maker,
         x.reviewer,
-        ...x.history.flatMap((h: any) => [h.reference, h.independentProof]),
+        ...x.history.flatMap((h: any) => [h.reference, h.independentProof, h.maker, h.reviewer]),
       ]
         .join(" ")
         .toUpperCase()
@@ -58,6 +58,9 @@ export function PaymentCases() {
     return x.history.find(
       (h: any) => h.approved && h.action === "EXTERNAL_RETURN",
     );
+  }
+  function canResolve(x: any) {
+    return external(x) || eligible(x) || ["FAILED", "REVERSAL"].includes(x.status);
   }
   function eligible(x: any) {
     return (
@@ -160,6 +163,8 @@ export function PaymentCases() {
               <p>
                 Preserve both signed records. Escalate the conflicting event for
                 investigation.
+                {x.latestConflict != null && " Latest conflict received " +
+                  new Date(x.latestConflict * 1000).toLocaleString("en-IN", {timeZone:"Asia/Kolkata"}) + " IST."}
               </p>
             )}
             <p>
@@ -271,7 +276,9 @@ export function PaymentCases() {
                 ))}
               </div>
             ) : (
-              (!x.approved || x.action === "ESCALATE") && (
+              x.approved && x.action === "ESCALATE" && !canResolve(x) ? (
+                <p>Escalation accepted. Await further evidence before recording a resolution.</p>
+              ) : (!x.approved || x.action === "ESCALATE") && (
                 <form
                   className="stack"
                   onSubmit={(e) => {

@@ -74,6 +74,38 @@ test("cutover groups reviewed aliases and flags source overlap, missing schools 
   assert.ok(run().exceptions.some((x) => x.reason === "UNMAPPED"));
 });
 
+test("legacy totals cannot cross the opening instant even when independent totals agree",()=>{
+  const config={
+    statement:{...manifest,cutoff:"2026-05-08T18:30:00Z"},
+    aliases:[{school:"A",location:"shop"}],
+    controls:[{location:"shop",date:"2026-05-09",cashPaise:105,unverifiedUpiPaise:120}],
+  };
+  const raw="\uFEFF"+JSON.stringify([{school:"A",id:"007",date:"2026-05-09",
+    cash:"1.05",upi:"1.2",qty:Array(12).fill(null)}]);
+  const run=()=>cutover(config,raw,[stock,due]);
+  assert.equal(run().balanced,false);
+  assert.deepEqual(run().exceptions.map(x=>x.reason),["OUTSIDE_ARCHIVE_PERIOD"]);
+  config.statement.cutoff="2026-05-09T00:00:00.000001+05:30";
+  assert.deepEqual(run().exceptions.map(x=>x.reason),["PARTIAL_ARCHIVE_DAY"]);
+  config.statement.cutoff="2026-05-08T18:30:00.000000Z";
+  assert.deepEqual(run().exceptions.map(x=>x.reason),["OUTSIDE_ARCHIVE_PERIOD"]);
+  for (const cutoff of ["0000-01-01T00:00:00Z","2026-05-10T00:00:00+16:00"])
+    assert.throws(()=>review({...manifest,cutoff},[stock,due]));
+  config.statement.cutoff="2026-05-09T14:30:00+05:30";
+  assert.deepEqual(run().exceptions.map(x=>x.reason),["PARTIAL_ARCHIVE_DAY"]);
+  config.statement.cutoff="2026-05-09T23:59:59.999999+05:30";
+  assert.deepEqual(run().exceptions.map(x=>x.reason),["PARTIAL_ARCHIVE_DAY"]);
+  config.statement.cutoff="2026-05-10T00:00:00+05:30";
+  assert.equal(run().balanced,true);
+  for (const token of ["1.05000000000000001", "1.05e0"]) {
+    const invalid=cutover(config,raw.replace('"1.05"',token),[stock,due]);
+    assert.equal(invalid.balanced,false);
+    assert.deepEqual(invalid.exceptions[0].fields,["cash"]);
+  }
+  assert.equal(cutover(config,raw.replace('"1.05"',"1.0500"),[stock,due]).balanced,true);
+  assert.throws(()=>review(manifest,[stock.replace("2,14000","3,14000"),due]),/fractional unit/);
+});
+
 test("cash reserves and bank aliases require explicit totals and unique initial postings", () => {
   const funds =
     "kind,location,code,reference,amountPaise,revision\nBANK,shop,Current,B1,1000,0\nCASH,shop,Reserve,C1,345,0";

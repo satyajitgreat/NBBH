@@ -18,7 +18,7 @@ async function login(userId) {
     body: { userId, password: users[userId] },
   });
   return (op, body = {}, row = {}, key = uuid()) =>
-    call(op, { base, token, body, id: row.id, version: row.version, key });
+    call(op, { base, token, body, id: row.id, version: row.version, key, query:row.query });
 }
 const [admin, controller, cashier, manager, warehouse] = await Promise.all(
   ["admin", "controller", "second", "manager", "warehouse"].map(login),
@@ -75,6 +75,24 @@ test("A quote checks sibling demand together and rejects repeated group and bag 
   await assert.rejects(quote(part("A"),part("A")),{code:"DUPLICATE_GROUP"});
   await assert.rejects(quote(part("A","DUP"),part("B","DUP")),{code:"DUPLICATE_BAG"});
 });
+test("counter quotes preserve line order, sibling quantities and private costs", async () => {
+  const item = (skuId, quantity) => ({ skuId, quantity, disposition: "HAND_OVER" });
+  const body = {
+    saleIntentId: uuid(), cartRevision: 1, shiftId, fulfilmentMode: "IMMEDIATE",
+    groups: [
+      { groupId: "A", items: [item("CN2", 2), item("CN1", 20)] },
+      { groupId: "B", items: [item("CN1", 30)] },
+    ],
+  };
+  const quote = await cashier("quote", body);
+  const lines = quote.groups.flatMap(g => g.items);
+  assert.deepEqual(lines.map(i => [i.skuId, i.quantity, i.pricePaise, i.available]), [
+    ["CN2", 2, 20000, 50], ["CN1", 20, 10000, 50], ["CN1", 30, 10000, 50],
+  ]);
+  assert.ok(lines.every(i => !("cost" in i || "costed" in i || "sku" in i)));
+  body.groups[0].items.splice(1, 0, item("UNKNOWN-CN", 1));
+  await assert.rejects(cashier("quote", { ...body, saleIntentId: uuid() }), { code: "UNKNOWN_SKU" });
+});
 async function quoteOne(items, mode = "IMMEDIATE") {
   const saleIntentId = uuid();
   const quote = await cashier("quote", {
@@ -97,8 +115,8 @@ function checkoutBody(saleIntentId, quote, tenders, separate = false) {
     version: quote.version,
     body: {
       saleIntentId,
-      shiftId,
-      quoteId: quote.quoteId,
+      shiftId: shiftId.toUpperCase(),
+      quoteId: quote.quoteId.toUpperCase(),
       ...(separate ? { reservationConfirmed: true } : { handoverConfirmed: true }),
       tenders,
     },
@@ -181,7 +199,7 @@ test("Independent counter discount approval reprices loose lines and rejects sta
   const approved = await controller(
     "decideCounterDiscount",
     { approve: true },
-    draft,
+    {...draft,id:draft.id.toUpperCase()},
   );
   assert.equal(approved.approved, true);
   await assert.rejects(
@@ -215,6 +233,15 @@ test("Independent counter discount approval reprices loose lines and rejects sta
   ]);
   const sale = await pay(cashier, request);
   discountedInvoiceId = sale.invoiceId;
+  assert.equal((await cashier("invoice", {}, {id:sale.invoiceId.toUpperCase()})).receiptId,sale.receiptId);
+  for(const lang of ["hi","bn"]){
+    const file=await cashier("pdf", {}, {id:sale.receiptId.toUpperCase(),query:{lang}});
+    const input=Buffer.from(await file.arrayBuffer());
+    const text=spawnSync("pdftotext",["-","-"],{input,encoding:"utf8"});
+    assert.equal(text.status,0,text.stderr);
+    assert.ok(text.stdout.includes(lang==="hi"?"वितरण":"বিতরণ"),text.stdout);
+    assert.doesNotMatch(text.stdout,/HAND_OVER/);
+  }
   assert.equal(sale.totalPaise, 18000);
   assert.equal(sale.changePaise, 0);
   assert.equal(sale.counterDiscount.discountPaise, 2000);
@@ -327,7 +354,7 @@ test("Independent counter discount approval reprices loose lines and rejects sta
   // Three sales on this shift: cash drawer holds 8000 + 8000 + 0 = 16000.
   const expected = await drawerCash(shiftId);
   assert.equal(expected, 16000);
-  await cashier("closeShift", countedDrawer(expected), { id: shiftId, version: 1 });
+  await cashier("closeShift", countedDrawer(expected), { id: shiftId.toUpperCase(), version: 1 });
   const closed = (await admin("report")).counts.find((x) => x.id === shiftId);
   assert.equal(closed.shortage, 0);
   const control = await reconciled();
@@ -373,7 +400,7 @@ test("Fixed counter discount, separate pickup split and discounted refund", asyn
   await controller("decideCounterDiscount", { approve: false }, percentAgain);
   const draft = await admin("proposeCounterDiscount", {
     ...rule,
-    previous: prior.previous,
+    previous: prior.previous.toUpperCase(),
   });
   await controller("decideCounterDiscount", { approve: true }, draft);
   await openShift(50000);
@@ -475,7 +502,8 @@ test("Fixed counter discount, separate pickup split and discounted refund", asyn
     9000,
   );
   await assert.rejects(controller("authorize", {}, earlier), {code:"CARD_EXCEPTION_REQUIRED"});
-  await controller("authorize", {cardException:{reference:"REVIEW-SPLIT-001",reason:"Terminal reversal unavailable, no chargeback, cash exception approved",noCardRefund:true}}, earlier);
+  await controller("authorize", {cardException:{reference:"REVIEW-SPLIT-001",reason:"Terminal reversal unavailable, no chargeback, cash exception approved",noCardRefund:true}}, {...earlier,id:earlier.id.toUpperCase()});
+  assert.ok(await read("select id from journal where source=$1 and debit='Sales'", earlier.id));
   assert.equal(
     (await read("select approved from refunds where id=$1", earlier.id)).approved !== null,
     true,

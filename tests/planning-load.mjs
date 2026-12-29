@@ -18,6 +18,7 @@ const users = JSON.parse(readFileSync(".local/test/users.json"));
 const start = (service) =>
   spawn(process.execPath, ["dist/apps/" + service + "/main.js"], {
     stdio: "inherit",
+    env: { ...process.env, PORT: "4100" },
   });
 async function stop(p) {
   if (p && p.exitCode === null && p.signalCode === null) {
@@ -29,9 +30,11 @@ async function stop(p) {
 let worker, api;
 async function until(condition, why) {
   for (let i = 0; i < 600; i++) {
+    for (const service of [api, worker]) if (service) {
+      assert.equal(service.exitCode, null);
+      assert.equal(service.signalCode, null);
+    }
     if (await condition()) return;
-    if (api) assert.equal(api.exitCode, null);
-    if (worker) assert.equal(worker.exitCode, null);
     await wait(100);
   }
   throw Error(why);
@@ -135,6 +138,8 @@ let floor = 0;
 try {
   assert.equal((await one("select count(*)::int n from products")).n, 5000);
   assert.equal((await one("select count(*)::int n from events")).n, 10);
+  await assert.rejects(fetch(base + "/readyz", {redirect:"error", signal:AbortSignal.timeout(3000)}),
+    error => error.cause?.code === "ECONNREFUSED");
   await db.query("update events set active=true where not active");
   await db.query(
     "insert into policy(loc,sku,target) select e.id,p.sku,20 from events e cross join products p on conflict do nothing",
@@ -143,7 +148,7 @@ try {
   api = start("api");
   await until(
     () =>
-      fetch(base + "/readyz")
+      fetch(base + "/readyz", {redirect:"error", signal:AbortSignal.timeout(3000)})
         .then((r) => r.ok)
         .catch(() => false),
     "No API",

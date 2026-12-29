@@ -9,7 +9,7 @@ import { bookshopResults, publicCatalogue, schoolDirectory, shopDesk } from "./b
 import {statementPreview,archiveResult,snapshotId} from "./partyStatement.ts";
 import { familyRegister, familyReport } from "./family-report.ts";
 import { savedOffer } from "./schoolCopy.ts";
-import { quotationResult } from "./quotation.ts";
+import { quotationPreview } from "./quotation.ts";
 const id = z.string(),
   qty = z.int().nonnegative(),
   date = z.iso.datetime({ offset: true }),
@@ -307,7 +307,7 @@ export const responses: Record<string, z.ZodType> = {
   familyReport,
   saveSchoolQuotation:savedOffer,
   schoolQuotations:z.strictObject({items:z.array(savedOffer),hasMore:z.boolean()}),
-  simulateQuotation: quotationResult,
+  simulateQuotation: quotationPreview,
   publishNotice: z.object({id, version}),
   catalogue: publicCatalogue,
   events: schoolDirectory,
@@ -468,7 +468,7 @@ export const responses: Record<string, z.ZodType> = {
   paymentDesk:z.object({items:z.array(z.object({payment_id:id,order_id:id,amount:id,settlement:id.nullable(),order_state:id.nullable(),status:id,
     timeline:z.array(z.object({event:id,kind:id,amount:id,order:id,occurred:z.number(),received:z.number()})),
     history:z.array(z.object({id,maker:id,action:id,reference:id,reason:id,reviewer:id.nullable(),approved:z.boolean().nullable(),decision:id.nullable(),created:date,current:z.boolean(),status:id,gross:id,net:id,fee:id,independentProof:id.nullable()})),
-    conflicts:qty,batch_size:id,fingerprint:id,id:id.nullable(),maker:id.nullable(),action:id.nullable(),reference:id.nullable(),reason:id.nullable(),
+    conflicts:qty,latestConflict:z.number().nullable(),batch_size:id,fingerprint:id,id:id.nullable(),maker:id.nullable(),action:id.nullable(),reference:id.nullable(),reason:id.nullable(),
     net:id.nullable(),fee:id.nullable(),reviewer:id.nullable(),approved:z.boolean().nullable(),decision:id.nullable()}))}),
   openPaymentCase:workRef,decidePaymentCase:workRef,
   staffGuide:z.object({intent:id,target:id,confirmed:z.boolean()}),guestGuide:z.object({intent:id,target:id,confirmed:z.boolean()}),
@@ -587,7 +587,7 @@ export const responses: Record<string, z.ZodType> = {
   tradeSchools:z.object({
    accounts:z.array(workRef.extend({code:id.nullable(),reference:id.nullable()})),
    invoices:z.array(workRef.extend({debtor:id,reference:id,channel:id,authority:id,proof:id.nullable(),event:id.nullable(),assignment:id.nullable(),at:date,invoicePaise:qty,costPaise:qty,outstandingPaise:qty,custodyPaise:qty,remittedPaise:qty,offsetPaise:qty,collectedPaise:qty})),
-   history:z.array(workRef.extend({debtor:id,invoice:id.nullable(),event:id.nullable(),code:id.nullable(),reference:id,reason:id,revision:version,maker:id,reviewer:id.nullable(),decision:id.nullable(),state:id}))
+   history:z.array(workRef.extend({debtor:id,invoice:id.nullable(),event:id.nullable(),eventVersion:version.nullable(),eventYear:qty.nullable(),code:id.nullable(),reference:id,reason:id,revision:version,maker:id,reviewer:id.nullable(),decision:id.nullable(),state:id}))
   }),
   schoolDirectory:z.object({events:z.array(workRef.extend({label:id,code:id.nullable(),name:id.nullable(),year:qty.nullable(),reference:id.nullable()})),links:z.array(workRef.extend({event:id,reference:id,maker:id,reason:id,revision:version,code:id.nullable(),name:id.nullable(),year:qty.nullable(),reviewer:id.nullable(),decision:id.nullable(),state:id}))}),
   schoolProfit:z.object({excluded:z.int(),variances:z.array(z.object({loc:id,day:id,invoice:id,source:id,sku:id,qty:z.int(),purchase:id,publisher:id,reference:id,available:z.int(),used:qty,landed:z.int(),delta:z.int().nullable()})),years:z.array(z.object({code:id,name:id,year:qty,events:z.array(id),sales:z.int(),cost:z.int(),commission:z.int(),direct:z.int(),estimated:z.int(),shared:z.int(),fees:z.int(),gross:z.int(),contribution:z.int(),margin:z.number().nullable(),afterShared:z.int(),operatingMargin:z.number().nullable()})),unlinked:z.array(id),watermark:id,schools:z.array(id),unassignedPaise:qty,items:z.array(z.object({loc:id,sales:z.int(),cost:z.int(),commission:z.int(),direct:z.int(),estimated:z.int(),shared:z.int(),fees:z.int(),gross:z.int(),contribution:z.int(),margin:z.number().nullable(),afterShared:z.int(),operatingMargin:z.number().nullable()})),entries:z.array(z.object({loc:id,day:id,journal:id,invoice:id.nullable(),channel:id.nullable(),complete:z.boolean(),source:id,kind:id,amount:z.int(),allocation:id.nullable(),category:id.nullable()})),lines:z.array(z.object({loc:id,day:id,invoice:id,source:id,sku:id,units:z.int(),unitPaise:qty,basis:id,edition:id.nullable(),original:id.nullable()})),fees:z.array(z.object({loc:id,day:id,invoice:id,source:id,sku:id,agreement:id,eligible:z.int(),delta:z.int(),fixed:z.boolean()}))}),

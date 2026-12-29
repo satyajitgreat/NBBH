@@ -1,6 +1,9 @@
+import { requireExplicitAction } from "./explicitAction";
 import { SchoolLinks } from "./SchoolLinks";
 import React, { useState, useEffect } from "react";
-import { call, Operation } from "../../packages/api-client";
+import { call } from "../../packages/api-client";
+import { useFinanceCommand } from "./useFinanceCommand";
+type Review = "reviewCostBill" | "reviewCostPlan";
 import { money, paise, stamp, useTask } from "../../packages/ui/shared";
 const margin = (x: number | null) => (x == null ? "Undefined" : x + "%");
 export function Attribution({
@@ -17,13 +20,16 @@ export function Attribution({
     [basis, choose] = useState("MANUAL"),
     [lines, edit] = useState<any[]>([]);
   const { run, busy, alert } = useTask();
+  const send = useFinanceCommand();
   async function sync() {
     set(await call("attributionDesk"));
   }
   useEffect(() => {
     if (results) void run(sync);
   }, [results]);
-  const row = d?.sources.find((x: any) => x.id === source);
+  // An open form must never inherit the version of a newer assignment.
+  const sourceKey = (x: any) => JSON.stringify([x.id, x.version, x.amountPaise]);
+  const row = d?.sources.find((x: any) => sourceKey(x) === source);
   const name = (id: string) => {
     const p = d.purchases.find((g: any) => g.id === id);
     return p ? p.reference + " / " + p.sku : id;
@@ -31,7 +37,7 @@ export function Attribution({
   const update = (index: number, value: any) =>
     edit(lines.map((x, i) => (index === i ? value : x)));
   const submit = (
-    op: Operation,
+    op: Review | "addCostBill" | "proposeCostPlan",
     form: HTMLFormElement,
     target?: any,
     approve?: boolean,
@@ -49,14 +55,14 @@ export function Attribution({
           ...(x.estimate ? { estimate: x.estimate } : {}),
         }));
       }
-      await call(op, { id: target?.id, version: target?.version, body });
+      await send(op, { id: target?.id, version: target?.version, body });
       form.reset();
       edit([]);
       select("");
       choose("MANUAL");
       await refresh();
     });
-  const review = (p: any, op: Operation) => (
+  const review = (p: any, op: Review) => (
     <div key={p.id} className="box">
       <b>
         {p.reference} · {p.state} · {money(p.amountPaise)}
@@ -106,17 +112,13 @@ export function Attribution({
         <p>Awaiting independent review</p>
       ) : (
         <form
+          onKeyDown={requireExplicitAction}
           className="row"
           onSubmit={(e) => {
             e.preventDefault();
-            submit(
-              op,
-              e.currentTarget,
-              p,
-              (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
-                "value",
-              ) === "yes",
-            );
+            const action = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+            if (action !== "yes" && action !== "no") return;
+            submit(op, e.currentTarget, p, action === "yes");
           }}
         >
           <label>
@@ -286,25 +288,27 @@ export function Attribution({
             <label>
               Expense source
               <select
-                value={source}
+                value={row ? source : ""}
                 onChange={(e) => {
                   select(e.target.value);
+                  choose("MANUAL");
                   edit([]);
                 }}
               >
                 <option value="">Choose a posted bill or payout</option>
                 {d.sources.map((x: any) => (
-                  <option key={x.id} value={x.id}>
+                  <option key={x.id} value={sourceKey(x)}>
                     {x.reference} · {x.payee} · {money(x.remainingPaise)}{" "}
                     remaining
                   </option>
                 ))}
               </select>
             </label>
+            {source && !row && <p role="alert">Expense source changed. Select it again and review its current assignment.</p>}
             {row && (
               <form
                 className="stack"
-                key={row.id}
+                key={source}
                 onSubmit={(e) => {
                   e.preventDefault();
                   submit("proposeCostPlan", e.currentTarget, row);

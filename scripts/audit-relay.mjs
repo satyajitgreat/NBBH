@@ -1,3 +1,6 @@
+import { reviewJson } from "./review-json.mjs";
+import { envelope } from "./audit-inbox.mjs";
+import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -5,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { target } from "../database/target.mjs";
 
 export function receiver(config, send = fetch) {
+  if (typeof config.url !== "string") throw Error("Invalid receiver");
   const url = new URL(config.url);
   if (
     url.protocol !== "https:" ||
@@ -12,7 +16,7 @@ export function receiver(config, send = fetch) {
     url.password ||
     url.search ||
     url.hash ||
-    !/^\S{32,512}$/.test(config.token)
+    typeof config.token !== "string" || !/^\S{32,512}$/.test(config.token)
   )
     throw Error("Invalid receiver");
   return async (body, id) => {
@@ -54,7 +58,8 @@ export async function relay(client, env, sinks) {
     for (const channel of ["alert", "archive"]) {
       const { rows } = await client.query(
         `select a.id,a.at,a.outcome,a.op,
- case when $1='archive' then to_jsonb(a) end record,
+ case when $1='archive' then case when a.id > 9007199254740991
+   then to_jsonb(a) || jsonb_build_object('id',a.id::text) else to_jsonb(a) end end record,
  case when $1='alert' then (select count(*)::int from audit b where b.outcome='DENIED'
  and b.actor is not distinct from a.actor and b.op=a.op and b.at between a.at-interval '10 minutes' and a.at) end attempts
  from audit a where ($1='archive' or a.outcome in ('DENIED','INCIDENT'))
@@ -82,9 +87,17 @@ export async function relay(client, env, sinks) {
             [row.id, channel],
           )
         ).rows[0].payload;
-        const saved = JSON.parse(body);
-        if (saved.environment !== env || saved.channel !== channel)
+        // Validate frozen retries locally before sending their bytes. An alert
+        // must never carry an archive row, even if the event identity matches.
+        const saved = envelope(Buffer.from(body), channel, env);
+        if (saved.id !== row.id || saved.op !== row.op ||
+            saved.outcome !== row.outcome || saved.at !== row.at.toISOString())
           throw Error("Audit envelope scope mismatch");
+        // PostgreSQL can render the original timestamp in a different session
+        // zone. Compare its instant in envelope() and all other fields here.
+        if (channel === "archive" &&
+            !isDeepStrictEqual({...saved.record, at:row.record.at}, row.record))
+          throw Error("Audit archive content mismatch");
         const digest = createHash("sha256").update(body).digest("hex");
         try {
           await sinks[channel](body, digest);
@@ -109,7 +122,7 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   try {
-    const sinks = auditSinks(JSON.parse(
+    const sinks = auditSinks(reviewJson(
       readFileSync("/run/secrets/audit_receivers", "utf8"),
     ), process.env);
     const c = new pg.Client({

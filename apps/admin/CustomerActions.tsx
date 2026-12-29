@@ -1,5 +1,6 @@
+import { requireExplicitAction } from "./explicitAction";
 import React, { useState } from "react";
-import { call, Operation } from "../../packages/api-client";
+import { useFinanceCommand } from "./useFinanceCommand";
 import { money, paise, stamp, useTask } from "../../packages/ui/shared";
 
 function Replacement() {
@@ -124,16 +125,19 @@ export function CustomerActions({
       );
   const current = possible.find((t) => t.id === target);
   const lines = desk.eligible.filter((l: any) => l.invoiceId === target);
-  const submit = (op: Operation, row: any, body: any) =>
+  const send = useFinanceCommand();
+  const submit = (op: Parameters<typeof send>[0], row: any, input: object | (() => object)) =>
     run(async () => {
-      await call(op, { body, id: row.id, version: row.version });
+      // Parse monetary fields inside the task so errors stay with the draft.
+      const body = typeof input === "function" ? input() : input;
+      await send(op, { body, id: row.id, version: row.version });
       choose("");
       await sync();
     });
   return (
     <details className="box">
       <summary data-guide="customerActions">Returns, refunds and reversals</summary>
-      <fieldset className="stack" disabled={busy}>
+      <fieldset className="stack" disabled={busy} onKeyDown={requireExplicitAction}>
         {alert}
         {!party ? (
           <small>Select a settlement account to submit a request.</small>
@@ -172,7 +176,7 @@ export function CustomerActions({
             {current && (
               <form
                 className="stack"
-                key={mode + target}
+                key={JSON.stringify([mode, target, current.version])}
                 onSubmit={(e) => {
                   e.preventDefault();
                   const f = new FormData(e.currentTarget);
@@ -196,20 +200,23 @@ export function CustomerActions({
                           "Enter the total received and include damaged copies in that total.",
                         );
                       });
-                    submit("receiveCustomerReturn", current, {
+                    submit("receiveCustomerReturn", current, () => ({
                       ...base,
                       ...exchangeDetails(f),
                       ...(f.get("exception")
                         ? { exception: f.get("exception") }
                         : {}),
                       lines: rows.filter((l: any) => l.quantity > 0),
-                    });
+                    }));
                   } else if (refund)
-                    submit("requestDisbursement", current, {
+                    submit("requestDisbursement", current, () => ({
                       ...base,
                       amountPaise: paise(String(f.get("amount"))),
-                    });
-                  else submit("requestSettlementReversal", current, {...base,...(current.kind==="RECEIPT"?{amountPaise:paise(String(f.get("principal")))}:{})});
+                    }));
+                  else submit("requestSettlementReversal", current, () => ({
+                    ...base,
+                    ...(current.kind === "RECEIPT" ? { amountPaise: paise(String(f.get("principal"))) } : {}),
+                  }));
                 }}
               >
                 {physical ? (
@@ -323,7 +330,7 @@ export function CustomerActions({
           </>
         )}
         {items.map((x: any) => (
-          <article className="box stack" key={x.id}>
+          <article className="box stack" key={x.id + x.version}>
             <strong>
               {x.kind} · {x.reference} · {x.state}
             </strong>
@@ -383,10 +390,9 @@ export function CustomerActions({
                 className="stack"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const approve =
-                    (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
-                      "value",
-                    ) === "approve";
+                  const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+                  if (decision !== "approve" && decision !== "decline") return;
+                  const approve = decision === "approve";
                   submit("reviewCustomerAction", x, {
                     approve,
                     reason: new FormData(e.currentTarget).get("reason"),
@@ -417,10 +423,9 @@ export function CustomerActions({
                 onSubmit={(e) => {
                   e.preventDefault();
                   const f = new FormData(e.currentTarget);
-                  const paid =
-                    (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
-                      "value",
-                    ) === "paid";
+                  const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+                  if (decision !== "paid" && decision !== "cancel") return;
+                  const paid = decision === "paid";
                   if (
                     confirm(
                       paid

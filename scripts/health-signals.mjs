@@ -11,10 +11,12 @@ export function healthSignals(text) {
     alarm_checkout_review: (n) => n !== 0,
   };
   const values = new Map();
-  for (const line of text.split("\n")) {
+  for (const line of text.split(/\r?\n/)) {
+    // A malformed duplicate must not disappear beside an older healthy sample.
+    const name = /^\s*nbbh_([a-z0-9_]+)(?=\s|\{|$)/.exec(line)?.[1];
+    if (!name || !Object.hasOwn(checks, name)) continue;
     const m = /^nbbh_([a-z0-9_]+) (-?\d+)$/.exec(line);
-    if (!m || !Object.hasOwn(checks, m[1])) continue;
-    if (values.has(m[1])) return ["metrics_invalid"];
+    if (!m || values.has(name)) return ["metrics_invalid"];
     values.set(m[1], Number(m[2]));
   }
   if (!values.has("probe_available")) return ["metrics_invalid"];

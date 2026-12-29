@@ -1,4 +1,5 @@
 import {type DB,check,sort,uuid} from "./core.js";
+import {lockBagContents} from "./samples.js";
 import {authoriseRoute} from "./schoolRoutes.js";
 const list=`select t.id,bag "bagId",reference,origin,destination,sender,expected_at "expectedAt",created,
  exists(select from replacement_dispatches where shipment=t.id) replacement,
@@ -18,6 +19,7 @@ export async function sealed(db:DB,op:string,a:any,b:any,id:string){
   }else{
     const t=await one("select * from sealed_transfers where id=$1 and destination=$2 for update",id,loc);
     check(t&&t.sender!==a.uid,"FORBIDDEN",403);
+    id=t.id;
     check(t.bag===b.bagId,"WRONG_SEAL");
     check(!await one("select from sealed_receipts where transfer_id=$1",id),"ALREADY_RECEIVED");
     check(!await one("select from delivery_rejections where transfer_id=$1",id),"DELIVERY_REJECTED");
@@ -30,10 +32,7 @@ export async function sealed(db:DB,op:string,a:any,b:any,id:string){
   const pending=send?await one("select * from pending_replacements where bag=$1",bag.id):null;
   if(pending)check(pending.origin===loc&&pending.destination===b.destination&&pending.expected_recipe===bag.recipe,"WRONG_REPLACEMENT_ROUTE");
   const bin=from+"#"+bag.id;
-  const stock=await all("select * from stock where loc=$1 order by sku for update",bin);
-  check(!stock.some(x=>x.held),"BAG_RESERVED");
-  check(bag.items.length&&stock.filter(x=>x.units).length===bag.items.length&&
-    bag.items.every((x:any)=>stock.some(y=>y.sku===x.skuId&&y.units===x.quantity)),"SEAL_VARIANCE");
+  await lockBagContents(db,bin,bag.items);
   const sample=send?await one(`select id from blocked_seals where bag=$1 and requester=$2 and destination=$3
     and stage='DISPATCH' and state='PASSED' and recorded>clock_timestamp()-interval '24 hours'`,bag.id,a.uid,b.destination):null;
   if(send)check(sample,"DISPATCH_SAMPLE_REQUIRED");

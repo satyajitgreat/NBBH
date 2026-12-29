@@ -10,7 +10,7 @@ const row = z.tuple([
   code,
   code,
   z.literal("DEBIT"),
-  z.string().regex(/^[1-9]\d{0,11}$/),
+  z.string().regex(/^(?:[1-9]\d{0,11}|1000000000000)$/),
   z.literal("INR"),
   z
     .string()
@@ -43,6 +43,7 @@ export function readStatement(csv: string) {
     const result = row.safeParse(r);
     check(result.success, "INVALID_DEBIT_ROW_" + (i + 2), 422);
     const [date, raw, publisher, , amount, , invoice] = r;
+    check(!date.startsWith("0000-"), "INVALID_DEBIT_ROW_" + (i + 2), 422);
     const reference = raw.toUpperCase();
     check(!seen.has(reference), "DUPLICATE_BANK_REFERENCE", 409);
     seen.add(reference);
@@ -184,7 +185,7 @@ export async function bank(
   if (body.decision === "MATCH") {
     check(actor !== d.proposer, "INDEPENDENT_REVIEW", 403);
     check(
-      d.state === "READY" && d.candidate_id === body.entryId,
+      d.state === "READY" && d.candidate_id === body.entryId.toLowerCase(),
       "BANK_MATCH_REQUIRED",
     );
     const posted = await one(

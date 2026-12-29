@@ -32,6 +32,14 @@ try {
   await f
     .getByLabel("Expected arrival")
     .fill(new Date(Date.now() + 86400000).toISOString().slice(0, 16));
+  await f.getByLabel("Document reference").press("Enter");
+  await buyer.route("**/inventory/desk", route => route.abort(), {times:1});
+  await click(buyer, "Refresh");
+  await buyer.getByText("Refresh stock control before continuing.").waitFor();
+  assert.equal(await f.getByRole("button", {name:"Dispatch stock"}).isDisabled(), true);
+  await click(buyer, "Refresh");
+  await f.getByLabel("Document reference").waitFor();
+  assert.equal(await f.getByLabel("Document reference").inputValue(), "UI-DISPATCH");
   await click(f, "Dispatch stock");
   await buyer.getByText(/UI-DISPATCH.*IN_TRANSIT/).waitFor();
   const wh = await sign("warehouse");
@@ -192,8 +200,15 @@ try {
   await send.getByLabel("Matched purchase order reference").fill("PO-UI95");
   await send.getByLabel("Reason").fill("Send for inspection");
   admin.once("dialog",d=>d.accept());
-  await click(send,"Approve publisher return");
-  await claim(admin).getByText(/CLAIM-UI98.*RETURN_APPROVED/).waitFor();
+  // Separate the approval response from the subsequent multi-request desk refresh.
+  const [decision] = await Promise.all([
+    admin.waitForResponse(r => r.url().includes("/inventory/inspections/") &&
+      r.url().endsWith("/decision") && r.request().method() !== "GET", {timeout:15000}),
+    click(send,"Approve publisher return"),
+  ]);
+  assert.equal(decision.ok(),true,"Publisher decision HTTP "+decision.status());
+  assert.equal((await decision.json()).state,"RETURN_APPROVED");
+  await claim(admin).getByText(/CLAIM-UI98.*RETURN_APPROVED/).waitFor({timeout:20000});
   await click(wh,"Refresh");
   await claim(wh).getByLabel("Document reference").fill("SHIP-UI98");
   wh.once("dialog",d=>d.accept());
@@ -314,7 +329,9 @@ try {
   const evidence=copyCase(controller);
   await evidence.getByText(/No edition in published record/).waitFor();
   assert.equal(await evidence.locator('option[value="verify"]').count(),0);
+  await evidence.getByLabel("Independent evidence and follow-up").fill("Earlier check");
   await evidence.getByLabel("Evidence decision").selectOption("decline");
+  assert.equal(await evidence.getByLabel("Independent evidence and follow-up").inputValue(), "");
   await evidence.getByLabel("Independent evidence and follow-up").fill("Check the original class five page");
   await evidence.getByRole("button",{name:"Save evidence decision"}).click();
   await evidence.waitFor({state:"detached"});
@@ -334,12 +351,58 @@ try {
   await voucher.getByRole("combobox").selectOption("yes");
   await voucher.getByLabel(/I checked the source/).check();
   await voucher.getByLabel("Review note").fill("Verified test bank advice");
+  assert.equal(await voucher.getByLabel(/I checked the source/).isChecked(), false);
+  await voucher.getByLabel(/I checked the source/).check();
+  await voucher.getByRole("combobox").selectOption("no");
+  assert.equal(await voucher.getByLabel(/I checked the source/).isChecked(), false);
+  await voucher.getByRole("combobox").selectOption("yes");
+  await voucher.getByLabel(/I checked the source/).check();
   controller.once("dialog",d=>d.accept());
   await click(voucher,"Record decision");
   await controller.getByText(/DEPOSIT-UI95.*POSTED/).waitFor();
   await controller.getByText(/P41.*DEPOSIT-UI95.*available/).waitFor();
   assert.equal(await wh.getByText("Supplier ledger").count(),0);
   console.log("PASS browser publisher advance and independent ledger review");
+  await click(admin,"Bank reconciliation");
+  await admin.getByText("Import statement debits",{exact:true}).click();
+  await admin.getByLabel("Statement reference").fill("STMT-UI95");
+  await admin.getByLabel("Statement CSV").fill(
+    "date_ist,reference,counterparty,direction,amount_paise,currency,invoice\n"+
+    "2020-01-02,DEPOSIT-UI95,P41,DEBIT,2500,INR,");
+  await admin.getByLabel("Import evidence").fill("Synthetic debit from the test statement");
+  await admin.getByLabel(/I checked this extract/).check();
+  let statementKey;
+  await admin.route("**/supplier-bank/statements", async route => {
+    statementKey = route.request().headers()["idempotency-key"];
+    assert.ok((await route.fetch()).ok());
+    await route.abort();
+  }, {times:1});
+  await click(admin,"Import bank debits");
+  await admin.getByRole("alert").waitFor();
+  assert.equal(await admin.locator("form[data-intent]").count(), 0);
+  const retryImport = admin.waitForRequest(r => r.url().endsWith("/supplier-bank/statements"));
+  await click(admin,"Import bank debits");
+  assert.ok(statementKey);
+  assert.equal((await retryImport).headers()["idempotency-key"], statementKey);
+  await admin.getByText(/Imported 1 debit totalling/).waitFor();
+  await admin.getByText(/different administrator must review your import/).first().waitFor();
+  await click(controller,"Bank reconciliation");
+  const debit=controller.locator("section").filter({hasText:"DEPOSIT-UI95"});
+  await debit.getByLabel("Bank decision").selectOption("MATCH");
+  await debit.getByLabel("Bank review note").fill("Checked test debit and earlier bank date");
+  const verified=debit.getByLabel(/I verified the source/);
+  const dateChecked=debit.getByLabel(/I verified why/);
+  await dateChecked.check();
+  await verified.check();
+  await debit.getByLabel("Bank decision").selectOption("VOID");
+  assert.equal(await verified.isChecked(),false);
+  assert.equal(await dateChecked.isChecked(),false);
+  await debit.getByLabel("Bank decision").selectOption("MATCH");
+  await dateChecked.check();
+  await verified.check();
+  await click(debit,"Record bank review");
+  await controller.getByText(/DEPOSIT-UI95.*MATCHED/).waitFor();
+  console.log("PASS browser supplier bank matching and decision change requires fresh verification");
   await click(admin,"Booklists");
   await click(admin,"New booklist");
   await admin.getByLabel("School event").selectOption("B");
@@ -370,6 +433,10 @@ try {
   await click(bench,"Packing bench");
   await bench.getByLabel("Pack A-5-Hindi").fill("1");
   await bench.getByLabel("Batch reference or reason").fill("Check labels");
+  await bench.getByLabel(/I checked all editions/).check();
+  await bench.getByLabel("Pack A-5-Hindi").fill("0");
+  assert.equal(await bench.getByLabel(/I checked all editions/).isChecked(),false);
+  await bench.getByLabel("Pack A-5-Hindi").fill("1");
   await bench.getByLabel(/I checked all editions/).check();
   bench.once("dialog",d=>d.accept());
   await click(bench,"Seal selected bags");
@@ -465,6 +532,10 @@ try {
   await wh.getByLabel("Physical seal ID on arrival").fill("SEAL-UI-SHIP99");
   await wh.getByLabel("Receipt reference").fill("ARRIVED-UI97");
   await wh.getByLabel(/I checked the intact seal/).check();
+  await wh.getByLabel("Physical seal ID on arrival").fill("EDIT");
+  assert.equal(await wh.getByLabel(/I checked the intact seal/).isChecked(),false);
+  await wh.getByLabel("Physical seal ID on arrival").fill("SEAL-UI-SHIP99");
+  await wh.getByLabel(/I checked the intact seal/).check();
   wh.once("dialog",d=>d.accept());
   await click(wh,"Receive sealed bag");
   await wh.getByText(/Received ARRIVED-UI97/).waitFor();
@@ -482,6 +553,7 @@ try {
       await p.getByText(/Duplicate seal\. Check/).waitFor();
     }
     await p.getByLabel("Observed bag IDs and seal serials").fill(seal+" | SEAL-UI-SHIP99");
+    assert.equal(await p.getByLabel("I counted the physical seals independently.").isChecked(), false);
     await p.getByLabel("Count notes").fill("Physical label verified");
     await p.getByLabel("I counted the physical seals independently.").check();
     p.once("dialog",d=>d.accept());

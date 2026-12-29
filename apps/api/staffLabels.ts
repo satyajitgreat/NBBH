@@ -17,6 +17,7 @@ export const labels = {
   "Remaining principal INR": ["शेष मूल राशि INR","অবশিষ্ট মূলধন INR"],
   "Currently unapplied INR": ["वर्तमान असमायोजित राशि INR","বর্তমানে অসমন্বিত INR"],
   "Above allocations are as originally issued.": ["ऊपर मूल आवंटन दिखाए गए हैं।","উপরে মূল বরাদ্দ দেখানো হয়েছে।"],
+  "Physical return reference": ["माल वापसी का संदर्भ","পণ্য ফেরতের রেফারেন্স"],
   "Commercial adjustment only. No cash refund or goods receipt.": ["केवल व्यावसायिक समायोजन। नकद वापसी या माल की प्राप्ति नहीं।","শুধু বাণিজ্যিক সমন্বয়। নগদ ফেরত বা পণ্য গ্রহণ নয়।"],
   "Customer credit note": ["ग्राहक क्रेडिट नोट","গ্রাহকের ক্রেডিট নোট"],
   "Payment receipt": ["भुगतान रसीद","পেমেন্ট রসিদ"],

@@ -290,6 +290,8 @@ try {
   assert.ok(await g.getByRole("button",{name:"Start another order"}).isDisabled());
   assert.equal(await g.locator(".private b").count(),1);
   assert.ok(await g.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const slip=(await g.locator(".private b").innerText()).toUpperCase().match(/.{1,4}/g).join(" ");
+  const reference=await g.evaluate(()=>sessionStorage.getItem("nbbh:order"));
   const sibling = await family.newPage();
   sibling.setDefaultTimeout(8000);
   await sibling.goto(guest + "/?event=B");
@@ -308,6 +310,13 @@ try {
     await tab.getByText("Find your booklist",{exact:true}).waitFor();
     assert.equal(await tab.locator(".private b").count(),0);
   }
+  await g.locator("summary").filter({hasText:"Recover an existing order"}).click();
+  await g.locator('input[name="id"]').fill(reference.toUpperCase());
+  await g.locator('input[name="secret"]').fill(slip);
+  await click(g,"Recover order");
+  await g.getByText("Save your private restore secret",{exact:true}).waitFor();
+  assert.equal(await g.evaluate(()=>sessionStorage.getItem("nbbh:order")),reference);
+  console.log("PASS home restores a handwritten grouped slip after sign-out");
   console.log("PASS family quote switch, private restore reminder and shared-device sign-out");
 } finally {
   await browser.close();

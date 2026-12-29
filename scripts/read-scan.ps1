@@ -21,6 +21,11 @@ if ($inputFile.FullName -notmatch '^[A-Za-z]:\\' -or $inputFile.Length -gt 12582
 }
 $engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
 if (!$engine) {throw 'Install the Windows OCR language pack for this device'}
+# Keep the source stable through recognition and hashing. Other readers
+# can still open the image, while replacement or writes require a retry.
+$source=[IO.File]::Open($inputFile.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+try {
+if ($source.Length -lt 1 -or $source.Length -gt 12582912) {throw 'Check the scan size'}
 $file=Wait-ScanOperation ([Windows.Storage.StorageFile]::GetFileFromPathAsync($inputFile.FullName)) ([Windows.Storage.StorageFile])
 $stream=Wait-ScanOperation ($file.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
 try {
@@ -33,7 +38,7 @@ try {
     [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
     $sha = [Security.Cryptography.SHA256]::Create()
     try {
-      $digest = [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($inputFile.FullName))).Replace('-','')
+      $digest = [BitConverter]::ToString($sha.ComputeHash($source)).Replace('-','')
     } finally { $sha.Dispose() }
     $words = @(foreach ($line in $result.Lines) {
       foreach ($word in $line.Words) {
@@ -44,3 +49,4 @@ try {
     [ordered]@{words=$words; width=$bitmap.PixelWidth; height=$bitmap.PixelHeight; status='REVIEW'; language=$engine.RecognizerLanguage.LanguageTag; sha256=$digest; lines=@($result.Lines | ForEach-Object {$_.Text})} | ConvertTo-Json -Depth 4
   } finally { $bitmap.Dispose() }
 } finally { $stream.Dispose() }
+} finally { $source.Dispose() }

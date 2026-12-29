@@ -209,7 +209,7 @@ export async function attribution(
     const j = b.approve
       ? await one(
           "insert into journal(loc,source,debit,credit,amount) values('overhead',$1,'Expense','Accrued',$2) returning id",
-          "COSTBILL:" + id,
+          "COSTBILL:" + row.id,
           row.amount,
         )
       : null;
@@ -231,6 +231,10 @@ export async function attribution(
       "EMPTY_ALLOCATION",
       422,
     );
+    // Normalize purchase UUIDs before duplicate detection and tie breaking.
+    // Direct school identifiers remain case sensitive.
+    for (const line of b.lines)
+      if (line.kind === "LANDED") line.target = line.target.toLowerCase();
     await validate(db, id, b.lines, b.basis, Number(row.amount), false);
     const plan = uuid();
     await all(

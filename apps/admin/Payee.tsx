@@ -6,14 +6,14 @@ export function CheckPayee() {
   const [data, set] = useState<any>(),
     { run, busy, alert } = useTask();
   async function refresh() {
+    set(undefined);
     set(await call("payeeStatus"));
   }
   useEffect(() => {
     run(refresh);
   }, []);
-  if (!alert && (!data || data.status === "UNCONFIGURED")) return null;
   return (
-    <details className="box" open={data?.status !== "VERIFIED"}>
+    <details className="box" open={data?.status !== "VERIFIED" && data?.status !== "UNCONFIGURED"}>
       <summary>
         Physical UPI sign · {data?.label} ·{" "}
         {data?.status ?? "Check unavailable"}
@@ -34,12 +34,14 @@ export function CheckPayee() {
       ) : (
         data?.proposal && (
           <form
+            key={data.proposal}
             autoComplete="off"
             onSubmit={(e) => {
               e.preventDefault();
               const f = e.currentTarget,
                 address = new FormData(f).get("address");
               run(async () => {
+                set(undefined);
                 const result = await call("verifyPayee", {
                   body: { proposal: data.proposal, address },
                 });
@@ -59,7 +61,7 @@ export function CheckPayee() {
     </details>
   );
 }
-export function Payees() {
+export function Payees({user}: {user:string}) {
   const [desk, set] = useState<any>(),
     { run, busy, alert } = useTask();
   async function refresh() {
@@ -166,6 +168,8 @@ export function Payees() {
                     {x.active ? "Active" : x.approved ? "Replaced" : "Declined"}{" "}
                     · {x.reviewer} · {x.decision}
                   </p>
+                ) : x.maker === user ? (
+                  <p>Another administrator must verify this merchant address.</p>
                 ) : (
                   [true, false].map((approve) => (
                     <button

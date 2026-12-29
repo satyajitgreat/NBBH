@@ -1,3 +1,4 @@
+import { validYear } from "./calendar.ts";
 import { z } from "zod";
 const code = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/),
   text = z.string().trim().min(3).max(250);
@@ -104,6 +105,34 @@ export const controlRow = z.discriminatedUnion("kind", [
   }),
 ]);
 export type ControlRow = z.infer<typeof controlRow>;
+
+// One validator per proposed batch, in CSV order. Stock identities are
+// case-sensitive, while cash and bank aliases follow the treasury rule.
+export function batchValidator() {
+  const references = new Set<string>();
+  const accounts = new Set<string>();
+  const stocks = new Set<string>();
+  return (row: ControlRow) => {
+    if ("starts" in row && (!validYear(row.starts) ||
+        ("ends" in row && (!validYear(row.ends) || !validYear(row.neededBy)))))
+      return "INVALID_DATE";
+    const reference = "reference" in row ? row.reference.toUpperCase() : row.kind + ":" + row.code;
+    if (references.has(reference)) return "DUPLICATE_ROWS";
+    references.add(reference);
+    if (row.kind === "CASH" || row.kind === "BANK") {
+      const account = row.kind + ":" + row.code.toUpperCase();
+      if (accounts.has(account)) return "DUPLICATE_ACCOUNT";
+      accounts.add(account);
+    }
+    if (row.kind === "STOCK") {
+      const stock = JSON.stringify([row.location, row.code]);
+      if (stocks.has(stock)) return "DUPLICATE_STOCK";
+      stocks.add(stock);
+      if (row.amountPaise % row.quantity !== 0) return "OPENING_COST_MISMATCH";
+    }
+    return undefined;
+  };
+}
 export const proposeBatch = z.strictObject({
   reference: code,
   reason: text,

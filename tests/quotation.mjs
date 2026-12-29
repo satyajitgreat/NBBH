@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import pg from "pg";
+import { target } from "../database/target.mjs";
 import { call } from "../packages/api-client/index.ts";
+import { offer as publicOffer } from "../packages/contracts/schoolCopy.ts";
 import { quotationInput } from "../packages/contracts/quotation.ts";
 import { estimate, simulateQuotation } from "../apps/api/quotation.ts";
 
@@ -95,6 +97,35 @@ test("rounds once on the aggregate, rejects malformed and unsafe projections", (
     { code: "QUOTE_TOO_LARGE" },
   );
 });
+test("school copies reconcile aggregate discounts, caps and fractional paise without exposing costs", () => {
+  const copy = {
+    school: "School",
+    year: null,
+    lines: [{ label: "Class 1", sets: 2, pricePaise: 3 }],
+    sets: 2,
+    listPaise: 6,
+    discountPaise: 1,
+    salesPaise: 5,
+    eligiblePaise: 5,
+    basis: "all",
+    commissionBps: 1000,
+    commissionPaise: 1,
+    capPaise: null,
+  };
+  publicOffer.parse(copy);
+  publicOffer.parse({ ...copy, capPaise: 0, commissionPaise: 0 });
+  for (const change of [
+    { sets: 1 },
+    { listPaise: 7 },
+    { discountPaise: 0 },
+    { salesPaise: 6 },
+    { eligiblePaise: 4 },
+    { commissionPaise: 0 },
+    { capPaise: 0 },
+    { lines: [{ ...copy.lines[0], costPaise: 1 }] },
+  ])
+    assert.equal(publicOffer.safeParse({ ...copy, ...change }).success, false);
+});
 const lists = {
   kind: "lists",
   school: "A",
@@ -132,12 +163,30 @@ test("optional items and missing product costs are explicit", async () => {
   });
   assert.equal(x.salesPaise, 5000000);
   assert.equal(x.costPaise, 3500000);
+  const selected = {
+    ...quote,
+    source: {
+      ...lists,
+      lines: [{ ...lists.lines[0], includeOptional: false }],
+    },
+  };
+  for (const change of [{ name: "New name" }, { publication: "New edition" }]) {
+    const revised = await simulateQuotation(
+      { all: async () => (await db.all()).map((r) => ({ ...r, ...change })) },
+      selected,
+    );
+    assert.equal(revised.salesPaise, x.salesPaise);
+    assert.notEqual(revised.previewDigest, x.previewDigest);
+  }
 });
 
 if (process.env.APP_ENV === "test" && process.env.NBBH_DRILL === "disposable") {
-  const base = "http://127.0.0.1:" + (process.env.PORT || 4100);
+  const port = process.env.PORT || "4100";
+  assert.match(port, /^[1-9][0-9]{0,4}$/);
+  assert.ok(Number(port) <= 65535);
+  const base = "http://127.0.0.1:" + port;
   const users = JSON.parse(readFileSync(".local/test/users.json"));
-  const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  const db = new pg.Client(target().config);
   await db.connect();
   after(() => db.end());
   const tokens = [];
@@ -165,6 +214,7 @@ if (process.env.APP_ENV === "test" && process.env.NBBH_DRILL === "disposable") {
     },
   };
   const expected = {
+    previewDigest: "0".repeat(64),
     salesPaise: 11800000,
     eligiblePaise: 9500000,
     commissionPaise: 1425000,
@@ -250,6 +300,7 @@ if (process.env.APP_ENV === "test" && process.env.NBBH_DRILL === "disposable") {
         { recipeId: "A-6-Hindi-French", sets: 15, includeOptional: true },
       ],
     });
+    assert.equal(x.schoolName, "School A");
     assert.equal(x.sets, 115);
     assert.equal(x.salesPaise, 11800000);
     assert.equal(x.costPaise, 74000 * 100 + 88000 * 15);
@@ -272,6 +323,13 @@ if (process.env.APP_ENV === "test" && process.env.NBBH_DRILL === "disposable") {
   test("save once, retain only school terms and generate a confidential school PDF", async () => {
     const token = await login("admin");
     const key = randomUUID();
+    const preview = await call("simulateQuotation", {
+      base,
+      token,
+      body: terms,
+    });
+    assert.match(preview.previewDigest, /^[0-9a-f]{64}$/);
+    const reviewed = { ...expected, previewDigest: preview.previewDigest };
     const save = (body, k = randomUUID()) =>
       call("saveSchoolQuotation", { base, token, key: k, body });
     const list = (query = {}) =>
@@ -295,20 +353,51 @@ if (process.env.APP_ENV === "test" && process.env.NBBH_DRILL === "disposable") {
       save({ terms, expected, offer: { costPaise: 8720000 } }),
       { status: 422 },
     );
+    await assert.rejects(save({ terms, expected }), {
+      status: 409,
+      code: "QUOTE_CHANGED",
+    });
+    // The cap is higher than the proposed fee, so all monetary checks still match.
+    await assert.rejects(
+      save({ terms: { ...terms, capPaise: 2000000 }, expected: reviewed }),
+      { status: 409, code: "QUOTE_CHANGED" },
+    );
+    await db.query("update events set name='Renamed School A' where id='A'");
+    try {
+      const renamed = await call("simulateQuotation", {
+        base,
+        token,
+        body: terms,
+      });
+      assert.equal(renamed.schoolName, "Renamed School A");
+      assert.equal(renamed.salesPaise, preview.salesPaise);
+      assert.notEqual(renamed.previewDigest, preview.previewDigest);
+      await assert.rejects(save({ terms, expected: reviewed }), {
+        status: 409,
+        code: "QUOTE_CHANGED",
+      });
+    } finally {
+      await db.query("update events set name=$1 where id='A'", [
+        preview.schoolName,
+      ]);
+    }
     for (const stale of [
       { netPaise: 0 },
       { prices: [99999, 120000] },
       { commissionPaise: 950000 },
     ]) {
       await assert.rejects(
-        save({ terms, expected: { ...expected, ...stale } }),
+        save({ terms, expected: { ...reviewed, ...stale } }),
         { status: 409, code: "QUOTE_CHANGED" },
       );
     }
     assert.equal(await count(), initial);
     const record = ({ requestId, serverTime, ...copy }) => copy;
-    const saved = record(await save({ terms, expected }, key));
-    assert.deepEqual(record(await save({ terms, expected }, key)), saved);
+    const saved = record(await save({ terms, expected: reviewed }, key));
+    assert.deepEqual(
+      record(await save({ terms, expected: reviewed }, key)),
+      saved,
+    );
     await assert.rejects(
       save({ terms: { ...terms, compareBps: 700 }, expected }, key),
       { status: 409, code: "KEY_REUSED" },
@@ -347,7 +436,7 @@ if (process.env.APP_ENV === "test" && process.env.NBBH_DRILL === "disposable") {
     );
     assert.doesNotMatch(
       JSON.stringify(saved),
-      /cost|profit|margin|expense|gross|netPaise|target|fixed|compare|breakEven|recipeId|author/i,
+      /cost|profit|margin|expense|gross|netPaise|target|fixed|compare|breakEven|recipeId|author|previewDigest/i,
     );
     assert.deepEqual((await list()).items[0], saved);
     assert(!(await list({ before: id })).items.some((i) => i.id === id));
@@ -355,9 +444,11 @@ if (process.env.APP_ENV === "test" && process.env.NBBH_DRILL === "disposable") {
       db.query("update school_quotation_copies set offer=offer where id=$1", [
         id,
       ]),
+      { code: "P0001" },
     );
     await assert.rejects(
       db.query("delete from school_quotation_copies where id=$1", [id]),
+      { code: "P0001" },
     );
     await assert.rejects(
       call("schoolQuotationPdf", { base, token, id: randomUUID() }),
@@ -381,6 +472,8 @@ if (process.env.APP_ENV === "test" && process.env.NBBH_DRILL === "disposable") {
       ["?download=1", "attachment"],
     ]) {
       const response = await fetch(path + suffix, {
+        redirect: "error",
+        signal: AbortSignal.timeout(10000),
         headers: { Authorization: "Bearer " + token },
       });
       assert.equal(response.status, 200);

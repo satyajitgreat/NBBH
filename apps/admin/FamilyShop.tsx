@@ -1,3 +1,4 @@
+import { requireExplicitAction } from "./explicitAction";
 import React, { useEffect, useState } from "react";
 import { call } from "../../packages/api-client";
 import type {
@@ -51,6 +52,7 @@ function Notice({
         These details are visible to families while intake is open.
       </p>
       <form
+        onKeyDown={requireExplicitAction}
         className="stack"
         onSubmit={(e) => {
           e.preventDefault();

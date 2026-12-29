@@ -3,11 +3,12 @@
 # actual restore entry point with real encryption and a local storage fixture.
 set -euo pipefail
 umask 077
+unset PGHOSTADDR PGOPTIONS PGSERVICE PGSERVICEFILE PGDATABASE
 [[ "$APP_ENV" == test && "$NBBH_DRILL" == disposable ]]
 export PATH="$PWD/node_modules/@embedded-postgres/linux-x64/native/bin:$PATH"
 for tool in psql pg_dump pg_restore createdb initdb pg_ctl age age-keygen; do command -v "$tool" >/dev/null; done
 root=$(mktemp -d "$PWD/.local/archive-fixture-XXXXXX")
-trap 'if [[ -f "$root/data/postmaster.pid" ]]; then pg_ctl -D "$root/data" stop -m fast; fi' EXIT
+trap 'if [[ -f "$root/data/postmaster.pid" ]]; then pg_ctl -D "$root/data" stop -m fast -t 120; fi' EXIT
 case "${1:-snapshot}" in
   snapshot)
     [[ -s .local/test/live.dump ]]
@@ -30,7 +31,7 @@ export RECOVERY_PORT=55437 AWS_PROFILE=fixture AGE_IDENTITY="$root/identity"
 PGPASSWORD=$(cat "$root/pass")
 export PGPASSWORD
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1" -keyout "$root/data/server.key" -out "$root/data/server.crt" 2>"$root/cert.log"
-pg_ctl -D "$root/data" -l "$root/postgres.log" -o "-h 127.0.0.1 -p $RECOVERY_PORT -c unix_socket_directories='' -c ssl=on" start
+pg_ctl -D "$root/data" -l "$root/postgres.log" -o "-h 127.0.0.1 -p $RECOVERY_PORT -c unix_socket_directories='$root' -c ssl=on" start
 export PGUSER=nbbh PGPORT="$RECOVERY_PORT" PGHOST=127.0.0.1
 createdb --no-password nbbh_staging
 pg_restore --no-password --no-owner -e --single-transaction -d nbbh_staging "$dump"
@@ -40,6 +41,10 @@ host=127.0.0.1
 port=$RECOVERY_PORT
 user=nbbh
 sslrootcert=$root/data/server.crt
+[socket]
+host=$root
+port=$RECOVERY_PORT
+user=nbbh
 CONF
 export archive="$root/snapshot.age"
 age-keygen -o "$AGE_IDENTITY" 2>"$root/generate.log"
@@ -56,11 +61,29 @@ aws(){
   fi
 }
 export -f aws
+[[ $(PGSERVICEFILE="$root/service" PGSERVICE=socket psql -XAt --no-password -d "dbname=nbbh_staging sslmode=verify-full" -c 'select ssl from pg_stat_ssl where pid=pg_backend_pid()') == f ]]
+if PGSERVICEFILE="$root/service" PGSERVICE=socket AGE_RECIPIENT="$(age-keygen -y "$AGE_IDENTITY")" bash scripts/v9-backup.sh staging fixture.invalid; then exit 1; fi
+[[ ! -e "$archive" && ! -e "$archive.key" ]]
+echo "PASS socket service refused before backup transfer"
 key=$(PGSERVICEFILE="$root/service" PGSERVICE=fixture AGE_RECIPIENT="$(age-keygen -y "$AGE_IDENTITY")" bash scripts/v9-backup.sh staging fixture.invalid)
 [[ "s3://fixture.invalid/$key" == "$(cat "$archive.key")" ]]
 echo "PASS encrypted PostgreSQL backup over verified fixture TLS with local object readback"
 if age -d -i "$root/other" "$archive" >/dev/null 2>"$root/wrong-key"; then exit 1; fi
 echo "PASS independently generated identity refused by encrypted archive"
+if AGE_IDENTITY="$root/other" bash scripts/v9-restore.sh fixture.invalid "$key" >"$root/no-db" 2>&1; then exit 1; fi
+[[ "$(psql -XAt -d postgres -c "select count(*) from pg_database where datname='nbbh_recovery'")" == 0 ]]
+echo "PASS wrong identity rejected before creating the recovery database"
+# A readable, correctly addressed object still needs to be a PostgreSQL dump.
+(
+  export archive="$root/not-a-dump.age"
+  printf 'unrelated content' | age -r "$(age-keygen -y "$AGE_IDENTITY")" >"$archive"
+  invalid="staging/20261229T000000Z-$(sha256sum "$archive" | cut -d' ' -f1).age"
+  echo "s3://fixture.invalid/$invalid" >"$archive.key"
+  if bash scripts/v9-restore.sh fixture.invalid "$invalid" >"$root/bad-format" 2>&1; then exit 1; fi
+  grep -q 'pg_restore:' "$root/bad-format"
+  [[ "$(psql -XAt -d postgres -c "select count(*) from pg_database where datname='nbbh_recovery'")" == 0 ]]
+)
+echo "PASS unrelated encrypted content rejected before creating the recovery database"
 NBBH_SOURCE_CONTROL_SHA256="$expected" bash scripts/v9-restore.sh fixture.invalid "$key" >"$root/result" 2>"$root/messages" || { cat "$root/messages" >&2; exit 1; }
 if [[ ${1:-snapshot} == routing ]]; then
   grep -Fxq -f .local/test/route-summary.json "$root/result"

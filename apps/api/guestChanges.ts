@@ -35,6 +35,7 @@ export async function guestChanges(
     a.uid,
   );
   check(o, "FORBIDDEN", 403);
+  id = o.id;
   check(o.version === v, "STALE_VERSION", 412);
   const d = o.detail;
   check(["DRAFT", "APPROVED"].includes(o.state) && d.quoteId, "INVALID_STATE");
@@ -105,7 +106,7 @@ export async function guestChanges(
     );
   const match = suffix
     ? [text, suffix[2], suffix[1]]
-    : /^(?:please )?(remove|add|restore|हटाएं|जोड़ें) ([\p{L}\p{N}\p{M} ._()-]{1,90})$/u.exec(
+    : /^(?:please )?(remove|add|restore|हटाएं|हटाएँ|जोड़ें) ([\p{L}\p{N}\p{M} ._()-]{1,90})$/u.exec(
         text,
       );
   check(match, "OUT_OF_SCOPE", 422);

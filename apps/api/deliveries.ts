@@ -1,4 +1,5 @@
 import { check, type DB, sort } from "./core.js";
+import { lockBagContents } from "./samples.js";
 import { packing } from "./packing.js";
 
 export const deliveryOps = new Set([
@@ -36,7 +37,7 @@ async function desk({ all }: DB, a: any) {
  p.bag "newBag",p.created packed,p.actor packer,
  x.shipment,s.created dispatched,s.sender,s.reference "dispatchRef",
  z.received,z.receiver,z.receipt,
- case when z.received is not null and i.matched and o.matched and i.seal=o.seal then i.seal end seal,
+ case when z.received is not null and i.matched and o.matched and i.seal=o.seal and o.actor=s.sender and i.actor=z.receiver then i.seal end seal,
  exists(select from delivery_rejections where transfer_id=x.shipment) "rejectedAgain"
  from delivery_rejections d join sealed_transfers t on t.id=d.transfer_id join bags b on b.id=t.bag
  left join delivery_returns r on r.transfer_id=t.id left join delivery_replacements p on p.transfer_id=t.id
@@ -184,19 +185,7 @@ export async function deliveries(
       ),
       "BAG_CONFLICT",
     );
-    const rows = await all(
-      "select sku,units,held from stock where loc=$1 and units>0 order by sku for update",
-      bin,
-    );
-    check(
-      rows.length === t.items.length &&
-        t.items.every((x: Line) =>
-          rows.some(
-            (s) => s.sku === x.skuId && s.units === x.quantity && !s.held,
-          ),
-        ),
-      "SEAL_VARIANCE",
-    );
+    await lockBagContents(db, bin, t.items, "SEAL_VARIANCE");
     const counted = verifyCounts(t.items, body.counted);
     await all(
       "insert into delivery_returns(transfer_id,reference,counted,actor) values($1,$2,$3,$4)",

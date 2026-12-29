@@ -1,3 +1,4 @@
+import { checkExplicitDecision } from "./explicit-decision.mjs";
 import { chromium } from "playwright-core";
 import fs from "node:fs";
 import assert from "node:assert/strict";
@@ -36,7 +37,8 @@ try {
   await s.getByText(/POSTAGE1 .*PENDING/).waitFor();
   await click(a, "Cash custody");
   await a.getByLabel("Approval evidence").fill("Voucher verified");
-  await click(a, "Authorize payout");
+  await checkExplicitDecision(a.getByLabel("Approval evidence"));
+  await a.getByRole("button", { name: "Authorize payout", exact: true }).press("Enter");
   await a.getByText(/POSTAGE1 .*AUTHORIZED/).waitFor();
   await click(s, "Refresh custody");
   await s
@@ -75,8 +77,22 @@ try {
   console.log(
     "PASS browser discrepancy case and findings retain the original shortage",
   );
+  // Simulate reassignment after a previous investigator regained access.
+  await c.route("**/cash-custody", async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    const row = json.counts.find((x) => x.uid === "cashier" && x.status === "REVIEW");
+    row.history.unshift({ ...row.history[0], actor: "controller", action: "TAKE" });
+    await route.fulfill({ response, json });
+  }, { times: 1 });
   await click(c, "Cash custody");
   await summary(c).press("Enter");
+  await c.getByText("A previous investigator cannot sign off this shift.").waitFor();
+  const signOff = c.getByRole("button", { name: "Sign off shift", exact: true });
+  assert.equal(await signOff.isDisabled(), true);
+  await click(c, "Refresh custody");
+  await c.getByText("A previous investigator cannot sign off this shift.").waitFor({ state: "detached" });
+  console.log("PASS simulated former investigator blocked before live independent review");
   await review(c, "Sign off shift");
   await c
     .locator("summary")

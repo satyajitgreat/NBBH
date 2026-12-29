@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { useFinanceCommand } from "./useFinanceCommand";
 import {IncidentGate} from "./IncidentGate";
 import {ServiceBacklog} from "./ServiceBacklog";
 import {Seasonal} from "./Seasonal";
@@ -9,7 +10,7 @@ import {ClaimDesk} from "./ClaimDesk";
 import {PaymentCases} from "./PaymentCases";
 import {InvoiceReview} from "./InvoiceReview";
 import { parse } from "csv-parse/browser/esm/sync";
-import { controlRow } from "../../packages/contracts/control";
+import { batchValidator, controlRow } from "../../packages/contracts/control";
 import { call } from "../../packages/api-client";
 import { useTask, money, stamp } from "../../packages/ui/shared";
 
@@ -56,7 +57,7 @@ function preview(text: string) {
   const rows: any[] = [],
     errors: string[] = [];
   try {
-    if (text.length > 900000) throw Error("Use a smaller file");
+    if (new TextEncoder().encode(text).length > 900000) throw Error("Use a smaller file");
     const data: string[][] = parse(text, {
       skip_empty_lines: true,
       trim: true,
@@ -68,6 +69,7 @@ function preview(text: string) {
       throw Error("Use unique headers including kind");
     if (data.length > 500)
       throw Error("Split the file into batches of 500 rows");
+    const validate = batchValidator();
     data.forEach((values, i) => {
       const row = Object.fromEntries(
         headers.map((key, j) => [
@@ -79,8 +81,19 @@ function preview(text: string) {
         ]),
       );
       const parsed = controlRow.safeParse(row);
-      if (parsed.success) rows.push(parsed.data);
-      else
+      if (parsed.success) {
+        const error = validate(parsed.data);
+        if (error) {
+          const message = {
+            INVALID_DATE: "Use a calendar year from 0001 to 9999",
+            DUPLICATE_ROWS: "Duplicate batch reference or account",
+            DUPLICATE_ACCOUNT: "Duplicate treasury account",
+            DUPLICATE_STOCK: "Duplicate stock opening",
+            OPENING_COST_MISMATCH: "Fractional unit cost in paise",
+          };
+          errors.push("Row " + (i + 2) + " · " + message[error]);
+        } else rows.push(parsed.data);
+      } else
         errors.push(
           "Row " +
             (i + 2) +
@@ -95,7 +108,8 @@ function preview(text: string) {
   }
   return { rows, errors };
 }
-export function Controls() {
+export function Controls({user}:{user:string}) {
+  const send = useFinanceCommand();
   const [desk, set] = useState<any>(),
     [text, put] = useState<string>(columns.CUSTOMER + "\n"),
     [search, find] = useState("");
@@ -140,9 +154,9 @@ export function Controls() {
       <IncidentGate/>
       <ServiceBacklog/>
       <PaymentCases/>
-      <ClaimDesk/>
-      <GuestAccess/>
-      <Payees/>
+      <ClaimDesk user={user}/>
+      <GuestAccess user={user}/>
+      <Payees user={user}/>
       <Seasonal/>
       <InvoiceReview/>
       <details className="box">
@@ -190,10 +204,11 @@ export function Controls() {
         className="box stack"
         onSubmit={(e) => {
           e.preventDefault();
+          if (errors.length || !rows.length) return;
           const form = e.currentTarget;
           const body = { ...Object.fromEntries(new FormData(form)), rows };
           run(async () => {
-            await call("proposeBatch", { body });
+            await send("proposeBatch", { body });
             form.reset();
             put(columns.CUSTOMER + "\n");
             await refresh();
@@ -225,8 +240,10 @@ export function Controls() {
             accept=".csv,text/csv"
             onChange={(e) => {
               const file = e.target.files?.[0];
+              e.target.value = "";
               if (file)
                 run(async () => {
+                  put("");
                   if (file.size > 900000) throw Error("File too large");
                   put(await file.text());
                 });
@@ -278,7 +295,9 @@ export function Controls() {
           <pre style={{ whiteSpace: "pre-wrap" }}>
             {JSON.stringify(x.payload, null, 2)}
           </pre>
-          {x.approved == null ? (
+          {x.approved == null && x.maker === user ? (
+            <p>Another administrator must review your batch.</p>
+          ) : x.approved == null ? (
             [true, false].map((approve) => (
               <button
                 key={String(approve)}
@@ -288,10 +307,8 @@ export function Controls() {
                   );
                   if (reason)
                     run(async () => {
-                      await call("reviewBatch", {
-                        id: x.id,
-                        body: { approve, reason, fingerprint: x.fingerprint },
-                      });
+                      const body = { approve, reason, fingerprint: x.fingerprint };
+                      await send("reviewBatch", { id: x.id, body });
                       await refresh();
                     });
                 }}

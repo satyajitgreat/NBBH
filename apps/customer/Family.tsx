@@ -7,7 +7,7 @@ export function Steps({ state }: { state?: string }) {
   const index = stage(state);
   if (state === "EXPIRED" || state === "CANCELLED" || state === "REFUNDED") return null;
   return (
-    <ol className="steps" aria-label="Order progress">
+    <ol className="steps" aria-label={t("Order progress")}>
       {["Booklist", "School review", "Payment", "Collection"].map((s, i) => (
         <li
           key={s}
@@ -64,6 +64,7 @@ export function Guide() {
       </div>
       <details>
         <summary>{t("How do I order for another child?")}</summary>
+        <p>{t("For up to five children at one school, open Combined child orders, receipts and refund help. Choose a set and select Include this set and choose another child. Review the quote after the last set.")}</p>
         <p>
           {t(
             "Choose “Switch or add order”, save the current order’s reference and secret, then start another order. Use “Find my order” to see your orders on this device. Clear the family session before sharing your phone.",

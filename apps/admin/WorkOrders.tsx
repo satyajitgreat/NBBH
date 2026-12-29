@@ -1,3 +1,4 @@
+import { requireExplicitAction } from "./explicitAction";
 import {PrintLink} from "./PrintLanguage";
 import React, { useEffect, useState } from "react";
 import { call, Operation } from "../../packages/api-client";
@@ -81,13 +82,24 @@ export function WorkOrders({
   const [rows, setRows] = useState(1);
   const [items, set] = useState<any[]>([]);
   const { run, busy, alert } = useTask();
-  const list = async () =>
+  const [blocked, block] = useState(false);
+  const attempts = React.useRef(new Map<string, {intent:string; key:string}>());
+  const list = async () => {
+    block(true);
     set((await call(pack ? "packingRequests" : "creditQuotes")).items);
+    block(false);
+  };
   useEffect(() => {
     run(list);
   }, [revision]);
   const action = async (op: Operation, body: any, x?: any) => {
-    const result = await call(op, { body, id: x?.id, version: x?.version });
+    const scope = op + "/" + (x?.id ?? "");
+    const intent = JSON.stringify([x?.version, body]);
+    const previous = attempts.current.get(scope);
+    const attempt = previous?.intent === intent ? previous : {intent, key:crypto.randomUUID()};
+    attempts.current.set(scope, attempt);
+    const result = await call(op, { body, id: x?.id, version: x?.version, key:attempt.key });
+    attempts.current.delete(scope);
     if (result.items) labels?.(result.items);
     await list();
     await reload();
@@ -101,8 +113,10 @@ export function WorkOrders({
           Refresh {title.toLowerCase()}
         </button>
         {alert}
+        {blocked && !busy && <p role="alert">Refresh {title.toLowerCase()} before continuing.</p>}
+        <fieldset className="stack" disabled={blocked}>
         {recipes && (
-          <form
+          <form onKeyDown={requireExplicitAction}
             className="stack"
             onSubmit={(e) => {
               e.preventDefault();
@@ -128,7 +142,8 @@ export function WorkOrders({
               <div key={i} className="stack">
                 <label>
                   School recipe
-                  <select name="recipeId" required>
+                  <select name="recipeId" required defaultValue="">
+                    <option value="" disabled>Choose recipe</option>
                     {recipes.map((r) => (
                       <option key={r.id} value={r.id}>
                         {r.id} · {r.sealed} ready · {r.buildable} buildable
@@ -216,7 +231,7 @@ export function WorkOrders({
                   ?.available ?? 0)
               : l.remaining;
           return (
-            <article className="box stack" key={x.id}>
+            <article className="box stack" key={x.id + ":" + x.version}>
               <b>
                 {x.number} · {x.reference} · {x.state}
               </b>
@@ -291,15 +306,14 @@ export function WorkOrders({
                 </small>
               ))}
               {x.state === "SUBMITTED" && !recipes && user !== x.maker && (
-                <form
+                <form onKeyDown={requireExplicitAction}
                   className="stack"
                   onSubmit={(e) => {
                     e.preventDefault();
                     const reason = new FormData(e.currentTarget).get("reason");
-                    const approve =
-                      (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
-                        "value",
-                      ) === "approve";
+                    const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+                    if (decision !== "approve" && decision !== "reject") return;
+                    const approve = decision === "approve";
                     run(() =>
                       action(
                         pack ? "packingDecision" : "quoteDecision",
@@ -401,7 +415,7 @@ export function WorkOrders({
                   {unheld && (
                     <details key={"exception" + x.version}>
                       <summary>Request credit exception</summary>
-                      <form
+                      <form onKeyDown={requireExplicitAction}
                         className="stack"
                         onSubmit={(e) => {
                           e.preventDefault();
@@ -448,17 +462,16 @@ export function WorkOrders({
                   )}
                   {x.state === "CREDIT_REVIEW" &&
                     x.exception.requester !== user && (
-                      <form
+                      <form onKeyDown={requireExplicitAction}
                         className="stack"
                         onSubmit={(e) => {
                           e.preventDefault();
                           const reason = new FormData(e.currentTarget).get(
                             "reason",
                           );
-                          const approve =
-                            (
-                              e.nativeEvent as SubmitEvent
-                            ).submitter?.getAttribute("value") === "approve";
+                          const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+                          if (decision !== "approve" && decision !== "reject") return;
+                          const approve = decision === "approve";
                           run(() =>
                             action(
                               "reviewCreditException",
@@ -483,7 +496,7 @@ export function WorkOrders({
                   {x.stockHolds.map((s: any) => (
                     <small key={s.skuId}>
                       {s.skuId} · {s.available} ready to pick · {s.unallocated}{" "}
-                      unallocated · {s.free} free at shop
+                      unallocated · {s.free} free at {d.stockFrom ?? "shop"}
                     </small>
                   ))}
                   {(unheld || held) && pending.length > 0 && (
@@ -493,7 +506,7 @@ export function WorkOrders({
                           ? "Add reserved copies"
                           : "Reserve selected copies"}
                       </summary>
-                      <form
+                      <form onKeyDown={requireExplicitAction}
                         className="stack"
                         onSubmit={(e) => {
                           e.preventDefault();
@@ -542,7 +555,7 @@ export function WorkOrders({
                     <>
                       <small>
                         First delivery automatically reserves the full order.
-                        Routed orders reserve credit only.
+                        Direct publisher deliveries reserve credit only.
                       </small>
                       <button
                         type="button"
@@ -593,7 +606,7 @@ export function WorkOrders({
                   "RESERVED",
                   "PARTIAL",
                 ].includes(x.state) && (
-                  <form
+                  <form onKeyDown={requireExplicitAction}
                     key={x.version}
                     className="stack"
                     onSubmit={(e) => {
@@ -692,6 +705,7 @@ export function WorkOrders({
             </article>
           );
         })}
+        </fieldset>
       </fieldset>
     </details>
   );
@@ -710,7 +724,7 @@ export function Amendment({
   return (
     <details>
       <summary>Change supplier commitment</summary>
-      <form
+      <form onKeyDown={requireExplicitAction}
         className="stack"
         onSubmit={(e) => {
           e.preventDefault();

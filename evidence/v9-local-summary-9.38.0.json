@@ -1,13 +1,19 @@
 {
   "candidate": "9.38.0",
-  "migration": 125,
-  "contractSha256": "41d1f144a5a901cf9963757247b8693b4301b240090f23f12fe3887ab8393c9c",
+  "migration": 126,
+  "contractSha256": "5658faa18980ade03f5608a066539f3e68cd5e0f12c4fc1f8cf4bfb63fb77cda",
+  "beforeValidationSha256": "6e8c09768f1d4d21ba1fdabd0444f61154d64aa0c3ba24f213cb8195a2f1c3c8",
+  "beforeTransportSha256": "df7a28e1cce1ea45c1b968de9235c5c331bc5207cb7e2b067da36990c1d57ab0",
+  "beforeTradeYearSha256": "9c34f0dab6599fe3789ff0defc44644c28cd366da04b3b323f197ccab9a8580a",
+  "beforeConflictTimeSha256": "cd10f4b157c134d9941d36f3c5b1386c4013717b1d00ee6ec36c73bdb75a881f",
   "operations": 374,
   "paths": 352,
   "decision": "HOLD",
-  "scope": "Admin quotation archive, school PDF and statement preview binding. Historical load and recovery measurements belong to the original contracts.",
+  "scope": "Validation of draft and recovery identifiers, purchase rates, collections, guest refund codes and report filters. Earlier runs remain evidence for their original contracts.",
   "baseline": "evidence/v9-local-summary-9.37.0.json",
   "priorContractSha256": "20ff99de301db799b162fe8836a11f201b9fc0155bab7cb91425bd3212f3c4af",
-  "migrationDigest": "230ca0617d02a17e63ec178923eea85d70cbb3cca2ec327577b37c9b6cc510db",
-  "quotationContractSha256": "6c3fc3f4013d73d9e7cadbc705a46be0d7664c0678ffb1d46e459821630ed582"
+  "migrationDigest": "7cdc2b9b0cf0ef504646697969f7b9579d37e831b222af622dd1f47d68558014",
+  "quotationMigrationDigest": "230ca0617d02a17e63ec178923eea85d70cbb3cca2ec327577b37c9b6cc510db",
+  "quotationContractSha256": "6c3fc3f4013d73d9e7cadbc705a46be0d7664c0678ffb1d46e459821630ed582",
+  "mergedContractSha256": "41d1f144a5a901cf9963757247b8693b4301b240090f23f12fe3887ab8393c9c"
 }

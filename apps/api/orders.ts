@@ -1,6 +1,7 @@
+import { redeemGuestOrder } from "./guestAccess.js";
 import {orderStatement} from "./orderStatement.js";
 import {familyQuote,guestException,reserveGuestBags} from "./guestService.js";
-import { z } from "zod";
+import { queueFilters } from "../../packages/contracts/family-report.js";
 import { findBooklists, publishCollection, shopSchools } from "./bookshop.js";
 import { familyRegister, familyReport } from "./family-report.js";
 import { familyGroups } from "../../packages/family-pickup.js";
@@ -18,12 +19,23 @@ import {
   releaseHolds, remainingItems, looseChildren, outstandingChildren,
 } from "./core.js";
 
-const queueFilters = z.strictObject({
-  scope: z.enum(["all", "ready"]).default("all"),
-  q: z.string().trim().max(100).default(""),
-  grade: z.string().trim().max(40).default(""),
-  page: z.string().regex(/^[1-9][0-9]{0,5}$/).default("1").transform(Number),
-});
+// Lock the complete set in a consistent order. Siblings may share titles.
+async function lockFamilyProducts(
+  db: DB,
+  items: { skuId: string }[],
+  missing = "REPRICE_REQUIRED",
+) {
+  const ids = [...new Set(items.map((item) => item.skuId))];
+  const rows = await db.all(
+    "select sku,price,cost from products where sku=any($1::text[]) order by sku for share",
+    ids,
+  );
+  check(rows.length === ids.length, missing);
+  return new Map<string, { price: number; cost: string | null }>(
+    rows.map((row) => [row.sku, { price: Number(row.price), cost: row.cost }]),
+  );
+}
+
 const pageSize = 20;
 
 export async function orders(
@@ -79,8 +91,9 @@ export async function orders(
     const items = await all(
       `with mine as (
          select o.id, o.event "eventId", e.name school, o.state,
-                o.detail->>'classLabel' "classLabel", o.detail->>'language2' "language2",
-                o.detail->>'language3' "language3", o.created "createdAt",
+                case when not (o.detail ? 'accessHold') then o.detail->>'classLabel' end "classLabel",
+                case when not (o.detail ? 'accessHold') then o.detail->>'language2' end "language2",
+                case when not (o.detail ? 'accessHold') then o.detail->>'language3' end "language3", o.created "createdAt",
                 o.state in ('CLOSED','CANCELLED','EXPIRED','REFUNDED') finished
            from orders o join events e on e.id=o.event where o.owner=$1
        ), recent as (
@@ -95,16 +108,8 @@ export async function orders(
   if (op === "restoreToFamily") {
     check(a.role === "GUEST", "FORBIDDEN", 403);
     check(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(b.id), "INVALID_RECOVERY", 403);
-    const rotated = secret();
-    const restored = await one(
-      "update orders set owner=$1,secret=$2,proof=null,version=version+1 where id=$3 and secret=$4 returning *",
-      a.uid,
-      digest(rotated),
-      b.id,
-      digest(b.secret),
-    );
-    check(restored, "INVALID_RECOVERY", 403);
-    return { ...view(restored), secret: rotated };
+    const { order, rotated } = await redeemGuestOrder(db, a.uid, b.id, b.secret);
+    return { ...view(order), secret: rotated };
   }
   if (op === "shopDesk") return shopSchools(db);
   if (op === "familyRegister") return familyRegister(db,id,query);
@@ -263,11 +268,32 @@ export async function orders(
     "FORBIDDEN",
     403,
   );
+  // Consent, receipts and pickup proofs use the canonical PostgreSQL UUID.
+  id = o.id;
+  if (a.role === "GUEST" && o.detail.accessHold) {
+    check(op === "track", "GUEST_ACCESS_HOLD");
+    // The existing browser needs the pause and revision to refresh after review.
+    return { id, eventId: o.event, state: o.state, version: o.version,
+      expiresAt: o.deadline, createdAt: o.created, cashDue: false, packed: o.detail.packed,
+      accessHold: true };
+  }
   if (op === "guestBill") {
     const refunds=await all(`select f.case_id "caseId",f.amount::float8 "amountPaise",f.paid,c.receipt
       from guest_refunds f join guest_cases c on c.id=f.case_id where c.order_id=$1 and f.receipt=$2 order by f.paid`,id,o.detail.receiptId);
     const refund=refunds[0];
-    if(refund && !o.detail.invoiceId)return {refund,refunds,orderId:id,eventId:o.event,receiptId:refund.receipt};
+    if (refund && !o.detail.invoiceId) {
+      // Before first pickup there is a receipt and an advance, but no sale.
+      const receipt = await one(
+        "select amount::float8 paid from receipts where id=$1 and intent=$2 and loc=$3 and shift=$4",
+        refund.receipt, id, o.event, o.shift,
+      );
+      check(receipt && receipt.paid === o.detail.totalPaise, "INVOICE_PENDING");
+      const statement = orderStatement(o.detail.items, o.state, receipt.paid,
+        refunds.reduce((sum, row) => sum + row.amountPaise, 0));
+      check(statement.lines.every((line) => line.issued === 0), "INVOICE_PENDING");
+      return { refund, refunds, orderId: id, eventId: o.event,
+        receiptId: refund.receipt, paidPaise: receipt.paid, statement };
+    }
     const invoice=await one(`select i.number "invoiceNumber",i.total::float8 "totalPaise",
       i.items groups,r.id "receiptId",i.at "postedAt"
       from invoices i join receipts r using(intent)
@@ -354,7 +380,7 @@ export async function orders(
     }
     case "resumeGuestOrder": {
       state("FUNDED","PART_RELEASED");
-      check(d.dispute?.id===b.caseId,"CASE_MISMATCH");
+      check(d.dispute?.id===b.caseId.toLowerCase(),"CASE_MISMATCH");
       check(a.uid!==o.cashier&&await one(`insert into guest_resolutions(dispute,reviewer,evidence,reason)
         select id,$2,$3,$4 from guest_disputes where id=$1 and reporter<>$2 and order_id=$5 and prior_state=$6 and receipt=$7
         on conflict do nothing returning dispute`,b.caseId,a.uid,b.evidence,b.reason,id,o.state,d.receiptId),"INDEPENDENT_REVIEW",403);
@@ -396,17 +422,17 @@ export async function orders(
         check(child&&new Set(b.remove).size===b.remove.length&&b.remove.every((sku:string)=>child.items.some((x:any)=>x.skuId===sku)),"INVALID_SELECTION",422);
         const groups=structuredClone(d.childGroups);
         const target=groups[b.childNumber-1];
+        target.omittedItems=[...(target.omittedItems??[]),...target.items.filter((x:any)=>b.remove.includes(x.skuId))];
         target.items=target.items.filter((x:any)=>!b.remove.includes(x.skuId));
         check(target.items.length,"NO_ITEMS",422);
         target.exclude.push(...b.remove);
+        const products = await lockFamilyProducts(db, groups.flatMap((group: any) => group.items));
         const combined=new Map<string,any>();
         for(const group of groups){
           for(const x of group.items){
             let line=combined.get(x.skuId);
             if(!line){
-              const product=await one("select price from products where sku=$1 for share",x.skuId);
-              check(product,"REPRICE_REQUIRED");
-              line={...x,quantity:0,pricePaise:Number(product.price)};
+              line={...x,quantity:0,pricePaise:products.get(x.skuId)!.price};
               combined.set(x.skuId,line);
             }
             x.pricePaise=line.pricePaise;
@@ -420,7 +446,7 @@ export async function orders(
         await releaseHolds(db,o);
         delete d.seals;delete d.childBags;
         d.previous={items:d.items,totalPaise:d.totalPaise,quoteId:d.quoteId,childGroups:d.childGroups};
-        d.items=next;d.totalPaise=total(next);d.childGroups=groups;d.exclude=groups[0].exclude;d.quoteId=uuid();
+        d.items=next;d.totalPaise=total(next);d.childGroups=groups;d.exclude=groups[0].exclude;d.omittedItems=groups[0].omittedItems;d.quoteId=uuid();
         d.changeReason="Child "+b.childNumber+" · "+(op==="revise"?b.reason:"Requested by customer");
         d.cashDue=false;o.state="REVISION_REQUIRED";o.claimant=null;o.deadline=null;
         break;
@@ -437,14 +463,9 @@ export async function orders(
       const retained = d.items.filter((i: any) => !b.remove.includes(i.skuId));
       check(retained.length, "NO_ITEMS", 422);
       const prior = d.items.map((i: any) => ({ ...i }));
-      const next = [];
-      for (const item of retained) {
-        const p = await one(
-          "select price from products where sku=$1 for share",
-          item.skuId,
-        );
-        next.push({ ...item, pricePaise: Number(p.price) });
-      }
+      const products = await lockFamilyProducts(db, retained);
+      const next = retained.map((item: any) => ({ ...item, pricePaise: products.get(item.skuId)!.price }));
+      check(total(next)>0&&total(next)<=1e12,"ORDER_SIZE",422);
       check(
         b.remove.length ||
           total(next) !== d.totalPaise ||
@@ -493,7 +514,9 @@ export async function orders(
       break;
     case "withdraw":
     case "reject":
-      state("DRAFT", "SUBMITTED", "IN_REVIEW", "APPROVED", "REVISION_REQUIRED");
+      // The approval deadline is a customer payment hold, not a reviewer lease.
+      if (op === "reject") state("IN_REVIEW");
+      else state("DRAFT", "SUBMITTED", "IN_REVIEW", "APPROVED", "REVISION_REQUIRED");
       await releaseHolds(db, o);
       o.state = "CANCELLED";
       o.deadline = null;
@@ -515,18 +538,9 @@ export async function orders(
         ),
         "CONSENT_REQUIRED",
       );
+      const approvalProducts = await lockFamilyProducts(db, d.items);
       for (const i of d.items.sort(sort)) {
-        check(
-          Number(
-            (
-              await one(
-                "select price from products where sku=$1 for share",
-                i.skuId,
-              )
-            ).price,
-          ) === i.pricePaise,
-          "REPRICE_REQUIRED",
-        );
+        check(approvalProducts.get(i.skuId)!.price === i.pricePaise, "REPRICE_REQUIRED");
         if(!b.bagIds&&!b.childBags)await move(l, i.skuId, 0, i.quantity, source);
       }
       check(!b.childBags||(!b.bagIds&&d.childGroups),"BAG_COUNT");
@@ -628,12 +642,13 @@ export async function orders(
         for(const i of bag.items.sort(sort))await move(l+"#"+seal,i.skuId,-i.quantity,-i.quantity,source);
       }
       for(const line of loose.sort(sort))await move(l,line.skuId,-line.quantity,-line.quantity,source);
+      const issueProducts = await lockFamilyProducts(db, items, "COST_MISSING");
       const historical:any[]=[];
       let cost = 0;
       for (const i of items.sort(sort)) {
         const line=d.items.find((x:any)=>x.skuId===i.skuId);
         check(line&&!line.released&&line.pricePaise===i.pricePaise&&line.quantity>=(line.issuedQuantity??0)+(line.refundedQuantity??0)+i.quantity,"ALREADY_RELEASED");
-        const p = await one("select cost from products where sku=$1 for share", i.skuId);
+        const p = issueProducts.get(i.skuId)!;
         check(p.cost != null, "COST_MISSING");
         cost += Number(p.cost) * i.quantity;
         historical.push({sku:i.skuId,units:i.quantity,cost:p.cost,edition:i.edition});

@@ -18,6 +18,41 @@ type DeviceStore={
   setItemAsync(key:string,value:string,options?:typeof protection):Promise<void>;
   deleteItemAsync(key:string,options?:typeof protection):Promise<void>;
 };
+// A missing secret alongside an existing ledger is a recovery incident.
+// Never create a new pairing that would make the old queue invisible.
+export async function counterKeys(
+  store: DeviceStore,
+  files: { exists: boolean; size: number; sidecar: boolean },
+  restarting: boolean,
+  generate: () => Promise<string>,
+) {
+  let key = await store.getItemAsync("db_key");
+  let deviceSecret = await store.getItemAsync("device_secret");
+  const marker = await store.getItemAsync("counter_storage");
+  const valid = (value: string) => /^[0-9a-f]{64}$/.test(value);
+  const preserve = () => Error("Counter storage needs recovery. Preserve this phone and contact a supervisor.");
+  if ((key !== null && !valid(key)) || (deviceSecret !== null && !valid(deviceSecret)) ||
+      (marker !== null && marker !== "creating" && marker !== "ready"))
+    throw preserve();
+  if (restarting || marker === "ready" || files.exists || files.sidecar || (key && marker !== "creating")) {
+    if (!key || !deviceSecret || !files.exists ||
+        (files.size <= 0 && (marker !== "creating" || restarting))) throw preserve();
+  }
+  if (!files.exists && marker !== "creating") {
+    if (await store.getItemAsync("offline_cursor") !== null) throw preserve();
+    await store.setItemAsync("counter_storage", "creating");
+  }
+  async function create(name: string) {
+    const value = await generate();
+    if (!valid(value)) throw preserve();
+    await store.setItemAsync(name, value);
+    if (await store.getItemAsync(name) !== value) throw preserve();
+    return value;
+  }
+  key ??= await create("db_key");
+  deviceSecret ??= await create("device_secret");
+  return { key, deviceSecret };
+}
 export async function rememberCounter(store:DeviceStore,base:string,userId:string,book:Ledger){
   const g=book.grant;
   if(!store.canUseBiometricAuthentication()||book.closing||g.state!=="OPEN"||
@@ -33,8 +68,11 @@ export async function checkpoint(store:DeviceStore,b:Ledger){
   await store.setItemAsync("offline_cursor",JSON.stringify({id:b.grant.id,sequence:b.grant.nextSequence,time:Date.now()}));
 }
 export async function forgetCounter(store:DeviceStore){
-  await store.deleteItemAsync("offline_cursor");
-  await store.deleteItemAsync("offline_restart",protection);
+  try {
+    await store.deleteItemAsync("offline_cursor");
+  } finally {
+    await store.deleteItemAsync("offline_restart",protection);
+  }
 }
 export async function unlockCounter(store:DeviceStore,base:string,user:string,
   read:(owner:string)=>Promise<Ledger|null>){

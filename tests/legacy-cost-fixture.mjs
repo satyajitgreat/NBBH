@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 export async function historicalSale(db, missing = false) {
   if (process.env.APP_ENV !== "test") throw Error("test only");
+  if ((await db.query("select current_database() name")).rows[0].name !== "nbbh_test")
+    throw Error("Synthetic historical sale requires nbbh_test");
   const invoice = randomUUID(),
     rid = randomUUID();
   const items = [

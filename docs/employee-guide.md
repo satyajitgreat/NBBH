@@ -13,7 +13,7 @@
 - If a customer is unsure whether a school cash payment posted, open **Guest cash history**. Enter the exact order or receipt ID. Compare the location, amount, change and subsequent repayments. Reprint the original only when it matches. Refer unresolved digital attempts to the payment administrator.
 - In **Family bookshop → Orders & reconciliation**, choose **View order → Open receipt PDF**. Check the cash tendered, change returned and total. Use **+** to enlarge the receipt, the middle zoom button to fit it again or **Text view** to read and copy the figures. **Open original** lets you print the full sheet. **Download PDF** saves the original file. Close the preview to return to the order.
 - For a physical return check the original receipt, remaining eligible quantity, item condition and policy. Put the returned copy in inspection. For a replacement collect only the difference or use a fresh payout reference if cash is due back. Verify the printed return credit, cash and change.
-- For uncollected school items follow the approved refund request. Ask the family to generate a fresh refund code at the counter. Check the amount and recipient, disburse once and retain the reference. If the response is lost look up the existing transaction before doing anything else.
+- For uncollected school items follow the approved refund request. Ask the family to generate a fresh refund code at the counter. Verify the amount, receipt and recipient. Enter the 12-character refund code and disbursement reference, then choose **Record cash refund** once before paying. If the response is lost, check **Guest cash history** and the physical payout record before handing over money. Resolve uncertainty with the reviewer. Pay only once and retain the reference.
 
 Use the [family instructions](family-guide.md) for private handwritten access and the [detailed service procedure](ops/service-9.37.md) for exceptions.
 
@@ -26,6 +26,7 @@ Obtain a signed receipt and use **Record cash paid** once. If the connection fai
 ## Handing over cash
 
 Open **Cash custody** on the staff site. Select another open till at your location or the safe. Enter the handover reference, amount and reason. Keep the numbered record with the cash. The receiver refreshes the page, counts the cash and signs with evidence. An administrator signs for the safe. Decline any mismatch before creating a replacement. Withdraw a pending offer only if you still hold the cash. Resolve every pending handover before closing your shift.
+
 ## Publisher returns from school deliveries
 
 1. In **Return inspection**, record the book condition and quantity. Keep damaged copies separate. Ask the reviewer to check the matched purchase before writing off a book.
@@ -74,7 +75,7 @@ Sign out before handing over a workstation. Close spreadsheets and remove confid
 
 1. Count cash independently. Match your physical stock, unopened bag IDs, location, internet connection and staff coverage with the dispatch sheet. Record any difference before opening.
 2. Open the staff site at http://127.0.0.1:4101. Sign in and confirm the assigned location. Cashiers enter the opening float in rupees. No active shift means no sale.
-3. Search by title, SKU or barcode. Use manual entry or a keyboard scanner. The browser does not use the camera. For a synthetic shop example use BK1. Add the item and check quantity and availability. Adjust or remove before review.
+3. Search by title, SKU or barcode. Use **Scan product** or **Scan bag** on a supported browser with camera permission. If camera scanning is unavailable, type the code or use a keyboard scanner. For a synthetic shop example use BK1. Add the item and check quantity and availability. Adjust or remove before review.
 4. For sealed school stock, a packing operator uses Seal with a recipe such as A-5-Hindi and a new bag ID. Verify every physical item. At the same location the cashier can add each child's bag by ID. Uncheck declined titles and put them in a separate counted loose bin. Never promise later delivery for a declined line.
 5. Select Review sale. Compare the server total against the items. Enter actual cash tendered, count change, confirm handover and complete once. Check invoice, receipt and change. Open Receipt PDF before starting the next transaction. Browser downloads may remain on shared phones. Use controlled storage and remove the authorized local copy after use.
 
@@ -94,9 +95,9 @@ For approved orders use **Stock control → Purchase orders**. Record the actual
 
 Follow the [purchasing and inventory procedure](ops/purchasing-and-counts.md) for purchase rate amendments, invoice reversals, negotiated credits, partial returns, certified disposal and reinspection, fresh counts, adjustments, damaged stock, publisher returns and supplier advances. Supplier ledger entries record completed transactions and never transfer money.
 
-Import old records accepts pasted catalogue CSV only. Use the exact header `skuId,title,pricePaise,publisher` with an existing publisher. Stage and retain the returned reference. Another authorized administrator reviews and publishes eligible titles. Do not upload photos, financial documents or private originals.
+In **Import old records**, paste the catalogue CSV or select **Choose a CSV file**. Use the exact header `skuId,title,pricePaise,publisher` with an existing publisher. Stage and retain the returned reference. Another authorized administrator reviews and publishes eligible titles. Do not upload photos, financial documents or private originals.
 
-For a shop return, match the original invoice ID, SKU and quantity. Inspect and segregate the item, record a reason in Return and request independent review at the original location. The original cashier may use a later open shift with enough cash. Keep the drawer open until approval or the 15-minute request expiry. Do not pay before authorized approval. Coordinate cash reimbursement with the approving administrator and preserve evidence.
+For a shop return, match the original invoice ID, SKU and quantity. Inspect and segregate the item, record a reason in Return and request independent review at the original location. The original cashier may use a later open shift with enough cash. Keep the drawer open until approval or the 15-minute request expiry. Do not pay before authorized approval. For a cash payout on a card or split sale, the reviewer must verify that no card refund occurred and record the exception. Check **Return payments and vouchers** before paying. Record proof of the physical payment once. If interrupted, compare the existing record with the signed evidence before proceeding. For an exchange, complete handover after independent approval and before the quote expires five minutes from creation. If the quote expires, recheck the request before exchanging any goods.
 
 ## Printable close sheet
 
@@ -135,7 +136,7 @@ For example, a ₹2,250 set with 5% off costs ₹2,137.50. Removing a ₹280 boo
 
 On the payment step choose Payment method: Cash, Card or Split cash and card. Cash keeps the Cash received flow and shows Return change before you confirm. Card needs Card amount equal to the total and a Card reference from the slip. Split needs Card amount below the total, Card reference and Cash received. The receipt shows each tender line and the card reference.
 
-An administrator can set a counter discount for loose items. When it applies, Review sale and the receipt show a Counter discount note with the saved amount. If the active rule changes before payment, review the sale again. Sealed bag lines keep their own set discount. Refunds are still paid in cash from the drawer, even when the original sale used a card.
+An administrator can set a counter discount for loose items. When it applies, Review sale and the receipt show a Counter discount note with the saved amount. If the active rule changes before payment, review the sale again. Sealed bag lines keep their own set discount. Cash refunds on card sales require a documented exception and independent approval before payment.
 
 ## Paid counter pickup
 

@@ -17,7 +17,7 @@ export async function adjustments(db:DB,op:string,a:any,b:any,id:string,v:number
     check(req.proposer!==a.uid,"INDEPENDENT_REVIEW",403);
     if(b.approve)check(await one("select 1 from supplier_changes where id=$1 and created>clock_timestamp()-interval '24 hours'",id),"APPROVAL_EXPIRED");
   }
-  const key=review?id:uuid();
+  const key=review?req.id:uuid();
   if(!review||b.approve){
     const target=req?.case_id??req?.purchase_id??id,version=req?.source_version??v;
     if(op==="disposeClaim"||req?.snapshot.kind==="DISPOSAL"){
@@ -87,12 +87,6 @@ export async function adjustments(db:DB,op:string,a:any,b:any,id:string,v:number
         const input=review?req.snapshot:b;
         const cancel=input.cancel;
         const expected=input.expectedAt;
-        // The same PO header lock protects load registration and final review.
-        // Do not strand unchecked cartons or a physical discrepancy in transit.
-        if(cancel)check(!await one(`select 1 from dock_loads d join dock_cartons c on c.load_id=d.id
-          left join dock_checks x on x.carton=c.id where d.purchase_id=$1 and x.carton is null
-          union all select 1 from dock_issue_lines where purchase_id=$1 and remaining>0`,target),
-          "RESOLVE_CARTONS_FIRST");
         check(cancel?(!expected&&rows.every(r=>!r.received)&&(!input.lines.length||review)):(expected&&Date.parse(expected)>Date.now()),"CHECK_AMENDMENT",422);
         check(cancel||input.lines.length===rows.length,"SPECIFY_LINES",422);
         const lines=rows.map(r=>{
@@ -101,6 +95,14 @@ export async function adjustments(db:DB,op:string,a:any,b:any,id:string,v:number
           check(Number.isSafeInteger(quantity)&&quantity>=r.received,"BELOW_RECEIVED",422);
           return {skuId:r.sku,previousQuantity:r.quantity,quantity,received:r.received,unitPaise:Number(r.unit_cost)};
         });
+        // A line reduced to what has already arrived closes its remaining
+        // balance just like cancellation. Unchecked cartons are not SKU-bound.
+        // Recheck under the PO header lock at both proposal and approval.
+        if(cancel || lines.some(l=>l.previousQuantity>l.received && l.quantity===l.received))
+          check(!await one(`select 1 from dock_loads d join dock_cartons c on c.load_id=d.id
+            left join dock_checks x on x.carton=c.id where d.purchase_id=$1 and x.carton is null
+            union all select 1 from dock_issue_lines where purchase_id=$1 and remaining>0`,target),
+            "RESOLVE_CARTONS_FIRST");
         if(!cancel){
           check(lines.some(l=>l.quantity>0),"USE_ORDER_CANCELLATION",422);
           check(rows.every((r,i)=>!r.cancelled_quantity||lines[i].quantity===0),"CANCELLED_LINE",422);
@@ -113,7 +115,8 @@ export async function adjustments(db:DB,op:string,a:any,b:any,id:string,v:number
         }
         check(cancel||lines.some(l=>l.quantity!==l.previousQuantity)||Date.parse(expected)!==p.expected_at.getTime(),"UNCHANGED_ORDER",422);
         const valuePaise=lines.reduce((n,x)=>n+x.quantity*x.unitPaise,0);
-        check(Number.isSafeInteger(valuePaise),"BAD_AMOUNT",422);
+        const valuation=lines.reduce((n,x,i)=>n+x.quantity*Number(rows[i].valuation_cost),0);
+        check(Number.isSafeInteger(valuePaise)&&Number.isSafeInteger(valuation),"BAD_AMOUNT",422);
         if(!review){
           const snapshot={kind:"AMENDMENT",publisher:p.publisher,reference:b.reference.toUpperCase(),source:p.reference,
             previousExpectedAt:p.expected_at,expectedAt:expected,cancel,lines,valuePaise,reason:b.reason};

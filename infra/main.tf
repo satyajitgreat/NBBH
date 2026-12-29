@@ -28,6 +28,10 @@ variable "environment" {
 variable "region" {
   type    = string
   default = "ap-south-1"
+  validation {
+    condition     = var.region == "ap-south-1"
+    error_message = "Hosted database connections require Mumbai."
+  }
 }
 variable "zone_id" { type = string }
 variable "guest" { type = string }

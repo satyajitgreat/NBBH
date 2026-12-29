@@ -1,13 +1,13 @@
 # Android, email and staging evidence
 
-Run the local tests against disposable data. The ERP contract remains 9.10.0. The following checks do not authorize deployment or sending invitations.
+Run the local tests against disposable data. Use the matching 9.38.0 clients and API through migration 126. The isolated Docker harness runs the staging edge test and separate Lightsail and ECS production configuration tests against loopback fixtures. The following checks do not authorize deployment or sending invitations.
 
 ## Reproduce the checks
 
 | Check | Command | What to verify |
 |---|---|---|
 | Restart controls | `node --test tests/counter-restart.mjs` | The SecureStore test double requires the biometric option. A failed prompt, interrupted setup, wrong ID, wrong origin, stale cursor or logout denies access. A local restart has no bearer token. |
-| Expo preview | From apps/mobile run `npm ci`, `node ../../scripts/verify-android-config.mjs`, then `npx --no-install tsc --noEmit` | Check the generated preview package, biometric permissions, disabled Android backup, SQLCipher Gradle setting, HTTPS requirement and disabled OTA. |
+| Expo preview | From apps/mobile run `node ../../scripts/check-locks.mjs .`, `npm ci`, `node ../../scripts/verify-android-config.mjs`, then `npx --no-install tsc --noEmit` | Check the generated preview and production packages, separate channel hosts, biometric permissions, disabled Android backup, SQLCipher Gradle setting, HTTPS requirement and disabled OTA. |
 | Native database | From the root run `bash scripts/test-native-ledger.sh` on Linux with GCC, libssl-dev, Python 3.11+ and Node 24 after installing mobile dependencies | Compile the SQLCipher source from the installed Expo SQLite package. A disposable database is opened by separate processes before and after a simulated crash. The test uses the same table definitions, receipt and ledger statements as the app. |
 | SES CLI | `node --test tests/ses-transport.mjs` with AWS CLI v2 installed | Only the temporary loopback endpoint sees the synthetic message. It must receive exactly one accepted submission and one rejected submission. Temporary input must be absent after both. |
 | Hosted routing | `bash scripts/test-staging-container.sh` with Docker | Build the test image, then start it with external networking disabled. The database, staff and guest names resolve to loopback. Test Caddy with locally issued TLS, actual Next.js builds, the staging API, PostgreSQL over TLS and a simulated mailbox. |

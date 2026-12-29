@@ -12,7 +12,7 @@ import {
 import {counterPaise as paise,recoverCheckout} from "../../packages/checkout-recovery";
 import {CounterService} from "./CounterService";
 import {Scan} from "./Scan";
-import {counterRestriction,receiptHTML,scanLeased} from "../../packages/mobile-tools";
+import {counterRestriction,receiptHTML,scanLeased,matchesCounterScan} from "../../packages/mobile-tools";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 import {File} from "expo-file-system";
@@ -20,9 +20,10 @@ import * as SQLite from "expo-sqlite";
 import * as SecureStore from "expo-secure-store";
 import * as Crypto from "expo-crypto";
 import { call, Operation, Options } from "../../packages/api-client";
-import {counterSchema,removeRefusal,recordReturn,writeLedger,saveReceipt,checkpoint,rememberCounter,forgetCounter,unlockCounter} from "../../packages/counter-store";
+import {counterKeys,counterSchema,removeRefusal,recordReturn,writeLedger,saveReceipt,checkpoint,rememberCounter,forgetCounter,unlockCounter} from "../../packages/counter-store";
 import { queueClaim, acknowledgeClaim, basket, AllocationLine, prepareCash, acknowledge, Ledger, startReturn, refreshAllocation, reconnectLedger } from "../../packages/offline";
-const base = process.env.EXPO_PUBLIC_API || "http://10.0.2.2:4100";
+// Only a running development server may default to the Android emulator.
+const base = process.env.EXPO_PUBLIC_API || (__DEV__ ? "http://10.0.2.2:4100" : "");
 const restricted=counterRestriction(SecureStore,async()=>{
   const abort=new AbortController();
   const timer=setTimeout(()=>abort.abort(),5000);
@@ -35,23 +36,27 @@ const money = (p: number) =>
     ? "₹" + (p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })
     : "Unknown";
 async function vault(restarting=false) {
-  let key = await SecureStore.getItemAsync("db_key");
-  if(!key && restarting)throw Error("Storage key unavailable. Preserve this phone for recovery.");
+  const path=SQLite.defaultDatabaseDirectory;
+  if(typeof path!=="string" || !path)throw Error("Counter storage is unavailable.");
+  const directory=path.startsWith("/")?"file://"+path:path;
+  const file=new File(directory,"nbbh.db");
+  const {key}=await counterKeys(SecureStore,{
+    exists:file.exists,
+    size:file.exists?file.size:0,
+    sidecar:["-wal","-journal","-shm"].some(suffix=>new File(directory,"nbbh.db"+suffix).exists),
+  },restarting,async()=>Array.from(await Crypto.getRandomBytesAsync(32),n=>n.toString(16).padStart(2,"0")).join(""));
   const db = await SQLite.openDatabaseAsync("nbbh.db");
-  if (!key) {
-    key =
-      Crypto.randomUUID().replaceAll("-", "") +
-      Crypto.randomUUID().replaceAll("-", "");
-    await SecureStore.setItemAsync("db_key", key);
+  try {
+    await db.execAsync("PRAGMA key = '" + key + "'");
+    if (!(await db.getFirstAsync("PRAGMA cipher_version")))
+      throw Error("Install the signed SQLCipher build. Preserve all pending sales.");
+    for(const statement of counterSchema)await db.execAsync(statement);
+    await SecureStore.setItemAsync("counter_storage","ready");
+    return db;
+  }catch(error){
+    await db.closeAsync().catch(()=>{});
+    throw error;
   }
-  if (!/^[0-9a-f]{64}$/.test(key)) throw Error("Storage needs recovery");
-  await db.execAsync("PRAGMA key = '" + key + "'");
-  if (!(await db.getFirstAsync("PRAGMA cipher_version")))
-    throw Error(
-      "Install the signed SQLCipher build. Preserve all pending sales.",
-    );
-  for(const statement of counterSchema)await db.execAsync(statement);
-  return db;
 }
 function Button({ text, press }: { text: string; press: () => void }) {
   return (
@@ -99,6 +104,15 @@ function Field({
   );
 }
 export default function App() {
+  if (!base) return (
+    <SafeAreaView>
+      <Text>Counter address missing. Keep this app installed to preserve pending sales. Contact your administrator before billing.</Text>
+    </SafeAreaView>
+  );
+  return <Counter />;
+}
+
+function Counter() {
   const [user, login] = useState(""),
     [pass, password] = useState(""),
     [who, set] = useState<any>(),
@@ -163,17 +177,6 @@ export default function App() {
     }
   };
   const owner = (w: any) => [base, w.userId, w.deviceId].join(":");
-  const secretKey = async () => {
-    let s = await SecureStore.getItemAsync("device_secret");
-    if (!s) {
-      s = Array.from(await Crypto.getRandomBytesAsync(32), (n) =>
-        n.toString(16).padStart(2, "0"),
-      ).join("");
-      await SecureStore.setItemAsync("device_secret", s);
-    }
-    if (!/^[0-9a-f]{64}$/.test(s)) throw Error("Device key needs recovery.");
-    return s;
-  };
   const saveBook = async (w: any, value: Ledger) => {
     await store.current!.runAsync(
       writeLedger,
@@ -186,7 +189,7 @@ export default function App() {
     if(!SecureStore.canUseBiometricAuthentication()) throw Error("Set up device biometrics first. Online sign-in remains available.");
     const status=await api("offlineStatus");
     const checked=refreshAllocation(book,status.grant);
-    if(checked?.grant.state!=="OPEN" || Date.now()>=Date.parse(book.grant.expiresAt))
+    if(checked?.grant.state!=="OPEN" || checked.grant.id!==book.grant.id || Date.now()>=Date.parse(book.grant.expiresAt))
       throw Error("Refresh this allocation before enabling restart.");
     await rememberCounter(SecureStore,base,who.userId,book);
     note("Biometric restart enabled for this allocation. Signing out disables restart.");
@@ -407,17 +410,19 @@ export default function App() {
                 text="Sign in"
                 press={() =>
                   run(async () => {
+                    if(!store.current)store.current=await vault();
+                    const deviceSecret=await SecureStore.getItemAsync("device_secret");
+                    if(!deviceSecret || !/^[0-9a-f]{64}$/.test(deviceSecret))throw Error("Device key needs recovery.");
                     const w = await api("login", {
                       body: {
                         userId: user,
                         password: pass,
-                        deviceSecret: await secretKey(),
+                        deviceSecret,
                         ...(otp ? { otp } : {}),
                       },
                     });
                     if (w.role !== "CASHIER" || !w.token)
                       throw Error("Use the staff website for this account.");
-                    store.current ??= await vault();
                     const row = await store.current.getFirstAsync<{
                       request: string;
                     }>("select request from pending where owner=?", owner(w));
@@ -508,7 +513,7 @@ export default function App() {
                       {!who.local&&<CounterService key={who.activeShiftId} api={api} run={run} money={money}/>}
                       <Scan label="Scan product barcode" onCode={code=>{term(code);load([]);run(async()=>{
                         const result=await api("products",{query:{locationId:who.locations[0],q:code}});
-                        const exact=result.items.filter((p:any)=>!p.suggestion&&(p.skuId.toUpperCase()===code.toUpperCase()||p.barcode===code));
+                        const exact=result.items.filter((p:any)=>matchesCounterScan(p,code));
                         if(!exact.length)throw Error("No exact barcode match. Check the code or search manually.");
                         load(exact);
                       })}}/>
@@ -701,13 +706,16 @@ export default function App() {
                     <View>
                       {!book.closing && book.grant.remaining>0 && <>
                       {book.grant.lines ? <>
-                        <Scan label="Scan allocated SKU or bag" onCode={code=>setSold(scanLeased(book.grant.lines!,sold,code))}/>
+                        <Scan label="Scan allocated SKU or bag" onCode={code=>{
+                          const quantities=scanLeased(book.grant.lines!,sold,code);
+                          setOfflineCash("");setSold(quantities);
+                        }}/>
                         <Text>Enter copies to hand over. Leave unused lines blank. A partial sale opens the bag and keeps leftover copies on this device.</Text>
                         {book.grant.lines.map((x,i)=>x.remaining>0 && <Field key={i}
                           name={label(x)+" · "+x.remaining+" left · "+money(x.pricePaise)}
                           value={sold[i]??""} set={v=>{setOfflineCash("");setSold({...sold,[i]:v})}}/>)}
                         <Text accessibilityLiveRegion="polite">{preview}</Text>
-                      </> : <Field name="Offline quantity" value={qty} set={units} />}
+                      </> : <Field name="Offline quantity" value={qty} set={value=>{setOfflineCash("");units(value)}} />}
                       <Text>Already attempted UPI? Record a report only. Do not scan a new code or hand over goods.</Text>
                       <Field name="12-digit UPI transaction number" value={utr} set={setUtr}/>
                       <Field name="Claimed amount (₹)" value={claimed} set={setClaimed}/>
@@ -728,8 +736,18 @@ export default function App() {
                       />
                       <Button
                         text="Record offline sale"
-                        press={() => Alert.alert("Confirm offline cash and handover",
-                          (preview || "Due "+money(Number(qty)*book.grant.pricePaise))+" · Cash ₹"+offlineCash,
+                        press={() => run(async()=>{
+                          if(paused)throw Error(pauseWarning);
+                          const checked=await checkLease(book);
+                          if(checked.grant.state!=="OPEN"){
+                            ledger(checked);
+                            throw Error("Allocation paused. Keep goods aside for review.");
+                          }
+                          if(!selected&&!/^\d+$/.test(qty))throw Error("Enter a whole number of copies.");
+                          const intent=Crypto.randomUUID(),tender=paise(offlineCash);
+                          const due=prepareCash(checked,selected??Number(qty),tender,Date.now(),intent).latest!.totalPaise;
+                          Alert.alert("Confirm offline cash and handover",
+                          (preview || "Due "+money(due))+" · Cash "+money(tender)+" · Change "+money(tender-due),
                           [{text:"Cancel",style:"cancel"},{text:"Cash received and books handed over",onPress:() =>
                           run(async () => {
                             if (!book) return;
@@ -743,9 +761,9 @@ export default function App() {
                             const next = prepareCash(
                               book,
                               selected??Number(qty),
-                              paise(offlineCash),
+                              tender,
                               Date.now(),
-                              Crypto.randomUUID(),
+                              intent,
                             );
                             await checkpoint(SecureStore,next);
                             await saveBook(who, next);
@@ -755,8 +773,8 @@ export default function App() {
                             note(
                               "Offline receipt saved. Sync before closing the shift.",
                             );
-                          })}])
-                        }
+                          })}]);
+                        })}
                       />
                       </>}
                       {!who.local && !book.claims?.length && !book.pending.length && (<>
@@ -855,7 +873,8 @@ export default function App() {
                               shiftId:who.activeShiftId,
                               loose:draft.filter(x=>x.skuId),bagIds:draft.filter(x=>x.bagId).map(x=>x.bagId)
                             }});
-                            setDraft([]);setSold({});setCounts({});
+                            setDraft([]);setSold({});setCounts({});setSeals({});
+                            setOfflineCash("");setUtr("");setClaimed("");countStock("");
                             const next: Ledger = { grant, pending: [] };
                             await saveBook(who, next);
                             ledger(next);
@@ -880,9 +899,16 @@ export default function App() {
                 press={() =>
                   run(async () => {
                     try {
-                      await forgetCounter(SecureStore);
-                      if(!who.local)await api("logout");
+                      const abort=new AbortController();
+                      const timeout=setTimeout(()=>abort.abort(),8000);
+                      const [local,remote]=await Promise.allSettled([
+                        forgetCounter(SecureStore),who.local?Promise.resolve():api("logout",{signal:abort.signal})
+                      ]).finally(()=>clearTimeout(timeout));
+                      if(local.status==="rejected")throw Error("Restart access may still be enabled. Secure this phone and contact a supervisor.");
+                      if(remote.status==="rejected")throw Error("Local session cleared. Server sign-out was not confirmed.");
                     } finally {
+                      const open=store.current;
+                      store.current=null;
                       set(null);
                       cash("");
                       bill(null);
@@ -891,6 +917,7 @@ export default function App() {
                       show(null);
                       hold(null);
                       load([]);
+                      setUtr("");setClaimed("");
                       ledger(null);setHistory([]);setDraft([]);setCounts({});setSeals({});setSold({});
                       setOfflineCash("");
                       countStock("");
@@ -898,6 +925,7 @@ export default function App() {
                       synced("");
                       pick("");
                       units("1");
+                      if(open)await open.closeAsync().catch(()=>{});
                     }
                   })
                 }

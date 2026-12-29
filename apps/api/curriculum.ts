@@ -44,6 +44,8 @@ export async function curriculum(db:DB,op:string,a:any,b:any,id:string,v:number)
   }else{
     const draft=await one("select * from curriculum_drafts where id=$1 for update",id);
     check(draft,"NOT_FOUND",404);
+    // Draft keys are UUIDs but published recipe keys are case-sensitive text.
+    id=draft.id;
     check(v===1&&!(await one("select 1 from curriculum_decisions where draft=$1",id)),"STALE_VERSION",412);
     check(draft.proposer!==a.uid,"INDEPENDENT_REVIEW",403);
     if(b.approve){

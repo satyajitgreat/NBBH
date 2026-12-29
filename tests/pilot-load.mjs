@@ -100,6 +100,10 @@ async function person(loc, role) {
       assert.equal(queue.status(), 200);
       assert.deepEqual((await queue.json()).items, []);
       await page.getByRole("heading", { name: "Pickup queue" }).waitFor();
+      page.on("requestfailed", (request) => {
+        if (request.url().includes("/api/v1/")) failures++;
+      });
+      page.on("pageerror", () => failures++);
       page.on("response", (r) => {
         if (r.url().includes("/api/v1/") && r.status() >= 400) failures++;
       });
@@ -146,6 +150,7 @@ async function counter(api) {
     { version: quote.version },
   );
   times.checkout.push(performance.now() - start);
+  assert.ok(result.invoiceId && result.receiptId);
   assert.ok(!sold.has(result.invoiceId));
   sold.add(result.invoiceId);
 }
@@ -205,6 +210,7 @@ async function family(site, index) {
     proof,
   );
   assert.equal(handed.state, "CLOSED");
+  assert.equal(handed.id, order.id);
   assert.ok(!closed.has(handed.id));
   closed.add(handed.id);
   await page
@@ -275,6 +281,8 @@ try {
       await wait(Math.max(0, start + (i + 1) * intervalMs - performance.now()));
   }
   const elapsed = Math.round(performance.now() - start);
+  assert.equal(sold.size, rounds * 9);
+  assert.equal(closed.size, rounds * 8);
   clearInterval(sampler);
   await sample;
   if (sampleError) throw sampleError;
@@ -300,7 +308,7 @@ try {
     assert.ok(elapsed >= rounds * intervalMs - 2);
     assert.ok(elapsed <= rounds * intervalMs * 1.01);
     assert.equal(lag.pending, 0);
-    const probe = await fetch(base + "/metrics");
+    const probe = await fetch(base + "/metrics", {redirect:"error",signal:AbortSignal.timeout(5000)});
     assert.ok(probe.ok);
     const snapshot = await probe.text();
     const signals = healthSignals(snapshot);

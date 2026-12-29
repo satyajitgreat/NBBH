@@ -1,5 +1,6 @@
 """Prepare one private review file per page without adding transactions."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import logging
@@ -22,20 +23,30 @@ def native(page, digest):
     if not layout(record):
         return None
     result = analyze(record, {"words":[]})
-    if any(x.startswith(("UNREADABLE", "ROW_FIELDS", "TOTAL_")) for x in result["issues"]):
+    if any(x.startswith(("UNREADABLE", "ROW_FIELDS", "TOTAL_", "ARITHMETIC_")) for x in result["issues"]):
         return None
     return result
 
 
-def prepare(path, output, force=False):
+@contextmanager
+def snapshot_pdf(path):
     import pdfplumber
-    path = path.resolve(strict=True)
-    if path.stat().st_size > 30*1024*1024:
-        raise ValueError("Split PDFs larger than 30 MiB")
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    with pdfplumber.open(path) as pdf, tempfile.TemporaryDirectory() as tmp:
-        if not 1 <= len(pdf.pages) <= 50:
-            raise ValueError("Expected 1 to 50 pages")
+    with path.open("rb") as stream:
+        data = stream.read(30*1024*1024+1)
+    if not data or len(data) > 30*1024*1024:
+        raise ValueError("Expected a nonempty PDF of at most 30 MiB")
+    with tempfile.TemporaryDirectory() as tmp:
+        snapshot = Path(tmp) / "source.pdf"
+        snapshot.write_bytes(data)
+        with pdfplumber.open(snapshot) as pdf:
+            if not 1 <= len(pdf.pages) <= 50:
+                raise ValueError("Expected 1 to 50 pages")
+            yield pdf, snapshot, hashlib.sha256(data).hexdigest()
+
+
+def prepare(path, output, force=False):
+    with snapshot_pdf(path) as (pdf, path, digest):
+        tmp = path.parent
         output.mkdir(mode=0o700, exist_ok=False)
         for i, page in enumerate(pdf.pages, 1):
             page_id = hashlib.sha256(f"{digest}/{i}".encode()).hexdigest()

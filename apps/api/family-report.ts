@@ -1,3 +1,5 @@
+import { familyConsentDrift } from "../../packages/familyEvidence.js";
+import { shiftDrift } from "../../packages/shiftEvidence.js";
 import { familyReturns } from "./familyReturns.js";
 import { type DB, check } from "./core.js";
 import {
@@ -65,13 +67,13 @@ export async function familyReport(
   query: unknown,
 ) {
   const {one,all}=db;
-  const { order: id } = reportQuery.parse(query);
+  const id = reportQuery.parse(query).order.toLowerCase();
   const o = await one(
     `select ${fields},e.name school,now() as checked,o.detail d,o.shift,o.cashier,
-    c.detail consent, r.id receipt,r.tender,r.amount,r.card,r.loc paid_at,r.shift paid_shift,r.uid paid_by,
+    ${familyConsentDrift} consent_drift, r.id receipt,r.tender,r.amount,r.card,r.loc paid_at,r.shift paid_shift,r.uid paid_by,
     i.id invoice,i.total billed,i.number,i.loc sold_at,i.shift sale_shift,i.items sold,
     s.started,s.closed,s.opening,s.uid cashier_id,s.loc drawer_loc, sc.latest,sc.expected,sc.status,
-    (select recorded from shift_reviews where shift=o.shift and action='SIGN' order by revision desc limit 1) signed,
+    ${shiftDrift} shift_drift,
     (select sum(amount) from receipt_tenders where receipt=r.id and kind='CASH') tendered,
     exists(select from customer_actions where invoice_id=i.id) has_action
    from orders o join events e on e.id=o.event
@@ -110,7 +112,7 @@ export async function familyReport(
   const payouts = await all(
     `select f.amount::float8 amount, c.amount::float8 requested, f.receipt, c.receipt original,
        d.approved, payout.closed, sc.status, sc.expected, sc.latest,
-       (payout.uid=f.cashier and payout.loc=$2) drawer_ok,
+       (payout.uid=f.cashier and payout.loc=$2 and not ${shiftDrift}) drawer_ok,
        (select coalesce(sum(j.amount),0)::float8 from journal j
        where j.source=c.id::text and j.loc=$2 and j.debit='Advances' and j.credit='Cash') posted
      from guest_cases c join guest_refunds f on f.case_id=c.id
@@ -190,18 +192,7 @@ export async function familyReport(
     "Accepted quote",
     sum(items) === o.total &&
       new Set(items.map((i) => i.skuId)).size === items.length &&
-      (waiting ||
-        (same(o.consent?.items) &&
-          o.consent.totalPaise === o.total &&
-          [
-            "recipeId",
-            "recipeVersion",
-            "classLabel",
-            "language2",
-            "language3",
-            "section",
-            "academicYear",
-          ].every((k) => o.consent[k] === d[k]))),
+      !o.consent_drift,
     !waiting,
   );
   verify(
@@ -285,7 +276,7 @@ export async function familyReport(
           (!o.closed ||
             (drawer.variance === 0 &&
               ["READY", "SIGNED"].includes(drawer.status))) &&
-          (drawer.status !== "SIGNED" || !!o.signed)
+          !o.shift_drift
       : !drawer,
     drawer?.status === "SIGNED",
   );
@@ -330,7 +321,7 @@ export async function familyReport(
     (q.detail->>'totalPaise')::float8 amount from audit a
     left join quote_consents q on a.op='submit' and q.order_id=$1::uuid and q.accepted_at=a.at
     where a.ref=$1::text and a.outcome='OK' and a.op in
-    ('draft','estimate','submit','claim','approve','revise','amend','withdraw','reject','tender','cash','pack','proof','handover','guestDispute','resumeGuestOrder','guestRefund','decideGuestRefund','payGuestRefund')
+    ('draft','estimate','submit','claim','approve','revise','amend','confirmGuestChange','withdraw','reject','tender','cash','pack','proof','handover','guestDispute','resumeGuestOrder','guestRefund','decideGuestRefund','payGuestRefund')
     order by a.at,a.id`,
     id,
   );
@@ -348,7 +339,14 @@ export async function familyReport(
   };
   add("openShift", o.started);
   add("closeShift", o.closed);
-  add("signShift", o.signed);
+  if (o.shift) {
+    const reviews = await all(
+      "select action,recorded from shift_reviews where shift=$1 and action in ('SIGN','REOPEN') order by revision",
+      o.shift,
+    );
+    for (const review of reviews)
+      add(review.action === "SIGN" ? "signShift" : "reopenShift", review.recorded);
+  }
   if (o.state === "EXPIRED" && moves.length) {
     const last = moves.at(-1)!;
     history.push({

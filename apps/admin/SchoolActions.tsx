@@ -1,3 +1,4 @@
+import { requireExplicitAction, resetVerification } from "./explicitAction";
 import React, { useState } from "react";
 import type {
   Plan,
@@ -32,9 +33,11 @@ function Reference({ value = "" }: { value?: string }) {
 }
 function Seal({
   arrival = false,
+  replacementFor,
   bagId,
 }: {
   arrival?: boolean;
+  replacementFor?: string | null;
   bagId: string;
 }) {
   const [seal, enter] = useState("");
@@ -81,6 +84,12 @@ function Seal({
         />
         I checked the correct bag and its intact physical seal.
       </label>
+      {replacementFor && (
+        <label className="row" key={seal}>
+          <input type="checkbox" required name="complete" />
+          I counted every title in the replacement for {replacementFor} against this booklist.
+        </label>
+      )}
     </>
   );
 }
@@ -143,6 +152,7 @@ export function Receipt({
         <form
           className="stack"
           key={selected.id}
+          onKeyDown={requireExplicitAction}
           onSubmit={(e) => {
             e.preventDefault();
             const f = new FormData(e.currentTarget);
@@ -194,13 +204,7 @@ export function Receipt({
                 investigation.
               </p>
               <Reference value={"IN-" + selected.id} />
-              <Seal arrival bagId={code} />
-              {selected.replacementFor && (
-                <label className="row">
-                  <input type="checkbox" required name="complete"/>
-                  I counted every title in the replacement for {selected.replacementFor} against this booklist.
-                </label>
-              )}
+              <Seal arrival bagId={code} replacementFor={selected.replacementFor} />
               <button>Acknowledge bag</button>
             </>
           )}
@@ -227,6 +231,8 @@ export function Pack({ plan, submit }: { plan: Plan; submit: Submit }) {
   return (
     <form
       className="sf-panel stack"
+      onKeyDown={requireExplicitAction}
+      onChange={resetVerification}
       onSubmit={(e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget),
@@ -368,6 +374,8 @@ export function Dispatch({
               </p>
             ) : (
               <form
+                key={JSON.stringify([bag.destination, bag.validUntil])}
+                onKeyDown={requireExplicitAction}
                 className="stack"
                 onSubmit={(e) => {
                   e.preventDefault();

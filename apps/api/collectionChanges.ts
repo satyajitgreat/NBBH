@@ -39,12 +39,14 @@ export async function collectionChange(
   v: number,
 ) {
   if (op === "collectionDesk") return collectionData(db);
+  id = id.toLowerCase();
   const { one, all } = db;
   if (op === "disputeRoute" || op === "resolveRoute") {
     const closing = op === "resolveRoute";
     const prior = closing
       ? await one("select * from route_disputes where id=$1", id)
       : null;
+    if (closing) check(prior, "STALE_VERSION", 412);
     const invoice = await one(
       "select * from trade where id=$1 for update",
       prior?.invoice ?? id,

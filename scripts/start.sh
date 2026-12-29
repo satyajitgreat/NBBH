@@ -8,12 +8,14 @@ finish(){
 trap finish EXIT
 node database/run.mjs --seed
 node database/run.mjs
-node dist/apps/api/main.js & pids+=($!)
+PORT=4100 node dist/apps/api/main.js & pids+=($!)
 node dist/apps/worker/main.js & pids+=($!)
 node_modules/.bin/next start apps/admin -p 4101 -H 127.0.0.1 & pids+=($!)
 node_modules/.bin/next start apps/customer -p 4102 -H 127.0.0.1 & pids+=($!)
 for port in 4101 4102 4100;do
 path=; if [ "$port" = 4100 ];then path=readyz;fi
-curl --retry 15 --retry-connrefused --retry-delay 1 -sf "http://127.0.0.1:$port/$path" >/dev/null
+status=$(curl -q --noproxy '*' --max-time 5 --retry-max-time 45 --retry 15 --retry-connrefused --retry-delay 1 -sf -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/$path")
+[[ $status == 200 ]]
+kill -0 "${pids[@]}"
 done
 echo "Staff http://127.0.0.1:4101 • Guest http://127.0.0.1:4102 • API http://127.0.0.1:4100/readyz"

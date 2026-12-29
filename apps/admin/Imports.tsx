@@ -20,6 +20,7 @@ type Revision = {
 };
 type Review = { id: string; posted: boolean; items: Revision[] };
 export function Imports({ user, admin }: { user: string; admin: boolean }) {
+  const pending = React.useRef<{ intent: string; key: string } | null>(null);
   const [list, setList] = useState<
     { id: string; uid: string; version: number; items: unknown[] }[]
   >([]);
@@ -47,6 +48,7 @@ export function Imports({ user, admin }: { user: string; admin: boolean }) {
     notify("");
     show(data);
     if (!retain) {
+      pending.current = null;
       setCsv(data.items[0].original);
       setBase(data.items[0].version);
       setReason("");
@@ -82,6 +84,7 @@ export function Imports({ user, admin }: { user: string; admin: boolean }) {
         <button
           onClick={() => {
             if (discard()) {
+              pending.current = null;
               show(undefined);
               check(undefined);
               confirmTerms(false);
@@ -223,13 +226,18 @@ export function Imports({ user, admin }: { user: string; admin: boolean }) {
             run(async () => {
               notify("");
               try {
+                const intent = JSON.stringify([review?.id, review && base, csv, review && reason]);
+                if (pending.current?.intent !== intent)
+                  pending.current = { intent, key: crypto.randomUUID() };
+                const key = pending.current.key;
                 const saved = review
                   ? await call("reviseImport", {
+                      key,
                       id: review.id,
                       version: base,
                       body: { csv, reason },
                     })
-                  : await call("stage", { body: { csv } });
+                  : await call("stage", { key, body: { csv } });
                 await open(saved.id);
                 await load();
                 notify("Saved revision " + saved.version);

@@ -17,7 +17,12 @@ export function orderStatement(
         : (item.refundedQuantity ?? 0);
     const pending = item.quantity - issued - cancelled;
     if (
-      ![issued, cancelled, pending, item.pricePaise].every(
+      !Number.isSafeInteger(item.quantity) || item.quantity <= 0 ||
+      (item.released && issued !== item.quantity) ||
+      (state === "CLOSED" && pending !== 0) ||
+      (state === "FUNDED" && issued !== 0) ||
+      (item.refundedQuantity ?? 0) > cancelled ||
+      ![issued, cancelled, pending, item.refundedQuantity ?? 0, item.pricePaise].every(
         (n) => Number.isSafeInteger(n) && n >= 0,
       )
     )
@@ -28,7 +33,7 @@ export function orderStatement(
     return { sku: item.skuId, issued, pending, cancelled };
   });
   if (
-    !Number.isSafeInteger(gross) ||
+    !items.length || !Number.isSafeInteger(gross) || gross <= 0 ||
     collected + awaiting + refunded !== gross ||
     refunded !== refund
   )

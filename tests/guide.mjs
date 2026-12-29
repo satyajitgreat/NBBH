@@ -42,7 +42,8 @@ test("every guide entry maps to a reviewed operation, grammar is complete and di
   );
 });
 test("Bengali and Hindi guide responses are localized and keep separate permissions", () => {
-  assert.match(guideMatch("আমার অর্ডার", true, []).target, /নিজের অর্ডার/);
+  assert.match(guideMatch("আমার অর্ডার", true, []).target, /আগের অর্ডার খুলুন/);
+  assert.match(guideMatch("कुल राशि", true, []).target, /राशि जाँचें/);
   assert.match(guideMatch("मेरा ऑर्डर", true, []).target, /अपना ऑर्डर/);
   assert.throws(() => guideMatch("পেমেন্ট সমস্যা", false, ["checkout"]), {
     code: "FORBIDDEN",
@@ -90,6 +91,16 @@ test("private suggestions never change the reviewed action and suppress unexpect
   assert.equal(captured.url, "http://127.0.0.1:11434/api/chat");
   assert.equal(captured.body.stream, false);
   assert.ok(!JSON.stringify(captured).includes("schoolProfit"));
+  const streamed = (...chunks) => classifier("test", async () =>
+    new Response(new ReadableStream({ start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk);
+      controller.close();
+    }})))("exchange","refund",["refund"]);
+  const payload = Buffer.from(JSON.stringify({message:{content:JSON.stringify(reply)},label:"ব".repeat(2900)}));
+  assert.equal(await streamed(payload.subarray(0,4500),payload.subarray(4500)),false);
+  const valid = Buffer.from(JSON.stringify({message:{content:JSON.stringify(reply)}}));
+  assert.equal(await streamed(valid,Buffer.from([0xe0])),false);
+  assert.equal(await streamed(valid),true);
   reply.intent = "queue";
   assert.equal(await run(), false);
   reply.intent = "refund";

@@ -1,10 +1,13 @@
+import { heading } from "./reportLanguage.js";
+import type { PrintLanguage } from "./printSale.js";
+import { calendarDate } from "../../packages/contracts/calendar.js";
 import Excel from "exceljs";
 import { z } from "zod";
 import { type DB, check } from "./core.js";
 const query = z.strictObject({
   location: z.string().trim().min(1).max(150).optional(),
-  start: z.iso.date().optional(),
-  end: z.iso.date().optional(),
+  start: calendarDate.optional(),
+  end: calendarDate.optional(),
 });
 type Range = z.infer<typeof query>;
 export async function schoolData(db: DB, range?: Range) {
@@ -33,12 +36,10 @@ union all select i.loc,to_char(x.issued_at at time zone 'Asia/Kolkata','YYYY-MM-
       from guest_refunds f join receipts r on r.id=f.receipt order by 2,3`,
   );
   const returns =
-    await filtered(`select i.loc,i.number,f.sku,f.qty,f.amount,f.payment_shift,f.refund_shift,f.approved,to_char(j.at at time zone 'Asia/Kolkata','YYYY-MM-DD') as "day"
+    await filtered(`select i.loc,i.number,f.sku,f.qty,f.amount,f.payment_shift,f.refund_shift,f.approved,exists(select from events where id=i.loc) as is_school,to_char(j.at at time zone 'Asia/Kolkata','YYYY-MM-DD') as "day"
  from return_drawers f join invoices i on f.invoice=i.id left join journal j on j.source=f.id::text and j.debit='Sales' and j.credit='Cash' where f.approved is not null`);
-  const cancellations = range
-    ? await filtered(`select i.loc,i.number,c.amount,to_char(c.cancelled_at at time zone 'Asia/Kolkata','YYYY-MM-DD') as "day"
- from pos_cancellations c join invoices i on i.id=c.invoice`)
-    : [];
+  const cancellations = await filtered(`select i.loc,i.number,c.amount,to_char(c.cancelled_at at time zone 'Asia/Kolkata','YYYY-MM-DD') as "day"
+ from pos_cancellations c join invoices i on i.id=c.invoice join events e on e.id=i.loc`);
   return { tickets, bags, collections, returns, cancellations };
 }
 export function schoolTabs(
@@ -85,15 +86,24 @@ export function schoolTabs(
   const labels = new Map<string,string>(data.bags.map((x: any) => [x.id, x.label]));
   const extra = new Set<string>();
   for (const t of data.tickets) {
-    const names = t.detail ? [t.detail.classLabel] : t.items.filter((g:any)=>g.bagId).map((g:any)=>labels.get(g.bagId));
+    const names = t.detail ? (t.detail.childGroups ?? [t.detail]).map((child:any)=>child.classLabel) : t.items.filter((g:any)=>g.bagId).map((g:any)=>labels.get(g.bagId));
     for (const label of names) {
       if (!label) throw Error("Missing class label");
       if (!classes.includes(label)) extra.add(label);
     }
   }
   const more = [...extra].sort((a,b)=>a.localeCompare(b,"en",{numeric:true}));
-  const heads = ["School", "Date", ...classes, "Cash INR", "UPI INR", ...more.map(x=>"Class "+x)];
+  const heads = ["School", "Date", ...classes, "Cash INR", "UPI INR", ...more.map(x=>"Class "+x),
+    "Card INR", "Loose units", "Returns INR", "Pickup refunds INR", "Net cash INR"];
   classes.push(...more);
+  // Keep every existing class column in place, including custom class labels.
+  const card = classes.length + 2;
+  const money = [12, card, card + 2, card + 3, card + 4];
+  const displayRow = (values: number[]) => {
+    const display = [...values];
+    for (const i of money) display[i] /= 100;
+    return display;
+  };
   const register = tab("Mon-Sat", heads),
     sunday = tab("Sunday exceptions", heads);
   const weeks = new Map<
@@ -109,7 +119,7 @@ export function schoolTabs(
       weeks.set(key, {
         school,
         start,
-        days: Array.from({ length: 7 }, () => Array(classes.length+2).fill(0)),
+        days: Array.from({ length: 7 }, () => Array(heads.length - 2).fill(0)),
       });
     return weeks.get(key)!.days[i];
   };
@@ -118,7 +128,6 @@ export function schoolTabs(
     const add = (label: string, broken: boolean) => {
       const i = classes.indexOf(label);
       if (i < 0) throw Error("Unmapped class");
-      day(x.loc, x.day)[i < 12 ? i : i + 2]++;
       const row = metric(x.loc, x.day);
       row.classes[i]++;
       // Keep the legacy column positions for existing exports. Send the
@@ -134,10 +143,18 @@ export function schoolTabs(
       else row.full++;
       (broken ? partial : full)?.addRow([x.loc, x.day, x.number, label]);
     };
-    if (x.detail)
+    if (x.detail) {
+      // A per-child handover is a complete snapshot of that child's pickup.
+      // For legacy combined tickets only aggregate SKU releases are known.
+      const lines = x.detail.items ?? [];
+      const tracked = lines.some((i:any) => i.released || i.issuedQuantity || i.refundedQuantity);
+      const incomplete = new Set(lines.filter((i:any) =>
+        tracked && !i.released && (i.issuedQuantity ?? 0) < i.quantity
+      ).map((i:any) => i.skuId));
       for (const child of x.detail.childGroups ?? [x.detail])
-        add(child.classLabel, child.exclude.length > 0);
-    else
+        add(child.classLabel, child.exclude.length > 0 ||
+          (child.items ?? []).some((i:any) => incomplete.has(i.skuId)));
+    } else
       for (const g of x.items) {
         if (g.bagId)
           add(
@@ -156,7 +173,6 @@ export function schoolTabs(
   for (const c of data.collections) {
     metric(c.loc, c.day).cash += Number(c.amount);
     metric(c.loc, c.day).card += Number(c.card);
-    day(c.loc, c.day)[12] += Number(c.amount);
     cash?.addRow([
       c.loc,
       c.day,
@@ -164,34 +180,6 @@ export function schoolTabs(
       Number(c.amount) / 100,
       Number(c.card) / 100,
     ]);
-  }
-  for (const { school, start, days } of weeks.values()) {
-    const totals = Array(classes.length+2).fill(0);
-    for (const [i, values] of days.entries()) {
-      // Accumulate integer paise and convert only when writing each row.
-      const display = [...values];
-      display[12] /= 100;
-      const date = new Date(start + i * 86400000).toISOString().slice(0, 10);
-      if (
-        (range.start && date < range.start) ||
-        (range.end && date > range.end)
-      )
-        continue;
-      if (i === 6) {
-        if (values.some(Boolean)) sunday?.addRow([school, date, ...display]);
-        continue;
-      }
-      register?.addRow([school, date, ...display]);
-      values.forEach((v, j) => (totals[j] += v));
-    }
-    totals[12] /= 100;
-    if (
-      register &&
-      (!range.start ||
-        new Date(start + 5 * 86400000).toISOString().slice(0, 10) >=
-          range.start)
-    )
-      register.addRow([school, "Week total", ...totals]).font = { bold: true };
   }
   const returns = tab("Returns", [
     "Location",
@@ -218,14 +206,55 @@ export function schoolTabs(
     ]);
 
   for (const x of data.returns)
-    if (x.day) metric(x.loc, x.day).refunds += Number(x.amount);
+    if (x.day && x.is_school !== false) metric(x.loc, x.day).refunds += Number(x.amount);
   for (const x of data.cancellations ?? [])
     metric(x.loc, x.day).cancellations += Number(x.amount);
+
+  // A Sunday can have no set issues or cash receipts, yet still have
+  // card payments, loose pickups or refunds in the daily register.
+  for (const row of rows.values()) {
+    const values = day(row.school, row.day);
+    row.classes.forEach((count: number, i: number) => {
+      values[i < 12 ? i : i + 2] = count;
+    });
+    values[12] = row.cash;
+    values[card] = row.card;
+    values[card + 1] = row.loose;
+    values[card + 2] = row.refunds;
+    values[card + 3] = row.cancellations;
+    values[card + 4] = row.cash - row.refunds - row.cancellations;
+  }
+  for (const { school, start, days } of weeks.values()) {
+    const totals = Array(heads.length - 2).fill(0);
+    for (const [i, values] of days.entries()) {
+      // Accumulate integer paise and convert only when writing each row.
+      const display = displayRow(values);
+      const date = new Date(start + i * 86400000).toISOString().slice(0, 10);
+      if (
+        (range.start && date < range.start) ||
+        (range.end && date > range.end)
+      )
+        continue;
+      if (i === 6) {
+        if (rows.has(JSON.stringify([school, date]))) sunday?.addRow([school, date, ...display]);
+        continue;
+      }
+      register?.addRow([school, date, ...display]);
+      values.forEach((v, j) => (totals[j] += v));
+    }
+    if (
+      register &&
+      (!range.start ||
+        new Date(start + 5 * 86400000).toISOString().slice(0, 10) >=
+          range.start)
+    )
+      register.addRow([school, "Week total", ...displayRow(totals)]).font = { bold: true };
+  }
   return [...rows.values()].sort(
     (a, b) => a.day.localeCompare(b.day) || a.school.localeCompare(b.school),
   );
 }
-export async function schoolRegister(db: DB, q: any, download: boolean) {
+export async function schoolRegister(db: DB, q: any, download: boolean, lang: PrintLanguage = "en") {
   const range = query.parse(q);
   check(
     !range.start || !range.end || range.start <= range.end,
@@ -391,7 +420,7 @@ export async function schoolRegister(db: DB, q: any, download: boolean) {
     ]);
   const scope = tab("Scope", ["School", "From IST", "Through IST"]);
   scope.addRow([
-    range.location ?? "All events",
+    range.location ?? heading("All events",lang),
     range.start ?? "First record",
     range.end ?? "Latest record",
   ]);

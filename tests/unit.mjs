@@ -1,5 +1,28 @@
 import { test } from "node:test";
+import { parseBooklistRows } from "../packages/booklist-paste.ts";
+test("Pasted booklists preserve column boundaries and require exact fields", () => {
+  const row = "BK1\t100\t Edition 1 \tYES";
+  assert.deepEqual(parseBooklistRows(row + "\r\n"), [
+    {skuId:"BK1", quantity:100, edition:"Edition 1", optional:true},
+  ]);
+  for (const bad of ["\t" + row, row + "\t\n", row + "\n" + row, row.replace("100","101"),
+    row.replace("Edition 1","x".repeat(81)), row.replace("BK1","BAD SKU"), row.replace("YES","")])
+    assert.throws(() => parseBooklistRows(bad), /spreadsheet row/);
+});
 import assert from "node:assert/strict";
+import { money, paise } from "../packages/ui/rupees.ts";
+test("rupee entry and display keep paise through the safe integer boundary", () => {
+  for (let k = 0; k < 100; k++) {
+    const n = Number.MAX_SAFE_INTEGER - k;
+    const value = String(n).slice(0, -2) + "." + String(n).slice(-2);
+    assert.equal(paise(value), n);
+    assert.equal(money(n).replace(/[₹,]/g, ""), value);
+    assert.equal(money(-n).replace(/[₹,]/g, ""), "-" + value);
+  }
+  assert.equal(paise("000.1"), 10);
+  assert.equal(money(undefined), "Unknown");
+  for (const s of ["90071992547409.92", "1.005", "-0.00", "10e3"]) assert.throws(() => paise(s));
+});
 import { routes } from "../packages/contracts/index.ts";
 import { project, timeline } from "../packages/workflow.ts";
 import { prepareReplay, receiptCells, receiptColumns } from "../packages/training.ts";
@@ -56,6 +79,17 @@ test("Workflow counts 105 complete sets until the last ten maths books arrive", 
   assert.equal(replay(first).total.sorted, 105);
 });
 
+test("empty recipes contribute no complete sets and duplicate scans follow receipts", () => {
+  const plan = { id: "p", items: [] };
+  assert.equal(project([plan], [{ recipeId: "p", target: 3 }], []).total.sorted, 0);
+  const at = "2030-01-01T10:00:00Z";
+  const events = [
+    { kind: "DENIED", cause: "DUPLICATE", at },
+    { kind: "RECEIVE", at },
+    { kind: "DENIED", cause: "SEAL", at },
+  ];
+  assert.deepEqual(timeline({ events }), [events[2], events[1], events[0]]);
+});
 test("Replay separates blocked scans, school rejections, replacements and onward receipts",()=>{
   const plans=[{id:"A5",schoolId:"A"},{id:"A6",schoolId:"A"}];
   const leg=(kind,transfer,recipeId,extra={})=>({kind,transfer,recipeId,site:"A",...extra});
@@ -152,6 +186,12 @@ test("component planning keeps all students", () =>
     pupils: 186,
     units: [112, 74],
   }));
+test("reorder preserves offsetting balances and rejects unsafe pack totals", () => {
+  const max = Number.MAX_SAFE_INTEGER;
+  assert.equal(reorder(max, 2, max, 0, 0, 1).need, 2);
+  assert.throws(() => reorder(0, 2, max, 0, 0, 1), /Check policy/);
+  assert.throws(() => reorder(0, 0, max, 0, 0, 2), /Check policy/);
+});
 test("V07 inbound conversion never doubles demand", () => {
   for (const args of [
     [0, 3, 20, 5],
@@ -178,6 +218,44 @@ test("Eastern Carrier recording matches all 17 checkpoints, 115 receipts and the
     trainingResponse.parse(saved),
   );
   assert.deepEqual(report, saved.report);
+  for (const change of [
+    x => x.report.controls.supplier_bank_paise="0",
+    x => x.report.controls.dock_sort_drift="1",
+    x => x.report.controls.bank_matches=0,
+    x => x.workflow.events.find(e=>e.kind==="PLACE").ordinal=1,
+    x => x.workflow.events.find(e=>e.kind==="CARTON").lines[0].staged--,
+    x => x.workflow.events.find(e=>e.kind==="DOCK_REVIEW").actor="buyer",
+    x => x.report.reference="another",
+    x => x.workflow.events.find(e=>e.kind==="ACK").reference="IN-another",
+    x => x.workflow.events.find(e=>e.kind==="SEND").destination="RV",
+    x => x.report.steps[3].ready++,
+    x => x.report.steps[3].at = x.report.steps[4].at,
+    x => x.report.controls.bank_reconciled = false,
+    x => x.report.bank.entryPaise++,
+    x => x.report.controls.returned_before_receipt = "0",
+    x => x.report.controls.physical.toPlace = 1,
+    x => x.report.bank.reviewer = x.report.bank.importer,
+    x => x.report.bank.approver = x.report.bank.proposer,
+    x => x.report.bank.reviewed = "2035-01-01T12:00:00Z",
+    x => {
+      const check = x.workflow.events.find(e => e.kind === "INSPECT");
+      check.actor = x.workflow.events.find(e => e.kind === "PACK" && e.bagId === check.bagId).actor;
+    },
+    x => x.workflow.events.find(e => e.kind === "BATCH").passed = false,
+    x => x.workflow.events.find(e => e.kind === "BATCH").quantity--,
+    x => x.workflow.events.find(e => e.kind === "BATCH").actor="lvbench",
+    x => x.workflow.events.find(e => e.kind === "PACK").at="2026-12-26T13:09:31.925Z",
+    x => x.workflow.events.find(e => e.kind === "DISPATCH").expectedAt="2025-12-26T13:09:31.925Z",
+    x => x.workflow.events.find(e => e.kind === "RECEIVE").receipt="ACK-OTHER",
+    x => x.workflow.events.find(e => e.kind === "RECEIVE").seal="NB27-OTHER",
+    x => x.workflow.events.find(e => e.kind === "INSPECT").passed = false,
+    x => x.workflow.events.find(e => e.kind === "PACK").bagId = "unrelated",
+    x => x.workflow.events[1].id = x.workflow.events[0].id,
+  ]) {
+    const copy = structuredClone(saved);
+    change(copy);
+    assert.throws(() => prepareReplay(copy), /training records/);
+  }
   const events = timeline(workflow);
   assert.equal(new Set(events.map((e) => e.id)).size, 497);
   for (const s of report.steps) {
@@ -278,9 +356,21 @@ test("OpenAPI request examples and generated screen register match all operation
       op = spec.paths["/" + path][method];
     assert.equal(op.operationId, name);
     const json=op.responses[200].content["application/json"];
+    const header = key => op.parameters.find(p=>p.in==="header" && p.name===key);
+    assert.equal(header("X-Request-ID").required, Boolean(schema));
+    if(schema)assert.equal(header("Idempotency-Key").schema.pattern,"^(?!\\.{1,2}$)[a-zA-Z0-9_.-]{1,100}$");
+    if(routes[name][4])assert.equal(header("If-Match").schema.pattern,"^[1-9][0-9]*$");
+    for (const reply of Object.values(op.responses))
+      assert.equal(reply.headers["X-Request-ID"].$ref,"#/components/headers/RequestId");
+    if(name==="queue")assert.deepEqual(op.parameters.filter(p=>p.in==="query").map(p=>p.name),["scope","q","grade","page"]);
     if(json){
       assert.ok(responses[name],name);
-      if(json.example)responses[name].parse(json.example);
+      assert.ok(json.schema.required.includes("requestId") && json.schema.required.includes("serverTime"));
+      if(json.example){
+        const {requestId,serverTime,...payload}=json.example;
+        assert.ok(requestId && Number.isFinite(Date.parse(serverTime)));
+        responses[name].parse(payload);
+      }
       assert.ok(Object.keys(json.schema.properties).some(key=>!["requestId","serverTime"].includes(key)),name);
     }
     if (schema)
@@ -294,6 +384,41 @@ test("OpenAPI request examples and generated screen register match all operation
       name,
     );
   }
+});
+test("generated and runtime validation agree on recoverable IDs and positive amounts", () => {
+  const spec = JSON.parse(readFileSync("packages/contracts/openapi.yaml","utf8"));
+  const sample = name => spec.paths["/"+routes[name][1]].post.requestBody.content["application/json"];
+  for (const name of ["seal","quote","holdCart","checkout"]) {
+    const key = name === "seal" ? "bagId" : "saleIntentId";
+    const {schema,example} = sample(name);
+    for(const value of [".","..","...","A.B"]) {
+      const valid = value.length > 2;
+      for (const variant of schema.anyOf ?? [schema])
+        assert.equal(new RegExp(variant.properties[key].pattern).test(value),valid);
+      assert.equal(routes[name][3].safeParse({...example,[key]:value}).success,valid);
+    }
+  }
+  for (const name of ["matchInvoice","proposeCorrection","collection"]) {
+    const {schema,example} = sample(name);
+    const key = name === "collection" ? "amountPaise" : "unitPaise";
+    for (const variant of schema.anyOf ?? [schema]) {
+      const fields = variant.properties;
+      assert.equal((fields.lines?.items.properties ?? fields)[key].exclusiveMinimum,0);
+      const body = structuredClone(example);
+      if (fields.lines && !body.lines) {
+        body.lines = [{skuId:"BK1",quantity:body.quantity,unitPaise:body.unitPaise}];
+        delete body.quantity;
+        delete body.unitPaise;
+      }
+      routes[name][3].parse(body);
+      (body.lines?.[0] ?? body)[key] = 0;
+      assert.equal(routes[name][3].safeParse(body).success,false);
+    }
+  }
+  const {schema,example} = sample("payGuestRefund");
+  const recipientCode = "ABCDEF123456";
+  assert.match(recipientCode,new RegExp(schema.properties.recipientCode.pattern));
+  routes.payGuestRefund[3].parse({...example,recipientCode});
 });
 test("critical response schemas reject missing billing and custody evidence",()=>{
   assert.equal(responses.login.safeParse({token:"only"}).success,false);
@@ -323,6 +448,10 @@ test("mock first-sale responses are validated and invalid checkout is refused", 
       responses[op].parse(r);
     }
     await assert.rejects(call("checkout", { base, body: {} }), { status: 422 });
+    responses.invoice.parse(await call("invoice", {base,id:"INV1"}));
+    assert.equal((await fetch(base+"/invoices/INV1")).status,404);
+    const large = JSON.stringify({userId:"cashier",password:"क".repeat(6000)});
+    assert.equal((await fetch(base+"/api/v1/sessions",{method:"POST",body:large})).status,413);
   } finally {
     server.close();
   }
@@ -570,8 +699,41 @@ test("school invoice tracks 700 paid, 500 issued and 200 pending or returned",()
  const refunded=orderStatement(items,"REFUNDED",70000,20000);
  assert.equal(refunded.awaiting,0);
  assert.equal(refunded.refunded,20000);
+ assert.throws(()=>orderStatement(items,"CLOSED",70000,0));
+ assert.throws(()=>orderStatement(items,"FUNDED",70000,0));
+ assert.throws(()=>orderStatement([{...items[1],refundedQuantity:3}],"REFUNDED",20000,20000));
+ assert.throws(()=>orderStatement([{...items[1],quantity:"2"}],"FUNDED",20000,0));
+ const partial=orderStatement([{...items[1],refundedQuantity:1}],"FUNDED",20000,10000);
+ assert.deepEqual(partial.lines,[{sku:"N",issued:0,pending:1,cancelled:1}]);
  const mixed=[items[0],{...items[1],issuedQuantity:1,refundedQuantity:1}];
  assert.equal(orderStatement(mixed,"CLOSED",70000,10000).collected,60000);
  assert.throws(()=>orderStatement(mixed,"CLOSED",70000,0));
  assert.throws(()=>orderStatement([{...items[0],issuedQuantity:2}],"CLOSED",50000,0));
+});
+
+test("generated client refuses ambiguous paths, redirects and invalid document responses",async t=>{
+  let reply;
+  const request=t.mock.method(globalThis,"fetch",async (url, options)=>{
+    assert.equal(options.redirect,"error");
+    return reply;
+  });
+  for(const id of [undefined,"",".",".."]) await assert.rejects(call("invoice",{id}),{status:422});
+  assert.equal(request.mock.calls.length,0);
+  for(const [body,status,media] of [["html",200,"text/html"],["fragment",206,"application/pdf"],["",200,"application/pdf"]]){
+    reply=new Response(body,{status,headers:{"Content-Type":media}});
+    await assert.rejects(call("pdf",{id:"R"}),/document response/);
+  }
+  const newId=()=>"req";
+  for(const [body,status,media] of [[null,200,"application/json"],[[],200,"application/json"],[{},200,"application/json"],[{requestId:"other"},200,"application/json"],[{requestId:"req"},206,"application/json"],[{requestId:"req"},200,"text/plain"],[{requestId:"other",code:"DENIED"},403,"application/json"]]){
+    reply=new Response(JSON.stringify(body),{status,headers:{"Content-Type":media}});
+    await assert.rejects(call("checkout",{newId}),/Unexpected API response/);
+  }
+  reply=Response.json({requestId:"req",confirmed:true});
+  assert.equal((await call("checkout",{newId})).confirmed,true);
+  reply=new Response("other report",{headers:{"Content-Type":"application/pdf","X-Request-ID":"other"}});
+  await assert.rejects(call("pdf",{id:"R",newId}),/document response/);
+  reply=new Response("report",{headers:{"Content-Type":"application/pdf; charset=binary","X-Request-ID":"req"}});
+  assert.equal(await (await call("pdf",{id:"R",newId})).text(),"report");
+  reply=new Response(JSON.stringify({code:"FORBIDDEN",requestId:"req"}),{status:403});
+  await assert.rejects(call("pdf",{id:"R",newId}),{status:403,code:"FORBIDDEN"});
 });

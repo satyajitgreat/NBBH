@@ -42,7 +42,7 @@ export function privateGuideTransport(
             chunks.push(chunk);
           });
           res.on("end", () =>
-            resolve(new Response(Buffer.concat(chunks).toString("utf8"))),
+            resolve(new Response(new Uint8Array(Buffer.concat(chunks)))),
           );
         },
       );
@@ -240,16 +240,16 @@ const guestHelp: Record<string, [string, string]> = {
     "বই বাদ দিয়ে নতুন দাম দেখুন। তারপর পরিবর্তনটি নিশ্চিত করুন।",
   ],
   SHOW_QUOTE: [
-    "भेजने से पहले कुल राशि देखने के लिए Review quote चुनें।",
-    "পাঠানোর আগে মোট দাম দেখতে Review quote বাছুন।",
+    "भेजने से पहले कुल राशि देखने के लिए “राशि जाँचें” चुनें।",
+    "পাঠানোর আগে মোট দাম দেখতে “দাম যাচাই করুন” বাছুন।",
   ],
   REQUEST_APPROVAL: [
     "राशि जाँचें और मंज़ूरी के लिए ऑर्डर भेजें।",
     "দাম যাচাই করে অনুমোদনের জন্য অর্ডার পাঠান।",
   ],
   TRACK_OWN_ORDER: [
-    "अपना ऑर्डर चुनें या Recover an existing order का उपयोग करें।",
-    "নিজের অর্ডার বাছুন অথবা Recover an existing order ব্যবহার করুন।",
+    "अपना ऑर्डर चुनें या “पुराना ऑर्डर खोलें” दबाएँ।",
+    "নিজের অর্ডার বাছুন অথবা “আগের অর্ডার খুলুন” চাপুন।",
   ],
   GET_OWN_BILL: ["बिल देखने के लिए अपना ऑर्डर खोलें।", "বিল দেখতে আপনার অর্ডার খুলুন।"],
   HELP: [
@@ -366,16 +366,17 @@ export function classifier(
         throw Error();
       }
       const reader = response.body.getReader(),
-        decoder = new TextDecoder();
-      let raw = "";
+        decoder = new TextDecoder("utf-8", { fatal: true });
+      let raw = "", bytes = 0;
       try {
         for (;;) {
           const { value, done } = await reader.read();
           if (done) break;
-          if (value.length > 8192 || raw.length + value.length > 8192)
-            throw Error();
+          bytes += value.byteLength;
+          if (bytes > 8192) throw Error();
           raw += decoder.decode(value, { stream: true });
         }
+        raw += decoder.decode();
       } finally {
         await reader.cancel().catch(() => {});
       }

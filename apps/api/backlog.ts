@@ -23,7 +23,8 @@ export async function serviceBacklog(db: DB) {
  from counter_claim_status where approved is not true
  union all
  select o.event,'PAYMENT_HOLD',o.id::text,o.id::text,
- (select min(received) from payment_evidence where order_id=o.id),o.deadline,'Payment administrator'
+ least((select min(received) from payment_evidence where order_id=o.id),
+       (select min(received) from payment_conflicts where order_id=o.id)),o.deadline,'Payment administrator'
  from orders o where o.state='APPROVED' and outstanding_payment(o.id)
  )
  select *,coalesce(deadline<=now(),false) overdue,coalesce(since<=now()-interval '24 hours',false) aged

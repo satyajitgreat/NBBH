@@ -19,6 +19,7 @@ export async function accounting(
   v: number,
 ) {
   const { one, all } = db;
+  id = id.toLowerCase();
   if (op === "accountingDesk")
     return {
       ...(await commissionRecords(db)),
@@ -103,6 +104,10 @@ and exists(select from closed_periods where ends>=(j.at at time zone 'Asia/Kolka
       422,
     );
     const school = await one("select name from events where id=$1", b.school);
+    const payee = b.payee ?? school.name?.trim();
+    // School names may span 140 characters. Never truncate a beneficiary.
+    check(payee && [...payee].length >= 2 && [...payee].length <= 100,
+      "NAMED_PAYEE_REQUIRED", 422);
     if (b.predecessor)
       check(
         await one(
@@ -132,7 +137,7 @@ and exists(select from closed_periods where ends>=(j.at at time zone 'Asia/Kolka
       b.excluded,
       b.additional ?? [],
       b.predecessor,
-      b.payee ?? school.name,
+      payee,
     );
   }
   const q = await one(
@@ -153,6 +158,8 @@ and exists(select from closed_periods where ends>=(j.at at time zone 'Asia/Kolka
       id,
     );
     if (correction) {
+      // Serialize estimate and source corrections with cost plan approval.
+      await one("select pg_advisory_xact_lock(53001,1)");
       await one(
         "select pg_advisory_xact_lock(hashtext($1))",
         "correction:" + correction.original,
@@ -169,7 +176,7 @@ and exists(select from closed_periods where ends>=(j.at at time zone 'Asia/Kolka
         correction.original,
       );
       check(
-        !(await one("select from current_parts where journal_id=$1", j.id)),
+        !(await one("select from current_parts where journal_id=$1 or estimate=$1", j.id)),
         "RELEASE_COST_PLAN_FIRST",
       );
       const diff = Number(correction.replacement) - Number(j.amount);
@@ -198,6 +205,9 @@ and exists(select from closed_periods where ends>=(j.at at time zone 'Asia/Kolka
         "PERIOD_CHANGED",
       );
     } else {
+      // A concurrent close must finish before the period check or wait for this
+      // approval. Ordinary journal writers can still run concurrently.
+      await all("lock table journal in row exclusive mode");
       const sites = [q.school, ...q.additional];
       await all(
         "select id from events where id=any($1) order by id for update",

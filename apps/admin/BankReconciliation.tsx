@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { call } from "../../packages/api-client";
+import { useFinanceCommand } from "./useFinanceCommand";
 import { money, stamp, useTask } from "../../packages/ui/shared";
 
 type Payment = {
@@ -60,9 +61,9 @@ export function BankReconciliation({ user }: { user: string }) {
   const [data, set] = useState<Desk>(),
     [filter, search] = useState(""),
     [notice, say] = useState(""),
-    [showAll, includeAll] = useState(false),
     [csv, setCsv] = useState("");
   const { busy, run, alert } = useTask();
+  const post = useFinanceCommand();
   const [active, setActive] = useState({ q: "", scope: "open" });
   const load = async (page = 1, paymentsPage = 1, criteria = active) => {
     const result = await call("supplierBank", {
@@ -78,6 +79,15 @@ export function BankReconciliation({ user }: { user: string }) {
   useEffect(() => {
     run(load);
   }, []);
+  function resetVerification(e: React.FormEvent<HTMLFormElement>) {
+    const input = e.target;
+    if (input instanceof HTMLInputElement && input.type === "checkbox") return;
+    const form = e.currentTarget;
+    for (const name of ["checked", "dateChecked"]) {
+      const box = form.elements.namedItem(name);
+      if (box instanceof HTMLInputElement) box.checked = false;
+    }
+  }
   function send(form: HTMLFormElement, d?: Debit) {
     const fields = new FormData(form);
     const decision = fields.get("decision");
@@ -96,24 +106,16 @@ export function BankReconciliation({ user }: { user: string }) {
           reason: fields.get("reason"),
           checked: fields.has("checked"),
         };
-    const intent = JSON.stringify([d?.id, body]);
-    if (form.dataset.intent !== intent) {
-      form.dataset.intent = intent;
-      form.dataset.key = crypto.randomUUID();
-    }
     say("");
     run(async () => {
-      const x = await call(d ? "reviewBankDebit" : "importSupplierStatement", {
+      const x = await post(d ? "reviewBankDebit" : "importSupplierStatement", {
         body,
         id: d?.id,
         version: d ? 1 : undefined,
-        key: form.dataset.key,
       });
-      delete form.dataset.intent;
       form.reset();
       if (!d) {
         setCsv("");
-        includeAll(false);
         search("");
       }
       say(
@@ -129,6 +131,7 @@ export function BankReconciliation({ user }: { user: string }) {
       await load(1, 1, d ? active : { q: "", scope: "open" });
     });
   }
+  const showAll = active.scope === "all";
   const c = data?.control;
   const closed =
     c &&
@@ -138,7 +141,6 @@ export function BankReconciliation({ user }: { user: string }) {
     c.statementPaise === c.bankPaise;
   const filtered = data?.lines;
   const changeScope = (all: boolean) => {
-    includeAll(all);
     run(() =>
       load(1, data?.paymentsPage ?? 1, {
         q: filter.trim(),
@@ -171,7 +173,7 @@ export function BankReconciliation({ user }: { user: string }) {
             <div className="row">
               <h3>Supplier bank control</h3>
               <b className={closed ? "status" : "note"}>
-                {!c.matched && !c.openDebits && !c.openPayments
+                {closed && !c.matched && !c.openDebits && !c.openPayments
                   ? "No activity"
                   : closed
                     ? "Reconciled"
@@ -209,6 +211,7 @@ export function BankReconciliation({ user }: { user: string }) {
           <details className="box">
             <summary>Import statement debits</summary>
             <form
+              onChange={resetVerification}
               onSubmit={(e) => {
                 e.preventDefault();
                 send(e.currentTarget);
@@ -333,7 +336,6 @@ export function BankReconciliation({ user }: { user: string }) {
                 className="light"
                 onClick={() => {
                   search("");
-                  includeAll(false);
                   run(() => load(1, 1, { q: "", scope: "open" }));
                 }}
               >
@@ -435,6 +437,7 @@ export function BankReconciliation({ user }: { user: string }) {
                   </p>
                 ) : (
                   <form
+                    onChange={resetVerification}
                     onSubmit={(e) => {
                       e.preventDefault();
                       send(e.currentTarget, d);

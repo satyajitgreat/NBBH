@@ -231,7 +231,7 @@ test("close rechecks the ledger, rejects backdating and permits current compensa
   const c = await correction("REV-PRIOR"),
     dupe = await correction("REV-AGAIN");
   await assert.rejects(review(c, true, admin), { status: 403 });
-  await review(c);
+  await review({...c,id:c.id.toUpperCase()});
   await assert.rejects(review(dupe), { code: "ALREADY_CORRECTED" });
   assert.equal(
     (
@@ -276,6 +276,7 @@ test("date and location filtered statements tie to source journals and the workb
   await assert.rejects(report({ start: "2026-01-01", end: "2025-12-31" }), {
     status: 422,
   });
+  await assert.rejects(report({ start:"0000-01-01" }), {status:422});
   const locked = await report({ location: "shop", end: "2023-12-31" });
   assert.equal(locked.profit, -123);
   const current = await report({ location: "shop", start: "2024-01-01" });
@@ -303,6 +304,31 @@ test("date and location filtered statements tie to source journals and the workb
   );
   const all = await report({});
   assert.equal(all.accounts.find((x) => x.name === "Bank").closing, 6912);
+});
+
+test("large opening plus offsetting entries cannot silently lose one paise", async () => {
+  const {financialBooks,booksWorkbook} = await import("../dist/apps/api/books.js");
+  const {sql} = await import("../dist/apps/api/core.js");
+  await db.query("begin");
+  try {
+    await db.query(`insert into journal(loc,source,debit,credit,amount,at) values
+      ('LIMIT','TEST-OPEN','Cash','Opening',9007199254740991,'2024-01-01'),
+      ('LIMIT','TEST-IN','Cash','Opening',2,'2024-02-01'),
+      ('LIMIT','TEST-OUT','Opening','Cash',2,'2024-02-01')`);
+    const filters = {location:"LIMIT",start:"2024-02-01"};
+    const books = await financialBooks(sql(db),filters);
+    assert.equal(books.cashChange,0);
+    const later = await financialBooks(sql(db),{...filters,start:"2024-02-02"});
+    assert.equal(later.cashOpening,Number.MAX_SAFE_INTEGER);
+    assert.equal(later.entries.length,0);
+    assert.equal(books.cashClosing,Number.MAX_SAFE_INTEGER);
+    assert.equal(booksWorkbook(books).getWorksheet("Summary").lastRow.getCell(2).value,"90071992547409.91");
+    await db.query(`insert into journal(loc,source,debit,credit,amount,at)
+      values ('LIMIT','TEST-EXCESS','Cash','Opening',1,'2024-02-02')`);
+    await assert.rejects(financialBooks(sql(db),filters),{code:"REPORT_VALUE_LIMIT"});
+  } finally {
+    await db.query("rollback");
+  }
 });
 
 test("commission rounding carries residual paise and reversals respect the cap", async () => {

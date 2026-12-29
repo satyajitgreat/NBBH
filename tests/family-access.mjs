@@ -14,19 +14,21 @@ after(() => db.end());
 const base = "http://127.0.0.1:" + (process.env.PORT || 4100);
 const publicCall = (op, body) => call(op, { base, body });
 test("Reconciliation detects quote and receipt discrepancies without touching stored orders", async () => {
-  // Shadow the two transactional tables with synthetic rows for this statement.
+  // Shadow the transactional tables with synthetic rows for this statement.
   const detail = (await db.query("select detail from recipes where id='A-5-Hindi'")).rows[0].detail;
   const [line, ...omitted] = detail.items;
   const totalPaise = line.quantity * line.pricePaise;
   const order = { ...detail, quoteId:"quote", items:[line], totalPaise, receiptId:"receipt",
     exclude:omitted.map((i)=>i.skuId) };
-  async function drift(patch={}, amount=totalPaise, school="A") {
+  async function drift(patch={}, amount=totalPaise, school="A", consent=patch, state="FUNDED") {
     const sql = `with orders as (
-      select 'order'::text id,$1::jsonb detail,$2::text event,'FUNDED'::text state
+      select 'order'::text id,$1::jsonb detail,$2::text event,$5::text state
+    ), quote_consents as (
+      select 'order'::text order_id,'quote'::text quote,$4::jsonb detail where $4 is not null
     ), receipts as (
-      select 'order'::text intent,'receipt'::text id,$3::bigint amount,'A'::text loc
+      select 'order'::text intent,'receipt'::text id,$3::bigint amount,'A'::text loc where $3 is not null
     ) ` + familyQuoteDriftSQL;
-    const result = await db.query(sql, [{ ...order, ...patch }, school, amount]);
+    const result = await db.query(sql, [{ ...order, ...patch }, school, amount, consent && {...order,...consent}, state]);
     return Number(result.rows[0].count);
   }
   assert.equal(await drift(), 0);
@@ -34,6 +36,19 @@ test("Reconciliation detects quote and receipt discrepancies without touching st
   const combined = {...line,quantity:line.quantity*2};
   const pair = {childGroups:[child,child],items:[combined],totalPaise:totalPaise*2};
   assert.equal(await drift(pair,totalPaise*2),0);
+  for (const field of ["classLabel","language2","language3","recipeVersion","academicYear","section","kind"]) {
+    const wrong = {[field]:field === "recipeVersion" ? 99 : "other"};
+    assert.equal(await drift(wrong),1,field);
+    assert.equal(await drift({...pair,...wrong},totalPaise*2),1,field);
+    assert.equal(await drift({...pair,childGroups:[child,{...child,...wrong}]},totalPaise*2),1,field);
+  }
+  assert.equal(await drift({...pair,exclude:[]},totalPaise*2),1);
+  assert.equal(await drift({},totalPaise,"A",null),1);
+  assert.equal(await drift({receiptId:null},null,"A",null,"REVISION_REQUIRED"),0);
+  assert.equal(await drift({receiptId:null},null,"A",null,"SUBMITTED"),1);
+  assert.equal(await drift({items:[{...line,issuedQuantity:line.quantity,released:true}]},totalPaise,"A",{},"CLOSED"),0);
+  const all = {items:detail.items,exclude:[],totalPaise:detail.items.reduce((n,i)=>n+i.quantity*i.pricePaise,0)};
+  assert.equal(await drift({...all,items:[...all.items].reverse()},all.totalPaise,"A",all),0);
   assert.equal(await drift({...pair,items:[line]},totalPaise*2),1);
   assert.equal(await drift({...pair,items:[combined,combined]},totalPaise*2),1);
   assert.equal(await drift({...pair,childGroups:[child,{...child,totalPaise:0}]},totalPaise*2),1);
@@ -42,12 +57,19 @@ test("Reconciliation detects quote and receipt discrepancies without touching st
   assert.equal(await drift({totalPaise:totalPaise-1}), 1);
   assert.equal(await drift({},totalPaise,"B"), 1);
   assert.equal(await drift({exclude:[line.skuId]}), 1);
+  assert.equal(await drift({exclude:[...order.exclude,"UNKNOWN"]}),1);
+  assert.equal(await drift({exclude:[...order.exclude,order.exclude[0]]}),1);
+  assert.equal(await drift({...pair,childGroups:[child,{...child,exclude:[...child.exclude,"UNKNOWN"]}]},totalPaise*2),1);
   assert.equal(await drift({items:[{...line,edition:"wrong"}]}), 1);
   assert.equal(await drift({items:[line,line],totalPaise:2*totalPaise},2*totalPaise), 1);
   assert.equal(await drift({exclude:[]}), 1);
   const changed = {items:[{...line,pricePaise:1}],totalPaise:line.quantity};
   assert.equal(await drift(changed,line.quantity), 1);
-  assert.equal(await drift({...changed,previous:{quoteId:"prior"}},line.quantity), 0);
+  const revised = {...changed,previous:{quoteId:"prior"}};
+  assert.equal(await drift(revised,line.quantity), 0);
+  assert.equal(await drift(revised,line.quantity,"A",{}), 1);
+  assert.equal(await drift(revised,line.quantity,"A",{...revised,previous:{quoteId:"other"}}), 1);
+  assert.equal(await drift({...revised,items:[{...line,pricePaise:0}],totalPaise:0},0), 1);
 });
 test("Bookshop pages contain only currently open published lists and reconcile to the school catalogue", async () => {
   const search = (query = {}) => call("findBooklists", { base, query });
@@ -88,6 +110,19 @@ test("Bookshop pages contain only currently open published lists and reconcile t
   assert.equal((await search({ school:"unlisted-school" })).total,0);
   for (const query of [{page:"0"},{page:"9999999"},{q:"x".repeat(81)},{role:"ADMIN"}])
     await assert.rejects(search(query), {status:422});
+});
+test("Recovery limits follow the order across both family entry points", async () => {
+  const owner = await guest();
+  const joining = await guest();
+  const draft = await owner("draft", { body: { eventId: "A" } });
+  const body = { id: draft.id, secret: draft.secret };
+  await db.query(
+    "insert into auth_limits values(encode(sha256(convert_to($1,'utf8')),'hex'),now(),15)",
+    ["sensitive:recover:" + draft.id],
+  );
+  await assert.rejects(joining("restoreToFamily", { body }), { code: "RATE_LIMIT" });
+  await assert.rejects(publicCall("recover", body), { code: "RATE_LIMIT" });
+  assert.equal((await owner("track", { id: draft.id })).version, draft.version);
 });
 test("Family switcher isolates siblings and recovery moves only the chosen order", async () => {
   const [family, old, stranger] = await Promise.all([

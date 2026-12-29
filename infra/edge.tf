@@ -130,12 +130,41 @@ resource "aws_wafv2_web_acl_association" "edge" {
   resource_arn = aws_lb.edge.arn
   web_acl_arn  = aws_wafv2_web_acl.edge.arn
 }
+resource "aws_lb_target_group" "api" {
+  name        = "${local.name}-api"
+  port        = local.ports.api
+  protocol    = "HTTP"
+  vpc_id      = aws_vpc.main.id
+  target_type = "ip"
+  health_check {
+    path                = "/readyz"
+    matcher             = "200"
+    interval            = 20
+    healthy_threshold   = 2
+    unhealthy_threshold = 3
+  }
+}
+# Route directly so hosted requests retain their public Host and client IP.
+resource "aws_lb_listener_rule" "staff_api" {
+  listener_arn = aws_lb_listener.tls.arn
+  priority     = 4
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.api.arn
+  }
+  condition {
+    host_header { values = [var.staff] }
+  }
+  condition {
+    path_pattern { values = ["/api/v1/*"] }
+  }
+}
 resource "aws_lb_listener_rule" "guest_api" {
   listener_arn = aws_lb_listener.tls.arn
   priority     = 1
   action {
     type             = "forward"
-    target_group_arn = aws_lb_target_group.web["customer"].arn
+    target_group_arn = aws_lb_target_group.api.arn
   }
   condition {
     host_header { values = [var.guest] }

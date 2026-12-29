@@ -48,7 +48,8 @@ type Account = {
 };
 export async function financialBooks(db: DB, filters: unknown) {
   const { start = null, end = null, location = null } = query.parse(filters);
-  check(!start || !end || start <= end, "INVALID_PERIOD", 422);
+  check(!start?.startsWith("0000-") && !end?.startsWith("0000-") &&
+    (!start || !end || start <= end), "INVALID_PERIOD", 422);
   // A single statement gives the books and the opening pairs the same snapshot.
   const rows = await db.all(
     `with filtered as (
@@ -63,6 +64,14 @@ where $1::date is null or day_ist>=$1::date order by day_ist,filtered.id limit 5
     end,
     location,
   );
+  // A large opening plus a debit can overflow before an offsetting credit.
+  // Keep intermediate sums exact and bound every number sent to the UI.
+  const exact = (value: bigint) => {
+    const n = Number(value);
+    check(Number.isSafeInteger(n), "REPORT_VALUE_LIMIT");
+    return n;
+  };
+  const openings = new Map<string, bigint>();
   const accounts: Account[] = [],
     entries = [];
   function account(name: string) {
@@ -76,30 +85,32 @@ where $1::date is null or day_ist>=$1::date order by day_ist,filtered.id limit 5
     return item;
   }
   for (const row of rows) {
-    const n = Number(row.amount),
-      dr = account(row.debit),
+    const dr = account(row.debit),
       cr = account(row.credit);
-    check(Number.isSafeInteger(n), "REPORT_VALUE_LIMIT");
     if (row.id) {
+      const n = exact(BigInt(row.amount));
       entries.push({ ...row, amount: n });
       dr.debit += n;
       cr.credit += n;
     } else {
-      dr.opening += n;
-      cr.opening -= n;
+      // A pair can exceed the display limit even when the net balance fits.
+      const n = BigInt(row.amount);
+      openings.set(dr.name, (openings.get(dr.name) ?? 0n) + n);
+      openings.set(cr.name, (openings.get(cr.name) ?? 0n) - n);
     }
   }
   check(entries.length <= 50000, "NARROW_REPORT_DATES", 422);
   accounts.sort((a, b) => a.name.localeCompare(b.name));
   for (const a of accounts) {
-    a.closing = a.opening + a.debit - a.credit;
+    a.opening = exact(openings.get(a.name) ?? 0n);
+    a.closing = exact(BigInt(a.opening) + BigInt(a.debit) - BigInt(a.credit));
     check(
       [a.debit, a.credit, a.opening, a.closing].every(Number.isSafeInteger),
       "REPORT_VALUE_LIMIT",
     );
   }
   const sum = (fn: (a: Account) => number) =>
-    accounts.reduce((n, a) => n + fn(a), 0);
+    exact(accounts.reduce((n, a) => n + BigInt(fn(a)), 0n));
   const pnl = (a: Account) => ["Income", "Expense"].includes(a.kind);
   const liquid = (a: Account) => ["Cash", "Bank"].includes(a.name);
   const profit = sum((a) => (pnl(a) ? a.credit - a.debit : 0));
@@ -160,18 +171,24 @@ export function booksWorkbook(
     });
     return s;
   }
+  // Keep values beyond Excel's 15 significant digits as exact INR text.
+  const inr = (paise: number) => {
+    if (Math.abs(paise) < 1e15) return paise / 100;
+    const digits = Math.abs(paise).toString();
+    return (paise < 0 ? "-" : "") + digits.slice(0, -2) + "." + digits.slice(-2);
+  };
   const summary = sheet("Summary", ["Management accounts", "Scope or amount"]);
   summary.addRows([
     ["From IST", data.start ?? "Beginning"],
     ["Through IST", data.end ?? "Latest"],
     ["Location", data.location ?? "All"],
-    ["Period result INR", data.profit / 100],
-    ["Assets INR", data.assets / 100],
-    ["Liabilities INR", data.liabilities / 100],
-    ["Equity incl earnings INR", data.equity / 100],
-    ["Cash and bank open INR", data.cashOpening / 100],
-    ["Net movement INR", data.cashChange / 100],
-    ["Cash and bank close INR", data.cashClosing / 100],
+    ["Period result INR", inr(data.profit)],
+    ["Assets INR", inr(data.assets)],
+    ["Liabilities INR", inr(data.liabilities)],
+    ["Equity incl earnings INR", inr(data.equity)],
+    ["Cash and bank open INR", inr(data.cashOpening)],
+    ["Net movement INR", inr(data.cashChange)],
+    ["Cash and bank close INR", inr(data.cashClosing)],
   ]);
   const trial = sheet("Trial balance", [
     "Account",
@@ -183,28 +200,29 @@ export function booksWorkbook(
   ]);
   const pnl = sheet("Profit and loss", ["Account", "Profit impact INR"]);
   const balance = sheet("Balance sheet", ["Class", "Account", "Closing INR"]);
-  let retained = 0;
+  let retained = 0n;
   for (const a of data.accounts) {
     trial.addRow([
       a.name,
       a.kind,
-      a.opening / 100,
-      a.debit / 100,
-      a.credit / 100,
-      a.closing / 100,
+      inr(a.opening),
+      inr(a.debit),
+      inr(a.credit),
+      inr(a.closing),
     ]);
     if (["Income", "Expense"].includes(a.kind)) {
-      pnl.addRow([a.name, (a.credit - a.debit) / 100]);
-      retained -= a.closing;
+      pnl.addRow([a.name, inr(a.credit - a.debit)]);
+      retained -= BigInt(a.closing);
     } else
       balance.addRow([
         a.kind,
         a.name,
-        (a.kind === "Asset" ? a.closing : -a.closing) / 100,
+        inr(a.kind === "Asset" ? a.closing : -a.closing),
       ]);
   }
-  balance.addRow(["Equity", "Cumulative earnings", retained / 100]);
-  pnl.addRow(["Period result", data.profit / 100]);
+  check(Number.isSafeInteger(Number(retained)), "REPORT_VALUE_LIMIT");
+  balance.addRow(["Equity", "Cumulative earnings", inr(Number(retained))]);
+  pnl.addRow(["Period result", inr(data.profit)]);
   const headings = [
     "Journal",
     "Date IST",
@@ -226,7 +244,7 @@ export function booksWorkbook(
       j.source,
       j.debit,
       j.credit,
-      j.amount / 100,
+      inr(j.amount),
     ];
     journal.addRow(values);
     const pair = [j.debit, j.credit];
@@ -234,7 +252,7 @@ export function booksWorkbook(
     if (pair.includes("Cash")) cash.addRow(values);
     const [incoming, outgoing] = pair.map((x) => ["Cash", "Bank"].includes(x));
     if (incoming !== outgoing)
-      flow.addRow([...values, (incoming ? j.amount : -j.amount) / 100]);
+      flow.addRow([...values, inr(incoming ? j.amount : -j.amount)]);
   }
   return book;
 }

@@ -6,7 +6,10 @@ import pg from "pg";
 import { target } from "../database/target.mjs";
 import { call } from "../packages/api-client/index.ts";
 if (process.env.APP_ENV !== "test") throw Error("Only synthetic titles");
-const base = "http://127.0.0.1:" + (process.env.PORT || 4100);
+const port = process.env.PORT || "4100";
+assert.match(port, /^[1-9][0-9]{0,4}$/);
+assert.ok(Number(port) <= 65535);
+const base = "http://127.0.0.1:" + port;
 const db = new pg.Client(target().config);
 await db.connect();
 after(() => db.end());
@@ -32,8 +35,9 @@ const [admin, other, warehouse] = await Promise.all(
 );
 const basic = "skuId,title,pricePaise,publisher";
 const header = basic + ",publisherName,category,costPaise,barcode\n";
+// Keep this ISBN distinct from the alias and settlement rehearsals in ops verify.
 const first =
-  'RVREAD,"Reader, Class 5",19000,RVPRINT,সকাল প্রকাশনী,books,13150,9780306406157';
+  'RVREAD,"Reader, Class 5",19000,RVPRINT,সকাল প্রকাশনী,books,13150,9780131103627';
 const csv =
   header +
   first +
@@ -50,9 +54,10 @@ test("Review a mixed publisher list, approve purchasing and place Eastern Carrie
   await deny(warehouse("stage", { csv }), "ADMIN_COSTS_ONLY");
   await deny(warehouse("publisherDirectory"), "FORBIDDEN");
   await deny(
-    stage(csv.replace("9780306406157", "9780306406158")),
+    stage(csv.replace("9780131103627", "9780131103628")),
     "INVALID_ISBN",
   );
+  await deny(stage(csv.replace("9780131103627", "978-0-13-110362-8")), "INVALID_ISBN");
   await deny(stage(csv.replace("13150", "0")), "CHECK_UNIT_COST");
   await deny(stage(csv.replace("notebooks", "misc")), "CHECK_CATEGORY");
   const pending = await stage(csv),
@@ -92,11 +97,18 @@ test("Review a mixed publisher list, approve purchasing and place Eastern Carrie
   );
   assert.equal(await one("select 1 from stock where sku='RVREAD'"), undefined);
   const product = (
-    await warehouse("products", {}, { query: { q: "9780306406157" } })
+    await warehouse("products", {}, { query: { q: "9780131103627" } })
   ).items[0];
   assert.equal(product.skuId, "RVREAD");
   assert.equal(product.title, "Reader, Class 5");
   assert.equal(product.costPaise, undefined);
+  assert.deepEqual((await warehouse("products",{}, {query:{q:"978-0-13-110362-7"}})).items.map(x=>x.skuId),["RVREAD"]);
+  const duplicate=await stage(header+"RVDUP,Duplicate,19000,RVPRINT,সকাল প্রকাশনী,books,13150,978-0-13-110362-7");
+  await deny(publish(duplicate), "CATALOGUE_CONFLICT");
+  const hyphenated=await stage(header+"RVSEP,Separated,19000,RVPRINT,সকাল প্রকাশনী,books,13150,978-3-16-148410-0");
+  await publish(hyphenated);
+  await deny(admin("addAlias",{skuId:"BK3",kind:"ISBN",label:"9783161484100",reason}),"RESERVED_CODE");
+  assert.equal((await warehouse("products",{}, {query:{q:"9783161484100"}})).items[0].skuId,"RVSEP");
   const list = await admin("proposeRecipe", {
     eventId: "A",
     previous: null,
@@ -144,7 +156,7 @@ test("Review a mixed publisher list, approve purchasing and place Eastern Carrie
   const carton = desk.cartons.find((x) => x.loadId === load.id);
   assert.equal(
     desk.orders.find((x) => x.id === po.id).lines[0].barcode,
-    "9780306406157",
+    "9780131103627",
   );
   await warehouse(
     "checkCarton",
@@ -169,6 +181,7 @@ test("Review a mixed publisher list, approve purchasing and place Eastern Carrie
     db.query(
       "update publisher_profiles set name='Elsewhere' where publisher='RVPRINT'",
     ),
+    {code:"P0001"},
   );
 });
 

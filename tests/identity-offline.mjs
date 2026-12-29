@@ -28,6 +28,12 @@ test.after(async()=>{await db.end()});
 test("bootstrap, delivery timeout, bounce, invalidation and session-specific step-up",async()=>{
   const operator=(...args)=>spawnSync(process.execPath,["scripts/staff-invites.mjs",...args],{encoding:"utf8"});
   const args=["bootstrap","newadmin","newadmin@example.invalid","A"];
+  for (const invalid of [
+    ["bootstrap","admin",args[2],"A"], // occupied seed ID without an enrolled identity
+    ["bootstrap",args[1],"first..last@example.invalid","A"],
+    ["bootstrap",args[1],"a".repeat(245)+"@example.invalid","A"],
+  ]) assert.equal(operator(...invalid).status,1);
+  assert.equal((await q("select count(*) n from staff_invites")).n,"0");
   const first=operator(...args);
   assert.equal(first.status,0,first.stderr);
   const id=first.stdout.trim();
@@ -73,6 +79,10 @@ test("TOTP reference and invitation-only access",async()=>{
   const body={userId,email:"paired@example.invalid",locationId:"A",role:"CASHIER"};
   await assert.rejects(post(await login("cashier"),"inviteStaff",body),{status:403});
   invite=await post(admin,"inviteStaff",body);
+  const listing = (await call("staffAccess", { base, token: admin })).items.find(row => row.id === invite.id);
+  assert.equal(listing.userId, userId);
+  assert.equal(listing.paired, false);
+  assert.deepEqual(Object.keys(listing).sort(), ["id", "locationId", "paired", "role", "status", "userId"]);
   await assert.rejects(post(admin,"inviteStaff",{...body,userId:"paired2",email:"PAIRED@example.invalid"}),{status:409});
   const deliver=async()=>{
     const link=randomBytes(32).toString("hex");
@@ -89,6 +99,14 @@ test("TOTP reference and invitation-only access",async()=>{
   const row=await q("select * from staff_identity where uid=$1",userId);
   assert(!row.factor.includes(seed));
   assert.equal((await q("select token_hash from staff_invites where id=$1",invite.id)).token_hash,null);
+});
+test("newer history cannot hide active accounts or resurrect superseded invitations",async()=>{
+  const old=randomUUID();
+  await q("insert into staff_invites(id,uid,email,role,loc,issuer,status) values($1,$2,'prior@example.invalid','CASHIER','A','admin','FAILED')",old,userId);
+  await assert.rejects(post(admin,"manageStaff",{action:"RESEND",reason:"Mailbox confirmed"},old),{code:"ACCOUNT_EXISTS"});
+  await q(`insert into staff_invites(id,uid,email,role,loc,issuer,status)
+    select gen_random_uuid(),'old-'||n,'old-'||n||'@example.invalid','PACKER','A','admin','REVOKED' from generate_series(1,201) n`);
+  assert.ok((await call("staffAccess",{base,token:admin})).items.some(x=>x.id===invite.id&&x.status==="USED"));
 });
 test("MFA replay refused and second device rejected",async()=>{
   await assert.rejects(post(null,"login",{userId,password}),{status:401});
@@ -119,7 +137,9 @@ test("simultaneous same-key sync only posts once and unused units return",async(
   assert.equal(JSON.stringify(grant).includes("unit_cost"),false);
   await q("update products set cost=7200 where sku='BK6'");
   const body=sale(), key=randomUUID();
-  const [x,y]=await Promise.all([1,2].map(()=>post(token,"syncOffline",body,grant.id,key)));
+  body.saleIntentId=body.saleIntentId.toUpperCase();
+  const [x,y]=await Promise.all([1,2].map(()=>post(token,"syncOffline",body,grant.id.toUpperCase(),key)));
+  assert.equal((await q("select intent from invoices where id=$1",x.invoiceId)).intent,body.saleIntentId.toLowerCase());
   assert.equal(x.invoiceId,y.invoiceId);
   assert.equal(x.changePaise,5000);
   assert.equal((await q("select amount from journal where source=$1 and debit='COGS'",x.invoiceId)).amount,"14000");
@@ -140,7 +160,7 @@ test("simultaneous same-key sync only posts once and unused units return",async(
   await assert.rejects(post(admin,"resolveOffline",resolution,mismatch.id),{status:409});
   await assert.rejects(post(token,"returnOffline",{...close,remaining:1},grant.id),{status:409});
   assert.equal((await inbox()).filter(c=>c.grantId===grant.id && c.code==="COUNT_MISMATCH").length,1);
-  const posted=(await inbox()).find(c=>c.intent===body.saleIntentId);
+  const posted=(await inbox()).find(c=>c.intent===body.saleIntentId.toLowerCase());
   assert.equal(posted.invoiceId,x.invoiceId);
   const independent=await login("controller");
   const escalation={reason:"Missing signed allocation return count"};
@@ -335,7 +355,7 @@ test("revocation invalidates all sessions and quarantines physical stock",async(
 test("independent review preserves quarantine on discrepancies and reconciles the recovered queue once",async()=>{
   const controller=await login("controller");
   const g=(await call("offlineReview",{base,token:admin})).items.find(x=>x.userId===userId);
-  const entries=recoveredQueue;
+  const entries=recoveredQueue.map(x=>({...x,shiftId:x.shiftId.toUpperCase()}));
   const seal=(await q("select seal from sample_status where selected='OF-04' and state='PASSED'")).seal;
   const returnedBags=[{bagId:"OF-04",seal,intact:true}];
   const data={entries,sequence:1,counts:[1,0,1,1,1,1,1],returnedBags,cashPaise:315000,pieces:[{valuePaise:50000,quantity:6},{valuePaise:10000,quantity:1},{valuePaise:5000,quantity:1}],deviceSecured:true,verified:true,reason:"Seal log and drawer sheet inspected"};
@@ -344,6 +364,15 @@ test("independent review preserves quarantine on discrepancies and reconciles th
   assert.equal((await post(null,"deviceCheck",{grantId:g.id,deviceSecret})).active,false);
   for(const change of [{deviceSecured:false},{entries:[]},{cashPaise:0},{counts:[0,1,1,1]},{sequence:2}]){
     await assert.rejects(post(admin,"requestRecovery",{...data,...change},g.id),{status:409});
+  }
+  // Emulate a historical lease issued between handset milliseconds. A
+  // proposal that cannot be replayed must not enter the approval queue.
+  await q("update offline_grants set issued=issued+interval '1 microsecond' where id=$1",g.id);
+  try {
+    await assert.rejects(post(admin,"requestRecovery",data,g.id),{code:"INVALID_RECOVERY_RECEIPT"});
+    assert.equal((await q("select count(*) n from active_recoveries where grant_id=$1",g.id)).n,"0");
+  } finally {
+    await q("update offline_grants set issued=issued-interval '1 microsecond' where id=$1",g.id);
   }
   const draft=await post(admin,"requestRecovery",data,g.id);
   const approve={approve:true,reason:"Independently matched counter sheet"};
@@ -357,7 +386,7 @@ test("independent review preserves quarantine on discrepancies and reconciles th
   assert.equal(pending.recovery.proposer,"admin");
   assert.equal(pending.recovery.evidence.checks[0].bagId,"OF-04");
   assert(!JSON.stringify(pending.recovery.evidence).includes(seal));
-  const finish=()=>post(controller,"decideRecovery",approve,next.id,next.id);
+  const finish=()=>post(controller,"decideRecovery",approve,next.id.toUpperCase(),next.id);
   const both=await Promise.all([finish(),finish()]);
   assert(both.every(x=>x.status==="RECONCILED"));
   assert.equal((await q("select count(*) n from invoices")).n,"5");
@@ -387,6 +416,9 @@ async function checkClaim(g){
  const submit=b=>post(token,"recordClaim",b,g.id,b.claimId);
  await assert.rejects(submit({...entry,noHandover:false}),{status:422});
  await assert.rejects(submit({...entry,reference:"not-a-number"}),{status:422});
+ for(const observed of [g.expiresAt,new Date(Date.parse(g.issuedAt)-1).toISOString()]){
+   await assert.rejects(submit({...entry,observed,claimId:randomUUID()}),{code:"CLOCK_OR_LEASE_INVALID"});
+ }
  const row=await submit(entry);
  assert.equal(row.state,"UNVERIFIED");
  assert.equal((await submit(entry)).id,row.id);

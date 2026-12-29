@@ -1,10 +1,23 @@
+import { requireExplicitAction } from "./explicitAction";
 import React,{useEffect,useState} from "react";
 import {call} from "../../packages/api-client";
 import {money,stamp,useTask} from "../../packages/ui/shared";
 export function Suppliers({user}:{user:string}){
   const [data,set]=useState<any>(),[kind,choose]=useState("ADVANCE"),[order,select]=useState("");
   const {run,busy,alert}=useTask();
-  async function reload(){set(await call("supplierDesk"))}
+  const [blocked,block]=useState(false);
+  async function reload(checkSelection=true){
+    block(true);
+    const next=await call("supplierDesk");
+    block(false);
+    const before=data?.orders.find((x:any)=>x.reference===order);
+    const after=next.orders.find((x:any)=>x.reference===order);
+    set(next);
+    if(checkSelection&&before&&(!after||before.invoice!==after.invoice||before.balancePaise!==after.balancePaise||after.returnPending)){
+      select("");
+      throw Error("Invoice or balance changed. Check the bank evidence and select the purchase again.");
+    }
+  }
   useEffect(()=>{run(reload)},[]);
   const selected=data?.orders.find((x:any)=>x.reference===order);
   function submit(e:React.FormEvent<HTMLFormElement>,entry?:any){
@@ -17,7 +30,7 @@ export function Suppliers({user}:{user:string}){
       body.amountPaise=Number(body.amountPaise);
       if(kind==="PAYMENT")body.expectedInvoice=selected?.invoice;
     }
-    const fingerprint=JSON.stringify([entry?.id,body]);
+    const fingerprint=JSON.stringify([entry?.id,entry?.version,body]);
     if(form.dataset.intent!==fingerprint){form.dataset.intent=fingerprint;form.dataset.key=crypto.randomUUID()}
     run(async()=>{
       if(entry&&body.approve&&!body.verified)throw Error("Check the source evidence and current balances before approval.");
@@ -25,22 +38,24 @@ export function Suppliers({user}:{user:string}){
       await call(entry?"supplierDecision":"supplierEntry",{body,id:entry?.id,version:entry?.version,key:form.dataset.key}).catch(async error=>{
         if(error.code==="INVOICE_LIST_CHANGED"){
           select("");
-          await reload();
+          await reload(false);
+          if(entry)throw Error("The original invoices no longer cover this payment. Check the balance and bank evidence before declining it.");
           throw Error("The invoice list changed. Check the bank evidence and select the purchase again.");
         }
         throw error;
       });
       delete form.dataset.intent;
       form.reset();if(!entry){select("");choose("ADVANCE")}
-      await reload();
+      await reload(!!entry);
     });
   }
   return <fieldset className="stack" disabled={busy}>
     <div className="row"><h2>Supplier ledger</h2><button onClick={()=>run(reload)}>Refresh</button></div>
     <p>Record completed bank transactions or apply a verified advance. No money is sent. A separate administrator must verify the evidence.</p>
     {alert}
-    {data&&<>
-      <form className="box stack" onSubmit={e=>submit(e)}>
+    {blocked&&!busy&&<p role="alert">Refresh the supplier ledger before continuing.</p>}
+    {data&&<fieldset disabled={blocked} className="stack">
+      <form onKeyDown={requireExplicitAction} className="box stack" key={JSON.stringify([kind,order])} onSubmit={e=>submit(e)}>
         <label>Entry type<select name="kind" value={kind} onChange={e=>{choose(e.target.value);select("")}}>
           <option value="ADVANCE">Publisher advance</option><option value="PAYMENT">Invoice payment</option>
           <option value="ALLOCATE">Apply advance to invoice</option>
@@ -74,13 +89,20 @@ export function Suppliers({user}:{user:string}){
       {data.entries.map((x:any)=><section className="box stack" key={x.id+":"+x.version}>
         <b>{x.reference} · {x.state}</b>
         <p>{x.kind} · {x.publisher} · {money(x.amountPaise)} {x.advanceReference} {x.purchaseReference}</p>
+        {x.state==="PENDING"&&x.paymentInvoice&&data.orders.find((o:any)=>o.reference===x.purchaseReference)?.invoice!==x.paymentInvoice&&
+          <p className="note">The invoice list has changed. Verify the original invoices and remaining balance before approval.</p>}
         {x.paymentInvoice&&<p>Payment invoices · {x.paymentInvoice}
           {x.documentSource==="MIGRATION"&&<small> · Captured during upgrade. Verify against original documents.</small>}
           {x.documentSource==="REVIEW"&&<small> · Verified from an earlier bank review</small>}
         </p>}
         <small>{stamp(x.created)} · {x.proposer} · {x.reason}</small>
         {x.reviewer&&<p>{x.reviewer} · {x.decision}</p>}
-        {x.state==="PENDING"&&x.proposer!==user&&<form className="stack" onSubmit={e=>submit(e,x)}>
+        {x.state==="PENDING"&&x.proposer!==user&&<form onKeyDown={requireExplicitAction} className="stack" onSubmit={e=>submit(e,x)}
+          key={JSON.stringify([data.orders.find((o:any)=>o.reference===x.purchaseReference),data.advances.find((a:any)=>a.reference===x.advanceReference)])}
+          onChange={e=>{
+            const verified=e.currentTarget.querySelector<HTMLInputElement>("input[name=verified]");
+            if(verified&&e.nativeEvent.target!==verified)verified.checked=false;
+          }}>
           <label>Decision<select name="approve" required defaultValue=""><option value="">Choose</option>
             <option value="yes">Approve</option><option value="no">Decline</option></select></label>
           <label className="actions"><input type="checkbox" name="verified"/>I checked the source evidence and current balances</label>
@@ -89,6 +111,6 @@ export function Suppliers({user}:{user:string}){
           <button>Record decision</button>
         </form>}
       </section>)}
-    </>}
+    </fieldset>}
   </fieldset>
 }

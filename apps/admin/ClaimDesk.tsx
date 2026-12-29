@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
 import { money, useTask } from "../../packages/ui/shared";
-export function ClaimDesk() {
+export function ClaimDesk({user}: {user: string}) {
   const [rows, set] = useState<any[]>(),
     [search, filter] = useState(""),
     [closed, history] = useState(false);
@@ -81,7 +81,9 @@ export function ClaimDesk() {
                 {x.reviewer} {x.decision}
               </p>
             )}
-            {x.finding && x.approved === null ? (
+            {x.finding && x.approved === null && x.maker === user ? (
+              <p>A different administrator must review your finding.</p>
+            ) : x.finding && x.approved === null ? (
               <div>
                 {[true, false].map((approve) => (
                   <button

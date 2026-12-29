@@ -26,12 +26,46 @@ const source = z.object({
   rawLines: z.array(z.string().max(2000)).max(300).optional(),
 });
 type Source = z.infer<typeof source>;
+// Inspect keys and numeric tokens before trusting the parsed review fields.
+// Browser JSON.parse can silently replace a repeated key or round a fraction.
+function parseScan(bytes: ArrayBuffer): Source {
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const parsed = JSON.parse(text);
+  const objects: Set<string>[] = [];
+  const integers = new Set(["page", "quantity", "serial", "rateRupees",
+    "discountPercent", "amountRupees", "primary", "secondary"]);
+  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
+    const [token, member] = match;
+    if (token === "{") objects.push(new Set());
+    else if (token === "}") objects.pop();
+    else if (member) {
+      const key: string = JSON.parse(token.slice(0, -member.length));
+      const fields = objects[objects.length - 1];
+      if (fields.has(key)) throw Error("Duplicate field");
+      fields.add(key);
+      if (integers.has(key)) {
+        const start = match.index! + token.length;
+        const literal = /\s*(?:null|[0-9]{1,8})\s*[,}]/y;
+        literal.lastIndex = start;
+        if (!literal.test(text)) throw Error("Expected a whole number");
+      }
+    }
+  }
+  return source.parse(parsed);
+}
 const labels = {
   quantity: "Quantity",
   rateRupees: "Rate ₹",
   discountPercent: "Discount %",
   amountRupees: "Amount ₹",
 };
+function difference(row: Source["rows"][number]) {
+  const {quantity, rateRupees, discountPercent, amountRupees} = row;
+  if (!quantity || !rateRupees || discountPercent === null || discountPercent > 100 || amountRupees === null)
+    return null;
+  return BigInt(quantity) * BigInt(rateRupees) * BigInt(100 - discountPercent)
+    - BigInt(amountRupees) * BigInt(100);
+}
 const keys = Object.keys(labels) as (keyof typeof labels)[];
 export function InvoiceReview() {
   const [file, setFile] = useState<Source>(),
@@ -54,7 +88,7 @@ export function InvoiceReview() {
     const current = sequence.current;
     try {
       if (selected.size > 1500000) throw Error();
-      const data = source.parse(JSON.parse(await selected.text()));
+      const data = parseScan(await selected.arrayBuffer());
       if (current === sequence.current) {
         setFile(data);
         setDraft(structuredClone(data));
@@ -80,16 +114,16 @@ export function InvoiceReview() {
     }),
     { quantity: 0, amount: 0 },
   );
+  // The supported scanner layout truncates a fractional rupee on each line.
+  const discrepancies = rows.map(difference);
   const valid =
     rows.length === 8 &&
     rows.every(
       (r, i) =>
         r.serial === i + 1 &&
-        r.quantity &&
-        r.rateRupees &&
-        r.discountPercent !== null &&
-        r.discountPercent <= 100 &&
-        r.amountRupees !== null,
+        discrepancies[i] !== null &&
+        discrepancies[i]! >= BigInt(0) &&
+        discrepancies[i]! < BigInt(100),
     ) &&
     sums.quantity === file?.total.quantity &&
     sums.amount === file.total.amountRupees;
@@ -180,19 +214,11 @@ export function InvoiceReview() {
                   {r.secondary ?? "Missing"}
                 </p>
               )}
-              {r.quantity &&
-              r.rateRupees &&
-              r.discountPercent !== null &&
-              r.amountRupees !== null ? (
+              {discrepancies[i] !== null ? (
                 <p>
-                  Calculated minus entered ·{" "}
-                  {String(
-                    BigInt(r.quantity) *
-                      BigInt(r.rateRupees) *
-                      BigInt(100 - r.discountPercent) -
-                      BigInt(r.amountRupees) * BigInt(100),
-                  )}{" "}
-                  paise
+                  Calculated minus entered · {String(discrepancies[i])} paise
+                  {(discrepancies[i]! < BigInt(0) || discrepancies[i]! >= BigInt(100)) &&
+                    " · Check quantity, rate, discount and amount"}
                 </p>
               ) : null}
             </fieldset>

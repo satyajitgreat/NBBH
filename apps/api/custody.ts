@@ -1,6 +1,26 @@
 import { type DB, check, uuid } from "./core.js";
 import { denominations, countTotal, type Piece } from "../../packages/cash.js";
 
+// Recheck the individual drops on legacy slips before posting or releasing cash.
+export async function checkDeposit(db: DB, id: string, posted: boolean) {
+  const valid = await db.one(
+    `select d.id from deposit_register d
+     where d.id=$1 and d.amount=(select sum(h.amount) from cash_handover h where h.id=any(d.members))
+       and not exists(select from cash_handover h where h.id=any(d.members)
+         and (h.accepted is not true or h.recipient is not null or h.loc<>d.loc or h.signer=h.maker))
+       and not exists(select from deposit_members m left join deposit_reviews r using(deposit)
+         where m.move_id=any(d.members) and m.deposit<>d.id and r.approved is not false
+         and not exists(select from deposit_changes c where c.deposit=m.deposit and c.approved))
+       and (not $2::boolean or (d.approved and d.maker<>d.reviewer and exists(
+         select from journal j where j.id=d."journalId"::bigint and j.loc=d.loc
+           and j.amount=d.amount and j.debit='Bank' and j.credit='Cash'
+           and j.source='DEPOSIT-'||d.reference)))`,
+    id,
+    posted,
+  );
+  check(valid, "DEPOSIT_EVIDENCE_MISMATCH");
+}
+
 export async function clearHandovers(db: DB, id: string) {
   check(
     !(await db.one(
@@ -152,6 +172,7 @@ export async function custody(
       412,
     );
     check(d.maker !== a.uid, "INDEPENDENT_REVIEW", 403);
+    if (b.approve) await checkDeposit(db, id, false);
     const journal = b.approve
       ? await one(
           "insert into journal(loc,source,debit,credit,amount) values($1,$2,'Bank','Cash',$3) returning id",

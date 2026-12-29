@@ -79,7 +79,9 @@ test("wholesale credit posts once, preserves rates, settles partially and export
     { reference: "CRED-1", kind: "BANK", amountPaise: 4000, proof: "BANK-1" },
     confirmed,
   );
-  await controller("verifyCollection", {}, c);
+  await controller("verifyCollection", {}, {...c,id:c.id.toUpperCase()});
+  assert.deepEqual(await read("select debit,credit,amount from journal where source=$1", c.id),
+    {debit:"Bank",credit:"Receivable",amount:"4000"});
   assert.equal(
     Number(
       (await read("select outstanding from exposure where id=$1", draft.id))

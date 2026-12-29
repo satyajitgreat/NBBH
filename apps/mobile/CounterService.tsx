@@ -1,5 +1,7 @@
 import { exchangeCash } from "../../packages/exchange-cash";
-import React, { useState } from "react";
+import { validReturnUnits } from "../../packages/mobile-tools";
+import * as Crypto from "expo-crypto";
+import React, { useRef, useState } from "react";
 import { Alert, Button, Text, TextInput, View } from "react-native";
 import type { Operation, Options } from "../../packages/api-client";
 import { Scan } from "./Scan";
@@ -29,6 +31,14 @@ export function CounterService({
     [activeLookup, searched] = useState(""),
     [notes, enterCash] = useState<Record<string, string>>({}),
     [exchanges, list] = useState<any[]>([]);
+  const pending = useRef<{payload:string; key:string} | null>(null);
+  function clearHistory() {
+    history([]);
+    references({});
+    list([]);
+    enterCash({});
+    searched("");
+  }
   function reset() {
     set(undefined);
     pick("");
@@ -53,6 +63,7 @@ export function CounterService({
     );
   }
   const refresh = async (code = "") => {
+    clearHistory();
     const result = code
       ? await api("lookupReturn", { id: code })
       : await api("returnHistory");
@@ -61,6 +72,7 @@ export function CounterService({
     references({});
     list((await api("myExchanges")).items);
   };
+  const selected = sale?.items.find((x:any)=>x.skuId === product);
   const body = { invoiceId: invoice.trim(), receiptId: receipt.trim() };
   return (
     <View style={{ gap: 10 }}>
@@ -92,7 +104,7 @@ export function CounterService({
           </Text>
           <Button
             title="Refresh sign status"
-            onPress={() => run(async () => merchant(await api("payeeStatus")))}
+            onPress={() => run(async () => { merchant(undefined); enter(""); merchant(await api("payeeStatus")); })}
           />
           {payee && (
             <Text>
@@ -113,6 +125,7 @@ export function CounterService({
                   title="Verify merchant"
                   onPress={() =>
                     run(async () => {
+                      merchant(undefined);
                       const result = await api("verifyPayee", {
                         body: {
                           proposal: payee.proposal,
@@ -179,6 +192,8 @@ export function CounterService({
                     money(x.remainingPaise))
               }
               onPress={() => {
+                note("");
+                swap("");
                 pick(x.skuId);
                 qty("1");
               }}
@@ -191,20 +206,27 @@ export function CounterService({
               {field("Reason", reason, note)}
               {field("Replacement SKU (optional)", replacement, swap)}
               <Button
+                disabled={!selected || selected.pending ||
+                  !validReturnUnits(units, selected.issued - selected.returned) ||
+                  reason.trim().length < 3 || reason.trim().length > 300 ||
+                  (sale.window?.late && sale.window.mode === "BLOCK")}
                 title="Request independent approval"
                 onPress={() =>
                   run(async () => {
-                    const x = await api("refund", {
-                      body: {
-                        ...body,
-                        skuId: product,
-                        quantity: Number(units),
-                        reason,
-                        ...(replacement.trim()
-                          ? { replacementSkuId: replacement.trim() }
-                          : {}),
-                      },
-                    });
+                    const request = {
+                      ...body,
+                      skuId: product,
+                      quantity: Number(units),
+                      reason,
+                      ...(replacement.trim()
+                        ? { replacementSkuId: replacement.trim() }
+                        : {}),
+                    };
+                    const payload = JSON.stringify(request);
+                    if (pending.current?.payload !== payload)
+                      pending.current = {payload, key: Crypto.randomUUID()};
+                    const x = await api("refund", {key: pending.current.key, body: request});
+                    pending.current = null;
                     reset();
                     show(
                       "Request " +
@@ -225,7 +247,7 @@ export function CounterService({
             onPress={() => run(refresh)}
           />
           <Text>
-            Approval posts the refund. Check handover records before paying.
+            After a connection failure, refresh and verify the handover record before paying. Never repeat a cash handover.
             Proof confirms cash already handed over.
           </Text>
           {field(
@@ -277,6 +299,7 @@ export function CounterService({
                               text: "Withdraw",
                               onPress: () =>
                                 run(async () => {
+                                  clearHistory();
                                   await api("withdrawReturn", {
                                     id: x.id,
                                     version: x.state === "AUTHORIZED" ? 2 : 1,
@@ -327,6 +350,7 @@ export function CounterService({
                                 text: "Confirm",
                                 onPress: () =>
                                   run(async () => {
+                                    clearHistory();
                                     await api("confirmReturnPayment", {
                                       id: x.id,
                                       body: {
@@ -415,6 +439,7 @@ export function CounterService({
                               text: "Confirm",
                               onPress: () =>
                                 run(async () => {
+                                  clearHistory();
                                   const issued = await api("completeExchange", {
                                     id: x.id,
                                     version: x.version,

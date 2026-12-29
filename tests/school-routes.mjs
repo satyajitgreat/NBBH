@@ -7,7 +7,10 @@ import { target } from "../database/target.mjs";
 import { call } from "../packages/api-client/index.ts";
 import { verifyPacked, verifyDispatch } from "./openings.mjs";
 if (process.env.APP_ENV !== "test") throw Error("Only synthetic school routes");
-const base = "http://127.0.0.1:" + (process.env.PORT || 4100);
+const port = process.env.PORT || "4100";
+assert.match(port, /^[1-9][0-9]{0,4}$/);
+assert.ok(Number(port) <= 65535);
+const base = "http://127.0.0.1:" + port;
 const db = new pg.Client(target().config);
 await db.connect();
 after(() => db.end());
@@ -59,6 +62,16 @@ test("Physical destination must still be approved at dispatch and cannot be remo
   await deny(propose(["unknown"]), "INVALID_RECEIVING_POINT");
   await deny(propose([school]), "INVALID_RECEIVING_POINT");
   const request = await propose(["shop"]);
+  // Pausing a station must not hide its first pending proposal from reviewers.
+  await db.query("update events set active=false where id=$1",[school]);
+  try {
+    assert.equal((await policy()).routeId,null);
+    const pending = (await admin("schoolRoutes")).requests.find(r => r.id === request.id);
+    assert.equal(pending.school,school);
+    assert.equal(pending.approved,null);
+  } finally {
+    await db.query("update events set active=true where id=$1",[school]);
+  }
   await deny(decide(request, admin), "INDEPENDENT_REVIEW");
   await deny(propose(["warehouse"]), "REVIEW_PENDING");
   const key = randomUUID();
@@ -70,8 +83,8 @@ test("Physical destination must still be approved at dispatch and cannot be remo
   await deny(decide(request), "ALREADY_REVIEWED");
   await deny(propose(["warehouse"]), "STALE_ROUTE");
   await deny(propose(["shop"], request.id), "ROUTE_UNCHANGED");
-  const withdrawn = await propose(["warehouse"], request.id);
-  assert.equal((await decide(withdrawn, admin, false)).status, "WITHDRAWN");
+  const withdrawn = await propose(["warehouse"], request.id.toUpperCase());
+  assert.equal((await decide({id:withdrawn.id.toUpperCase()}, admin, false)).status, "WITHDRAWN");
   assert.deepEqual((await policy()).destinations, ["shop"]);
   const {
     items: [bag],

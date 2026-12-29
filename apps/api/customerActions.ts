@@ -1,5 +1,5 @@
 import { type DB, check, uuid } from "./core.js";
-import { settlements } from "./settlements.js";
+import { checkSettlementPosting, settlements } from "./settlements.js";
 import { checkCredit, trade, tradeTerms } from "./trade.js";
 
 export const actionOps = new Set([
@@ -11,10 +11,11 @@ export const actionOps = new Set([
   "finishCustomerRefund",
 ]);
 
-async function original(db: DB, id: string) {
+async function original(db: DB, id: string, verifyPosting = true) {
   await db.one("select id from customer_documents where id=$1 for update", id);
   const doc = await db.one("select * from customer_balances where id=$1", id);
   check(doc?.state === "POSTED", "POSTED_DOCUMENT_REQUIRED");
+  if (verifyPosting) await checkSettlementPosting(db, doc.id);
   return doc;
 }
 async function inspect(db: DB, id: string, lines: any[]) {
@@ -30,6 +31,10 @@ async function inspect(db: DB, id: string, lines: any[]) {
     new Set(lines.map((x) => x.skuId)).size === lines.length,
     "DUPLICATE_SKU",
     422,
+  );
+  check(
+    !(await db.one("select from disputed_routes where invoice=$1", id)),
+    "ROUTE_DISPUTED",
   );
   const capacity = await db.all(
     'select * from return_capacity where "invoiceId"=$1',
@@ -171,12 +176,18 @@ export async function customerActions(
   id: string,
   v: number,
 ) {
+  id = id.toLowerCase();
   const { one, all, post, move } = db;
   if (op === "customerActions")
     return {
       items: await all("select * from action_details order by created desc"),
       eligible: await all(
-        'select "invoiceId","skuId",units,"netPaise"::float8,w.policy,w.deadline,w.expired,w."allowException" from return_capacity c join return_windows w on w.id=c."invoiceId" where units>0 and "netPaise">0',
+        `select c."invoiceId",c."skuId",c.units,c."netPaise"::float8,w.policy,w.deadline,w.expired,w."allowException"
+         from return_capacity c join return_windows w on w.id=c."invoiceId"
+         where c.units>0 and c."netPaise">0
+         and not exists(select from disputed_routes d where d.invoice=c."invoiceId")
+         and not exists(select from customer_action_status a where a.invoice_id=c."invoiceId" and a.state='PENDING')
+         order by c."invoiceId",c."skuId" collate "C"`,
       ),
     };
   check(
@@ -285,7 +296,8 @@ export async function customerActions(
   const amount = Number(x.amount);
   if (op === "finishCustomerRefund") {
     check(x.state === "AUTHORIZED", "AUTHORIZATION_REQUIRED");
-    const doc = await original(db, x.document_id);
+    // An unpaid cancellation only releases the authorization.
+    const doc = await original(db, x.document_id, b.paid);
     const ref = b.reference.toUpperCase();
     if (b.paid) {
       await all("insert into customer_bank_refs values($1)", ref);

@@ -1,5 +1,6 @@
+import { readEvidence, reviewJson } from "./review-json.mjs";
 // Offline review only. Input files are complete isolated exports, never a live database.
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -20,7 +21,7 @@ const review = z.strictObject({
   ),
 });
 export function compareArchives(beforeRaw, afterRaw, reviewRaw) {
-  const config = review.parse(JSON.parse(reviewRaw));
+  const config = review.parse(reviewJson(reviewRaw));
   if (config.fromWatermark === config.toWatermark)
     throw Error("Supply distinct snapshot watermarks");
   const schools = new Map();
@@ -112,7 +113,7 @@ if (
   if (!output)
     throw Error("Expected baseline.json current.json review.json output.json");
   const report = compareArchives(
-    ...[before, after, mapping].map((p) => readFileSync(p, "utf8")),
+    ...[before, after, mapping].map(readEvidence),
   );
   writeFileSync(output, JSON.stringify(report, null, 2) + "\n", {
     flag: "wx",

@@ -1,3 +1,4 @@
+import { requireExplicitAction } from "./explicitAction";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
 import { money, useTask, stamp } from "../../packages/ui/shared";
@@ -158,7 +159,8 @@ export function TradeSchools({
         <h3>Trade link decisions</h3>
         {data?.history.map((h: any) => {
           const invoice = data.invoices.find((i: any) => i.id === h.invoice),
-            target = events.find((x) => x.id === h.event);
+            target = events.find((x) => x.id === h.event),
+            stale = h.event && target && target.version > h.eventVersion;
           return (
             <article key={h.id} className="box">
               <strong>
@@ -174,7 +176,7 @@ export function TradeSchools({
                     money(invoice.invoicePaise)
                   : "Account"}{" "}
                 · {h.code ?? "Remove link"}{" "}
-                {target && " · Event " + target.id + " · " + target.year}
+                {h.event && " · Event " + h.event + " · " + (h.eventYear ?? "Year unavailable")}
               </p>
               <p>
                 {h.maker} · {h.reason}
@@ -186,16 +188,14 @@ export function TradeSchools({
               ) : (
                 h.maker !== user && (
                   <form
+                    onKeyDown={requireExplicitAction}
                     className="row"
                     onSubmit={(e) => {
                       e.preventDefault();
-                      const reason = new FormData(e.currentTarget).get(
-                          "reason",
-                        ),
-                        approve =
-                          (
-                            e.nativeEvent as SubmitEvent
-                          ).submitter?.getAttribute("value") === "yes";
+                      const action = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+                      if (action !== "yes" && action !== "no") return;
+                      const approve = action === "yes";
+                      const reason = new FormData(e.currentTarget).get("reason");
                       run(async () => {
                         await call("reviewTradeLink", {
                           id: h.id,
@@ -211,7 +211,8 @@ export function TradeSchools({
                       Check trade link {h.reference}
                       <input name="reason" minLength={3} required />
                     </label>
-                    <button value="yes">Approve {h.reference}</button>
+                    {stale && <p>School link changed. Decline this request and submit a new assignment.</p>}
+                    <button value="yes" disabled={!!stale}>Approve {h.reference}</button>
                     <button value="no" className="soft">
                       Decline {h.reference}
                     </button>

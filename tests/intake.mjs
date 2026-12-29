@@ -146,6 +146,13 @@ test("office reader bounds the archive, rejects active members, bad CRC and trun
   z.file("sample.xml", "hello");
   const data = await z.generateAsync({ type: "uint8array" });
   assert.equal((await officeParts(data))("sample.xml"), "hello");
+  for (const index of [14,18,22]) {
+    const mismatched = data.slice();
+    mismatched[index] ^= 1;
+    await assert.rejects(officeParts(mismatched));
+  }
+  const streamed = await z.generateAsync({ type: "uint8array", streamFiles: true });
+  assert.equal((await officeParts(streamed))("sample.xml"),"hello");
   const corrupt = data.slice();
   corrupt[40] ^= 1;
   await assert.rejects(officeParts(corrupt));
@@ -227,6 +234,13 @@ test("legacy mapping separates party type from source format, requires units and
     ).csv,
     "",
   );
+  const spaced = table('" Kind ",code,label,revision,contact\nCUSTOMER,ABC,New Books,0,');
+  assert.equal(mapControl(spaced,"SUPPLIER",proposeColumns("SUPPLIER",spaced.header),"").csv,"");
+  for (const label of ["＝Formula", "Book\u202eName"]) {
+    const copy = structuredClone(supplier);
+    copy.rows[0][0] = label;
+    assert.equal(mapControl(copy,"SUPPLIER",guess,"").csv,"");
+  }
   const bank = table(
     "kind,account alias,site,ref,amount,revision\nBANK,MAIN,shop,OPEN1,0,1",
   );
@@ -289,6 +303,16 @@ test("statement review preserves zeroes and ties out Indian grouping, split colu
     const copy = structuredClone(data);
     copy.rows[0][i] = v;
     assert.throws(() => readStatement(copy, options));
+  }
+  const ambiguous = table("date,rail,reference,amount,direction,reversalOf,originalReference\n2026-01-01,UPI,RT1,125,OUT,TX1,TX2");
+  const opts = { ...bankColumns(ambiguous.header), unit: "paise" };
+  assert.throws(() => readStatement(ambiguous, opts), /distinct column/);
+  opts.columns.reversalOf = 6;
+  assert.equal(readStatement(ambiguous, opts)[0].reversalOf, "TX2");
+  for (const [i, v] of [[0,"0000-01-01"],[2,"ß1"],[6,"ß2"]]) {
+    const copy = structuredClone(ambiguous);
+    copy.rows[0][i] = v;
+    assert.throws(() => readStatement(copy, opts));
   }
   const single = table(
     "date,rail,transactionid,amountPaise,drcr\n2026-01-01,bank,original,125,cr",

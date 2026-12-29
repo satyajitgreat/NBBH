@@ -17,7 +17,7 @@ export function bucket(x: any) {
 }
 export function lastEvidence(x: any) {
   return new Date(
-    Math.max(...x.timeline.map((t: any) => t.received)) * 1000 + 19800000,
+    x.timeline.reduce((latest: number, t: any) => Math.max(latest, t.received), x.latestConflict ?? -Infinity) * 1000 + 19800000,
   )
     .toISOString()
     .slice(0, 10);

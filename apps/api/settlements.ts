@@ -68,6 +68,12 @@ async function validate(
     debtor,
   );
   check(invoices.length === ids.length, "INVALID_INVOICE");
+  // A dispute may have opened after a proposal. The invoice locks above
+  // serialize this check with both the dispute and resolution paths.
+  check(
+    !(await db.one("select from disputed_routes where invoice=any($1::uuid[])", ids)),
+    "ROUTE_DISPUTED",
+  );
   if (noteId) {
     const invoice = invoices[0];
     if (invoiceVersion !== undefined)
@@ -95,6 +101,33 @@ async function validate(
   return allocations;
 }
 
+// The caller holds the document lock. Match the immutable original amounts,
+// even after an application, partial reversal or refund reduced the balance.
+export async function checkSettlementPosting(db: DB, id: string) {
+  const posting = await db.one(
+    `select d.id from customer_documents d
+      join customer_reviews r on r.document_id=d.id and r.approved and r.reviewer<>d.maker
+      left join customer_documents src on src.id=d.source_id
+      cross join lateral (select coalesce(sum(amount),0) applied
+        from customer_splits where document_id=d.id) x
+      cross join lateral (select case when coalesce(src.kind,d.kind)='NOTE'
+        then 'CustomerCredits' else 'CustomerFunds' end liability) k
+      where d.id=$1 and x.applied<=d.amount
+      and (d.kind<>'APPLY' or (x.applied=d.amount and src.kind<>'APPLY' and src.debtor=d.debtor))
+      and (select count(*) from journal where source=d.id::text)
+          =(d.kind<>'APPLY')::int+(x.applied>0)::int
+      and (d.kind='APPLY' or exists(select from journal
+        where source=d.id::text and loc='trade/'||d.debtor and amount=d.amount
+          and debit=case when d.kind='NOTE' then 'SalesAllowances' else 'Bank' end
+          and credit=k.liability))
+      and (x.applied=0 or exists(select from journal
+        where source=d.id::text and loc='trade/'||d.debtor and amount=x.applied
+          and debit=k.liability and credit='Receivable'))`,
+    id,
+  );
+  check(posting, "SETTLEMENT_JOURNAL_MISMATCH");
+}
+
 async function sourceBalance(db: DB, id: string, version?: number) {
   await db.one("select id from customer_documents where id=$1 for update", id);
   const s = await db.one(
@@ -103,6 +136,7 @@ async function sourceBalance(db: DB, id: string, version?: number) {
   );
   check(s, "INVALID_SOURCE");
   if (version !== undefined) check(s.version === version, "STALE_VERSION", 412);
+  await checkSettlementPosting(db, id);
   return s;
 }
 
@@ -114,6 +148,9 @@ export async function settlements(
   id: string,
   v: number,
 ) {
+  // PostgreSQL normalizes UUIDs. Use the same spelling for text journal
+  // sources, workbook lookups and references generated from path IDs.
+  id = id.toLowerCase();
   const { one, all, post } = db;
   if (op === "settlementDesk")
     return {
@@ -126,7 +163,10 @@ export async function settlements(
     };
   if (op === "settlementExcel") {
     const row = await one(
-      "select * from customer_register where id::text=$1 and state='POSTED'",
+      `select d.*, a.reference "physicalReturn" from customer_register d
+       left join action_reviews r on r.credit_note=d.id and r.approved
+       left join customer_actions a on a.id=r.action_id and a.kind='RETURN'
+       where d.id::text=$1 and d.state='POSTED'`,
       id,
     );
     check(row, "NOT_FOUND", 404);

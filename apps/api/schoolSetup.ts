@@ -93,6 +93,7 @@ export async function schoolSetup(
 
   const p = await one("select * from school_proposals where id=$1", id);
   check(p, "NOT_FOUND", 404);
+  id = p.id;
   check(
     !(await one("select 1 from school_decisions where request=$1", id)),
     "ALREADY_REVIEWED",

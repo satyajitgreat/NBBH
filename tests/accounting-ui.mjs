@@ -1,3 +1,4 @@
+import { checkExplicitDecision } from "./explicit-decision.mjs";
 import pg from "pg";
 import { historicalSale } from "./legacy-cost-fixture.mjs";
 import { chromium } from "playwright-core";
@@ -66,9 +67,43 @@ try {
   await c
     .getByLabel("Accounting decision evidence")
     .fill("Checked closing totals");
+  const closeEvidence = c.getByLabel("Accounting decision evidence");
+  let implicitReviews = 0;
+  c.on("request", req => {
+    if (req.url().endsWith("/review") && req.url().includes("/accounting/")) implicitReviews++;
+  });
+  await closeEvidence.press("Enter");
+  await c.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve(true))));
+  assert.equal(implicitReviews, 0);
   await click(c, "Lock period permanently");
   await c.getByText(/CLOSE-UI.*APPROVED/).waitFor();
   console.log("PASS browser irreversible close reviewed by controller");
+  const school = await api("admin", "proposeSchool", {
+    code:"LONG01", name:"Long school " + "a".repeat(100), commissionBps:0,
+    expensePaise:0, checked:true, reason:"Verified campus",
+  });
+  await api("controller", "decideSchool", {approve:true, checked:true, reason:"Campus checked"}, school);
+  await assert.rejects(api("admin", "proposeCommission", {
+    school:"LONG01", reference:"LONG-FEE", starts:"2025-01-01", ends:"2099-12-31",
+    fixedPaise:500, excluded:[], reason:"Verified flat fee",
+  }), { status:422, code:"NAMED_PAYEE_REQUIRED" });
+  await click(a, "Refresh accounting");
+  await a.getByLabel("New request", {exact:true}).selectOption("school");
+  await a.getByRole("combobox", {name:"School event", exact:true}).selectOption("LONG01");
+  await field("Accounting reference", "LONG-FEE");
+  await field("Effective from", "2025-01-01");
+  await field("Through date (IST)", "2099-12-31");
+  await a.getByLabel("Commission model").selectOption("fixed");
+  await field("Fixed fee INR", "5");
+  await field("Accounting evidence", "Verified flat fee");
+  await click(a, "Propose commission");
+  await a.getByText(/Enter a named payee/).waitFor();
+  await field("Named payee", "Long School Trust");
+  await click(a, "Propose commission");
+  await a.getByText(/LONG-FEE.*PENDING/).waitFor();
+  assert.equal(await a.getByLabel("Commission model").inputValue(), "rate");
+  await a.getByLabel("Commission percent").waitFor();
+  console.log("PASS long school names require an explicit payee and fixed fees reset safely");
   for (const amountPaise of [300, 700]) {
     const receipt = await api("admin", "customerReceipt", {
       reference: "PART-" + amountPaise,
@@ -110,6 +145,7 @@ try {
   await click(c, "Refresh statement matches");
   await c.getByText(/Bank account mapping · 0 unassigned/).click();
   await c.getByLabel("Evidence for bank mapping").fill("Verified advice");
+  await checkExplicitDecision(c.getByLabel("Evidence for bank mapping"));
   await click(c, "Approve bank mapping");
   await c.getByText("SHOP · BANK · APPROVED", { exact: true }).waitFor();
   console.log("PASS browser independent account and rail mapping");
@@ -121,12 +157,34 @@ try {
       .isEnabled(),
     false,
   );
+  await c.route("**/bank-statements", async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.unmatched.find(j => j.reference === "PART-300").amountPaise -= 1;
+    await route.fulfill({ response, json });
+  }, { times: 1 });
+  await click(c, "Refresh statement matches");
+  await c.getByText(/A selected journal changed/).waitFor();
+  await click(c, "Refresh statement matches");
+  await c.getByText("Match journal entries and fees").click();
   await c.getByRole("checkbox", { name: /PART-700/ }).check();
   await c.getByLabel("Bank fee INR").fill("0.25");
   await c
     .getByLabel("Settlement evidence", { exact: true })
     .fill("Checked deposit advice");
+  let key;
+  await c.route("**/bank-statements/rows/*/settle", async route => {
+    key = route.request().headers()["idempotency-key"];
+    assert.ok((await route.fetch()).ok());
+    await route.abort();
+  }, { times: 1 });
   await click(c, "Verify grouped settlement");
+  await c.locator("form").filter({has:c.getByLabel("Settlement evidence",{exact:true})})
+    .getByRole("alert").waitFor();
+  const replay = c.waitForRequest(r => r.url().endsWith("/settle"));
+  await click(c, "Verify grouped settlement");
+  assert.ok(key);
+  assert.equal((await replay).headers()["idempotency-key"],key);
   await c.getByText(/DEPOSIT-UI · MATCHED$/).waitFor();
   console.log(
     "PASS browser grouped deposit, exact total and journal selection",
@@ -210,6 +268,7 @@ try {
   await refresh(c);
   await c.getByText(/Bank corrections · 1 pending/).click();
   await c.getByLabel("Bank correction review").fill("Merchant advice checked");
+  await checkExplicitDecision(c.getByLabel("Bank correction review"));
   await click(c, "Approve match reversal");
   // A pending correction also displays DEPOSIT-UI above the REVERSED
   // filter option. Only the statement row proves the review committed.

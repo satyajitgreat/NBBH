@@ -1,28 +1,32 @@
 # Deployment decision and constraints
 
-**HOLD • Local evaluation only.** No legacy repository, authorized cloud account, inventory, data, release credentials or deployment history was present. The proposed cloud target uses AWS Mumbai (ap-south-1). Do not provision resources, change DNS or send SNS mail until the owner approves an itemized cost estimate, account, domain, recipients and release window. The application database guard intentionally rejects cloud settings. Never bypass this by presenting a live target as local. A reviewed cloud implementation with verified identity, production fiscal controls, migrations, secrets and TLS validation is a prerequisite.
+**HOLD.** This note records the original V8 design and local evaluation procedure. For V9 see [architecture](../V9_ARCHITECTURE.md), [deployment](../V9_DEPLOYMENT_GUIDE.md) and [release controls](cloud-release.md). Hosted profiles have separate database guards. Never present a live target as local. Obtain owner approval for the cost estimate, account, domain, recipients and release window before any provisioning or external delivery.
 
 ## Local Docker option
 
-Use Linux x86-64, Docker Engine with the Compose v2 plugin and OpenSSL. Stop any host-native services listening on ports 4100–4102. From repository root run the following.
+Use Linux x86-64, Docker Engine with the Compose v2 plugin and OpenSSL. Select the local Unix socket context, leave DOCKER_HOST unset and keep that context active for all commands. Stop any host-native services listening on ports 4100–4102. From repository root run the following.
 
 ```sh
 scripts/compose-local.sh
-docker compose ps -a
+export COMPOSE_DISABLE_ENV_FILE=1
+unset COMPOSE_ENV_FILES
+docker compose -p nbbh-local -f compose.yaml ps -a
 curl --fail http://127.0.0.1:4100/readyz
-docker compose run --rm report
-docker compose down
 ```
 
-The script generates a disposable random database password once below a private 0700 directory. Never publish .local. Do not rotate that file independently of the database volume. PostgreSQL is only on the internal bridge. The one-shot local migration seeds on first creation and stores disposable credentials in a dedicated volume. To retrieve a single synthetic login in a private terminal, run the following without recording output. Do not include login data in evidence.
+The launcher builds the report image alongside the application and runs the desktop smoke check and reconciliation. Keep services running for practice. On the first run it generates a random database password below a private 0700 directory. If either volume is missing from an existing pair or the password is lost, restore the matching volumes and original folder together. Never publish .local. Do not rotate that file independently of the database volume. PostgreSQL is only on the internal bridge. The one-shot local migration seeds on first creation and stores disposable credentials in a dedicated volume. To retrieve a single synthetic login in a private terminal, run the following without recording output. Do not include login data in evidence.
 
 ```sh
-docker compose run --rm --no-deps --entrypoint node migrate -p "require('./.local/local/users.json').cashier"
+docker compose -p nbbh-local -f compose.yaml run --rm --no-deps --entrypoint node migrate -p "require('./.local/local/users.json').cashier"
 ```
 
-Expected states are postgres and API healthy, migration exited 0, two web services and worker running. Staff use port 4101 and guests use 4102. Compose down retains both named volumes. Keep host-native and Compose records isolated. Container builds depend on exact image tags and package locks. Pin reviewed base digests before release.
+When finished, run `docker compose -p nbbh-local -f compose.yaml down` in the same terminal.
 
-## Proposed cloud architecture
+Expected states during practice are postgres and API healthy, migration exited 0, two web services and worker running. Staff use port 4101 and guests use 4102. Compose down retains both named volumes. Keep host-native and Compose records isolated. Container builds depend on exact image tags and package locks. Pin reviewed base digests before release.
+
+## Historical V8 cloud proposal
+
+These sizing, pool and network assumptions are historical. Recalculate capacity from the selected V9 profile and current database limits before use.
 
 The public edge exposes only HTTPS on two DNS names. ACM certificates, WAF rate limiting, host and path rules, access logs and security groups protect the load balancer. Next servers proxy to the private Cloud Map API. Fargate, RDS and interface endpoints are isolated across two availability zones without NAT. ECR, Secrets Manager, CloudWatch Logs and S3 have private paths. External payments, email adapters, OCR and model endpoints have no general internet route. Security groups allow web-to-API and core-to-database traffic. Internal HTTP needs separate risk review before production.
 

@@ -1,6 +1,6 @@
 # Evidence review and file intake
 
-Applies to the 9.38.0 local candidate through migration 125. All review actions below require administrator access.
+Applies to the 9.38.0 local candidate through migration 126. All review actions below require administrator access.
 
 ## Offline conflicts
 

@@ -1,5 +1,12 @@
 import { z } from "zod";
 
+export const queueFilters = z.strictObject({
+  scope: z.enum(["all", "ready"]).default("all"),
+  q: z.string().trim().max(100).default(""),
+  grade: z.string().trim().max(40).default(""),
+  page: z.string().regex(/^[1-9][0-9]{0,5}$/).default("1").transform(Number),
+});
+
 export const registerQuery = z.strictObject({
   grade: z.string().trim().max(40).optional(),
   q: z.string().trim().max(100).optional(),

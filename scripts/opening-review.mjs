@@ -1,18 +1,20 @@
+import { readEvidence, reviewJson } from "./review-json.mjs";
 // Read-only tie-out against independently supplied stock and trial balance totals.
 import { parse } from "csv-parse/sync";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { instant } from "../packages/contracts/calendar.ts";
 import { z } from "zod";
 import { controlRow } from "../packages/contracts/control.ts";
 const units = z.int().nonnegative();
 const statement = z.strictObject({
   source: z.string().trim().min(1),
-  cutoff: z.iso.datetime({ offset: true }),
+  cutoff: instant,
   locations: z
     .array(
       z.strictObject({
-        location: z.string().min(1),
+        location: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/),
         stockUnits: units,
         stockPaise: units,
         customerAdvancePaise: units.default(0),
@@ -100,6 +102,9 @@ export function review(manifest, files) {
       } else if (r.kind === "STOCK") {
         const id = JSON.stringify([r.location, r.code]);
         if (stock.has(id)) throw Error("Duplicate stock opening");
+        // The posting path values stock at an integral unit cost in paise.
+        if (r.amountPaise % r.quantity !== 0)
+          throw Error("Opening stock has a fractional unit cost in paise");
         stock.add(id);
         site.stockUnits += r.quantity;
         site.stockPaise += r.amountPaise;
@@ -131,6 +136,7 @@ export function review(manifest, files) {
     results,
     balanced: results.every((x) => x.matches),
     status: "REVIEW_ONLY",
+    postingAllowed: false,
   };
 }
 if (
@@ -139,8 +145,8 @@ if (
 ) {
   const [statementFile, output, ...inputs] = process.argv.slice(2);
   const report = review(
-    JSON.parse(readFileSync(statementFile, "utf8")),
-    inputs.map((f) => readFileSync(f, "utf8")),
+    reviewJson(readEvidence(statementFile)),
+    inputs.map(readEvidence),
   );
   writeFileSync(output, JSON.stringify(report, null, 2) + "\n", {
     flag: "wx",

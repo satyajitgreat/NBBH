@@ -110,6 +110,8 @@ try{
      await p.getByLabel("Report finding",{exact:true}).fill("Matched customer and statement records");
      await click(p,"Submit report for review");
      await p.getByText(/000123450009.*Awaiting review/).waitFor();
+     await p.getByText("A different administrator must review your finding.").waitFor();
+     assert.equal(await p.getByRole("button",{name:/^(Confirm|Decline) report resolution$/}).count(),0);
    }else{
      await click(p,"Confirm report resolution");
      await p.getByText("0 open reports · 0 shown").waitFor();
@@ -118,5 +120,7 @@ try{
    }
  }
  assert.equal((await db.query("select count(*) n from receipts where intent=$1",[reportId])).rows[0].n,"0");
+ assert.equal((await db.query("select count(*) n from journal where source=$1",[reportId])).rows[0].n,"0");
+ assert.equal((await db.query("select state from offline_grants where id=$1",[grant.id])).rows[0].state,"CLOSED");
  console.log("PASS browser independent review of an offline UPI report after supervised recovery without a second payment");
 }finally{await browser.close();await db.end()}

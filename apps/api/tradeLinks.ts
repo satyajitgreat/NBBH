@@ -6,7 +6,10 @@ export async function tradeSchoolData(db: DB) {
       await db.all(`select s.*,s.invoice::float8 "invoicePaise",s.cost::float8 "costPaise",e.outstanding::float8 "outstandingPaise",e.custody::float8 "custodyPaise",e.remitted::float8 "remittedPaise",e.offset_amount::float8 "offsetPaise",(e.remitted+e.custody+e.offset_amount)::float8 "collectedPaise"
  from school_invoices s join exposure e on e.id=s.id order by s.at desc,s.id`),
     history:
-      await db.all(`select t.*,r.reviewer,r.reason decision,r.reviewed,1+(r.request is not null)::int version,
+      await db.all(`select t.*,t.event_version "eventVersion",
+ (select l.academic_year from school_links l join school_link_reviews d on d.request=l.id
+  where d.approved and l.event=t.event and l.revision=t.event_version-1 and l.code=t.code) "eventYear",
+ r.reviewer,r.reason decision,r.reviewed,1+(r.request is not null)::int version,
  case when r.request is null then 'PENDING' when not r.approved then 'DECLINED' when a.id is not null then 'ACTIVE' else 'SUPERSEDED' end state
  from trade_links t left join trade_link_reviews r on r.request=t.id left join active_trade_links a on a.id=t.id order by t.created desc`),
   };
@@ -34,11 +37,12 @@ export async function tradeLinks(
         event_version: b.eventVersion,
       }
     : await one(
-        "select * from trade_links where id::text=$1 and not exists(select from trade_link_reviews where request=trade_links.id)",
+        "select * from trade_links where id::text=lower($1) and not exists(select from trade_link_reviews where request=trade_links.id)",
         id,
       );
   if (!propose) {
     check(t && v === 1, "STALE_VERSION", 412);
+    id = t.id;
     check(t.maker !== uid, "INDEPENDENT_REVIEW", 403);
   }
   if (propose || b.approve) {

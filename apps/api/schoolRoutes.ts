@@ -67,7 +67,10 @@ export async function schoolRoutes(
       schools:
         await all(`select e.id,coalesce(e.name,e.id) name,c.id "routeId",coalesce(c.destinations,'{}') destinations
         from school_logistics e left join current_school_routes c on c.school=e.id
-        where e.logistics or c.id is not null order by e.name,e.id`),
+        where e.logistics or c.id is not null or exists(
+          select from school_route_requests r where r.school=e.id
+          and not exists(select from school_route_decisions d where d.request=r.id))
+        order by e.name,e.id`),
       requests:
         await all(`select r.id,r.school,r.destinations,r.proposer,r.reason,r.created,
         d.reviewer,d.approved,d.reason "reviewNote",d.decided
@@ -81,6 +84,7 @@ export async function schoolRoutes(
     ? b
     : await one("select * from school_route_requests where id=$1", id);
   check(request, "ROUTE_REQUEST_NOT_FOUND", 404);
+  if (!proposing) id = request.id;
   check(
     await one("select id from events where id=$1 for update", request.school),
     "INVALID_SCHOOL",
@@ -97,7 +101,7 @@ export async function schoolRoutes(
   );
   const sites = [...new Set<string>(request.destinations)].sort();
   const validate = async () => {
-    check((previous?.id ?? null) === request.previous, "STALE_ROUTE", 412);
+    check((previous?.id ?? null) === (request.previous?.toLowerCase() ?? null), "STALE_ROUTE", 412);
     const locations = await activeSites(db);
     check(
       sites.length === request.destinations.length &&

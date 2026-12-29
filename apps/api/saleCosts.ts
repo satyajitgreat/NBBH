@@ -35,11 +35,12 @@ export async function saleCosts(
   const q = propose
     ? b
     : await one(
-        "select * from sale_cost_requests q where id::text=$1 and not exists(select from sale_cost_reviews where request=q.id)",
+        "select * from sale_cost_requests q where id::text=lower($1) and not exists(select from sale_cost_reviews where request=q.id)",
         id,
       );
   if (!propose) {
     check(q && v === 1, "STALE_VERSION", 412);
+    id = q.id;
     check(q.maker !== uid, "INDEPENDENT_REVIEW", 403);
   }
   let posting = null;

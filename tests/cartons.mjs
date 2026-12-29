@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
+import { target } from "../database/target.mjs";
 import { call } from "../packages/api-client/index.ts";
 assert.equal(process.env.APP_ENV, "test");
-const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+const db = new pg.Client(target().config);
 await db.connect();
 after(() => db.end());
 const read = async (sql, ...args) => (await db.query(sql, args)).rows[0];
@@ -19,8 +20,8 @@ async function session(userId) {
   return (op, body = {}, row = {}, key = randomUUID()) =>
     call(op, { base, token, body, id: row.id, version: row.version, key });
 }
-const [admin, controller, manager, buyer, warehouse] = await Promise.all(
-  ["admin", "controller", "manager", "buyer", "warehouse"].map(session),
+const [admin, controller, warehouse] = await Promise.all(
+  ["admin", "controller", "warehouse"].map(session),
 );
 import Excel from "exceljs";
 async function cells(result) {
@@ -28,9 +29,7 @@ async function cells(result) {
   await wb.xlsx.load(Buffer.from(await result.arrayBuffer()));
   return wb.worksheets[0].getSheetValues().filter(Boolean);
 }
-import { verifyPacked } from "./openings.mjs";
-const bags = await session("bags"),
-  reason = "Supplier and stock checked",
+const reason = "Supplier and stock checked",
   approve = { approve: true, reason };
 const days = (n) => new Date(Date.now() + 86400000 * n).toISOString(),
   expires = days(2);
@@ -139,13 +138,13 @@ test("exception limits, maker separation, expiry, rejection and retry", async ()
   await assert.rejects(admin("reserveCredit", { reason }, small), {
     code: "CREDIT_LIMIT",
   });
-  const until = new Date(Date.now() + 1800).toISOString();
+  const until = new Date(Date.now() + 5000).toISOString();
   const short = await controller(
     "reviewCreditException",
     approve,
     await request(small, 200, until),
   );
-  await new Promise((resolve) => setTimeout(resolve, 1900));
+  await new Promise((resolve) => setTimeout(resolve, Math.max(0,Date.parse(until) - Date.now()) + 100));
   await assert.rejects(admin("reserveCredit", { reason }, short), {
     code: "EXCEPTION_EXPIRED",
   });

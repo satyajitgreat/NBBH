@@ -1,5 +1,7 @@
 # Compare isolated legacy exports
 
+Supply valid UTF-8 for every file. Source digests include an optional leading BOM. Updated numeric handling preserves large integers and fractional metadata that earlier previews could round or replace with null. Recompute both snapshots with the same revision before comparing checksums.
+
 Use two complete JSON exports from the same source. Keep both read-only in restricted storage. Each row must match the historical summary format in [the synthetic input](../../demo/legacy.json). Amounts are rupees. Preserve string IDs with leading zeroes. Never replace a missing file with an empty list. Comparing a partial export would make missing rows appear removed.
 
 Run the [archive preview](../../scripts/history.mjs) on each file when you need the original payload and individual record checksums. Those reports can contain customer data and must remain private. Keep them out of release logs.

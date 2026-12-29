@@ -1,6 +1,6 @@
 # V9 baseline audit · HOLD
 
-The extracted Windows snapshot has no working Git metadata. history.bundle advertises integration fc627b290e8aa9901700f750521cf7f4931793c8. The earlier local artifact record references afb18a3. Neither identifies this changed tree. Preserve the bundle and original evidence. Rebuild and sign from a reviewed commit.
+This historical baseline describes the original V8.1.6 Windows archive. For the current candidate see [release readiness](V9_PRODUCTION_READINESS.md). The extracted snapshot had no working Git metadata. history.bundle advertises integration fc627b290e8aa9901700f750521cf7f4931793c8. The earlier local artifact record references afb18a3. Neither identifies this changed tree. Preserve the bundle and original evidence. Rebuild and sign from a reviewed commit.
 
 | Area | Observed baseline | Impact |
 |---|---|---|

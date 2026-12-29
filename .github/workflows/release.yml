@@ -33,6 +33,8 @@ jobs:
       ACCOUNT: ${{ vars.AWS_ACCOUNT }}
       COSIGN_KMS_URI: ${{ vars.COSIGN_KMS_URI }}
       PLAN_ROLE: ${{ vars.AWS_PLAN_ROLE }}
+      PACKAGE_ROLE: ${{ vars.AWS_PACKAGE_ROLE }}
+      RELEASE_ROLE: ${{ vars.AWS_RELEASE_ROLE }}
       NBBH_TARGET: /run/nbbh/target.json
       NBBH_APPROVED_MANIFEST: ${{ vars.APPROVED_MANIFEST_SHA256 }}
     steps:
@@ -40,47 +42,78 @@ jobs:
         with:
           persist-credentials: false
       - name: Check runner and target
+        id: guard
         run: |
           set -euo pipefail
+          [[ "$MODE" =~ ^(package|plan|deploy|smoke|reconcile|rollback)$ ]]
+          [[ "$TARGET" =~ ^(staging|production)$ ]]
           [[ "$ID" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,90}$ ]]
           [[ "$ACCOUNT" =~ ^[0-9]{12}$ ]]
           [[ "$REGION" =~ ^[a-z]{2}-[a-z]+-[0-9]$ ]]
           test "$(node -p 'process.versions.node')" = "$(cat .nvmrc)"
-          if test "$MODE" = plan; then test -n "$PLAN_ROLE"; fi
+          case "$MODE" in
+            package) role=$PACKAGE_ROLE; test "$TARGET" = staging; test -n "$COSIGN_KMS_URI" ;;
+            plan) role=$PLAN_ROLE ;;
+            *) role=$RELEASE_ROLE ;;
+          esac
+          [[ "$role" =~ ^arn:aws:iam::${ACCOUNT}:role/[A-Za-z0-9_+=,.@/-]+$ ]]
+          count=0
+          for candidate in "$PLAN_ROLE" "$PACKAGE_ROLE" "$RELEASE_ROLE"; do
+            if [[ -n "$candidate" && "${candidate,,}" == "${role,,}" ]]; then
+              count=$((count+1))
+            fi
+          done
+          [[ $count == 1 ]]
+          echo "role=$role" >> "$GITHUB_OUTPUT"
           test -r "$NBBH_TARGET"
           test "$(jq -r .account "$NBBH_TARGET")" = "$ACCOUNT"
           test "$(jq -r .environment "$NBBH_TARGET")" = "$TARGET"
           test "$(jq -r .region "$NBBH_TARGET")" = "$REGION"
       - name: Candidate scans and build
+        id: candidate
         if: inputs.action == 'package'
         run: |
           set -euo pipefail
           test "$TARGET" = staging
+          node scripts/check-locks.mjs
           npm ci
           ./ops verify --env test
           npm audit --audit-level=high
           trivy fs --exit-code 1 --scanners vuln,secret,misconfig,license --severity HIGH,CRITICAL --skip-dirs .local .
           ./ops build --release "$ID"
+          receipt=$(node scripts/image-receipts.mjs "$ID" "$GITHUB_SHA")
+          echo "receipt=$receipt" >> "$GITHUB_OUTPUT"
       - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
         with:
           aws-region: ${{ vars.AWS_REGION }}
           allowed-account-ids: ${{ vars.AWS_ACCOUNT }}
-          role-to-assume: ${{ inputs.action == 'plan' && vars.AWS_PLAN_ROLE || vars.AWS_RELEASE_ROLE }}
+          role-to-assume: ${{ steps.guard.outputs.role }}
           role-session-name: NBBH-${{ github.run_id }}
       - name: Publish verified images to pre-provisioned immutable repositories
+        env:
+          RECEIPT: ${{ steps.candidate.outputs.receipt }}
         if: inputs.action == 'package'
         run: |
           set -euo pipefail
+          [[ "$RECEIPT" =~ ^[0-9a-f]{64}$ ]]
+          check_image() {
+            node scripts/image-receipts.mjs "$ID" "$GITHUB_SHA" "$RECEIPT" "$1" "$2"
+          }
           registry="$ACCOUNT.dkr.ecr.$REGION.amazonaws.com"
           aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$registry"
           trap 'docker logout "$registry"' EXIT
           for svc in api worker migrate report admin customer; do
             image="$registry/nbbh-$TARGET-$svc"
-            docker tag "nbbh-$svc:$ID" "$image:$ID"
-            trivy image --exit-code 1 --severity HIGH,CRITICAL "$image:$ID"
+            built=$(check_image "$svc" "nbbh-$svc:$ID")
+            docker tag "$built" "$image:$ID"
+            trivy image --image-src docker --exit-code 1 --severity HIGH,CRITICAL "$built"
+            check_image "$svc" "$image:$ID" >/dev/null
             docker push "$image:$ID"
             sha="$(aws ecr describe-images --repository-name "nbbh-$TARGET-$svc" --image-ids imageTag="$ID" --query 'imageDetails[0].imageDigest' --output text)"
             [[ "$sha" =~ ^sha256:[a-f0-9]{64}$ ]]
+            # Registry manifest digests differ from local configuration IDs.
+            # Resolve the immutable reference before signing it.
+            check_image "$svc" "$image@$sha" >/dev/null
             cosign sign --yes --key "$COSIGN_KMS_URI" "$image@$sha"
             echo "$svc $image@$sha" >> "$GITHUB_STEP_SUMMARY"
           done
@@ -88,13 +121,18 @@ jobs:
         if: inputs.action != 'package'
         run: |
           set -euo pipefail
-          mkdir -p "release/$ID" ".local/cloud/$TARGET/$ID"
+          umask 077
+          mkdir -p release ".local/cloud/$TARGET"
+          mkdir "release/$ID" ".local/cloud/$TARGET/$ID"
+          special=$(find "/run/nbbh/$ID/evidence" ! -type d ! -type f -print -quit)
+          test -z "$special"
           cp -R "/run/nbbh/$ID/evidence/." "release/$ID/"
           if test "$MODE" = deploy; then
+            test -f "/run/nbbh/$ID/plan.tfplan" && test ! -L "/run/nbbh/$ID/plan.tfplan" || exit 1
             cp "/run/nbbh/$ID/plan.tfplan" ".local/cloud/$TARGET/$ID/plan.tfplan"
           fi
           if test "$MODE" != plan; then
-            ./ops release-check --manifest "release/$ID/manifest.json"
+            ./ops release-check --env "$TARGET" --release "$ID" --manifest "release/$ID/manifest.json"
             registry="$ACCOUNT.dkr.ecr.$REGION.amazonaws.com"
             aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$registry"
             trap 'docker logout "$registry"' EXIT

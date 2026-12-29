@@ -1,4 +1,21 @@
+import { matchesBookScan } from "./catalogue.js";
 import { check, uuid, type DB } from "./core.js";
+
+// Initial dispatch and redispatch use the same physical shipment references.
+export async function reserveDispatch(db: DB, reference: string) {
+  const ref = reference.toUpperCase();
+  await db.all("select pg_advisory_xact_lock(hashtextextended($1,87105))", ref);
+  check(
+    !(await db.one(
+      `select from publisher_dispatches where upper(reference)=$1
+       union all select from replacement_resends where upper(reference)=$1`,
+      ref,
+    )),
+    "NEW_DISPATCH_REQUIRED",
+    422,
+  );
+  return ref;
+}
 
 export const replacementOps = new Set([
   "receivePublisherReplacement",
@@ -38,10 +55,10 @@ export async function replacement(db: DB, op: string, a: any, b: any, c: any) {
       422,
     );
     const p = await one(
-      "select coalesce(nullif(barcode,''),sku) code from products where sku=$1 for share",
+      "select barcode from products where sku=$1 for share",
       c.sku,
     );
-    check(p.code === b.barcode, "WRONG_BOOK", 422);
+    check(matchesBookScan(p.barcode, c.sku, b.barcode), "WRONG_BOOK", 422);
     const receipt = uuid();
     await all(
       `insert into publisher_replacements(id,case_id,publisher,reference,quantity,barcode,receiver,reason)
@@ -65,7 +82,7 @@ export async function replacement(db: DB, op: string, a: any, b: any, c: any) {
     );
     return;
   }
-  const parcel = c.replacements.find((r: any) => r.id === b.receipt);
+  const parcel = c.replacements.find((r: any) => r.id === b.receipt.toLowerCase());
   check(
     parcel && !parcel.redispatch && parcel.quantity === c.checking,
     "CHECK_REPLACEMENT",
@@ -107,8 +124,7 @@ export async function replacement(db: DB, op: string, a: any, b: any, c: any) {
       parcel.approved === false,
     "CHECK_REPLACEMENT",
   );
-  const ref = b.reference.toUpperCase();
-  check(ref !== c.dispatch_reference, "NEW_DISPATCH_REQUIRED", 422);
+  const ref = await reserveDispatch(db, b.reference);
   await all(
     "insert into replacement_resends(receipt,reference,sender) values($1,$2,$3)",
     parcel.id,

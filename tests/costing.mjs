@@ -4,9 +4,10 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
+import { target } from "../database/target.mjs";
 import { call } from "../packages/api-client/index.ts";
 assert.equal(process.env.APP_ENV, "test");
-const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+const db = new pg.Client(target().config);
 await db.connect();
 after(() => db.end());
 const read = async (sql, ...args) => (await db.query(sql, args)).rows[0];
@@ -28,8 +29,8 @@ async function session(userId) {
       key,
     });
 }
-const [admin, controller, manager, buyer, warehouse] = await Promise.all(
-  ["admin", "controller", "manager", "buyer", "warehouse"].map(session),
+const [admin, controller, manager] = await Promise.all(
+  ["admin", "controller", "manager"].map(session),
 );
 import Excel from "exceljs";
 const debtor = "School-A",
@@ -201,7 +202,7 @@ test("historical refund reverses the sold cost and preserves inventory valuation
     "insert into journal(loc,source,debit,credit,amount) values ('A','test-standard-reset','CostVariance','Inventory',1000)",
   );
   await assert.rejects(manager("costDesk"), { status: 403 });
-  await assert.rejects(db.query("delete from cost_history"));
+  await assert.rejects(db.query("delete from cost_history"), {code:"P0001"});
 });
 test("approved publisher terms select by title, edition, tier and effective period while preserving standard cost", async () => {
   const term = (reference, opts) =>
@@ -259,7 +260,7 @@ test("approved publisher terms select by title, edition, tier and effective peri
       ["DEFAULT", 8500, 7000],
     ],
   );
-  await assert.rejects(db.query("delete from purchase_costs"));
+  await assert.rejects(db.query("delete from purchase_costs"), {code:"P0001"});
 });
 
 test("outgoing fees increase the withdrawal and can't be reused", async () => {

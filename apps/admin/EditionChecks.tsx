@@ -1,3 +1,4 @@
+import { requireExplicitAction } from "./explicitAction";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client";
 import { money, stamp, useTask } from "../../packages/ui/shared";
@@ -222,6 +223,7 @@ export function EditionChecks({ userId }: { userId: string }) {
             <p>Another administrator must review this comparison.</p>
           ) : (
             <form
+              onKeyDown={requireExplicitAction}
               className="stack"
               onSubmit={(e) => {
                 e.preventDefault();
@@ -240,7 +242,10 @@ export function EditionChecks({ userId }: { userId: string }) {
             >
               <label>
                 Evidence decision
-                <select name="decision" defaultValue="" required>
+                <select disabled={busy} name="decision" defaultValue="" required onChange={e => {
+                  const reason = e.currentTarget.form?.querySelector<HTMLInputElement>('input[name="reason"]');
+                  if (reason) reason.value = "";
+                }}>
                   <option value="">Choose decision</option>
                   {x.outcome === "MATCH" && (
                     <option value="verify">Verify this copy and list</option>
@@ -252,7 +257,7 @@ export function EditionChecks({ userId }: { userId: string }) {
               </label>
               <label>
                 Independent evidence and follow-up
-                <input name="reason" minLength={8} maxLength={150} required />
+                <input disabled={busy} name="reason" minLength={8} maxLength={150} required />
               </label>
               <button disabled={busy}>Save evidence decision</button>
             </form>

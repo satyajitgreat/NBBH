@@ -35,10 +35,20 @@ test("Independent samples gate the batch, preserve failures and bind dispatch to
   assert.equal(fail.state,"INVESTIGATE");
   await assert.rejects(bags("breakBag",{reason,checked:true,recipeId:null},sibling),{code:"SAMPLE_PENDING"});
   const body=evidence(fail),key=uuid();
+  await assert.rejects(admin("checkOpening",body,fail),{status:403,code:"INDEPENDENT_REVIEW"});
   await controller("checkOpening",body,fail,key);
   await controller("checkOpening",body,fail,key);
   await assert.rejects(admin("checkOpening",body,fail),{status:412});
   assert.equal((await school("bag",{},{id:sibling.id})).used,false);
+  const bin=task.loc+"#"+sibling.id,sku=task.items[0].skuId;
+  await db.query("update stock set units=units+1 where loc=$1 and sku=$2",[bin,sku]);
+  try{
+    await assert.rejects(bags("breakBag",{reason,checked:true,recipeId:null},sibling),{code:"SEAL_VARIANCE"});
+    await assert.rejects(bags("requestOpening",{bagId:sibling.id,destination:"shop"}),{code:"SEAL_VARIANCE"});
+    assert.equal((await db.query("select consumed from bags where id=$1",[sibling.id])).rows[0].consumed,null);
+  }finally{
+    await db.query("update stock set units=units-1 where loc=$1 and sku=$2",[bin,sku]);
+  }
   const ship={seal:"UNVERIFIED",bagId:sibling.id,reference:"SHIP-SAMPLE99",checked:true,expectedAt,destination:"shop"};
   await assert.rejects(bags("sendBag",ship),{code:"DISPATCH_SAMPLE_REQUIRED"});
   const req=()=>bags("requestOpening",{bagId:sibling.id,destination:"shop"});
@@ -46,6 +56,7 @@ test("Independent samples gate the batch, preserve failures and bind dispatch to
   await bags("cancelOpening",{reason},first);
   const dispatch=await req();
   const issue=await admin("checkOpening",{...evidence(dispatch),intact:false},dispatch);
+  await assert.rejects(admin("checkOpening",evidence(issue),issue),{status:403,code:"INDEPENDENT_REVIEW"});
   await assert.rejects(bags("cancelOpening",{reason},issue),{code:"CHECK_FAILED"});
   await assert.rejects(controller("checkOpening",{...evidence(issue),seal:body.seal},issue),{status:409});
   const verified=await controller("checkOpening",evidence(issue),issue);
@@ -58,7 +69,7 @@ test("Independent samples gate the batch, preserve failures and bind dispatch to
   const arrival={bagId:sibling.id,checked:true,reference:"ARRIVAL-SAMPLE99"};
   await assert.rejects(warehouse("receiveBag",{...arrival,seal:"TAMPERED"},sent),{code:"WRONG_SECURITY_SEAL"});
   assert.equal((await warehouse("bagTransfers")).items.find(t=>t.id===sent.id).received,null);
-  await warehouse("receiveBag",{...arrival,seal:verified.seal},sent);
+  await warehouse("receiveBag",{...arrival,seal:verified.seal},{...sent,id:sent.id.toUpperCase()});
   const checks=await db.query("select actor,seal,matched from transfer_seal_checks where shipment=$1 order by stage",[sent.id]);
   assert.deepEqual(checks.rows.map(x=>x.actor),["warehouse","bags"]);
   assert.ok(checks.rows.every(x=>x.seal===verified.seal&&x.matched));

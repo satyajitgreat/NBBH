@@ -275,6 +275,40 @@ test("Returns preserve custody, permit one matched replacement and reconcile wit
     assert.equal(+done[key] - Number(before[key]), n, key);
 });
 
+test("Both seal checks must belong to the recorded sender and receiver", async () => {
+  const { schoolFulfilment } = await import("../dist/apps/api/fulfilment.js");
+  const { deliveries } = await import("../dist/apps/api/deliveries.js");
+  const { deliveryRegister } = await import("../dist/apps/api/deliveryRegister.js");
+  const reader = { all: async (sql, ...params) => (await db.query(sql, params)).rows };
+  const actor = { role: "ADMIN", loc: "shop" };
+  const item = (await admin("deliveryDesk")).cases.find(
+    (entry) => ids.includes(entry.recipeId) && entry.received && entry.seal,
+  );
+  assert.ok(item);
+  await db.query("begin");
+  try {
+    await db.query("create temp table transfer_seal_checks on commit drop as select * from public.transfer_seal_checks");
+    for (const stage of ["SEND", "RECEIVE"]) {
+      await db.query("savepoint intact");
+      const change = await db.query(
+        "update pg_temp.transfer_seal_checks set actor='admin' where shipment=$1 and stage=$2 and actor<>'admin'",
+        [item.shipment, stage],
+      );
+      assert.equal(change.rowCount, 1);
+      const shipment = (await schoolFulfilment(reader, actor)).shipments.find((x) => x.id === item.shipment);
+      assert.equal(shipment.verified, stage !== "SEND");
+      assert.equal(shipment.seal, null);
+      const desk = await deliveries(reader, "deliveryDesk", actor);
+      assert.equal(desk.cases.find((x) => x.id === item.id).seal, null);
+      const row = (await deliveryRegister(reader)).find((x) => x.id === item.shipment);
+      assert.equal(row.seal_status, "CHECK EVIDENCE");
+      await db.query("rollback to intact");
+    }
+  } finally {
+    await db.query("rollback");
+  }
+});
+
 test("A mixed return assigns both pools, enforces scope, splits by condition and reconciles one recovered and one lost copy", async () => {
   const start = report();
   const recipeId = uuid();
@@ -529,6 +563,9 @@ test(
         .getByLabel("Rejection notes")
         .fill("Outer tamper strip torn");
       await campus.getByRole("checkbox", { name: /isolated the bag/ }).check();
+      await campus.getByLabel("Rejection notes").fill("Tamper strip torn on arrival");
+      assert.equal(await campus.getByRole("checkbox", { name: /isolated the bag/ }).isChecked(), false);
+      await campus.getByRole("checkbox", { name: /isolated the bag/ }).check();
       await click(campus, "Reject delivery");
       await campus.getByText(/School rejection recorded/).waitFor();
       const bench = await staff("bags", "Delivery exceptions");
@@ -541,6 +578,11 @@ test(
         await bench
           .locator('input[name="line' + i + '"]')
           .fill(String(line.quantity));
+      await bench.getByRole("checkbox", { name: /custody/ }).check();
+      const firstCount = bench.locator('input[name="line0"]');
+      await firstCount.fill("0");
+      assert.equal(await bench.getByRole("checkbox", { name: /custody/ }).isChecked(), false);
+      await firstCount.fill(String(original.items[0].quantity));
       await bench.getByRole("checkbox", { name: /custody/ }).check();
       await click(bench, "Confirm warehouse return");
       await bench.getByRole("checkbox", { name: /verified the class/ }).check();
@@ -560,6 +602,12 @@ test(
       await campus
         .getByRole("checkbox", { name: /counted every title/ })
         .check();
+      const arrivedSeal = campus.getByLabel("Physical seal ID on arrival");
+      await arrivedSeal.fill("RECHECK");
+      assert.equal(await campus.getByRole("checkbox", { name: /counted every title/ }).isChecked(), false);
+      await arrivedSeal.fill(shipped.seal);
+      await campus.getByRole("checkbox", { name: /intact physical seal/ }).check();
+      await campus.getByRole("checkbox", { name: /counted every title/ }).check();
       await click(campus, "Acknowledge bag");
       await campus.getByText(/Replacement acknowledged ·/).waitFor();
       await click(campus, "Replay case");
@@ -590,6 +638,9 @@ test(
         ])
       ).rows[0];
       await bench.getByLabel("Book barcode").fill(barcode);
+      const inspected = bench.getByRole("checkbox", { name: /I have these copies/ });
+      assert.equal(await inspected.isChecked(), false);
+      await inspected.check();
       await click(bench, "Send for independent review");
       await bench.getByText(/Copies isolated for independent review/).waitFor();
       const review = await staff("admin", "Return inspection");
@@ -710,6 +761,11 @@ test(
           await accounts
             .getByRole("checkbox", { name: /checked the receipt/ })
             .check();
+          const verified = accounts.getByRole("checkbox", { name: /checked the receipt/ });
+          await accounts.getByLabel("Replacement decision").selectOption("no");
+          assert.equal(await verified.isChecked(), false);
+          await accounts.getByLabel("Replacement decision").selectOption("yes");
+          await verified.check();
           await click(accounts, "Record replacement decision");
           await accounts.getByText(/Replacement released/).waitFor();
         } else {

@@ -1,9 +1,11 @@
 // Local protocol for rehearsing a provider bridge. Never authorizes a sale.
+import { reviewJson } from "./review-json.mjs";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import pg from "pg";
+import { instant } from "../packages/contracts/calendar.ts";
 import { z } from "zod";
 import { target } from "../database/target.mjs";
 const ref = z.string().regex(/^[a-zA-Z0-9_.-]{1,100}$/);
@@ -14,10 +16,10 @@ const schema = z.strictObject({
   currency: z.literal("INR"),
   amountPaise: z.int().positive(),
   kind: z.enum(["PENDING", "FAILED", "CAPTURED", "SETTLED", "REVERSED"]),
-  occurred: z.iso.datetime({ offset: true }),
+  occurred: instant,
   settlement: ref.optional(),
 });
-export function inbox(db, key) {
+export function inbox(pool, key) {
   if (!Buffer.isBuffer(key) || key.length < 32)
     throw Error("Missing callback key");
   const server = createServer(
@@ -62,7 +64,8 @@ export function inbox(db, key) {
             fatal: true,
             ignoreBOM: true,
           }).decode(raw);
-          e = schema.parse(JSON.parse(body));
+          if (body.startsWith("\uFEFF")) return finish(400);
+          e = schema.parse(reviewJson(body));
           if (
             (e.kind === "SETTLED") !== Boolean(e.settlement) ||
             Date.parse(e.occurred) > Date.now() + 300000
@@ -71,43 +74,61 @@ export function inbox(db, key) {
         } catch {
           return finish(400);
         }
-        const inserted = await db.query(
-          "insert into payment_evidence(event_id,payment_id,order_id,kind,amount,settlement,occurred,raw_body,signed_at,signature) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) on conflict do nothing returning event_id",
-          [
-            e.eventId,
-            e.paymentId,
-            e.orderId,
-            e.kind,
-            e.amountPaise,
-            e.settlement,
-            e.occurred,
-            body,
-            ts,
-            mac,
-          ],
-        );
-        if (!inserted.rowCount) {
-          const prior = await db.query(
-            "select 1 from payment_evidence where event_id=$1 and raw_body=$2",
-            [e.eventId, body],
+        // Keep the order locks through duplicate detection and conflict recording.
+        // A conflicting event may name a different order from the first callback.
+        const db = await pool.connect();
+        let status = 204, discard = false;
+        try {
+          await db.query("begin");
+          await db.query("select pg_advisory_xact_lock(hashtextextended($1,87069))", [e.eventId]);
+          await db.query(
+            "select id from orders where id=$1 or id=(select order_id from payment_evidence where event_id=$2) order by id for update",
+            [e.orderId,e.eventId],
           );
-          if (!prior.rowCount) {
-            await db.query(
-              "insert into payment_conflicts(event_id,payment_id,order_id,body_hash,raw_body,signed_at,signature) values($1,$2,$3,$4,$5,$6,$7) on conflict do nothing",
-              [
-                e.eventId,
-                e.paymentId,
-                e.orderId,
-                createHash("sha256").update(body).digest("hex"),
-                body,
-                ts,
-                mac,
-              ],
+          const inserted = await db.query(
+            "insert into payment_evidence(event_id,payment_id,order_id,kind,amount,settlement,occurred,raw_body,signed_at,signature) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) on conflict do nothing returning event_id",
+            [
+              e.eventId,
+              e.paymentId,
+              e.orderId,
+              e.kind,
+              e.amountPaise,
+              e.settlement,
+              e.occurred,
+              body,
+              ts,
+              mac,
+            ],
+          );
+          if (!inserted.rowCount) {
+            const prior = await db.query(
+              "select 1 from payment_evidence where event_id=$1 and raw_body=$2",
+              [e.eventId, body],
             );
-            return finish(409);
+            if (!prior.rowCount) {
+              await db.query(
+                "insert into payment_conflicts(event_id,payment_id,order_id,body_hash,raw_body,signed_at,signature) values($1,$2,$3,$4,$5,$6,$7) on conflict do nothing",
+                [
+                  e.eventId,
+                  e.paymentId,
+                  e.orderId,
+                  createHash("sha256").update(body).digest("hex"),
+                  body,
+                  ts,
+                  mac,
+                ],
+              );
+              status = 409;
+            }
           }
+          await db.query("commit");
+        } catch (error) {
+          await db.query("rollback").catch(() => { discard = true; });
+          throw error;
+        } finally {
+          db.release(discard);
         }
-        finish(204);
+        finish(status);
       } catch {
         finish(503);
       }

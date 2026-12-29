@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { openSync, closeSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 const pkg = "in.nbbh.counter.preview";
 export async function restart(serial, execute, wait) {
-  if (!/^[A-Za-z0-9_.-]{1,100}$/.test(serial))
+  if (typeof serial !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(serial))
     throw Error("Specify one USB device");
   const run = (...args) => execute(["-s", serial, ...args]).trim();
   const shell = (...args) => run("shell", ...args);
@@ -40,7 +40,7 @@ export async function restart(serial, execute, wait) {
     "-p",
     pkg,
   );
-  if (!/Status: ok/.test(result)) throw Error("Preview launch failed");
+  if (!/^Status: ok\s*$/m.test(result)) throw Error("Preview launch failed");
   await wait(3000);
   if (!/^\d+$/.test(pid())) throw Error("Process exited");
   return {
@@ -65,7 +65,7 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   const [serial, output, flag] = process.argv.slice(2);
-  if (!output || flag !== "--restart-preview")
+  if (process.argv.length !== 5 || !output || flag !== "--restart-preview")
     throw Error("Expected USB serial, new evidence path and --restart-preview");
   const execute = (args) => {
     try {
@@ -81,13 +81,17 @@ if (
       throw Error("Check Android platform tools and USB authorization");
     }
   };
-  const evidence = await restart(
-    serial,
-    execute,
-    (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  );
-  writeFileSync(output, JSON.stringify(evidence, null, 2) + "\n", {
-    flag: "wx",
-    mode: 0o600,
-  });
+  // Reserve evidence storage before touching the assigned preview. An
+  // interruption leaves an empty file, never a claim of a successful restart.
+  const fd = openSync(output, "wx", 0o600);
+  try {
+    const evidence = await restart(
+      serial,
+      execute,
+      (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    );
+    writeFileSync(fd, JSON.stringify(evidence, null, 2) + "\n");
+  } finally {
+    closeSync(fd);
+  }
 }

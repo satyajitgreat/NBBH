@@ -74,7 +74,7 @@ export function recorder() {
       interrupted: number;
     }
   >();
-  for (const name of ["checkout", "guest_cash", "approval", "refund", "other"])
+  for (const name of ["checkout", "guest_session", "guest_cash", "approval", "refund", "other"])
     lanes.set(name, {
       counts: bounds.map(() => 0),
       duration: 0,
@@ -100,7 +100,7 @@ export function recorder() {
                   "cancelPickup",
                 ].includes(op)
               ? "refund"
-              : "other";
+              : op === "guestSession" ? "guest_session" : "other";
     const lane = lanes.get(name)!;
     active++;
     lane.inflight++;

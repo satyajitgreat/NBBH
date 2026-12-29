@@ -1,3 +1,4 @@
+import { savedOrderId, slipFields } from "../PrivateSlip";
 import { SchoolNotice } from "../../../packages/ui/shared";
 import { useText, usePrintQuery } from "../Language";
 import React, { useState, useEffect, useRef } from "react";
@@ -76,6 +77,7 @@ export default function Guest() {
     [proof, show] = useState(""),
     [secret, save] = useState(""),
     [error, fail] = useState(""),
+    [expiredRef, rememberExpired] = useState(""),
     [uncertain, pause] = useState(false),
     [ready, start] = useState(false);
   const { run, alert, busy, lock } = useTask(t);
@@ -88,9 +90,10 @@ export default function Guest() {
   const cachedDraft = useRef<{ school: string; key: string } | null>(null);
   const privatePanel = useRef<HTMLDetailsElement>(null);
   const familyChannel = useRef<BroadcastChannel | null>(null);
-  const leave = () => {
+  const leave = (signedOut = false) => {
     try {
       sessionStorage.removeItem(ref);
+      if (signedOut) sessionStorage.removeItem("nbbh:familyOrders");
       sessionStorage.removeItem(basketKey);
     } catch {
       /* Storage disabled. */
@@ -102,7 +105,7 @@ export default function Guest() {
     const channel = new BroadcastChannel("nbbh-family");
     familyChannel.current = channel;
     channel.onmessage = ({ data }) => {
-      if (data === "signed-out") leave();
+      if (data === "signed-out") leave(true);
       if (data?.changed || data?.replaced) setSiblings(null);
       if (order && data?.replaced === order.id) {
         save("");
@@ -140,10 +143,12 @@ export default function Guest() {
       } catch (e: any) {
         if (e.status !== 401) throw e;
         if (order) {
+          rememberExpired(order.id);
+          setOrder(undefined);
           save("");
           show("");
           pause(true);
-          throw Error("Session ended. Reopen your order to recover it.");
+          throw Error("Your family session ended. Reopen this page and use the order reference and restore secret.");
         }
         setSiblings([]);
       }
@@ -182,11 +187,14 @@ export default function Guest() {
     requested.current = null;
     inform("");
     choose(x.eventId);
-    if (privateValue) {
+    if (record.accessHold) {
+      save("");
+      show("");
+    } else if (privateValue) {
       setSaved(false);
       save(privateValue);
     }
-    if (pickup) show(pickup);
+    show(record.accessHold ? "" : pickup ?? "");
     fail("");
   }
   useEffect(() => {
@@ -194,7 +202,7 @@ export default function Guest() {
     async function init() {
       let id: string | null = null;
       try {
-        id = sessionStorage.getItem(ref);
+        id = savedOrderId(sessionStorage.getItem(ref));
       } catch {
         if (live) restore(true);
       }
@@ -293,8 +301,9 @@ export default function Guest() {
     };
   }, [event, reload]);
   useEffect(() => {
-    if (!order || ["CLOSED", "CANCELLED", "EXPIRED", "REFUNDED"].includes(order.state))
-      return;
+    if (!order) return;
+    // A finished order can still move to a different device or lose its session.
+    const finished = ["CLOSED", "CANCELLED", "EXPIRED", "REFUNDED"].includes(order.state);
     let live = true,
       checking = false,
       cursor: string | undefined,
@@ -304,7 +313,7 @@ export default function Guest() {
       checking = true;
       const n = ++seq.current;
       try {
-        const page = await call("guestUpdates", {
+        const page = finished ? { resetRequired: true, items: [], nextCursor: undefined } : await call("guestUpdates", {
           query: cursor ? { cursor } : undefined,
         });
         if (!live || n !== seq.current || lock.current) return;
@@ -323,9 +332,8 @@ export default function Guest() {
           if (
             x.version > order.version ||
             Boolean(x.paymentReview) !== Boolean(order.paymentReview) ||
-            (x.version === order.version &&
-              x.listReplaced &&
-              !order.listReplaced)
+            Boolean(x.accessHold) !== Boolean(order.accessHold) ||
+            Boolean(x.listReplaced) !== Boolean(order.listReplaced)
           ) {
             accept(x);
             if (x.version > order.version) edit(false);
@@ -342,6 +350,8 @@ export default function Guest() {
           cursor = undefined;
           lastRead = 0;
           pause(true);
+          rememberExpired(order.id);
+          setOrder(undefined);
           save("");
           setSiblings(null);
           show("");
@@ -365,7 +375,7 @@ export default function Guest() {
     };
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("online", resume);
-    const t = setInterval(checkOrder, 2000);
+    const t = setInterval(checkOrder, finished ? 60000 : 2000);
     return () => {
       live = false;
       clearInterval(t);
@@ -395,6 +405,8 @@ export default function Guest() {
       latest = await call("track", { id });
     } catch (readError: any) {
       if ([401, 403].includes(readError.status)) {
+        rememberExpired(id);
+        setOrder(undefined);
         save("");
         setSiblings(null);
       }
@@ -547,7 +559,7 @@ export default function Guest() {
               <div>
                 <b>
                   {row.school}
-                  {row.classLabel ? " · Class " + row.classLabel : ""}
+                  {row.classLabel ? " · " + t("Class") + " " + row.classLabel : ""}
                 </b>
                 <small>
                   {[
@@ -559,7 +571,7 @@ export default function Guest() {
                     .join(" · ")}
                 </small>
                 <small>
-                  {stamp(row.createdAt)} · Ref {row.id.slice(-8)}
+                  {stamp(row.createdAt)} · {t("Ref")} {row.id.slice(-8)}
                 </small>
               </div>
               {row.id === order?.id ? (
@@ -569,7 +581,7 @@ export default function Guest() {
                   type="button"
                   className="light"
                   disabled={!!secret && !saved}
-                  aria-label={"Open order " + row.id.slice(-8)}
+                  aria-label={t("Open order") + " " + row.id.slice(-8)}
                   onClick={() => switchOrder(row.id)}
                 >
                   {t("Open")}{" "}
@@ -582,7 +594,7 @@ export default function Guest() {
               <button
                 type="button"
                 disabled={!!secret && !saved}
-                onClick={leave}
+                onClick={() => leave()}
               >
                 {t("Start another order")}{" "}
               </button>
@@ -611,6 +623,16 @@ export default function Guest() {
       )}
     </div>
   );
+  if (expiredRef) return (
+    <main id="main" className="box stack">
+      <p role="alert">{t("Your family session ended. Reopen this page and use the order reference and restore secret.")}</p>
+      <p>{t("Order reference")} · {expiredRef}</p>
+      <button type="button" onClick={() => {
+        try { sessionStorage.removeItem(ref); } catch { /* Storage disabled. */ }
+        location.reload();
+      }}>{t("Reopen order")}</button>
+    </main>
+  );
   return (
     <div className="family">
       <ShopHeader
@@ -618,11 +640,11 @@ export default function Guest() {
         find={!order && ready ? openRecovery : undefined}
       />
       <main id="main" tabIndex={-1} className="wrap">
-        <SchoolNotice/>
-        <a className="backlink no-print" href={event ? "/collection?event="+encodeURIComponent(event) : "/collection"}>Combined child orders, receipts and refund help</a>
+        <SchoolNotice translate={t}/>
+        <a className="backlink no-print" href={event ? "/collection?event="+encodeURIComponent(event) : "/collection"}>{t("Combined child orders, receipts and refund help")}</a>
         {notice && (
           <p className="note" role="status">
-            {notice}
+            {t(notice)}
           </p>
         )}
         {!order && !event && ready && !fetchFailed && !error && (
@@ -635,7 +657,7 @@ export default function Guest() {
         )}
         {(order || event) && (
           <>
-            <h1 className="schoolTitle">{school || "Your school order"}</h1>
+            <h1 className="schoolTitle">{school || t("Your school order")}</h1>
             <Steps state={order?.state} />
             {pickup && (
               <aside className="pickupDetails">
@@ -674,7 +696,7 @@ export default function Guest() {
                     {t("Retry")}{" "}
                   </button>
                   {!fetchFailed && (
-                    <button className="text-button" onClick={leave}>
+                    <button className="text-button" onClick={() => leave()}>
                       {t("Browse booklists instead")}{" "}
                     </button>
                   )}
@@ -724,16 +746,8 @@ export default function Guest() {
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
-                        const body = Object.fromEntries(
-                          new FormData(e.currentTarget),
-                        );
+                        const request = { body: slipFields(new FormData(e.currentTarget)) };
                         run(async () => {
-                          const request = {
-                            body: {
-                              id: String(body.id).trim(),
-                              secret: String(body.secret).trim(),
-                            },
-                          };
                           let recovered;
                           try {
                             recovered = await call("restoreToFamily", request);
@@ -772,7 +786,9 @@ export default function Guest() {
                 <CopyValue value={order.id} label={t("Copy reference")} />
               </div>
               <strong className="order-number">{order.id}</strong>
-              <details ref={privatePanel} className="private no-print">
+              {order.accessHold ? (
+                <p role="alert">{t("Pickup paused for access verification. Please visit the service counter.")}</p>
+              ) : <details ref={privatePanel} className="private no-print">
                 <summary>
                   {secret
                     ? t("Save your private restore secret")
@@ -791,23 +807,20 @@ export default function Guest() {
                 ) : (
                   <>
                     <p>
-                      If you lost your saved secret, replace it here. This
-                      cancels the old secret and any existing pickup code. Save
-                      the new secret immediately.
+                      {t("If you lost your saved secret, replace it here. This cancels the old secret and any existing pickup code. Save the new secret immediately.")}
                     </p>
                     <button type="button" onClick={replaceSecret}>
                       {t("Replace restore secret")}{" "}
                     </button>
                   </>
                 )}
-              </details>
+              </details>}
               <span className="status">{order.state}</span>
               {needsRefresh ? (
                 <div className="note stack" role="status">
                   <strong>{t("Your school has changed the booklist.")}</strong>
-                  Choose your class again and check the new items. Your order
-                  reference stays the same. You will need to accept a new quote.
-                  {!editing && !order.childGroups && (
+                  {t("Choose your class again and check the new items. Your order reference stays the same. You will need to accept a new quote.")}
+                  {!paused && !editing && !order.childGroups && (
                     <button onClick={refreshBooklist}>
                       {t("Choose updated booklist")}{" "}
                     </button>
@@ -821,15 +834,13 @@ export default function Guest() {
                     ? t("Collection complete. Some copies were refunded.")
                     : t(next[order.state] ?? order.state)}</p>
               )}
-              {order.childGroups && <p>Use collection details to review each child’s set separately.</p>}
+              {order.childGroups && <p>{t("Use collection details to review each child’s set separately.")}</p>}
               {(order.childGroups || order.receiptId || paused) && (
                 <a className="no-print" href="/collection">{t("Collection details, receipts and refunds")}</a>
               )}
               {order.listReplaced && order.state === "APPROVED" && (
                 <p className="note">
-                  A newer list is available. Your reservation covers the items
-                  below until the deadline. Check the edition with the school
-                  before paying.
+                  {t("A newer list is available. Your reservation covers the items below until the deadline. Check the edition with the school before paying.")}
                 </p>
               )}
               {order.expiresAt &&
@@ -843,7 +854,7 @@ export default function Guest() {
               {familyPanel}
             </div>
           )}
-          {draft && event && (!reviewing || catalogue !== "ready") && (
+          {!paused && draft && event && (!reviewing || catalogue !== "ready") && (
             <div className="list-config stack">
               <div className="box choices">
                 <h2>{t("Choose your booklist")}</h2>
@@ -863,8 +874,7 @@ export default function Guest() {
                   )}
                   {catalogue === "ready" && !recipes.length && (
                     <p>
-                      No booklists have been published for this school yet.
-                      Check with the school desk.
+                      {t("No booklists have been published for this school yet. Check with the school desk.")}
                     </p>
                   )}
                   {ambiguous && (
@@ -906,7 +916,7 @@ export default function Guest() {
               {recipe && (
                 <Basket
                   key={recipe.recipeId}
-                  school={school || "School set"}
+                  school={school || t("School set")}
                   list={recipe}
                   exclude={exclude}
                   omit={updateBasket}
@@ -987,7 +997,7 @@ export default function Guest() {
               <div className="total row">
                 {t("Order total")} <b>{money(order.totalPaise)}</b>
               </div>
-              {!order.childGroups && !needsRefresh &&
+              {!paused && !order.childGroups && !needsRefresh &&
                 order.state === "REVISION_REQUIRED" &&
                 order.previous && (
                   <section className="stack">
@@ -1000,14 +1010,18 @@ export default function Guest() {
                       if (n?.pricePaise === i.pricePaise && n?.quantity === i.quantity) return null;
                       return (
                         <p key={i.skuId}>
-                          {i.title} · {money(i.pricePaise)} →{" "}
-                          {n ? money(n.pricePaise) : "Removed"}
+                          {i.title} · {i.quantity} × {money(i.pricePaise)} →{" "}
+                          {n ? n.quantity+" × "+money(n.pricePaise) : t("Removed")}
                         </p>
                       );
                     })}
+                    {order.items.filter((item: any) => !order.previous.items.some((old: any) => old.skuId === item.skuId))
+                      .map((item: any) => (
+                        <p key={item.skuId}>{t("Added")} · {item.title} · {item.quantity} × {money(item.pricePaise)}</p>
+                      ))}
                     <p>
                       {t("Previous total")} {money(order.previous.totalPaise)} ·
-                      Change{" "}
+                      {t("Difference")}{" "}
                       {money(order.totalPaise - order.previous.totalPaise)}
                     </p>
                     <button
@@ -1054,7 +1068,7 @@ export default function Guest() {
                     </form>
                   </details>
                 )}
-              {order.receiptId && (
+              {!order.accessHold && order.receiptId && (
                 <p>
                   {t("Cash receipt ·")} {order.receiptId} · {t("Change")}{" "}
                   {money(order.changePaise)}
@@ -1068,13 +1082,13 @@ export default function Guest() {
                   </>}
                 </p>
               )}
-              {order.invoiceNumber && (
+              {!order.accessHold && order.invoiceNumber && (
                 <p>
                   {t("Invoice")} {order.invoiceNumber} ·{" "}
                   {stamp(order.lastReleaseAt)}
                 </p>
               )}
-              {order.receiptId && (
+              {!order.accessHold && order.receiptId && (
                 <button
                   className="light no-print"
                   onClick={() => window.print()}
@@ -1082,7 +1096,7 @@ export default function Guest() {
                   {t("Print collection summary")}{" "}
                 </button>
               )}
-              {reviewing && !needsRefresh && (
+              {!paused && reviewing && !needsRefresh && (
                 <>
                   {catalogue === "ready" && !validQuote && (
                     <p role="alert">
@@ -1139,7 +1153,7 @@ export default function Guest() {
                     </div>
                   )}
                   <button onClick={() => act("proof")}>
-                    {proof ? "Replace" : "Generate"} {t("pickup code")}{" "}
+                    {t(proof ? "Replace pickup code" : "Generate pickup code")}{" "}
                   </button>
                 </>
               )}
@@ -1235,7 +1249,7 @@ export default function Guest() {
                         if (e.status !== 401) throw e;
                       }
                       notifyTabs("signed-out");
-                      leave();
+                      leave(true);
                     })
                   }
                 >

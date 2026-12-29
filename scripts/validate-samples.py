@@ -1,6 +1,7 @@
 """Offline OCR evaluation and out-of-sample seasonal demand checks."""
 import argparse
 import csv
+import io
 import hashlib
 import json
 import re
@@ -29,7 +30,7 @@ def ocr(records):
         scan = record["scan"]
         digest = record["sha256"].lower()
         if (not re.fullmatch("[a-f0-9]{64}", digest) or digest in seen or
-                scan["sha256"].lower() != digest or scan["status"] != "REVIEW"):
+                scan["sha256"].lower() != digest or scan["status"] != "REVIEW" or scan.get("postingAllowed") is not False):
             raise ValueError("Duplicate or unmatched scan")
         seen.add(digest)
         if not isinstance(scan["lines"], list) or not isinstance(record["truth"], str):
@@ -54,6 +55,7 @@ def seasonal(rows):
     for row in reader:
         key = tuple(row[:2])
         if (len(row) != 106 or not all(key) or key in seen or
+                any(v != v.strip() or not v.isprintable() for v in key) or
                 not all(re.fullmatch(r"[0-9]{1,8}", v) for v in row[2:])):
             raise ValueError("Check series, duplicates and missing weeks")
         seen.add(key)
@@ -77,6 +79,7 @@ def seasonal(rows):
 
 
 if __name__ == "__main__":
+    from review_json import parse_review
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["ocr", "seasonal"])
     parser.add_argument("source", type=Path)
@@ -84,6 +87,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     raw = args.source.read_bytes()
     data = raw.decode("utf-8-sig")
-    result = ocr(json.loads(data)) if args.mode == "ocr" else seasonal(csv.reader(data.splitlines()))
+    result = ocr(parse_review(data)) if args.mode == "ocr" else seasonal(csv.reader(io.StringIO(data, newline=""), strict=True))
     with args.output.open("x", encoding="utf-8") as f:
-        json.dump(dict(status="REVIEW_ONLY", sourceDigest=hashlib.sha256(raw).hexdigest(), result=result), f, indent=2)
+        json.dump(dict(status="REVIEW_ONLY", postingAllowed=False, sourceDigest=hashlib.sha256(raw).hexdigest(), result=result), f, indent=2)

@@ -1,14 +1,19 @@
 import Excel from "exceljs";
+import { suppliers } from "../dist/apps/api/suppliers.js";
+import { stockDesk } from "../dist/apps/api/stock.js";
+import { sealCounts } from "../dist/apps/api/sealCounts.js";
+import { purchaseList } from "../dist/apps/api/purchasing.js";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
+import { target } from "../database/target.mjs";
 import fs from "node:fs";
 import { call } from "../packages/api-client/index.ts";
 import { randomUUID as uuid } from "node:crypto";
 import { spawnSync } from "node:child_process";
 if (process.env.APP_ENV !== "test") throw Error("test only");
 const base = "http://127.0.0.1:4100",
-  db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  db = new pg.Client(target().config);
 await db.connect();
 after(() => db.end());
 const users = JSON.parse(fs.readFileSync(".local/test/users.json"));
@@ -20,7 +25,7 @@ const login = async (userId) => {
   return (op, body = {}, row = {}, key = uuid()) =>
     call(op, { base, token, body, id: row.id, version: row.version, key, query:row.query });
 };
-const [admin, controller, buyer, warehouse, bags, cashier, manager, guest] =
+const [admin, controller, buyer, warehouse, bags, manager] =
   await Promise.all(
     [
       "admin",
@@ -28,9 +33,7 @@ const [admin, controller, buyer, warehouse, bags, cashier, manager, guest] =
       "buyer",
       "warehouse",
       "bags",
-      "cashier",
       "manager",
-      "school",
     ].map(login),
   );
 const expectedAt = new Date(Date.now() + 86400000).toISOString();
@@ -48,6 +51,42 @@ const report = () => {
 };
 const lines=[{skuId:"BK30",quantity:4},{skuId:"BK135",quantity:7}];
 const draft={reference:"PO-GROUP",destination:"shop",publisher:"P31",expectedAt,lines};
+test("Pending approvals and open orders remain visible beyond 200 entries",async()=>{
+  await db.query("begin");
+  try {
+    await db.query(`insert into supplier_entries(id,reference,publisher,kind,amount,proposer,reason,loc)
+      select gen_random_uuid(),'QUEUE-'||i,'P31','ADVANCE',100,'admin','Queue test','shop'
+      from generate_series(1,201) i`);
+    await db.query(`insert into procurement(id,reference,sku,publisher,destination,expected_at,creator,quantity,unit_cost,valuation_cost)
+      select gen_random_uuid(),'QUEUE-'||i,'BK1','P31','shop',now(),'admin',1,7000,7000
+      from generate_series(1,201) i`);
+    await db.query(`insert into consignments(id,reference,sku,origin,destination,expected_at,sender,quantity)
+      select gen_random_uuid(),'QUEUE-'||i,'BK1','shop','A',now(),'warehouse',1 from generate_series(1,201) i`);
+    await db.query(`insert into physical_counts(id,loc,sku,counter,cutoff,expected,state,counted)
+      select gen_random_uuid(),'COUNT-'||i,'BK1','warehouse',0,7,'REVIEW',2 from generate_series(1,201) i`);
+    await db.query(`insert into seal_counts(id,loc,reference,counter,expected,cutoff,witnesses)
+      select gen_random_uuid(),'COUNT-'||i,'QUEUE-'||i,'warehouse','{}',0,'[]' from generate_series(1,201) i`);
+    const reader={all:async(sql,...params)=>(await db.query(sql,params)).rows};
+    const inQueue=x=>x.reference.startsWith("QUEUE-");
+    const stock=await stockDesk(reader,"stockDesk",{role:"ADMIN",loc:"shop"});
+    const active=stock.checks.filter(x=>x.loc.startsWith("COUNT-"));
+    assert.equal(active.length,201);
+    assert(active.every(x=>x.expected===null&&x.counted===null));
+    assert.equal(stock.transfers.filter(inQueue).length,201);
+    assert.equal((await sealCounts(reader,"sealCounts",{role:"ADMIN",loc:"shop"})).items.filter(inQueue).length,201);
+    const local={role:"WAREHOUSE",loc:"COUNT-1"};
+    const isolated=await stockDesk(reader,"stockDesk",local);
+    assert.equal(isolated.checks.length,1);
+    assert.equal(isolated.transfers.length,0);
+    assert.equal((await sealCounts(reader,"sealCounts",local)).items.length,1);
+    const desk=await suppliers(reader,"supplierDesk");
+    assert.equal(desk.entries.filter(inQueue).length,201);
+    assert.equal((await purchaseList(reader,{role:"ADMIN",loc:"shop"})).filter(inQueue).length,201);
+    assert.equal((await purchaseList(reader,{role:"WAREHOUSE",loc:"shop"})).filter(inQueue).length,0);
+  } finally {
+    await db.query("rollback");
+  }
+});
 test("Multi-line PO keeps costs private and rejects partial or duplicate invoice coverage",async()=>{
   await assert.rejects(admin("purchase",{...draft,lines:[lines[0],lines[0]]}),{status:422});
   await assert.rejects(admin("purchase",{...draft,lines:[lines[0],{skuId:"BK31",quantity:1}]}),{status:422});
@@ -64,6 +103,10 @@ test("Multi-line PO keeps costs private and rejects partial or duplicate invoice
   assert.equal((await buyer("stockDesk")).purchases.some(p=>p.id===po.id),false);
   const bill={reference:"INV-GROUP",invoiceDate:"2026-12-01",lines:lines.map(x=>({...x,unitPaise:7000}))};
   await assert.rejects(admin("matchInvoice",{...bill,lines:bill.lines.slice(0,1)},approved),{status:422});
+  // Each line fits independently. The total of the disputed bill would prevent reversal.
+  const oversized=lines.map(x=>({...x,quantity:5000,unitPaise:1_000_000_000_000}));
+  await assert.rejects(admin("matchInvoice",{...bill,lines:oversized},approved),{code:"BAD_AMOUNT",status:422});
+  assert.equal((await read("select invoice from procurement where id=$1",po.id)).invoice,null);
   const invoice=await admin("matchInvoice",bill,approved);
   assert.equal(invoice.state,"DISPUTED");
   await assert.rejects(warehouse("acceptGoods",{reference:"OVER-G",lines:[{skuId:"BK135",quantity:2},{skuId:"BK30",quantity:5}]},invoice),{code:"EXCESS_RECEIPT"});
@@ -105,7 +148,7 @@ test("Invoice dispute, separate correction approval, protected history and role-
   const declined=await controller("reviewCorrection",{...decision,approve:false},proposed);
   assert.equal(declined.state,"DISPUTED");
   const again=await admin("proposeCorrection",{...correction,reference:"DOC-2"},declined);
-  const accepted=await controller("reviewCorrection",{...decision,correctionId:again.correction.id},again);
+  const accepted=await controller("reviewCorrection",{...decision,correctionId:again.correction.id.toUpperCase()},again);
   assert.equal(accepted.state,"DISPUTED");
   assert.equal(await read("select 1 from journal where source=$1",order.id),undefined);
   const done=await warehouse("acceptGoods",{reference:"GR-CORRECT",lines:corrected.map(({skuId,quantity})=>({skuId,quantity}))},accepted);
@@ -148,16 +191,16 @@ test("Variance requires independent approval, records both directions and preser
     await assert.rejects(admin("resolveCount",decide,review),{status:403});
     await assert.rejects(manager("resolveCount",decide,review),{status:403});
     const key=uuid();
-    const result=await controller("resolveCount",decide,review,key);
+    const result=await controller("resolveCount",decide,{...review,id:review.id.toUpperCase()},key);
     assert.equal(result.delta,quantity===5?-2:2);
     assert.equal(result.state,"ADJUSTED");
-    assert.equal((await controller("resolveCount",decide,review,key)).version,result.version);
+    assert.equal((await controller("resolveCount",decide,{...review,id:review.id.toUpperCase()},key)).version,result.version);
     await assert.rejects(controller("resolveCount",decide,review),{status:412});
     assert.equal(await units("shop","BK135"),quantity);
     const j=await read("select debit,credit,amount::int n from journal where source=$1","COUNT:"+review.id);
     assert.equal(j.n,14000);assert.equal(j.debit,quantity===5?"StockVariance":"Inventory");
-    await assert.rejects(read("update physical_counts set counted=42 where id=$1",review.id));
-    await assert.rejects(read("delete from count_decisions where count_id=$1",review.id));
+    await assert.rejects(read("update physical_counts set counted=42 where id=$1",review.id),{code:"P0001"});
+    await assert.rejects(read("delete from count_decisions where count_id=$1",review.id),{code:"P0001"});
   }
   const control=report();
   assert.equal(control.inventory_value,control.inventory_ledger);
@@ -195,6 +238,18 @@ test("Disagreement and later movements force fresh blind counts",async()=>{
   assert.equal(report().unresolved_counts,"0");
 });
 
+test("Stale assigned recount remains unresolved until a fresh count succeeds",async()=>{
+  const decision=await controller("resolveCount",{...decide,action:"RECOUNT"},await discrepancy(4,6));
+  await warehouse("receive",{reference:"AFTER-RECOUNT",skuId:"BK135",quantity:1});
+  const replaced=await warehouse("countSubmit",{quantity:8},{id:decision.replacement,version:1});
+  assert.equal(replaced.state,"STALE");
+  assert.equal(report().unresolved_counts,"1");
+  const fresh=await warehouse("countStart",{skuId:"BK135"});
+  assert.equal(report().unresolved_counts,"1");
+  assert.equal((await warehouse("countSubmit",{quantity:9},fresh)).state,"MATCHED");
+  assert.equal(report().unresolved_counts,"0");
+});
+
 test("Isolate, release, damage loss, capped publisher dispatch and independent credit",async()=>{
   const isolate=(reference,quantity=1)=>warehouse("isolateStock",{reference,quantity,skuId:"BK30",reason:"Damaged cover",origin:"LOOSE"});
   const first=await isolate("COND-1");
@@ -226,6 +281,7 @@ test("Isolate, release, damage loss, capped publisher dispatch and independent c
   await assert.rejects(controller("verifyCredit",{...credit,creditPaise:20999},sent),{code:"CREDIT_MISMATCH"});
   const result=await Promise.allSettled([1,2].map(()=>controller("verifyCredit",credit,sent)));
   assert.equal(result.filter(x=>x.status==="fulfilled").length,1);
+  assert.equal(result.find(x=>x.status==="rejected").reason.status,412);
   assert.equal(await units("publisher:"+sent.id,"BK30"),0);
   assert.equal((await read("select amount::int n from journal where source=$1 and debit='Payable'","CREDIT:"+sent.id)).n,21000);
   await warehouse("receive",{reference:"EXTRA-30",skuId:"BK30",quantity:2});
@@ -255,7 +311,7 @@ test("Publisher advance and payment evidence, outstanding credit and concurrent 
   await assert.rejects(controller("supplierDecision",{...verified,verified:false},entry),{status:422});
   assert.equal((await admin("supplierDesk")).advances.length,0);
   const key=uuid();
-  for(let i=0;i<2;i++)assert.equal((await controller("supplierDecision",verified,entry,key)).state,"POSTED");
+  for(let i=0;i<2;i++)assert.equal((await controller("supplierDecision",verified,{...entry,id:entry.id.toUpperCase()},key)).state,"POSTED");
   await assert.rejects(admin("supplierEntry",draft),{status:409});
   const group=(await admin("supplierDesk")).orders.find(o=>o.reference==="PO-GROUP");
   assert.equal(group.creditedPaise,21000);
@@ -385,9 +441,24 @@ test("Independent whole and split reversals retain receipts and support replacem
   for(const activity of ["ADVANCE","ALLOCATE","PAYMENT","Split invoice","Invoice reversal","Supplier credit"])
     assert.ok(history.entries.some(e=>e.activity===activity),activity);
   assert.equal(history.entries.filter(e=>e.reference==="PREM97").reduce((n,e)=>n+e.change,0),-7100);
-  let result=report();
-  for(let i=0;i<20&&result.pending!=="0";i++){
-    await new Promise(resolve=>setTimeout(resolve,200));result=report();
-  }
+  const drain=spawnSync(process.execPath,["scripts/wait-test-outbox.mjs"],{encoding:"utf8"});
+  assert.equal(drain.status,0,drain.stderr);
+  const result=report();
   assert.equal(result.ok,true,JSON.stringify(result));
+});
+
+test("amended inventory valuation must stay exact even with a low negotiated rate",async()=>{
+  const {adjustments}=await import("../dist/apps/api/adjustments.js");
+  const {sql}=await import("../dist/apps/api/core.js");
+  await db.query("begin");
+  try {
+    const {id}=await read(`insert into procurement(id,reference,sku,publisher,destination,expected_at,creator,approver,quantity,unit_cost,valuation_cost)
+      values(gen_random_uuid(),'VALUE-SAFETY','BK30','P31','shop',now(),'admin','controller',1,100,1000000000000) returning id`);
+    const amend=quantity=>adjustments(sql(db),"amendPurchase",{uid:"admin"},{
+      reference:"AMEND-VALUE",reason:"Checked valuation",expectedAt,cancel:false,lines:[{skuId:"BK30",quantity}]
+    },id,1);
+    await assert.rejects(amend(9008),{code:"BAD_AMOUNT",status:422});
+    assert.equal((await read("select count(*) n from supplier_changes where purchase_id=$1",id)).n,"0");
+    assert.equal((await amend(9007)).snapshot.valuePaise,900700);
+  } finally { await db.query("rollback"); }
 });

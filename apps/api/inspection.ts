@@ -1,5 +1,5 @@
 import {type DB,check,uuid} from "./core.js";
-import {claimProjection,replacement,replacementOps} from "./publisher.js";
+import {claimProjection,replacement,replacementOps,reserveDispatch} from "./publisher.js";
 export const inspectionOps=new Set(["inspectionCases","isolateStock","decideInspection","dispatchReturn","receiveRejected","verifyCredit",...replacementOps]);
 // The caller resolves custody from its locked record. Clients cannot select a stock bin.
 export async function openInspection(db:DB,a:any,id:string,reference:string,sku:string,quantity:number,origin:string,reason:string,bin:string){
@@ -18,8 +18,11 @@ export async function inspection(db:DB,op:string,a:any,b:any,id:string,v:number,
     dispatch_reference "dispatchReference",rejected,returned,disposed,outstanding,parcels,rejection_reference "rejectionReference",return_receipt "returnReceipt",created,
     ${claimProjection(admin?"true":"false")} claim`+(admin?`,certificates,credited,history,decision,credit_reference "creditReference",
     verified_by "verifiedBy",(cost*quantity)::float8 "valuePaise"`:"");
-  if(op==="inspectionCases")return {pending:await all(`select request,invoice,loc,sku,remaining,received from counter_pending where remaining>0 and ($1 or loc=$2) order by received`,admin,a.loc),items:await all(`select ${projection} from inspection_status c
-    where $1 or loc=$2 order by (state in ('INSPECTION','DISPATCHED','RETURN_APPROVED','RETURN_DUE','REPLACEMENT_REVIEW','REPLACEMENT_REJECTED')) desc,created desc limit 200`,admin,a.loc)};
+  if(op==="inspectionCases")return {pending:await all(`select request,invoice,loc,sku,remaining,received from counter_pending where remaining>0 and ($1 or loc=$2) order by received`,admin,a.loc),items:await all(`select ${projection} from (
+      select s.*,row_number() over (order by created desc,id) as recency
+      from inspection_status s where $1 or loc=$2
+    ) c where recency<=200 or state in ('INSPECTION','DISPATCHED','RETURN_APPROVED','RETURN_DUE','REPLACEMENT_REVIEW','REPLACEMENT_REJECTED')
+    order by (state in ('INSPECTION','DISPATCHED','RETURN_APPROVED','RETURN_DUE','REPLACEMENT_REVIEW','REPLACEMENT_REJECTED')) desc,recency`,admin,a.loc)};
   const ref=b.reference?.toUpperCase();
   if(op==="isolateStock"){
     id=uuid();
@@ -39,6 +42,8 @@ export async function inspection(db:DB,op:string,a:any,b:any,id:string,v:number,
     check(await one("select id from inspection_cases where id=$1 and ($2 or loc=$3) for update",id,admin,a.loc),"FORBIDDEN",403);
     const c=await one("select * from inspection_status where id=$1",id);
     check(c.version===v,"STALE_VERSION",412);
+    // Stock bins and journal sources use PostgreSQL's canonical UUID text.
+    id=c.id;
     const value=c.quantity*Number(c.cost),bin="inspection:"+id,transit="publisher:"+id;
     if(replacementOps.has(op)){
       await replacement(db,op,a,b,c);
@@ -75,6 +80,7 @@ export async function inspection(db:DB,op:string,a:any,b:any,id:string,v:number,
       await move("inspection:"+next,c.sku,b.quantity,0,"REJECTED:"+next);
     }else if(op==="dispatchReturn"){
       check(c.state==="RETURN_APPROVED","RETURN_NOT_APPROVED");
+      await reserveDispatch(db,ref);
       await all("insert into publisher_dispatches(case_id,reference,sender) values($1,$2,$3)",id,ref,a.uid);
       await move(bin,c.sku,-c.quantity,0,"SEND:"+id);
       await move(transit,c.sku,c.quantity,0,"SEND:"+id);

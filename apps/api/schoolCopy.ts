@@ -21,7 +21,8 @@ export async function saveSchoolCopy(
     expected = body.expected;
   const r = await simulateQuotation(db, q);
   check(
-    expected.salesPaise === r.salesPaise &&
+    expected.previewDigest === r.previewDigest &&
+      expected.salesPaise === r.salesPaise &&
       expected.eligiblePaise === r.eligiblePaise &&
       expected.commissionPaise === r.proposed.commissionPaise &&
       expected.netPaise === r.proposed.netPaise &&

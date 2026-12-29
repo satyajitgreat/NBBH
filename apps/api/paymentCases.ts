@@ -10,6 +10,9 @@ export async function paymentCases(
   if (op === "paymentDesk") {
     const items =
       await all(`select s.payment_id,s.order_id,s.amount,s.settlement,s.order_state,s.status,s.timeline,s.conflicts,s.batch_size,s.fingerprint,
+   case when s.conflicts>0 then (select extract(epoch from max(f.received))::float8
+     from payment_conflicts f join payment_evidence e using(event_id)
+     where f.payment_id=s.payment_id or e.payment_id=s.payment_id) end as "latestConflict",
    c.id,c.maker,c.action,c.reference,c.reason,c.net,c.fee,d.reviewer,d.approved,d.reason decision,
    (select coalesce(jsonb_agg(jsonb_build_object('id',f.id,'maker',f.maker,'action',f.action,'reference',f.reference,
     'reason',f.reason,'reviewer',j.reviewer,'approved',j.approved,'decision',j.reason,'created',f.created,'independentProof',r.independent_proof,
@@ -31,7 +34,9 @@ export async function paymentCases(
     check(
       (prior?.action ?? b.action) === "BANK_MATCHED" &&
         new Set(batch.map((m: any) => m.paymentId)).size === batch.length &&
-        batch[0].paymentId === payment,
+        // Persisted snapshots are sorted by payment ID. Their lead can be
+        // anywhere, including in cases created before this check was fixed.
+        (prior ? batch.some((m: any) => m.paymentId === payment) : batch[0].paymentId === payment),
       "INVALID_BATCH",
     );
     const payments = batch.map((m: any) => m.paymentId);
@@ -112,6 +117,16 @@ export async function paymentCases(
     payment,
     s.fingerprint,
   );
+  // Recheck old open cases too. A reviewer can still decline an invalid case.
+  if ((!prior || b.approve) && (prior?.action ?? b.action) !== "ESCALATE") {
+    const reference = (prior?.reference ?? b.reference).toUpperCase();
+    check(
+      !(batch ?? [{ paymentId: payment }]).some(
+        (m: any) => m.paymentId.toUpperCase() === reference,
+      ),
+      "SEPARATE_EVIDENCE_REQUIRED",
+    );
+  }
   if (prior) {
     check(
       current?.id === prior.id && current.approved === null,
@@ -176,11 +191,6 @@ export async function paymentCases(
         b.action !== "ESCALATE"),
     "CASE_EXISTS",
   );
-  if (b.action !== "ESCALATE")
-    check(
-      b.reference.toUpperCase() !== payment.toUpperCase(),
-      "SEPARATE_EVIDENCE_REQUIRED",
-    );
   if (b.action !== "EXTERNAL_RETURN")
     check(!b.returnedPaise, "UNEXPECTED_AMOUNT");
   if (b.action === "EXTERNAL_RETURN") {

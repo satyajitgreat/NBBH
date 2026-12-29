@@ -4,6 +4,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import pg from "pg";
+import { target } from "../database/target.mjs";
 import { call } from "../packages/api-client/index.ts";
 import { randomUUID as uuid } from "node:crypto";
 import { execFile } from "node:child_process";
@@ -12,7 +13,7 @@ import { promisify } from "node:util";
 const runCheck=promisify(execFile);
 const python = process.platform === "win32" ? "python" : "python3";
 if (process.env.APP_ENV !== "test") throw Error("test only");
-const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+const db = new pg.Client(target().config);
 await db.connect();
 after(() => db.end());
 const row = async (s, ...p) => (await db.query(s, p)).rows[0];
@@ -117,6 +118,39 @@ test("J01 exact persisted balance after web reload", async () => {
   assert.equal(r.items.length, 1);
   assert.equal((await row("select count(*)::int n from receipts")).n, 1);
 });
+test("parser errors are correlated, non-retryable and never echo body contents", async () => {
+  for (const [status, code, body, suffix] of [
+    [400, "INVALID_INPUT", '{"password":"secret",', ""],
+    [413, "PAYLOAD_TOO_LARGE", JSON.stringify({password:"x".repeat(1536000)}), ""],
+    [415, "UNSUPPORTED_MEDIA_TYPE", "{}", "; charset=iso-8859-1"],
+  ]) {
+    const requestId = uuid();
+    const res = await fetch(base+"/api/v1/sessions", {
+      method:"POST", body,
+      headers:{"X-Request-ID":requestId,"Idempotency-Key":uuid(),"Content-Type":"application/json"+suffix},
+    });
+    assert.equal(res.status,status);
+    assert.equal(res.headers.get("x-request-id"),requestId);
+    assert.match(res.headers.get("cache-control"),/no-store/);
+    assert.deepEqual(await res.json(), {code, message:code, requestId, fieldErrors:[], retryable:false});
+  }
+});
+test("authorization requires the bearer scheme even with a valid session cookie",async()=>{
+  const {token}=await call("login",{base,body:{userId:"cashier",password:users.cashier}});
+  for(const authorization of [token,"Basic "+token,"Bearer invalid"]){
+    const res=await fetch(base+"/api/v1/me",{headers:{Authorization:authorization,Cookie:"staff="+token}});
+    assert.equal(res.status,401);
+    assert.equal((await res.json()).code,"UNAUTHENTICATED");
+  }
+  const res=await fetch(base+"/api/v1/me",{headers:{Authorization:"bearer "+token}});
+  assert.equal(res.status,200);
+  const me=await res.json();
+  assert.equal(me.userId,"cashier");
+  assert.ok(me.requestId);
+  assert.equal(res.headers.get("x-request-id"),me.requestId);
+  assert.ok(Number.isFinite(Date.parse(me.serverTime)));
+  await call("logout",{base,token});
+});
 test("role, location and price guards", async () => {
   for (const f of [cashier, manager, reviewer])
     for (const op of ["report", "excel", "economics", "audit"])
@@ -134,6 +168,9 @@ test("role, location and price guards", async () => {
 });
 test("rollback after journal failure then V01 competing commands, immutable retry", async () => {
   const r = await quote(cashier);
+  for(const version of ["0"+r.version, r.version+".0", r.version+"e0", "+"+r.version, "0x"+r.version.toString(16)]){
+    await assert.rejects(cashier("checkout",{...r,version}),{status:412,code:"STALE_VERSION"});
+  }
   await db.query(
     "create function fail_sale() returns trigger language plpgsql as $$begin raise exception 'synthetic abort';end$$;create trigger fail before insert on journal for each row execute function fail_sale()",
   );
@@ -311,7 +348,9 @@ test("pack, break, loose resale and independently authorised return", async () =
     disposition: skuId === "BK3" ? "EXCLUDE" : "HAND_OVER",
   }));
   const req = await quote(school, null, [{ groupId: "child", bagId, items }]);
-  await school("checkout", req);
+  const sealed = await school("checkout", req);
+  const evidence = await row("select count(*)::int n,bool_and(moved=units and recorded=units) verified from delivery_evidence where invoice=$1",sealed.invoiceId);
+  assert.deepEqual(evidence,{n:items.filter(x=>x.disposition==="HAND_OVER").length,verified:true});
   assert.equal(
     (await school("availability", { query: { skuId: "BK3" } })).available,
     100,
@@ -390,6 +429,11 @@ test("Held carts prevent stale checkout, isolate shifts and cancel without stock
   const body={saleIntentId,shiftId,cartRevision:2,fulfilmentMode:"IMMEDIATE",
     groups:[{groupId:"G1",items:[{skuId:"BK6",quantity:1,disposition:"HAND_OVER"}]}]};
   const before=await row("select count(*) n from moves");
+  for (const segment of [".", ".."]) {
+    await assert.rejects(school("holdCart",{body:{...body,saleIntentId:segment}}),{status:422,code:"INVALID_INPUT"});
+    await assert.rejects(school("holdCart",{body,key:segment}),{status:422,code:"HEADERS_REQUIRED"});
+    await assert.rejects(bags("seal",{body:{recipeId:"A-5-Hindi",bagId:segment}}),{status:422,code:"INVALID_INPUT"});
+  }
   const held=await school("holdCart",{body});
   await assert.rejects(school("checkout",original),{status:412});
   await assert.rejects(school("closeShift",{id:shiftId,version:1,body:countedDrawer(0)}),{code:"HELD_CART_PENDING"});

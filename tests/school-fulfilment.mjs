@@ -123,7 +123,7 @@ test("Packing, dispatch and receipt share a class history without leaking the ex
     { code: "WRONG_SEAL" },
   );
   await assert.rejects(
-    recipient("receiveBag", { ...body, seal: "INVALID" }, ship),
+    recipient("receiveBag", { ...body, seal: "INVALID" }, {...ship,id:ship.id.toUpperCase()}),
     { code: "WRONG_SECURITY_SEAL" },
   );
   assert.equal(
@@ -276,6 +276,10 @@ async function browserPack() {
   await page
     .getByLabel("Batch reference or reason")
     .fill("School fulfilment test");
+  await page.getByLabel(/I checked the editions/).check();
+  await page.getByLabel("Number of sets").fill("1");
+  assert.equal(await page.getByLabel(/I checked the editions/).isChecked(),false);
+  await page.getByLabel("Number of sets").fill("2");
   await page.getByLabel(/I checked the editions/).check();
   await click(page, "Pack and assign labels");
   await page.getByText(/Batch packed\./).waitFor();
@@ -510,6 +514,11 @@ async function mobileHandover(bagId, plan, recipient) {
     await checker
       .getByLabel("Count " + line.skuId, { exact: true })
       .fill(String(line.quantity));
+  await checker.getByLabel(/I verified the intact seal/).check();
+  const editedCount = checker.getByLabel("Count " + plan.items[0].skuId, { exact:true });
+  await editedCount.fill("0");
+  assert.equal(await checker.getByLabel(/I verified the intact seal/).isChecked(),false);
+  await editedCount.fill(String(plan.items[0].quantity));
   await checker.getByLabel(/I verified the intact seal/).check();
   await checker.getByLabel("New seal ID").fill(seal);
   await checker.getByLabel("Opening notes").fill("Mobile test count");

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { migrationPlan, upgradePlan } from "../database/migrations.mjs";
+import { migrationPlan, upgradePlan, verifyMigrationBundle } from "../database/migrations.mjs";
 
 const hash = (s) => createHash("sha256").update(s).digest("hex");
 const lf = (s) => s.replaceAll("\r\n", "\n");
@@ -72,6 +72,13 @@ test("Unrecognised contents, missing files, gaps and unexpected ledger rows bloc
   );
 });
 
+test("migration source decoding rejects invalid bytes, embedded NULs and case variants before execution",()=>{
+  assert.throws(()=>migrationPlan([],single,()=>Buffer.from([0xc3,0x28])));
+  assert.throws(()=>migrationPlan([],single,()=>query+"\0select 1"));
+  assert.throws(()=>migrationPlan([],["001.sql","002.SQL"],()=>query),/order/);
+  assert.deepEqual(migrationPlan(ledger,single,()=>Buffer.from(crlf(query))),[]);
+});
+
 test("Only pre-051 receipts may use a legacy Windows checksum", () => {
   const names = Array.from(
     { length: 51 },
@@ -84,6 +91,15 @@ test("Only pre-051 receipts may use a legacy Windows checksum", () => {
     migrationPlan(prior, names, () => crlf(query)),
     [],
   );
+});
+
+test("release validation covers missing, extra and changed unapplied migrations",()=>{
+  const files=migrationPlan([]);
+  verifyMigrationBundle(files);
+  assert.throws(()=>verifyMigrationBundle(files.slice(0,-1)),/bundle differs/);
+  assert.throws(()=>verifyMigrationBundle([...files,files.at(-1)]),/bundle differs/);
+  const changed=files.map(({name,sql},i)=>({name,hash:hash(i===files.length-1?sql+"-- edited":sql)}));
+  assert.throws(()=>verifyMigrationBundle(changed),/bundle differs/);
 });
 
 test("bookshop ledger remaps only a verified prefix and preserves its Windows receipts",()=>{
