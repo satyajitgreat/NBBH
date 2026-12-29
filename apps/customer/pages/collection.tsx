@@ -61,7 +61,6 @@ export default function Guest() {
     [proof, show] = useState(""),
     [secret, save] = useState(""),
     [error, fail] = useState(""),
-    [expiredRef, rememberExpired] = useState(""),
     [uncertain,pause]=useState(false),
     [ready, start] = useState(false);
   const { run, alert, busy, lock } = useTask(t);
@@ -226,15 +225,6 @@ export default function Guest() {
         if(!live||n!==seq.current||lock.current)return;
         if(retireOrder(e, order.id))return;
         cursor=undefined;lastRead=0;pause(true);show("");
-        if(e.status===401||e.status===403){
-          rememberExpired(order.id);
-          setOrder(undefined);
-          setFamily([]);
-          setSiblings([]);
-          save("");
-          fail("Your family session ended. Reopen this page and use the order reference and restore secret.");
-          return;
-        }
         fail(unknown);
       }finally{checking=false}
     }
@@ -259,7 +249,10 @@ export default function Guest() {
       }
       throw Error("The school published a new booklist. Select your class and review a new quote.");
     }
-    if (error.status === 401 && retireOrder(error,id)) return;
+    // Only a denial on this order can retire its saved reference. A failed
+    // restore, origin check or other policy error is not a transfer.
+    if ((error.status === 401 || (error.status === 403 && error.code === "FORBIDDEN")) &&
+        retireOrder(error, id)) return;
     if (!error.status || error.status >= 500 || [408, 412].includes(error.status)) {
       // This version may already have committed. Resolve it via a fresh read.
       pause(true); show(""); fail(unknown);
@@ -309,16 +302,6 @@ export default function Guest() {
       </label>
     );
   const school = events.find((e) => e.id === event)?.name;
-  if (expiredRef) return (
-    <main id="main" className="box stack">
-      <p role="alert">{t("Your family session ended. Reopen this page and use the order reference and restore secret.")}</p>
-      <p>{t("Order reference")} · {expiredRef}</p>
-      <button type="button" onClick={() => {
-        try { sessionStorage.removeItem(ref); } catch { /* Storage disabled. */ }
-        location.reload();
-      }}>{t("Reopen order")}</button>
-    </main>
-  );
   return (
     <>
       <Header school translate={t} label={t("School collection")} />

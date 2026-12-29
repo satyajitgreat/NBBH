@@ -11,6 +11,7 @@ const browser = await chromium.launch({
 try {
   for (const kind of [
     "collection",
+    "collectionMoved",
     "shop",
     "closed",
     "shopHold",
@@ -72,6 +73,7 @@ try {
       if (path === "guest/orders") return ok({ items: [] });
       if (path === "guest/restore") return ok({ ...order, secret });
       if (path === "guest/orders/" + id + "/proof") {
+        if (kind === "collectionMoved") return fail(403, "FORBIDDEN");
         order.version++;
         return ok({ ...order, proof });
       }
@@ -119,7 +121,11 @@ try {
       await page
         .getByRole("button", { name: "Generate pickup code", exact: true })
         .click();
-      await page.getByText(new RegExp(proof)).waitFor();
+      if (kind === "collectionMoved") {
+        // The update feed still shows the old order. The denied write alone
+        // must retire the receipt, restore secret and saved reference.
+        await page.getByText(/This order is no longer available here/).waitFor();
+      } else await page.getByText(new RegExp(proof)).waitFor();
     }
     if (held) {
       const bill = page.locator('a[href*="/' + id + '/bill"]');
@@ -175,10 +181,12 @@ try {
         .first()
         .waitFor({ state: "hidden" });
     }
-    state = kind === "collection" ? "expired" : "moved";
-    await page.evaluate(() =>
-      document.dispatchEvent(new Event("visibilitychange")),
-    );
+    if (kind !== "collectionMoved") {
+      state = kind === "collection" ? "expired" : "moved";
+      await page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
+    }
     await receipt.waitFor({ state: "detached", timeout: 9000 });
     const privateState = await page.evaluate(() => ({
       text: document.body.textContent,
@@ -201,7 +209,7 @@ try {
     assert.deepEqual(errors, []);
     assert.deepEqual(
       writes,
-      kind === "collection"
+      kind.startsWith("collection")
         ? ["guest/restore", "guest/orders/" + id + "/proof"]
         : kind === "shop"
           ? ["guest/orders/" + id + "/proof"]

@@ -144,7 +144,6 @@ function Policies({ user }: { user: string }) {
   );
 }
 function Bank({ user }: { user: string }) {
-  const send = useFinanceCommand();
   const [draft,writeDraft]=useState("");
   const [reading,setReading]=useState(false);
   const [fileError,setFileError]=useState("");
@@ -161,7 +160,7 @@ function Bank({ user }: { user: string }) {
   },[draft]);
   const [filter, setFilter] = useState("ALL");
   const importForm = React.useRef<HTMLFormElement>(null);
-  const { desk, journals, busy, alert, act, load, retry, refresh, saved, needsRefresh } =
+  const { desk, journals, busy, feedback, act, load, pending, refresh, saved, locked } =
     useBankDesk(() => {
       importForm.current?.reset();
       update("");
@@ -177,25 +176,13 @@ function Bank({ user }: { user: string }) {
     >
       <summary data-guide="bankDesk">Bank and UPI reconciliation</summary>
       <div className="stack">
-        <button className="light" disabled={busy || !!retry} onClick={refresh}>
+        <button className="light" disabled={busy || pending} onClick={refresh}>
           Refresh statement matches
         </button>
-        {alert}
-        {retry && <>
-          <p role="alert" className="error">
-            Confirmation unavailable. Retry the same bank action to check the original request.
-            If you leave this screen, verify the register before submitting again.
-          </p>
-          <button disabled={busy} onClick={retry}>Retry bank action</button>
-        </>}
+        {feedback}
         {saved && <p role="status">{saved}</p>}
-        {needsRefresh && !busy && (
-          <p role="alert" className="error">
-            Bank action saved. Refresh statement matches before continuing.
-          </p>
-        )}
       </div>
-      <fieldset className="stack" disabled={busy || !!retry || needsRefresh}>
+      <fieldset className="stack" disabled={busy || locked}>
         <BankMapping user={user} desk={desk} reload={load} />
         <BankChanges user={user} desk={desk} reload={load} />
         <small>

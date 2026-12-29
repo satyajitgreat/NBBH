@@ -40,6 +40,7 @@ const desks = {
   plan: ["Supply plan", "the supply plan"],
   sample: ["Sample check", "checks"],
   bank: ["Supplier bank", "bank records"],
+  statement: ["Bank", "statement matches"],
   sign: ["Merchant sign", "payees"],
   familyAccess: ["Family access", "recovery cases"],
   settlement: ["Settlement", "customer balances"],
@@ -77,7 +78,11 @@ export function useDeskPosting(desk: keyof typeof desks) {
         return;
       }
       if (
-        (desk === "payout" ||
+        // An expired session check runs before the original posting can be
+        // looked up. Do not unlock any pending desk for a new instruction.
+        ((pending && desk !== "staff" && desk !== "offline") ||
+          desk === "statement" ||
+          desk === "payout" ||
           desk === "approval" ||
           desk === "sign" ||
           desk === "settlement" ||
@@ -164,7 +169,9 @@ export function useDeskPosting(desk: keyof typeof desks) {
               ? "Check the original recovery case before issuing another code."
               : desk === "sign"
                 ? "Check the sign register before proposing another change."
-                : "Do not repeat a payment."}
+                : ["bank", "statement", "ledger", "payout", "approval", "settlement"].includes(desk)
+                  ? "Do not repeat a payment."
+                  : "Keep the original instruction until its status is known."}
           </p>
           <label>
             Fresh code for {name.toLowerCase()} verification
@@ -191,7 +198,8 @@ export function useDeskPosting(desk: keyof typeof desks) {
               " Do not send the books or place a second order while checking."}
             {desk === "exchange" &&
               " Do not collect or pay cash or hand over books again."}
-            {(desk === "bank" ||
+            {(desk === "statement" ||
+              desk === "bank" ||
               desk === "ledger" ||
               desk === "settlement" ||
               desk === "payout" ||

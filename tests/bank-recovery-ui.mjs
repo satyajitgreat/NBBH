@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { mockApiReply } from "./mock-api-reply.mjs";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
@@ -90,16 +91,31 @@ async function interrupted(p, routePath, submit) {
   assert.equal(calls[0].status, 200);
   assert.ok(calls[0].id && calls[0].key);
   const retry = button(board, "Retry bank action");
-  if (await retry.count()) {
+  await retry.waitFor();
+  assert.ok(await submit.isDisabled());
+  assert.ok(await board.getByLabel("Review statement draft").isDisabled());
+  if (routePath === path) {
+    // The import is already committed. Require renewed verification before
+    // the API will reveal the result of the exact same instruction.
+    await p.route(path, route => {
+      assert.equal(route.request().headers()["idempotency-key"], calls[0].key);
+      assert.deepEqual(route.request().postDataJSON(), calls[0].body);
+      return route.fulfill({status: 403, json: mockApiReply(route, {code:"FRESH_MFA_REQUIRED"})});
+    }, {times: 1});
+    await retry.click();
+    const code = board.getByLabel("Fresh code for bank verification");
+    await code.waitFor();
     assert.ok(await submit.isDisabled());
-    assert.ok(await board.getByLabel("Review statement draft").isDisabled());
+    await p.route("**/sessions/verify", route =>
+      route.fulfill({json: mockApiReply(route, {verified:true})}), {times:1});
+    await code.fill("123456");
   }
   const [retried] = await Promise.all([
     p.waitForResponse(
       (r) =>
         r.request().method() === "POST" && r.url().includes("/bank-statements"),
     ),
-    (await retry.count()) ? retry.click() : submit.click(),
+    routePath === path ? button(board, "Verify and retry bank").click() : retry.click(),
   ]);
   assert.equal(
     retried.status(),

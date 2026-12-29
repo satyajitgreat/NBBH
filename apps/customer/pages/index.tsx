@@ -8,7 +8,6 @@ import {
   useTask,
   stamp,
   money,
-  explain,
 } from "../../../packages/ui/shared";
 import { call, requestDraft, type PendingDraft } from "../requests";
 import type { Operation } from "../../../packages/api-client";
@@ -80,7 +79,6 @@ export default function Guest() {
     [proof, show] = useState(""),
     [secret, save] = useState(""),
     [error, fail] = useState(""),
-    [expiredRef, rememberExpired] = useState(""),
     [uncertain, pause] = useState(false),
     [ready, start] = useState(false);
   const { run, alert, busy, lock } = useTask(t);
@@ -312,7 +310,7 @@ export default function Guest() {
           catalogueState("ready");
         }
       })
-      .catch((e) => {
+      .catch(() => {
         if (live) catalogueState("failed");
       });
     return () => {
@@ -618,16 +616,6 @@ export default function Guest() {
         </>
       )}
     </div>
-  );
-  if (expiredRef) return (
-    <main id="main" className="box stack">
-      <p role="alert">{t("Your family session ended. Reopen this page and use the order reference and restore secret.")}</p>
-      <p>{t("Order reference")} · {expiredRef}</p>
-      <button type="button" onClick={() => {
-        try { sessionStorage.removeItem(ref); } catch { /* Storage disabled. */ }
-        location.reload();
-      }}>{t("Reopen order")}</button>
-    </main>
   );
   return (
     <div className="family">
