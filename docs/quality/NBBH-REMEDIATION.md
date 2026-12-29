@@ -14,7 +14,7 @@ The portal requests the selected account for customer actions and settlement doc
 
 The combined release keeps the statement preview tied to the exact saved report. On the mobile counter, a declined checkout survives a restart until staff verify the status and record the cash return. An uncertain checkout retains the original instruction for retry. The banking rehearsal runs only in the disposable test workspace.
 
-The [family review report](../ops/family-bookshop.md#reviewing-historical-pickups) identifies inconsistent access history and incomplete sibling pickup evidence. Strict reconciliation blocks unresolved cases. No data repair runs automatically. Recovery version 4 covers 86 tables, including child handovers. The earlier 77-table result below describes the original audit. See [ADR 098](ADR-098.md) and [ADR 099](ADR-099.md).
+The [family review report](../ops/family-bookshop.md#reviewing-historical-pickups) identifies inconsistent access history and incomplete sibling pickup evidence. Strict reconciliation blocks unresolved cases. No data repair runs automatically. The current recovery comparison covers 280 tables, including child handovers. The 77-table and 86-table results refer to earlier snapshots. See [ADR 098](ADR-098.md) and [ADR 099](ADR-099.md).
 
 ## Recovery evidence
 

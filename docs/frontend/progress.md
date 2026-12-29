@@ -2,7 +2,7 @@
 
 See [service workflows](../ops/service-9.37.md) and [9.38 cutover requirements](../ops/cutover-9.38.md). Versioned entries below describe the behavior and test scope at each checkpoint.
 
-Both Next.js clients and the Expo counter import the same generated API client. Contract 9.38.0 at SHA-256 `4ab8c0c925d276a4e7d60255356b2ac1db92d3a4bffc0d8930e661830743828d`. See screens.csv for individual operation coverage. Two browser entry routes, with role-specific views, and one native cashier screen with online and leased offline cash. No third-party analytics or service worker.
+Both Next.js clients and the Expo counter import the same generated API client. Contract 9.38.0 at SHA-256 `d0d1c4dd8b45a83f1140cdedc8fe10d29d22f2d33a45c04a997cdafc2f8f7446`. See screens.csv for individual operation coverage. Two browser entry routes, with role-specific views, and one native cashier screen with online and leased offline cash. No third-party analytics or service worker.
 
 In Trade, select a settlement account to see physical returns. Find a return by invoice reference or SKU. The list shows twenty invoice choices at once and keeps a selected draft visible during search. When eligibility changes, review the updated transaction before submitting a new count.
 
