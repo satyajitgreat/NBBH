@@ -41,10 +41,22 @@ const scenario = z.strictObject({
 export const studySources = z.strictObject({
   state: z.enum(["ready", "disabled", "unconfigured", "disconnected"]),
   recent: z.array(lookup).max(12),
-  drills: z.strictObject({ single: scenario, double: scenario }).nullable(),
+  drills: z
+    .strictObject({
+      single: scenario,
+      double: scenario,
+      recovery: z.strictObject({
+        outage: lookup,
+        withheld: z.boolean(),
+        retry: scenario.nullable(),
+        complete: z.boolean(),
+      }),
+    })
+    .nullable(),
   cooldown: ms,
 });
 export type SourceReport = z.infer<typeof studySources>;
 export type Lookup = z.infer<typeof lookup>;
 export type Source = z.infer<typeof source>;
 export type Scenario = z.infer<typeof scenario>;
+export type Recovery = NonNullable<SourceReport["drills"]>["recovery"];

@@ -3,10 +3,15 @@ import { call } from "../../packages/api-client/browser";
 import {
   copper,
   type Lookup,
+  type Recovery,
   type Scenario,
   type Source,
   type SourceReport,
 } from "../../packages/contracts/studySources";
+import {
+  outageMessage,
+  stillUnavailable,
+} from "../../packages/contracts/studyRecovery";
 import styles from "./studySources.module.css";
 
 const links: Record<Source, string> = {
@@ -33,7 +38,13 @@ const states = {
   ready: "",
 };
 
-function Trace({ row, mode }: { row: Lookup; mode?: "single" | "double" }) {
+function Trace({
+  row,
+  mode,
+}: {
+  row: Lookup;
+  mode?: "single" | "double" | "outage";
+}) {
   const selected = row.accepted;
   return (
     <>
@@ -41,7 +52,9 @@ function Trace({ row, mode }: { row: Lookup; mode?: "single" | "double" }) {
         {row.attempts.map(({ source, at, status, validated }, i) => {
           const simulated =
             !!mode &&
-            (source === "PubChem" || (mode === "double" && source === "CIAAW"));
+            (mode === "outage" ||
+              source === "PubChem" ||
+              (mode === "double" && source === "CIAAW"));
           const state =
             status === 200 && !validated ? "200 · rejected" : String(status);
           return (
@@ -77,7 +90,7 @@ function Trace({ row, mode }: { row: Lookup; mode?: "single" | "double" }) {
         ) : row.elapsed === null ? (
           "Checking the publisher…"
         ) : (
-          "No validated table. The Study Room withheld the answer."
+          "No validated table."
         )}
       </div>
     </>
@@ -139,6 +152,140 @@ function Drill({ mode, test }: { mode: "single" | "double"; test?: Scenario }) {
     </article>
   );
 }
+function RecoveryPanel({ test }: { test?: Recovery }) {
+  const retry = test?.retry;
+  const recovered =
+    test?.withheld &&
+    retry?.complete &&
+    retry.symbol &&
+    retry.number &&
+    retry.lookup.accepted &&
+    retry.lookup.cacheHits > 0;
+  const status = !test
+    ? "Ready"
+    : !test.complete
+      ? retry
+        ? "Checking live sources…"
+        : test.withheld
+          ? "Waiting to recheck…"
+          : "Testing outage…"
+      : recovered
+        ? "Recovery verified"
+        : retry && !retry.lookup.accepted
+          ? "Still unavailable"
+          : "Check incomplete";
+  return (
+    <section className={styles.recovery} aria-label="Three-source recovery">
+      <div className={styles.top}>
+        <h3>All three sources offline</h3>
+        <span
+          role="status"
+          className={
+            recovered
+              ? styles.good
+              : test?.complete
+                ? styles.bad
+                : styles.pending
+          }
+        >
+          {status}
+        </span>
+      </div>
+      <p>
+        Simulate a 503 from each publisher. After the safe response, restore
+        live access and check the same question once more.
+      </p>
+      {test && (
+        <div className={styles.pair}>
+          <article className={styles.card}>
+            <div className={styles.strip}>
+              <b>1 · Simulated outage</b>
+              <span>
+                {test.outage.elapsed === null
+                  ? "Checking…"
+                  : test.outage.elapsed + " ms"}
+              </span>
+            </div>
+            <Trace mode="outage" row={test.outage} />
+            {test.withheld && (
+              <div className={styles.warning}>
+                <p lang="hi">
+                  {copper[0].question}
+                  <strong>{outageMessage.hi}</strong>
+                </p>
+                <p>Answer and citation withheld. No failed table cached.</p>
+              </div>
+            )}
+          </article>
+          <article className={styles.card}>
+            <div className={styles.strip}>
+              <b>2 · Automatic live recheck</b>
+              <span>
+                {retry?.lookup.elapsed != null
+                  ? retry.lookup.elapsed + " ms"
+                  : retry
+                    ? "Checking…"
+                    : test.complete
+                      ? "Skipped"
+                      : "Pending"}
+              </span>
+            </div>
+            {retry ? (
+              <>
+                <Trace row={retry.lookup} />
+                {retry.symbol && (
+                  <p lang="hi">
+                    {copper[0].question}
+                    <strong>{copper[0].answer}</strong>
+                  </p>
+                )}
+                {retry.number && (
+                  <>
+                    <div className={styles.strip}>
+                      <b>Follow-up · Atomic number</b>
+                      <span>{retry.followUpMs} ms</span>
+                    </div>
+                    <p lang="hi">
+                      {copper[1].question}
+                      <strong>{copper[1].answer}</strong>
+                    </p>
+                  </>
+                )}
+                {recovered && (
+                  <p>Verified from cache · No new publisher request</p>
+                )}
+                {retry.complete && !retry.symbol && (
+                  <div className={styles.warning}>
+                    <p lang="hi">{stillUnavailable.hi}</p>
+                    <p>Automatic checks stopped. No verified answer to show.</p>
+                  </div>
+                )}
+              </>
+            ) : (
+              <p>
+                {test.complete
+                  ? "Could not verify the safe response."
+                  : "Waiting for the outage check and retry delay."}
+              </p>
+            )}
+          </article>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function checksRunning(drills?: SourceReport["drills"]) {
+  return (
+    !!drills &&
+    !(
+      drills.single.complete &&
+      drills.double.complete &&
+      drills.recovery.complete
+    )
+  );
+}
+
 export function StudySources() {
   const [data, setData] = useState<SourceReport>();
   const [message, setMessage] = useState("");
@@ -166,11 +313,7 @@ export function StudySources() {
         setData(next);
         setStamp(time(new Date().toISOString()));
         setMessage("");
-        if (
-          next.drills &&
-          !(next.drills.single.complete && next.drills.double.complete)
-        )
-          delay = 750;
+        if (checksRunning(next.drills)) delay = 750;
         else if (next.recent.some((r) => r.elapsed === null)) delay = 1000;
         else if (next.cooldown) delay = Math.min(15000, next.cooldown + 100);
       } catch (error) {
@@ -214,8 +357,7 @@ export function StudySources() {
   const ready = data?.state === "ready",
     recent = data?.recent ?? [],
     drills = data?.drills;
-  const running =
-    drills && (!drills.single.complete || !drills.double.complete);
+  const running = checksRunning(drills);
   return (
     <section aria-label="Study Room sources" className={styles.panel}>
       <div className={styles.top}>
@@ -322,7 +464,7 @@ export function StudySources() {
                 setRequest({ run: true });
               }}
             >
-              {running ? "Running checks…" : "Run both checks"}
+              {running ? "Running checks…" : "Run all three checks"}
             </button>
           </div>
           <p>
@@ -333,6 +475,7 @@ export function StudySources() {
               !running &&
               "Checks can run once every 30 seconds."}
           </p>
+          <RecoveryPanel test={drills?.recovery} />
           <div className={styles.pair}>
             <Drill mode="single" test={drills?.single} />
             <Drill mode="double" test={drills?.double} />

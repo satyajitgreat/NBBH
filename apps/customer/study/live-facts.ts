@@ -1,4 +1,5 @@
 import { elementCitation } from "./elements.ts";
+import { ElementOutage } from "./element-lookup.ts";
 import {
   area,
   countries,
@@ -362,7 +363,9 @@ export async function liveFact(
       " of " +
       subject;
     return { source: "live", lesson: { explanation }, citation, about };
-  } catch {
+  } catch (error) {
+    if (error instanceof ElementOutage && !signal?.aborted)
+      return { source: "unconfirmed", retry: true };
     return { source: "unconfirmed" };
   }
 }

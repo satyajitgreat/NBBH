@@ -1,4 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
+import { recheckDelayMs } from "../../../packages/contracts/studyRecovery.ts";
 import {
   ciaaw,
   nist,
@@ -7,6 +8,8 @@ import {
   type ElementSource,
   type ElementTable,
 } from "./elements.ts";
+
+export class ElementOutage extends Error {}
 
 export class PublisherError extends Error {
   readonly status: number;
@@ -84,6 +87,9 @@ export function elementLookup(read: Read, observer?: LookupObserver) {
     signal: AbortSignal,
     trace?: ReturnType<LookupObserver["begin"]>,
   ) {
+    // Don't schedule another submission for invalid records, unknown elements,
+    // permanent errors or a publisher asking us to wait longer than the timer.
+    let retryable = true;
     async function validated(source: ElementSource, attempt: AbortSignal) {
       const record = trace?.attempt(source);
       let received = false;
@@ -95,6 +101,12 @@ export function elementLookup(read: Read, observer?: LookupObserver) {
         record?.(200, document.retrievedAt);
         return { ...document, elements };
       } catch (error) {
+        if (
+          (!attempt.aborted && !temporary(error)) ||
+          (error instanceof PublisherError &&
+            error.retryAt > Date.now() + recheckDelayMs)
+        )
+          retryable = false;
         record?.(
           signal.aborted
             ? "cancelled"
@@ -149,6 +161,7 @@ export function elementLookup(read: Read, observer?: LookupObserver) {
         signal.throwIfAborted();
       }
     }
+    if (retryable) throw new ElementOutage("Element sources unavailable");
     throw Error("No validated element table");
   }
   return async (signal: AbortSignal) => {
