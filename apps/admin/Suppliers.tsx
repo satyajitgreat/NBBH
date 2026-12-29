@@ -466,7 +466,14 @@ export function Suppliers({ user }: { user: string }) {
                 </p>
               )}
               {x.state === "PENDING" && x.proposer !== user && (
-                <form onKeyDown={requireExplicitAction} className="stack" onSubmit={(e) => submit(e, x)}>
+                <form onKeyDown={requireExplicitAction} className="stack"
+                  onChange={(e) => {
+                    const evidence = e.currentTarget.elements.namedItem("verified");
+                    if (evidence instanceof HTMLInputElement && evidence !== e.nativeEvent.target)
+                      evidence.checked = false;
+                  }}
+                  onSubmit={(e) => submit(e, x)}
+                >
                   <label>
                     Decision
                     <select name="approve" required defaultValue="">

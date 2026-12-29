@@ -89,6 +89,7 @@ export function StockDesk({ user }: { user: User }) {
   const [draftRows,rows]=useState([0]);
   const [desk, set] = useState<any>(),
     [message, notice] = useState(""),
+    [stale, setStale] = useState(false),
     { run, busy, feedback, submit: post, pending, locked, refresh } = useDeskPosting("stock");
   const submit: SubmitPosting = build => post(() => {
     notice("");
@@ -110,6 +111,8 @@ export function StockDesk({ user }: { user: User }) {
       }
       return;
     }
+    // Keep drafts visible but block posting against an incomplete refresh.
+    setStale(true);
     const [d, seals, samples, cases] = await Promise.all([
       inventory,
       call("sealCounts"),
@@ -134,6 +137,7 @@ export function StockDesk({ user }: { user: User }) {
     if (sequence === latest.current) {
       view.current = filters;
       set(d);
+      setStale(false);
     }
   };
   function controls(list: StockList, key: "transfers" | "purchases" | "checks") {
@@ -310,9 +314,9 @@ export function StockDesk({ user }: { user: User }) {
       </div>
       {feedback}
       {message && <p role="status">{message}</p>}
-      {locked && !busy && <p role="alert">Refresh stock control before continuing.</p>}
+      {stale && !busy && !pending && <p role="alert">Refresh stock control before continuing.</p>}
       {desk && (
-        <fieldset disabled={locked} className="stack">
+        <fieldset disabled={locked || stale} className="stack">
           {admin&&<><StockHistory/><EditionChecks userId={user.userId}/></>}
           <small>
             Inventory updated {stamp(desk.asOf)} · Up to 200 per page, open records first

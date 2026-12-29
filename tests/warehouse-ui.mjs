@@ -33,7 +33,7 @@ try {
     .getByLabel("Expected arrival")
     .fill(new Date(Date.now() + 86400000).toISOString().slice(0, 16));
   await f.getByLabel("Document reference").press("Enter");
-  await buyer.route("**/inventory/desk", route => route.abort(), {times:1});
+  await buyer.route(url => url.pathname === "/api/v1/inventory/desk", route => route.abort(), {times:1});
   await click(buyer, "Refresh");
   await buyer.getByText("Refresh stock control before continuing.").waitFor();
   assert.equal(await f.getByRole("button", {name:"Dispatch stock"}).isDisabled(), true);
@@ -387,7 +387,7 @@ try {
   await admin.getByRole("alert").waitFor();
   assert.equal(await admin.locator("form[data-intent]").count(), 0);
   const retryImport = admin.waitForRequest(r => r.url().endsWith("/supplier-bank/statements"));
-  await click(admin,"Import bank debits");
+  await click(admin,"Retry supplier bank action");
   assert.ok(statementKey);
   assert.equal((await retryImport).headers()["idempotency-key"], statementKey);
   await admin.getByText(/Imported 1 debit totalling/).waitFor();

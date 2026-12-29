@@ -150,6 +150,8 @@ try {
     await card.getByLabel("Decision").selectOption("yes");
     await card.getByLabel(/I checked the source/).check();
     await card.getByLabel("Review note").fill("Independent synthetic review");
+    assert.equal(await card.getByLabel(/I checked the source/).isChecked(), false);
+    await card.getByLabel(/I checked the source/).check();
     const accept = button(card, "Record decision");
     checker.once("dialog", (d) => d.accept());
     if (recover) {
