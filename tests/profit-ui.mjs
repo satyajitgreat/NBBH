@@ -13,6 +13,13 @@ const browser = await chromium.launch({
   args: ["--no-sandbox"],
 });
 const click = (p, name) => p.getByRole("button", { name, exact: true }).click();
+// A whole panel can include a pending reference and a different approved
+// record. Wait for the reference and state in a single decision heading.
+function decision(page, reference, state) {
+  return page.locator("strong").filter({
+    hasText: new RegExp("^" + reference + " · (?:.* · )?" + state + "(?: · |$)"),
+  });
+}
 async function sign(id) {
   const p = await browser.newPage({ viewport: { width: 1200, height: 900 } });
   p.setDefaultTimeout(25000);
@@ -60,14 +67,14 @@ try {
     .getByLabel("Supplier terms evidence")
     .fill("Approved alternative quote");
   await click(a, "Propose publisher terms");
-  await a.getByText(/UIALTERNATE .*PENDING/).waitFor();
+  await decision(a, "UIALTERNATE", "PENDING").waitFor();
   assert.equal(await terms.getByLabel("Price basis").inputValue(), "discount");
   await terms.getByLabel("Publisher discount percent").waitFor();
   await click(c, "Refresh costs");
   await c.getByText(/Alternate supplier .*P8/).waitFor();
   await c.getByLabel("Evidence for publisher terms").fill("Verified quote");
   await click(c, "Approve publisher terms");
-  await c.getByText(/UIALTERNATE .*APPROVED/).waitFor();
+  await decision(c, "UIALTERNATE", "APPROVED").waitFor();
   console.log("PASS independent alternate supplier term authorization");
   const field = (label, value) =>
     a.getByLabel(label, { exact: true }).fill(value);
@@ -78,13 +85,13 @@ try {
   await field("Excluded SKUs, comma separated", "BK4");
   await field("Accounting evidence", "Signed commission agreement");
   await click(a, "Propose commission");
-  await a.getByText(/COMM-UI.*PENDING/).waitFor();
+  await decision(a, "COMM-UI", "PENDING").waitFor();
   await click(c, "Refresh accounting");
   await c
     .getByLabel("Accounting decision evidence")
     .fill("Checked signed terms");
   await click(c, "Approve commission");
-  await c.getByText(/COMM-UI.*APPROVED/).waitFor();
+  await decision(c, "COMM-UI", "APPROVED").waitFor();
   await c.getByText(/5.25%/).waitFor();
   console.log("PASS browser commission proposal and independent approval");
 
@@ -153,13 +160,13 @@ try {
   await field("Commission percent", "10");
   await field("Accounting evidence", "Revised beneficiary and commission");
   await click(a, "Propose commission");
-  await a.getByText(/REV-UI.*PENDING/).waitFor();
+  await decision(a, "REV-UI", "PENDING").waitFor();
   await click(c, "Refresh accounting");
   await c
     .getByLabel("Accounting decision evidence")
     .fill("Verified new terms and name");
   await click(c, "Approve commission");
-  await c.getByText(/REV-UI.*APPROVED/).waitFor();
+  await decision(c, "REV-UI", "APPROVED").waitFor();
   const sale = await sell("staffA", "BK2");
   await click(a, "Refresh accounting");
   await field("Payment reference", "TRANSFER01");
@@ -167,12 +174,12 @@ try {
   await field("Payment evidence", "Verified account and invoice");
   await checkExplicitSubmit(a.getByLabel("Payment evidence", {exact:true}));
   await click(a, "Request payment for REV-UI");
-  await a.getByText(/TRANSFER01.*PENDING/).waitFor();
+  await decision(a, "TRANSFER01", "PENDING").waitFor();
   await click(c, "Refresh accounting");
   await c.getByLabel("Evidence for TRANSFER01").fill("Verified ledger");
   await checkExplicitDecision(c.getByLabel("Evidence for TRANSFER01"));
   await click(c, "Authorize TRANSFER01");
-  await c.getByText(/TRANSFER01.*AUTHORIZED/).waitFor();
+  await decision(c, "TRANSFER01", "AUTHORIZED").waitFor();
   await click(a, "Refresh accounting");
   await field("Bank proof for TRANSFER01", "UTR0123");
   await field("Evidence for TRANSFER01", "Checked bank statement");
@@ -188,12 +195,8 @@ try {
   await field("Adjustment evidence", "Checked bank record");
   await checkExplicitSubmit(a.getByLabel("Adjustment evidence", {exact:true}));
   await click(a, "Submit adjustment");
-  // A broad text locator can join a pending reference to the approved state
-  // of an older adjustment in the same voucher. Check one heading at a time.
-  const adjustment = (page, ref, state) => page.locator("strong")
-    .filter({ hasText: new RegExp("^" + ref + " · " + state + " · ") });
   const posted = (page, text) => page.locator("p").filter({ hasText: text });
-  await adjustment(a, "FIX-UI", "PENDING").waitFor();
+  await decision(a, "FIX-UI", "PENDING").waitFor();
   const approveChange = async (ref) => {
     await click(c, "Refresh accounting");
     await c
@@ -201,7 +204,7 @@ try {
       .fill("Verified with bank");
     await checkExplicitDecision(c.getByLabel("Check " + ref, { exact: true }));
     await click(c, "Approve " + ref);
-    await adjustment(c, ref, "APPROVED").waitFor();
+    await decision(c, ref, "APPROVED").waitFor();
   };
   await approveChange("FIX-UI");
   await posted(c, /Net paid .*12\.00.*UTR-REV.*Journal #/).waitFor();
@@ -224,12 +227,12 @@ try {
   }))
     await field(label, value);
   await click(a, "Submit school link");
-  await a.getByText(/MAP-UI.*PENDING/).waitFor();
+  await decision(a, "MAP-UI", "PENDING").waitFor();
   await click(c, "Refresh links");
   await c.getByLabel("Review link MAP-UI").fill("Reviewed school year");
   await checkExplicitDecision(c.getByLabel("Review link MAP-UI"));
   await click(c, "Approve link MAP-UI");
-  await c.getByText(/MAP-UI.*ACTIVE/).waitFor();
+  await decision(c, "MAP-UI", "ACTIVE").waitFor();
   await click(a, "Refresh links");
   await a
     .locator('option[value="CENTRAL"]')
@@ -283,7 +286,7 @@ try {
   await field("Adjustment bank proof", "BACK-UTR");
   await field("Adjustment evidence", "Verified receipt");
   await click(a, "Submit adjustment");
-  await adjustment(a, "BACK-UI", "PENDING").waitFor();
+  await decision(a, "BACK-UI", "PENDING").waitFor();
   await approveChange("BACK-UI");
   await posted(c, /Recovered .*12\.00.*Net paid .*0\.00/).waitFor();
   console.log("PASS full bank recovery after return");
@@ -299,7 +302,7 @@ try {
   await field("Adjustment bank proof", "FINAL-PROOF");
   await field("Adjustment evidence", "Verified amended transfer proof");
   await click(a, "Submit adjustment");
-  await adjustment(a, "PROOF-UI", "PENDING").waitFor();
+  await decision(a, "PROOF-UI", "PENDING").waitFor();
   const recovery = (page) =>
     page.getByRole("region", { name: "Recovery receipt BACK-UI", exact: true });
   const correct = recovery(a).getByRole("button", {
@@ -337,7 +340,7 @@ try {
   await receipt
     .getByRole("button", { name: "Submit receipt correction" })
     .click();
-  await adjustment(a, "RECEIPT-UI", "PENDING").waitFor();
+  await decision(a, "RECEIPT-UI", "PENDING").waitFor();
   await approveChange("RECEIPT-UI");
   await posted(c, /Recovered .*10\.00.*Net paid .*2\.00.*FINAL-PROOF.*Journal #/).waitFor();
   await recovery(c)
@@ -366,16 +369,16 @@ try {
       .click();
   }
   const approveMapping = async (ref) => {
-    await a.getByText(new RegExp(ref + ".*PENDING")).waitFor();
+    await decision(a, ref, "PENDING").waitFor();
     await click(c, "Refresh trade links");
     await c
       .getByLabel("Check trade link " + ref)
       .fill("Verified signed evidence");
     await checkExplicitDecision(c.getByLabel("Check trade link " + ref));
     await click(c, "Approve " + ref);
-    await c.getByText(new RegExp(ref + ".*ACTIVE")).waitFor();
+    await decision(c, ref, "ACTIVE").waitFor();
     await click(a, "Refresh trade links");
-    await a.getByText(new RegExp(ref + ".*ACTIVE")).waitFor();
+    await decision(a, ref, "ACTIVE").waitFor();
   };
   await a.getByText("Link account School-A", { exact: true }).click();
   await a
@@ -500,12 +503,12 @@ try {
       .getByLabel("Evidence and reason")
       .fill("Signed supplier delivery");
     await click(a, button);
-    await a.getByText(new RegExp(reference + ".*PENDING")).waitFor();
+    await decision(a, reference, "PENDING").waitFor();
     await click(c, "Refresh sale costs");
     await c.getByLabel("Check cost " + reference).fill("Verified source");
     await checkExplicitDecision(c.getByLabel("Check cost " + reference));
     await click(c, "Approve " + reference);
-    await c.getByText(new RegExp(reference + ".*APPROVED")).waitFor();
+    await decision(c, reference, "APPROVED").waitFor();
   }
   await request(
     a.locator("form").filter({ hasText: "Request journal correction" }),
@@ -669,7 +672,7 @@ try {
       .getByLabel("Evidence for historical costs")
       .fill("Matched dispatch note");
     await click(c, "Approve historical costs");
-    await c.getByText(/UIARCHIVE .*APPROVED/).waitFor();
+    await decision(c, "UIARCHIVE", "APPROVED").waitFor();
     await c.getByText(/BK4 .*Delivered 1 .*Moved 0 .*Costed 0/).waitFor();
     await archive.query(
       "with moved as(update stock set units=units-1 where loc='A' and sku='BK4' returning sku) insert into moves(loc,sku,units,held,source) select 'A',sku,-1,0,$1 from moved",
