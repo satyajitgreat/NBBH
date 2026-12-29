@@ -282,6 +282,7 @@ async function phone(
   };
   const db = {
     getFirstAsync: async (query) =>
+      flow?.failedPendingRead && query.includes("from pending") ? Promise.reject(Error("Storage offline")) :
       query.includes("from pending") &&
       flow?.online &&
       (flow.pending || flow.raw !== undefined)
@@ -312,6 +313,10 @@ async function phone(
         if (flow.serviceSaveFails) throw Error("Device full");
         assert.ok(!flow.pending);
         flow.pending = JSON.parse(book);
+        if (flow.lostInsert) {
+          flow.failedPendingRead = flow.lostInsert === "unreadable";
+          throw Error("Insert reply lost");
+        }
         return { changes: 1 };
       }
       if (flow?.online && sql.startsWith("delete from pending")) {
@@ -1034,6 +1039,22 @@ async function payOnPhone(flow = {}) {
   return p;
 }
 const recover = (p) => p.find("Recover original sale").press();
+test("Lost storage acknowledgement preserves the cash instruction before any checkout", async () => {
+  for (const lostInsert of ["saved", "unreadable"]) {
+    const p = await payOnPhone({lostInsert});
+    assert.equal(p.posts().length, 0);
+    assert.throws(() => p.find(onlineConfirm));
+    const key = p.flow.pending.key;
+    if (lostInsert === "unreadable") {
+      assert.throws(() => p.find("Recover original sale"));
+      p.flow.failedPendingRead = false;
+      await reenter(p);
+    }
+    await recover(p);
+    assert.deepEqual(p.posts().map(x => x.options.key), [key]);
+    assert.equal(p.flow.pending, null);
+  }
+});
 async function confirmReturned(p, cancel = false) {
   const action = p.find("Confirm cash returned").press();
   await render();
@@ -1282,6 +1303,15 @@ async function catalogue(products) {
     scan: (code) => p.find("Scan product barcode").onCode(code),
   };
 }
+test("Phone camera accepts a compact ISBN for a hyphenated catalogue entry", async () => {
+  const p = await catalogue(async () => ({
+    items:[{...stocked("BK3"), barcode:"978-0-306-40615-7"}], nextCursor:null,
+  }));
+  await p.scan("9780306406157");
+  await render();
+  p.find(/Add BK3 .*Reader/).press();
+  p.find("Remove BK3");
+});
 test("Phone catalogue clears earlier candidates and refuses a late response after editing", async () => {
   let release;
   const p = await catalogue(async ({ q }) => {

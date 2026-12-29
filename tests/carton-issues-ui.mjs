@@ -29,13 +29,25 @@ async function open(userId) {
   await page.getByLabel("Staff ID").fill(userId);
   await page.getByLabel("Password").fill(users[userId]);
   await click(page,"Sign in");
+  if (userId === "buyer") {
+    // The paper catalogue carries hyphens but the reader sends only digits.
+    await page.route("**/api/v1/dock/warehouse/desk", async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      data.orders.find(x => x.id === po.id).lines.find(x => x.skuId === "BK2").barcode = "978-0-306-40615-7";
+      await route.fulfill({response, json:data});
+    });
+  }
   await click(page,"Carton sorting");
   if (userId === "buyer") {
     page.on("dialog", d => d.accept());
     await page.getByLabel("Carton ID").fill(carton.id);
     const checked = page.getByLabel(/I checked the carton/);
     await checked.check();
-    await page.getByLabel("Book barcode or SKU").fill("BK2");
+    const scan = page.getByLabel("Book barcode or SKU");
+    await scan.fill("9780306406158");
+    assert.equal(await page.getByRole("button", {name:"Add stack"}).count(), 0);
+    await scan.fill("9780306406157");
     await page.getByLabel("Usable copies").fill("1");
     await click(page,"Add stack");
     assert.equal(await checked.isChecked(),false);

@@ -1,3 +1,4 @@
+import { matchesBookScan } from "../../packages/sku";
 import { resetVerification, requireExplicitAction } from "./explicitAction";
 import {PrintLanguage} from "./PrintLanguage";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -111,7 +112,7 @@ function Count({
   const [code, set] = useState(""),
     [quantities, change] = useState<Record<string, number>>({});
   const found = order.lines.filter(
-    (l) => code && (l.skuId === code || l.barcode === code),
+    (l) => code && (l.skuId === code || matchesBookScan(l.barcode, l.skuId, code)),
   );
   const chosen = found.length === 1 ? found[0] : null;
   const lines = order.lines

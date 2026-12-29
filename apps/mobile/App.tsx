@@ -489,7 +489,7 @@ function Counter() {
       if (catalogue.current !== controller) return;
       let rows: Product[] = result.items;
       if (scanned) {
-        rows = rows.filter(x => !x.suggestion && (x.skuId.toUpperCase() === q.toUpperCase() || x.barcode === q));
+        rows = rows.filter(x => matchesCounterScan(x, q));
         if (rows.length !== 1)
           throw Error("Scan must match a single product. Check its SKU and edition manually.");
       }
@@ -558,6 +558,23 @@ function Counter() {
     if (!outcome) throw Error(unclear);
     await finish(outcome);
   }
+  async function persistPending(entry: MobilePayment | SavedReturn) {
+    const account = owner(who);
+    const db = store.current!;
+    try {
+      const result = await db.runAsync("insert into pending values(?,?)", account, entry.raw);
+      if (result.changes !== 1) throw Error("Pending record not confirmed");
+    } catch {
+      // Storage can report an error after committing. Preserve whichever
+      // operation owns the drawer, including a return from an earlier session.
+      const row = await db.getFirstAsync<{request:string}>(
+        "select request from pending where owner=?", account,
+      ).catch(() => ({request:""}));
+      if (row) hold(readReturn(row.request) ?? readMobilePayment(row.request));
+      throw Error("Could not confirm local storage. Preserve this phone and check the handover before continuing.");
+    }
+    hold(entry);
+  }
   async function submitReturn(action: CounterAction) {
     checkPaymentDraft();
     const entry = readReturn(JSON.stringify({
@@ -565,18 +582,7 @@ function Counter() {
       shiftId: who.activeShiftId, location: who.locations[0], ...action,
     }));
     if (!entry?.service) throw Error("Check the original receipt, quantities and evidence before submitting.");
-    try {
-      await store.current!.runAsync("insert into pending values(?,?)", owner(who), entry.raw);
-    } catch {
-      // A device error can arrive after a successful insert. Never overwrite
-      // an earlier payment or act on this request until storage is known.
-      const row = await store.current!.getFirstAsync<{request:string}>(
-        "select request from pending where owner=?", owner(who),
-      );
-      if (row) hold(readReturn(row.request) ?? readMobilePayment(row.request));
-      throw Error("Could not confirm local storage. Preserve this phone and check the handover before continuing.");
-    }
-    hold(entry);
+    await persistPending(entry);
     await sendReturn(entry, false);
   }
   async function send(entry: MobilePayment) {
@@ -718,12 +724,7 @@ function Counter() {
     };
     const entry = readMobilePayment(JSON.stringify(req));
     if (!entry.request) throw Error("Check the cart and payment details before continuing.");
-    await store.current!.runAsync(
-      "insert into pending values(?,?)",
-      owner(who),
-      entry.raw,
-    );
-    hold(entry);
+    await persistPending(entry);
     await send(entry);
   }
   const label=(x:AllocationLine)=>(x.bagId?x.bagId+(x.opened?" opened":" sealed"):"Loose")+" · "+x.skuId+" "+x.title;
