@@ -52278,11 +52278,297 @@
                                 "complete"
                               ],
                               "additionalProperties": false
+                            },
+                            "recovery": {
+                              "type": "object",
+                              "properties": {
+                                "outage": {
+                                  "type": "object",
+                                  "properties": {
+                                    "started": {
+                                      "type": "string",
+                                      "format": "date-time",
+                                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                    },
+                                    "attempts": {
+                                      "maxItems": 5,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "source": {
+                                            "type": "string",
+                                            "enum": [
+                                              "PubChem",
+                                              "CIAAW",
+                                              "NIST"
+                                            ]
+                                          },
+                                          "at": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "status": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": 100,
+                                                "maximum": 599
+                                              },
+                                              {
+                                                "type": "string",
+                                                "enum": [
+                                                  "waiting",
+                                                  "timeout",
+                                                  "unavailable",
+                                                  "cancelled"
+                                                ]
+                                              }
+                                            ]
+                                          },
+                                          "validated": {
+                                            "type": "boolean"
+                                          }
+                                        },
+                                        "required": [
+                                          "source",
+                                          "at",
+                                          "status",
+                                          "validated"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "elapsed": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "accepted": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "PubChem",
+                                            "CIAAW",
+                                            "NIST"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "retrieved": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "format": "date-time",
+                                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "cacheHits": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "started",
+                                    "attempts",
+                                    "elapsed",
+                                    "accepted",
+                                    "retrieved",
+                                    "cacheHits"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "withheld": {
+                                  "type": "boolean"
+                                },
+                                "retry": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "lookup": {
+                                          "type": "object",
+                                          "properties": {
+                                            "started": {
+                                              "type": "string",
+                                              "format": "date-time",
+                                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                            },
+                                            "attempts": {
+                                              "maxItems": 5,
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "source": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                      "PubChem",
+                                                      "CIAAW",
+                                                      "NIST"
+                                                    ]
+                                                  },
+                                                  "at": {
+                                                    "type": "integer",
+                                                    "minimum": 0,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  "status": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "integer",
+                                                        "minimum": 100,
+                                                        "maximum": 599
+                                                      },
+                                                      {
+                                                        "type": "string",
+                                                        "enum": [
+                                                          "waiting",
+                                                          "timeout",
+                                                          "unavailable",
+                                                          "cancelled"
+                                                        ]
+                                                      }
+                                                    ]
+                                                  },
+                                                  "validated": {
+                                                    "type": "boolean"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "source",
+                                                  "at",
+                                                  "status",
+                                                  "validated"
+                                                ],
+                                                "additionalProperties": false
+                                              }
+                                            },
+                                            "elapsed": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "accepted": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "PubChem",
+                                                    "CIAAW",
+                                                    "NIST"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "retrieved": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "format": "date-time",
+                                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "cacheHits": {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 9007199254740991
+                                            }
+                                          },
+                                          "required": [
+                                            "started",
+                                            "attempts",
+                                            "elapsed",
+                                            "accepted",
+                                            "retrieved",
+                                            "cacheHits"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        "symbol": {
+                                          "type": "boolean"
+                                        },
+                                        "number": {
+                                          "type": "boolean"
+                                        },
+                                        "followUpMs": {
+                                          "anyOf": [
+                                            {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 9007199254740991
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "complete": {
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "required": [
+                                        "lookup",
+                                        "symbol",
+                                        "number",
+                                        "followUpMs",
+                                        "complete"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "complete": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "outage",
+                                "withheld",
+                                "retry",
+                                "complete"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "required": [
                             "single",
-                            "double"
+                            "double",
+                            "recovery"
                           ],
                           "additionalProperties": false
                         },
@@ -52976,11 +53262,297 @@
                                 "complete"
                               ],
                               "additionalProperties": false
+                            },
+                            "recovery": {
+                              "type": "object",
+                              "properties": {
+                                "outage": {
+                                  "type": "object",
+                                  "properties": {
+                                    "started": {
+                                      "type": "string",
+                                      "format": "date-time",
+                                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                    },
+                                    "attempts": {
+                                      "maxItems": 5,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "source": {
+                                            "type": "string",
+                                            "enum": [
+                                              "PubChem",
+                                              "CIAAW",
+                                              "NIST"
+                                            ]
+                                          },
+                                          "at": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "status": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": 100,
+                                                "maximum": 599
+                                              },
+                                              {
+                                                "type": "string",
+                                                "enum": [
+                                                  "waiting",
+                                                  "timeout",
+                                                  "unavailable",
+                                                  "cancelled"
+                                                ]
+                                              }
+                                            ]
+                                          },
+                                          "validated": {
+                                            "type": "boolean"
+                                          }
+                                        },
+                                        "required": [
+                                          "source",
+                                          "at",
+                                          "status",
+                                          "validated"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "elapsed": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "accepted": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "PubChem",
+                                            "CIAAW",
+                                            "NIST"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "retrieved": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "format": "date-time",
+                                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "cacheHits": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "started",
+                                    "attempts",
+                                    "elapsed",
+                                    "accepted",
+                                    "retrieved",
+                                    "cacheHits"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "withheld": {
+                                  "type": "boolean"
+                                },
+                                "retry": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "lookup": {
+                                          "type": "object",
+                                          "properties": {
+                                            "started": {
+                                              "type": "string",
+                                              "format": "date-time",
+                                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                            },
+                                            "attempts": {
+                                              "maxItems": 5,
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "source": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                      "PubChem",
+                                                      "CIAAW",
+                                                      "NIST"
+                                                    ]
+                                                  },
+                                                  "at": {
+                                                    "type": "integer",
+                                                    "minimum": 0,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  "status": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "integer",
+                                                        "minimum": 100,
+                                                        "maximum": 599
+                                                      },
+                                                      {
+                                                        "type": "string",
+                                                        "enum": [
+                                                          "waiting",
+                                                          "timeout",
+                                                          "unavailable",
+                                                          "cancelled"
+                                                        ]
+                                                      }
+                                                    ]
+                                                  },
+                                                  "validated": {
+                                                    "type": "boolean"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "source",
+                                                  "at",
+                                                  "status",
+                                                  "validated"
+                                                ],
+                                                "additionalProperties": false
+                                              }
+                                            },
+                                            "elapsed": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "accepted": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "PubChem",
+                                                    "CIAAW",
+                                                    "NIST"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "retrieved": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "format": "date-time",
+                                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "cacheHits": {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 9007199254740991
+                                            }
+                                          },
+                                          "required": [
+                                            "started",
+                                            "attempts",
+                                            "elapsed",
+                                            "accepted",
+                                            "retrieved",
+                                            "cacheHits"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        "symbol": {
+                                          "type": "boolean"
+                                        },
+                                        "number": {
+                                          "type": "boolean"
+                                        },
+                                        "followUpMs": {
+                                          "anyOf": [
+                                            {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 9007199254740991
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "complete": {
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "required": [
+                                        "lookup",
+                                        "symbol",
+                                        "number",
+                                        "followUpMs",
+                                        "complete"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "complete": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "outage",
+                                "withheld",
+                                "retry",
+                                "complete"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "required": [
                             "single",
-                            "double"
+                            "double",
+                            "recovery"
                           ],
                           "additionalProperties": false
                         },

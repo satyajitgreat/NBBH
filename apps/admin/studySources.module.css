@@ -169,6 +169,29 @@
 .outcome {
   color: #42675b;
 }
+.recovery {
+  display: grid;
+  gap: 12px;
+  padding: clamp(12px, 2vw, 20px);
+  background: #f0f6f0;
+  border: 1px solid #cadbd1;
+  border-radius: 18px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.recovery [role="status"] {
+  font-weight: 700;
+  border-radius: 7px;
+  font-size: 0.8rem;
+  padding: 5px 10px;
+}
+.warning {
+  background: #fff7e6;
+  border-top: 1px solid #ecdfc5;
+}
+.warning p,
+.warning p strong {
+  color: #714118;
+}
 .panel a {
   color: #075c4b;
   font-weight: 650;

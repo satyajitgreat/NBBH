@@ -1,13 +1,16 @@
 import {
   copper,
   type Lookup,
+  type Recovery,
   type Scenario,
   type SourceReport,
 } from "../../../packages/contracts/studySources.ts";
+import { setTimeout as delay } from "node:timers/promises";
+import { recheckDelayMs } from "../../../packages/contracts/studyRecovery.ts";
 import type { LookupObserver } from "./element-lookup.ts";
 import { periodic, ciaaw } from "./elements.ts";
 import { liveFact } from "./live-facts.ts";
-import { publisher } from "./publishers.ts";
+import { publisher, type Publisher } from "./publishers.ts";
 
 function row(): Lookup {
   return {
@@ -71,25 +74,59 @@ function scenario(): Scenario {
 
 // Each scenario gets a separate cache. No changes to global fetch, the family
 // cache, active students' requests or the production publisher retry policy.
-async function checkCopper(
-  test: Scenario,
-  double: boolean,
-  send: typeof fetch,
-) {
+function fallback(test: Scenario, double: boolean, send: typeof fetch) {
+  return checkCopper(
+    test,
+    publisher(
+      async (url, options) => {
+        if (url === periodic || (double && url === ciaaw))
+          return new Response(null, { status: 503 });
+        return send(url, options);
+      },
+      observe(() => test.lookup),
+    ),
+  );
+}
+
+const question = {
+  grade: 8,
+  lang: "hi" as const,
+  question: copper[0].question,
+};
+
+async function recover(test: Recovery, send: typeof fetch) {
+  // Keep one publisher through both lookups. A cached failure would prevent
+  // recovery, and a cached table would hide the simulated outage.
   const read = publisher(
-    async (url, options) => {
-      if (url === periodic || (double && url === ciaaw))
-        return new Response(null, { status: 503 });
-      return send(url, options);
-    },
-    observe(() => test.lookup),
+    (url, options) =>
+      test.retry
+        ? send(url, options)
+        : Promise.resolve(new Response(null, { status: 503 })),
+    observe(() => test.retry?.lookup ?? test.outage),
   );
   try {
-    const question = {
-      grade: 8,
-      lang: "hi" as const,
-      question: copper[0].question,
-    };
+    const answer = await liveFact(question, read);
+    const { attempts, accepted } = test.outage;
+    test.withheld =
+      answer?.source === "unconfirmed" &&
+      answer.retry === true &&
+      !("lesson" in answer) &&
+      !("citation" in answer) &&
+      !accepted &&
+      attempts.map((a) => a.source).join() ===
+        "PubChem,PubChem,PubChem,CIAAW,NIST" &&
+      attempts.every((a) => a.status === 503 && !a.validated);
+    if (!test.withheld) return;
+    await delay(recheckDelayMs);
+    test.retry = scenario();
+    await checkCopper(test.retry, read);
+  } finally {
+    test.complete = true;
+  }
+}
+
+async function checkCopper(test: Scenario, read: Publisher) {
+  try {
     const first = await liveFact(question, read);
     if (
       first?.source !== "live" ||
@@ -136,13 +173,26 @@ export function createMonitor(send: typeof fetch = fetch) {
     if (
       run &&
       now >= next &&
-      (!drills || (drills.single.complete && drills.double.complete))
+      (!drills ||
+        (drills.single.complete &&
+          drills.double.complete &&
+          drills.recovery.complete))
     ) {
       next = now + 30000;
-      drills = { single: scenario(), double: scenario() };
+      drills = {
+        single: scenario(),
+        double: scenario(),
+        recovery: {
+          outage: row(),
+          withheld: false,
+          retry: null,
+          complete: false,
+        },
+      };
       void Promise.allSettled([
-        checkCopper(drills.single, false, send),
-        checkCopper(drills.double, true, send),
+        fallback(drills.single, false, send),
+        fallback(drills.double, true, send),
+        recover(drills.recovery, send),
       ]);
     }
     return {

@@ -61,6 +61,21 @@ const studyRoutes = [
 const reportSchema = prior.paths[studyRoutes[0][0]].get.responses[200].content["application/json"].schema;
 assert.deepEqual(reportSchema.required, ["state", "recent", "drills", "cooldown", "requestId", "serverTime"]);
 assert.equal(reportSchema.properties.recent.maxItems, 12);
+// Reconstruct the prior two-drill report without changing historical evidence.
+const beforeRecovery = structuredClone(contract);
+for (const [path, method] of studyRoutes) {
+  const schema = beforeRecovery.paths[path][method].responses[200].content["application/json"].schema;
+  const checks = schema.properties.drills.anyOf[0];
+  assert.deepEqual(checks.required, ["single", "double", "recovery"]);
+  const recovery = checks.properties.recovery;
+  assert.deepEqual(recovery.required, ["outage", "withheld", "retry", "complete"]);
+  assert.deepEqual(recovery.properties.outage, checks.properties.single.properties.lookup);
+  assert.deepEqual(recovery.properties.retry.anyOf[0], checks.properties.single);
+  delete checks.properties.recovery;
+  checks.required.pop();
+}
+assert.equal(createHash("sha256").update(JSON.stringify(beforeRecovery,null,2)).digest("hex"),current.beforeStudyRecoverySha256);
+assert.ok(read(evidence).includes(current.beforeStudyRecoverySha256));
 for (const [path, method, id] of studyRoutes) {
   const route = prior.paths[path];
   assert.deepEqual(Object.keys(route), [method]);

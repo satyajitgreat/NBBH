@@ -19,6 +19,11 @@ import {
   type Reference,
 } from "../study/types";
 import { screen } from "../study/screen";
+import {
+  outageMessage,
+  recheckDelayMs,
+  stillUnavailable,
+} from "../../../packages/contracts/studyRecovery";
 import { Telescope } from "../study/Telescope";
 import s from "../study/teacher.module.css";
 
@@ -222,6 +227,10 @@ export default function Teacher({
   const [more, showMore] = useState(false);
   const [follow, link] = useState(true);
   const pending = useRef<AbortController | null>(null);
+  const recheck = useRef<number | undefined>(undefined);
+  const [recovery, setRecovery] = useState<
+    "waiting" | "checking" | "failed" | "recovered"
+  >();
   const field = useRef<HTMLTextAreaElement>(null);
   const result = useRef<HTMLHeadingElement>(null);
   const hi = lang === "hi";
@@ -276,7 +285,13 @@ export default function Teacher({
       "जवाब नहीं पहुँचा। तुम्हारा सवाल यहीं है। फिर कोशिश करो।",
     ),
   };
+  function resetRecovery() {
+    window.clearTimeout(recheck.current);
+    recheck.current = undefined;
+    setRecovery(undefined);
+  }
   function cancel() {
+    resetRecovery();
     pending.current?.abort();
     pending.current = null;
     wait(false);
@@ -292,6 +307,7 @@ export default function Teacher({
     return () => window.clearInterval(tick);
   }, [busy, generative]);
   function clear() {
+    resetRecovery();
     pending.current?.abort();
     pending.current = null;
     type("");
@@ -317,6 +333,8 @@ export default function Teacher({
     window.addEventListener("pagehide", clear);
     return () => {
       window.removeEventListener("pagehide", clear);
+      window.clearTimeout(recheck.current);
+      recheck.current = undefined;
       pending.current?.abort();
       pending.current = null;
     };
@@ -332,9 +350,12 @@ export default function Teacher({
     how = mode,
     replay = false,
     fromLibrary = false,
+    automatic = false,
   ) {
     const question = value.trim();
-    if (!question || pending.current) return;
+    if (pending.current) return;
+    resetRecovery();
+    if (!question) return;
     if (question.length < 2 || question.length > 360) {
       warn("unknown");
       return;
@@ -380,6 +401,7 @@ export default function Teacher({
     }
     const controller = new AbortController();
     pending.current = controller;
+    if (automatic) setRecovery("checking");
     warn(undefined);
     setElapsed(0);
     wait(true);
@@ -400,10 +422,41 @@ export default function Teacher({
       if (!r.ok && r.status !== 429) throw Error();
       const data: Reply = await r.json();
       if (pending.current !== controller) return;
+      if (automatic && data.source !== "live") {
+        // The recheck may only replace the warning with a verified fact.
+        setRecovery("failed");
+        return;
+      }
       if (!("lesson" in data)) {
+        if (
+          live &&
+          how === "explain" &&
+          data.source === "unconfirmed" &&
+          data.retry === true
+        ) {
+          setRecovery("waiting");
+          // Capture the exact original context, including the effective
+          // subject of a follow-up. Never persist it or enqueue a second retry.
+          const timer = window.setTimeout(() => {
+            if (recheck.current === timer)
+              void ask(
+                question,
+                asFollow,
+                gradeNow,
+                languageNow,
+                how,
+                replay,
+                fromLibrary,
+                true,
+              );
+          }, recheckDelayMs);
+          recheck.current = timer;
+          return;
+        }
         warn(data.source);
         return;
       }
+      if (automatic) setRecovery("recovered");
       show({
         ...data,
         question,
@@ -425,7 +478,10 @@ export default function Teacher({
       showMore(false);
       practiceNow(how === "quiz");
     } catch {
-      if (pending.current === controller) warn("network");
+      if (pending.current === controller) {
+        if (automatic) setRecovery("failed");
+        else warn("network");
+      }
     } finally {
       clearTimeout(timeout);
       if (pending.current === controller) {
@@ -481,6 +537,7 @@ export default function Teacher({
               disabled={busy}
               onChange={(e) => {
                 const l = e.target.value as Language;
+                resetRecovery();
                 language(l);
                 warn(undefined);
                 if (answer && !draft.trim())
@@ -535,6 +592,7 @@ export default function Teacher({
               value={grade}
               onChange={(e) => {
                 const g = Number(e.target.value);
+                resetRecovery();
                 choose(g);
                 warn(undefined);
                 if (answer && !draft.trim())
@@ -924,7 +982,10 @@ export default function Teacher({
                 type="checkbox"
                 checked={follow}
                 disabled={busy}
-                onChange={(e) => link(e.target.checked)}
+                onChange={(e) => {
+                  resetRecovery();
+                  link(e.target.checked);
+                }}
               />
               {tr(
                 answer.source === "generated"
@@ -952,6 +1013,7 @@ export default function Teacher({
             }
             value={draft}
             onChange={(e) => {
+              resetRecovery();
               type(e.target.value);
               warn(undefined);
             }}
@@ -977,7 +1039,10 @@ export default function Teacher({
                   type="button"
                   aria-pressed={mode === id}
                   key={id}
-                  onClick={() => select(id)}
+                  onClick={() => {
+                    resetRecovery();
+                    select(id);
+                  }}
                   disabled={busy}
                 >
                   <Icon name={icon} />
@@ -995,7 +1060,31 @@ export default function Teacher({
             </button>
           </div>
         </form>
-        {busy && generative && (
+        {recovery && (
+          <div className={s.waiting}>
+            <span role="status">
+              {recovery === "waiting"
+                ? outageMessage[lang]
+                : recovery === "checking"
+                  ? tr(
+                      "Checking the sources again…",
+                      "स्रोतों की फिर से जाँच हो रही है…",
+                    )
+                  : recovery === "failed"
+                    ? stillUnavailable[lang]
+                    : tr(
+                        "Verified on the automatic recheck.",
+                        "दोबारा जाँच करने पर जवाब की पुष्टि हो गई।",
+                      )}
+            </span>
+            {(recovery === "waiting" || recovery === "checking") && (
+              <button type="button" onClick={cancel}>
+                {tr("Stop recheck", "दोबारा जाँच रोकें")}
+              </button>
+            )}
+          </div>
+        )}
+        {busy && recovery !== "checking" && generative && (
           <div className={s.waiting}>
             <span role="status">
               {tr(
@@ -1015,7 +1104,7 @@ export default function Teacher({
             </button>
           </div>
         )}
-        {busy && !generative && (
+        {busy && recovery !== "checking" && !generative && (
           <p role="status" className={s.privacy}>
             {tr(
               "Checking the study notes… Choose New question to cancel.",

@@ -37,6 +37,13 @@ function table(url) {
   });
 }
 const hi = { question: copper[0].question, lang: "hi", grade: 8 };
+async function finish(drills) {
+  const deadline = Date.now() + 20000;
+  while (!Object.values(drills).every((test) => test.complete)) {
+    assert.ok(Date.now() < deadline);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
 test("family and isolated drill caches stay separate and every step is measured", async () => {
   const calls = [];
   const monitor = createMonitor(async (url, init) => {
@@ -59,13 +66,22 @@ test("family and isolated drill caches stay separate and every step is measured"
     monitor.online,
   );
   assert.equal(next.lesson.explanation, copper[1].answer);
-  const deadline = Date.now() + 5000;
-  while (!initial.drills.single.complete || !initial.drills.double.complete) {
-    assert.ok(Date.now() < deadline);
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+  await finish(initial.drills);
   const data = studySources.parse(monitor.report(false, true));
-  assert.deepEqual(calls.sort(), [ciaaw, nist, periodic].sort());
+  assert.deepEqual(calls.sort(), [ciaaw, nist, periodic, periodic].sort());
+  const { recovery } = data.drills;
+  assert.equal(recovery.withheld, true);
+  assert.equal(recovery.outage.accepted, null);
+  assert.equal(recovery.outage.cacheHits, 0);
+  assert.deepEqual(
+    recovery.outage.attempts.map((a) => [a.source, a.status]),
+    [...Array(3).fill(["PubChem", 503]), ["CIAAW", 503], ["NIST", 503]],
+  );
+  assert.ok(recovery.retry.symbol && recovery.retry.number);
+  assert.equal(recovery.retry.lookup.accepted, "PubChem");
+  assert.equal(recovery.retry.lookup.cacheHits, 1);
+  assert.equal(recovery.retry.lookup.attempts.length, 1);
+  assert.deepEqual(monitor.report(true, true).drills, initial.drills);
   assert.equal(data.recent.length, 1);
   assert.equal(data.recent[0].accepted, "PubChem");
   assert.equal(data.recent[0].cacheHits, 1);
@@ -96,6 +112,57 @@ test("family and isolated drill caches stay separate and every step is measured"
       recent: [{ ...data.recent[0], question: "private" }],
     }).success,
     false,
+  );
+});
+test("a continuing outage stops after one live recheck and never fabricates an answer", async () => {
+  const calls = [];
+  const monitor = createMonitor(async (url) => {
+    calls.push(url);
+    return new Response(null, { status: 503 });
+  });
+  const { drills } = monitor.report(true, true);
+  await finish(drills);
+  const { recovery } = studySources.parse(monitor.report()).drills;
+  assert.equal(recovery.withheld, true);
+  assert.equal(recovery.retry.lookup.attempts.length, 5);
+  assert.equal(recovery.retry.lookup.accepted, null);
+  assert.equal(recovery.retry.lookup.cacheHits, 0);
+  assert.equal(recovery.retry.symbol, false);
+  assert.equal(recovery.retry.number, false);
+  assert.equal(recovery.retry.followUpMs, null);
+  assert.equal(calls.filter((x) => x === periodic).length, 3);
+  assert.deepEqual(monitor.report().recent, []);
+});
+test("only temporary table outages propose a recheck, in either language", async () => {
+  const en = {
+    ...hi,
+    lang: "en",
+    question: "What is the chemical symbol of copper?",
+  };
+  const offline = createMonitor(
+    async () => new Response(null, { status: 503 }),
+  );
+  for (const reply of await Promise.all(
+    [hi, en].map((q) => liveFact(q, offline.online)),
+  )) {
+    assert.deepEqual(reply, { source: "unconfirmed", retry: true });
+  }
+  for (const failure of [
+    () => new Response(null, { status: 403 }),
+    () =>
+      new Response(null, { status: 503, headers: { "Retry-After": "120" } }),
+    () => Response.json({}),
+  ]) {
+    assert.deepEqual(await liveFact(hi, createMonitor(failure).online), {
+      source: "unconfirmed",
+    });
+  }
+  assert.deepEqual(
+    await liveFact(
+      { ...en, question: "What is the chemical symbol of wonderland?" },
+      createMonitor(table).online,
+    ),
+    { source: "unconfirmed" },
   );
 });
 test("no fake success on invalid HTTP 200, hard failure or live mode off", async () => {

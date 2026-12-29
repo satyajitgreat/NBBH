@@ -102,15 +102,10 @@ export type Reply =
     }
   | { source: "library" | "math"; lesson: Lesson; about?: string }
   | { source: "model"; lesson: Lesson; verification: FactCheck; about?: never }
+  | { source: "unconfirmed"; retry?: true }
   | {
       source:
-        | "privacy"
-        | "safety"
-        | "support"
-        | "unavailable"
-        | "unknown"
-        | "busy"
-        | "unconfirmed";
+        "privacy" | "safety" | "support" | "unavailable" | "unknown" | "busy";
     };
 
 export const level = (grade: number) =>

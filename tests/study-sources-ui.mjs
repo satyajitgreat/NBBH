@@ -94,7 +94,26 @@ try {
   const sample = {
     state: "ready",
     recent: [],
-    drills: { single: scenario("CIAAW"), double: scenario("NIST") },
+    drills: {
+      single: scenario("CIAAW"),
+      double: scenario("NIST"),
+      recovery: {
+        outage: {
+          ...scenario("NIST").lookup,
+          cacheHits: 0,
+          accepted: null,
+          retrieved: null,
+          attempts: scenario("NIST").lookup.attempts.map((a) => ({
+            ...a,
+            status: 503,
+            validated: false,
+          })),
+        },
+        retry: null,
+        withheld: true,
+        complete: false,
+      },
+    },
     cooldown: 30000,
     serverTime: at,
   };
@@ -105,7 +124,22 @@ try {
     assert.deepEqual(route.request().postDataJSON(), {});
     return show(route);
   });
-  await dashboard.getByRole("button", { name: "Run both checks" }).click();
+  await dashboard.getByRole("button", { name: "Run all three checks" }).click();
+  const recovery = dashboard.getByRole("region", {
+    name: "Three-source recovery",
+  });
+  await recovery.getByText(/Waiting to recheck/).waitFor();
+  assert.equal(await recovery.getByText("Simulated · 503").count(), 5);
+  assert.equal(await recovery.getByRole("link").count(), 0);
+  assert.equal(
+    await recovery.getByText(copper[0].answer, { exact: true }).count(),
+    0,
+  );
+  await recovery.getByText(/पुष्टि नहीं हो सकी/).waitFor();
+  sample.drills.recovery.retry = scenario("CIAAW");
+  sample.drills.recovery.complete = true;
+  await recovery.getByText("Recovery verified").waitFor();
+  assert.equal(await recovery.getByText("Live · 503").count(), 3);
   await dashboard
     .getByText(copper[1].answer, { exact: true })
     .first()
@@ -117,17 +151,34 @@ try {
     copper[1].answer,
     "Verified from cache · No new publisher request",
   ])
-    assert.equal(await dashboard.getByText(text, { exact: true }).count(), 2);
-  assert.equal(await dashboard.getByText("Simulated · 503").count(), 7);
-  assert.equal(await dashboard.getByText("Live · 200").count(), 2);
+    assert.equal(
+      await dashboard.getByText(text, { exact: true }).count(),
+      text.startsWith("PubChem") ? 4 : 3,
+    );
+  assert.equal(await dashboard.getByText("Simulated · 503").count(), 12);
+  assert.equal(await dashboard.getByText("Live · 200").count(), 3);
   assert.deepEqual(
     await dashboard
       .getByRole("link")
       .evaluateAll((links) => links.map((a) => a.hostname)),
-    ["ciaaw.org", "physics.nist.gov"],
+    ["ciaaw.org", "ciaaw.org", "physics.nist.gov"],
   );
   await dashboard.getByRole("button", { name: "Pause updates" }).click();
   await dashboard.getByText(/Updates paused/).waitFor();
+  sample.drills.recovery.retry = {
+    lookup: sample.drills.recovery.outage,
+    symbol: false,
+    number: false,
+    followUpMs: null,
+    complete: true,
+  };
+  await dashboard.getByRole("button", { name: "Refresh now" }).click();
+  await recovery.getByText("Still unavailable").waitFor();
+  assert.equal(await recovery.getByRole("link").count(), 0);
+  assert.equal(
+    await recovery.getByText(copper[1].answer, { exact: true }).count(),
+    0,
+  );
   await page.setViewportSize({ width: 360, height: 800 });
   assert.ok(
     await dashboard.evaluate((e) => e.scrollWidth <= e.clientWidth + 1),
@@ -136,7 +187,7 @@ try {
   await page.getByLabel("Staff ID").waitFor();
   assert.equal(await dashboard.count(), 0);
   console.log(
-    "PASS staff-only source monitoring, two outage scenarios, Hindi answers, pause and sign-out",
+    "PASS staff-only source monitoring, three outages, live recheck, persistent failure, Hindi answers, pause and sign-out",
   );
 } finally {
   await browser.close();
