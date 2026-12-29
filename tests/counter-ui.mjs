@@ -100,7 +100,9 @@ try {
   await cashier.getByLabel("Card reference").fill("WEB-1");
   await cashier.getByLabel(/I confirm payment and handover/).check();
   await click(cashier, "Complete sale");
-  await cashier.getByText(/card reference was already recorded/).waitFor();
+  await cashier.getByRole("alert")
+    .filter({ hasText: /reference was already recorded.*Do not collect payment again/i })
+    .waitFor();
   await click(cashier, "Review sale");
   await cashier.getByLabel("Payment method").selectOption("CARD");
   await cashier.getByLabel("Card amount").fill("95");
@@ -115,7 +117,7 @@ try {
   });
   await cashier.evaluate(key => localStorage.setItem(key, "{broken"), pendingKey);
   await cashier.reload();
-  await cashier.getByText(/Checkout recovery data cannot be read/).waitFor();
+  await cashier.getByText(/cannot read the checkout recovery record.*Do not take payment again or clear browser data/).waitFor();
   assert.equal(await cashier.evaluate(key => localStorage.getItem(key), pendingKey), "{broken");
   assert.equal(await cashier.getByLabel("Find a product").count(), 0);
   console.log("PASS browser counter discount, split payment, quote retry, duplicate slip and unreadable recovery");
