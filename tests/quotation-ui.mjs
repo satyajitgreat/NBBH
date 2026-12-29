@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
@@ -245,7 +246,7 @@ try {
     cursors.push(before);
     if (!before) {
       firstPage = await (await route.fetch()).json();
-      return route.fulfill({ json: { ...firstPage, hasMore: true } });
+      return route.fulfill({ json: mockApiReply(route, { ...firstPage, hasMore: true }) });
     }
     const row = firstPage.items[0];
     const requestId=route.request().headers()["x-request-id"];

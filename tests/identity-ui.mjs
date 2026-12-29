@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import { interrupt } from "./interrupted-post.mjs";
 import { chromium } from "playwright-core";
 import fs from "node:fs";
@@ -69,7 +70,7 @@ try {
     if (attempts.length === 2)
       return route.fulfill({
         status: 403,
-        json: { code: "FRESH_MFA_REQUIRED" },
+        json: mockApiReply(route, { code: "FRESH_MFA_REQUIRED" }),
       });
     const response = await route.fetch();
     assert.equal(response.status(), 200);
@@ -84,7 +85,7 @@ try {
   const stepUp = "**/api/v1/sessions/verify";
   await a.route(
     stepUp,
-    (route) => route.fulfill({ json: { verified: true } }),
+    (route) => route.fulfill({ json: mockApiReply(route, { verified: true }) }),
     { times: 1 },
   );
   const code = a.getByLabel(/Fresh authenticator code/);

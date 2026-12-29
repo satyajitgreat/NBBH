@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import { chromium } from "playwright-core";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -87,7 +88,7 @@ try {
       writes.push(route.request().url());
       return route.abort();
     }
-    return route.fulfill({ json: { items } });
+    return route.fulfill({ json: mockApiReply(route, { items }) });
   });
   await button(page, "Trade").click();
   await page.getByText("Credit quotations", { exact: true }).click();

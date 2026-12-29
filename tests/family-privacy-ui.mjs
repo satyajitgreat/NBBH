@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -62,8 +63,8 @@ try {
     await page.route("**/api/v1/**", (route) => {
       const req = route.request(),
         path = new URL(req.url()).pathname.split("/api/v1/")[1];
-      const ok = (json) => route.fulfill({ json });
-      const fail = (status, code) => route.fulfill({ status, json: { code } });
+      const ok = (json) => route.fulfill({ json: mockApiReply(route, json) });
+      const fail = (status, code) => route.fulfill({ status, json: mockApiReply(route, { code }) });
       if (req.method() === "POST") writes.push(path);
       if (path === "public/events")
         return ok({ items: [{ id: "A", name: "Practice School" }] });

@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 assert.equal(process.env.APP_ENV, "test");
@@ -29,9 +30,9 @@ try {
     const req = route.request();
     const path = new URL(req.url()).pathname.split("/api/v1/")[1];
     if (req.method() !== "GET") writes.push(path);
-    const ok = (json) => route.fulfill({ json });
+    const ok = (json) => route.fulfill({ json: mockApiReply(route, json) });
     const fail = () =>
-      route.fulfill({ status: 503, json: { code: "SUMMARY_UNAVAILABLE" } });
+      route.fulfill({ status: 503, json: mockApiReply(route, { code: "SUMMARY_UNAVAILABLE" }) });
     switch (path) {
       case "me":
         return ok({

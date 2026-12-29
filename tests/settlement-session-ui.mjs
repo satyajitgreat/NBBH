@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -67,7 +68,7 @@ try {
     const req = route.request(),
       url = new URL(req.url()),
       op = url.pathname.split("/api/v1/")[1];
-    const ok = (json) => route.fulfill({ json });
+    const ok = (json) => route.fulfill({ json: mockApiReply(route, json) });
     if (req.method() === "GET") {
       if (op === "trade")
         return ok({
@@ -84,7 +85,7 @@ try {
       }
       if (op === "customer-settlements") {
         if (broken)
-          return route.fulfill({ status: 503, json: { code: "TEST_FAILURE" } });
+          return route.fulfill({ status: 503, json: mockApiReply(route, { code: "TEST_FAILURE" }) });
         return ok({
           parties: [party],
           invoices: url.searchParams.get("party") === party ? invoices : [],
@@ -98,7 +99,7 @@ try {
       eligible[120].expired = true;
       return route.fulfill({
         status: 409,
-        json: { code: "RETURN_WINDOW_CLOSED" },
+        json: mockApiReply(route, { code: "RETURN_WINDOW_CLOSED" }),
       });
     }
     if (op === "sessions/verify") {
@@ -117,7 +118,7 @@ try {
     if (!verified)
       return route.fulfill({
         status: 403,
-        json: { code: "FRESH_MFA_REQUIRED" },
+        json: mockApiReply(route, { code: "FRESH_MFA_REQUIRED" }),
       });
     broken = true;
     return ok({ id: randomUUID(), version: 1 });

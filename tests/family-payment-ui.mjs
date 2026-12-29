@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import { chromium } from "playwright-core";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
@@ -72,7 +73,7 @@ try {
   await page.route("**/api/v1/**", (route) => {
     const req = route.request(),
       path = new URL(req.url()).pathname.split("/api/v1/")[1];
-    if (path === "me") return route.fulfill({ json: me });
+    if (path === "me") return route.fulfill({ json: mockApiReply(route, me) });
     if (path === "events/A/orders") {
       if (failRead) return route.abort();
       const items = held
@@ -83,14 +84,14 @@ try {
             ? [authorized]
             : [nextOrder];
       return route.fulfill({
-        json: {
+        json: mockApiReply(route, {
           items,
           ready: items.length,
           matched: items.length,
           grades: ["5"],
           nextCursor: null,
           serverTime: new Date().toISOString(),
-        },
+        }),
       });
     }
     if (req.method() === "POST") {
@@ -105,9 +106,9 @@ try {
     if (path.startsWith("commands/")) {
       checks.push(path.slice("commands/".length));
       if (checks.length === 1)
-        return route.fulfill({ json: { state: "NOT_SEEN" } });
+        return route.fulfill({ json: mockApiReply(route, { state: "NOT_SEEN" }) });
       return route.fulfill({
-        json: {
+        json: mockApiReply(route, {
           state: "SUCCEEDED",
           result:
             checks.length === 2
@@ -115,13 +116,13 @@ try {
               : writes.length === 1
                 ? paid
                 : refunded,
-        },
+        }),
       });
     }
     if (path === "orders/cash-history/" + id) {
       historyReads++;
       return route.fulfill({
-        json: {
+        json: mockApiReply(route, {
           orderId: id,
           receiptId,
           location: "A",
@@ -142,10 +143,10 @@ try {
               cashier: me.userId,
             },
           ],
-        },
+        }),
       });
     }
-    return route.fulfill({ json: { items: [] } });
+    return route.fulfill({ json: mockApiReply(route, { items: [] }) });
   });
   await page.goto("http://127.0.0.1:4101");
   await button("Orders").click();

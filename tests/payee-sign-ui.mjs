@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { chromium } from "playwright-core";
@@ -28,29 +29,29 @@ try {
   await page.route("**/api/v1/**", (route) => {
     const req = route.request(),
       path = new URL(req.url()).pathname.split("/api/v1/")[1];
-    if (path === "me") return route.fulfill({ json: me });
+    if (path === "me") return route.fulfill({ json: mockApiReply(route, me) });
     if (path === "counter/payee")
-      return failRead ? route.abort() : route.fulfill({ json: payee });
+      return failRead ? route.abort() : route.fulfill({ json: mockApiReply(route, payee) });
     if (req.method() === "POST") {
       writes.push({ path, body: req.postDataJSON() });
       if (path !== "counter/payee/check")
         return route.fulfill({
           status: 422,
-          json: { code: "UNEXPECTED_WRITE" },
+          json: mockApiReply(route, { code: "UNEXPECTED_WRITE" }),
         });
       if (failWrite) return route.abort();
       if (wrong)
         return route.fulfill({
-          json: { ...payee, proposal: first, status: "VERIFIED" },
+          json: mockApiReply(route, { ...payee, proposal: first, status: "VERIFIED" }),
         });
       payee = {
         ...payee,
         status:
           req.postDataJSON().address === "wrong@test" ? "BLOCKED" : "VERIFIED",
       };
-      return route.fulfill({ json: payee });
+      return route.fulfill({ json: mockApiReply(route, payee) });
     }
-    return route.fulfill({ json: { items: [] } });
+    return route.fulfill({ json: mockApiReply(route, { items: [] }) });
   });
   await page.goto("http://127.0.0.1:4101");
   const title = page

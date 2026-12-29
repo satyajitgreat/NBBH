@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import { chromium } from "playwright-core";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
@@ -41,17 +42,17 @@ try {
     const req = route.request(),
       path = new URL(req.url()).pathname.split("/api/v1/")[1];
     if (req.method() !== "GET") writes.push(path);
-    if (path === "me") return route.fulfill({ json: me });
+    if (path === "me") return route.fulfill({ json: mockApiReply(route, me) });
     if (path === "invoices/" + invoiceId) return delayed.resolve(route);
     if (path === "inventory/availability")
       return route.fulfill({
-        json: { available: 3, committed: 1, usable: 4, asOf: then },
+        json: mockApiReply(route, { available: 3, committed: 1, usable: 4, asOf: then }),
       });
     if (path === "sales/intents/" + orderId + "/recovery")
-      return route.fulfill({ json: invoice });
+      return route.fulfill({ json: mockApiReply(route, invoice) });
     if (path === "orders/cash-history/" + receiptId)
       return route.fulfill({
-        json: {
+        json: mockApiReply(route, {
           location: "A",
           state: "FUNDED",
           at: then,
@@ -63,13 +64,13 @@ try {
           changePaise: 30000,
           refundedPaise: 0,
           cases: [],
-        },
+        }),
       });
     if (path === "events/A/orders")
       return route.fulfill({
-        json: { items: [], ready: 0, matched: 0, grades: [], nextCursor: null },
+        json: mockApiReply(route, { items: [], ready: 0, matched: 0, grades: [], nextCursor: null }),
       });
-    return route.fulfill({ json: { items: [] } });
+    return route.fulfill({ json: mockApiReply(route, { items: [] }) });
   });
   await page.goto("http://127.0.0.1:4101");
   const product = page.getByLabel("Find a product");

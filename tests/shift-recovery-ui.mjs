@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import { chromium } from "playwright-core";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
@@ -28,7 +29,7 @@ try {
   await page.route("**/api/v1/**", (route) => {
     const req = route.request(),
       path = new URL(req.url()).pathname.split("/api/v1/")[1];
-    if (path === "me") return route.fulfill({ json: me });
+    if (path === "me") return route.fulfill({ json: mockApiReply(route, me) });
     if (req.method() === "POST") {
       writes.push({
         path,
@@ -39,21 +40,21 @@ try {
       if (writes.length % 2 === 1) return route.abort();
       if (path === "shifts/" + next + "/close") {
         me.activeShiftId = null;
-        return route.fulfill({ json: { state: "COUNTED", version: 2 } });
+        return route.fulfill({ json: mockApiReply(route, { state: "COUNTED", version: 2 }) });
       }
       if (path === "shifts") {
         me.activeShiftId = after;
         return route.fulfill({
-          json: { id: after, shiftId: after, activeShiftId: after, version: 1 },
+          json: mockApiReply(route, { id: after, shiftId: after, activeShiftId: after, version: 1 }),
         });
       }
-      return route.fulfill({ status: 409, json: { code: "UNEXPECTED_WRITE" } });
+      return route.fulfill({ status: 409, json: mockApiReply(route, { code: "UNEXPECTED_WRITE" }) });
     }
     if (path === "products" || path.includes("carts"))
-      return route.fulfill({ json: { items: [] } });
+      return route.fulfill({ json: mockApiReply(route, { items: [] }) });
     return route.fulfill({
       status: 503,
-      json: { code: "NO_SECONDARY_REPORT" },
+      json: mockApiReply(route, { code: "NO_SECONDARY_REPORT" }),
     });
   });
   await page.goto("http://127.0.0.1:4101");

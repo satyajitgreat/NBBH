@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
@@ -39,7 +40,7 @@ try {
   // A change of responsibility may keep the same staff ID. Simulate only
   // a reduction in permissions in the next session check.
   await page.route(me, (route) => route.fulfill({
-    json: { ...details, role: "MANAGER", permissions: [] },
+    json: mockApiReply(route, { ...details, role: "MANAGER", permissions: [] }),
   }));
   const [restricted] = await Promise.all([page.waitForResponse(me), visibleAgain(page)]);
   await restricted.finished();

@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import { chromium } from "playwright-core";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -82,21 +83,21 @@ try {
         params = Object.fromEntries(url.searchParams);
       if (url.pathname.endsWith("/customer-settlements")) {
         return route.fulfill({
-          json: {
+          json: mockApiReply(route, {
             parties: [party],
             items: [],
             invoices: params.party === party ? [outside, current] : [],
-          },
+          }),
         });
       }
       reads.push(params);
       if (fail)
         return route.fulfill({
           status: 503,
-          json: { code: "TEST_FAILURE", message: "Trade read unavailable" },
+          json: mockApiReply(route, { code: "TEST_FAILURE", message: "Trade read unavailable" }),
         });
       return route.fulfill({
-        json: {
+        json: mockApiReply(route, {
           accounts: [
             { debtor: party, postedPaise: "975000", overduePaise: "540000" },
           ],
@@ -110,7 +111,7 @@ try {
           ],
           hasMore: params.page === "1" && !params.q,
           pendingMore: params.pendingPage === "1",
-        },
+        }),
       });
     },
   );

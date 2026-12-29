@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import assert from "node:assert/strict";
 import {chromium} from "playwright-core";
 assert.equal(process.env.APP_ENV,"test");
@@ -17,11 +18,11 @@ try{
     const collection = path === "/collection";
     const button = name => page.getByRole("button", { name, exact: true });
     await page.route("**/public/events/A/catalogue", route => route.fulfill({
-      json: { items: [
+      json: mockApiReply(route, { items: [
         standard,
         { ...standard, recipeId: "B5", language2: "Bengali" },
         { ...standard, recipeId: "C5", language2: "Bengali" },
-      ] },
+      ] }),
     }));
     await page.goto(new URL(path + "?event=A", home).href);
     await page.getByRole("combobox", { name: "Class", exact: true }).selectOption("5");
@@ -51,13 +52,13 @@ try{
       assert.equal(await amount.innerText(), "₹190.00");
       const id = "11111111-1111-4111-8111-111111111111";
       const draft = { id, eventId: "A", state: "DRAFT", version: 1 };
-      await page.route("**/guest/orders", route => route.fulfill({ json: draft }));
-      await page.route("**/guest/orders/" + id, route => route.fulfill({ json: draft }));
-      await page.route("**/guest/updates*", route => route.fulfill({ json: { items: [] } }));
+      await page.route("**/guest/orders", route => route.fulfill({ json: mockApiReply(route, draft) }));
+      await page.route("**/guest/orders/" + id, route => route.fulfill({ json: mockApiReply(route, draft) }));
+      await page.route("**/guest/updates*", route => route.fulfill({ json: mockApiReply(route, { items: [] }) }));
       let sent;
       await page.route("**/guest/orders/" + id + "/quotes", route => {
         sent = route.request().postDataJSON();
-        return route.fulfill({ status: 409, json: { code: "RECIPE_REPLACED" } });
+        return route.fulfill({ status: 409, json: mockApiReply(route, { code: "RECIPE_REPLACED" }) });
       });
       await button("Review quote").click();
       await page.getByText(/The school published a new booklist/).waitFor();

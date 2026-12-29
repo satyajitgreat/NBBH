@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -50,7 +51,7 @@ try {
     reads = 0;
   await page.route("**/api/v1/sessions/verify", (route) => {
     verified = true;
-    return route.fulfill({ json: { verified: true } });
+    return route.fulfill({ json: mockApiReply(route, { verified: true }) });
   });
   await page.route("**/api/v1/admin/payees**", (route) => {
     const req = route.request(),
@@ -61,7 +62,7 @@ try {
         failRead = false;
         return route.abort();
       }
-      return route.fulfill({ json: { items, incidents: [incident] } });
+      return route.fulfill({ json: mockApiReply(route, { items, incidents: [incident] }) });
     }
     const body = req.postDataJSON(),
       key = req.headers()["idempotency-key"];
@@ -69,9 +70,9 @@ try {
     if (renew && !verified)
       return route.fulfill({
         status: 403,
-        json: { code: "FRESH_MFA_REQUIRED" },
+        json: mockApiReply(route, { code: "FRESH_MFA_REQUIRED" }),
       });
-    if (result.has(key)) return route.fulfill({ json: result.get(key) });
+    if (result.has(key)) return route.fulfill({ json: mockApiReply(route, result.get(key)) });
     let id;
     if (path === "/proposals") {
       const created = item(body.reference, "admin", {
@@ -91,7 +92,7 @@ try {
       Object.assign(incident, { reviewer: "admin", ...body });
       id = incident.id;
     } else
-      return route.fulfill({ status: 422, json: { code: "UNEXPECTED_WRITE" } });
+      return route.fulfill({ status: 422, json: mockApiReply(route, { code: "UNEXPECTED_WRITE" }) });
     result.set(key, { id, version: path === "/proposals" ? 1 : 2 });
     return route.abort();
   });

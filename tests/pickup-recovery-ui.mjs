@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -84,10 +85,10 @@ async function interrupt(path, action, id, state) {
     status,
     (route) =>
       route.fulfill({
-        json: {
+        json: mockApiReply(route, {
           state: "SUCCEEDED",
           result: { id: randomUUID(), state, invoiceNumber: "OTHER" },
-        },
+        }),
       }),
     { times: 1 },
   );

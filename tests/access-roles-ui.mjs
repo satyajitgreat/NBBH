@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { readFileSync } from "node:fs";
@@ -89,11 +90,11 @@ try {
       )
       .map(([row]) => row);
     return route.fulfill({
-      json: {
+      json: mockApiReply(route, {
         items: items.slice(page - 1, page),
         page,
         hasMore: items.length > page,
-      },
+      }),
     });
   });
   let offlineReads = 0;
@@ -104,14 +105,14 @@ try {
       return route.abort();
     }
     return route.fulfill({
-      json: {
+      json: mockApiReply(route, {
         conflicts: [],
         items: [
           recovery("maker", "admin", counted),
           recovery("legacy", "other"),
           recovery("review", "other", counted),
         ],
-      },
+      }),
     });
   });
   await page.goto("http://127.0.0.1:4101");

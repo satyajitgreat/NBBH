@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -49,7 +50,7 @@ try {
   await page.route("**/api/v1/**", (route) => {
     const req = route.request(),
       path = new URL(req.url()).pathname.split("/api/v1/")[1];
-    const ok = (json) => route.fulfill({ json });
+    const ok = (json) => route.fulfill({ json: mockApiReply(route, json) });
     if (req.method() === "POST")
       writes.push({ path, body: req.postDataJSON() });
     if (path === "public/events")
@@ -117,7 +118,7 @@ try {
       order = { ...order, state: "SUBMITTED", version: 3 };
       return ok(order);
     }
-    return route.fulfill({ status: 404, json: { code: "NOT_FOUND" } });
+    return route.fulfill({ status: 404, json: mockApiReply(route, { code: "NOT_FOUND" }) });
   });
   await page.goto("http://127.0.0.1:4102");
   const shop = page.url();

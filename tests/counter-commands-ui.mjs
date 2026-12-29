@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -64,19 +65,19 @@ async function open(role, view, body, path, success) {
   await page.route("**/api/v1/**", (route) => {
     const req = route.request();
     const target = new URL(req.url()).pathname.split("/api/v1/")[1];
-    if (target === "me") return route.fulfill({ json: me });
+    if (target === "me") return route.fulfill({ json: mockApiReply(route, me) });
     if (target === "approvals" && attempts.length === 2 && !reloadFailed) {
       reloadFailed = true;
       return route.abort();
     }
     if (target === "approvals")
       return route.fulfill({
-        json: { items: attempts.length ? [] : [caseRow] },
+        json: mockApiReply(route, { items: attempts.length ? [] : [caseRow] }),
       });
     if (target === "returns/eligibility") {
       assert.deepEqual(req.postDataJSON(), { invoiceId, receiptId });
       return route.fulfill({
-        json: {
+        json: mockApiReply(route, {
           invoiceId,
           postedAt: new Date().toISOString(),
           originalCashier: true,
@@ -91,7 +92,7 @@ async function open(role, view, body, path, success) {
               remainingPaise: 38000,
             },
           ],
-        },
+        }),
       });
     }
     if (req.method() === "POST") {
@@ -102,16 +103,16 @@ async function open(role, view, body, path, success) {
         version: req.headers()["if-match"],
       });
       if (attempts.length === 1) return route.abort();
-      return route.fulfill({ json: success });
+      return route.fulfill({ json: mockApiReply(route, success) });
     }
     // Only approvals are under test. Keep the initial finance dashboard
     // unloaded instead of returning an invalid report to its renderer.
     if (role === "ADMIN")
       return route.fulfill({
         status: 503,
-        json: { code: "TEST_REPORT_UNAVAILABLE" },
+        json: mockApiReply(route, { code: "TEST_REPORT_UNAVAILABLE" }),
       });
-    return route.fulfill({ json: { items: [] } });
+    return route.fulfill({ json: mockApiReply(route, { items: [] }) });
   });
   await page.goto("http://127.0.0.1:4101");
   await button(page, view).click();

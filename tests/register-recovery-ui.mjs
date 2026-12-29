@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 assert.equal(process.env.APP_ENV, "test");
@@ -20,20 +21,20 @@ try {
     if (req.method() !== "GET") writes.push(url.pathname);
     if (url.pathname === "/api/v1/me")
       return route.fulfill({
-        json: {
+        json: mockApiReply(route, {
           userId: "admin",
           role: "ADMIN",
           deviceId: "QA",
           locations: ["A"],
           permissions: [],
-        },
+        }),
       });
     if (url.pathname === "/api/v1/reports/school-register") {
       requests.push(Object.fromEntries(url.searchParams));
       if (requests.length === 3) return route.abort();
       if (requests.length === 5) return;
       return route.fulfill({
-        json: {
+        json: mockApiReply(route, {
           schools: ["A", school],
           days: [
             {
@@ -51,13 +52,13 @@ try {
               cancellations: 20000,
             },
           ],
-        },
+        }),
       });
     }
     // The parent's finance summary is independent of the register.
     return route.fulfill({
       status: 503,
-      json: { code: "SUMMARY_UNAVAILABLE" },
+      json: mockApiReply(route, { code: "SUMMARY_UNAVAILABLE" }),
     });
   });
   await page.goto("http://127.0.0.1:4101");

@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import { chromium } from "playwright-core";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -83,16 +84,16 @@ try {
     if (fail)
       return route.fulfill({
         status: 503,
-        json: { code: "QUEUE_TEST", message: "Read interrupted" },
+        json: mockApiReply(route, { code: "QUEUE_TEST", message: "Read interrupted" }),
       });
     if (params.q)
       return route.fulfill({
-        json: { items: params.scope === "open" ? [response("MATCH")] : [] },
+        json: mockApiReply(route, { items: params.scope === "open" ? [response("MATCH")] : [] }),
       });
     if (params.before)
-      return route.fulfill({ json: { items: [response("OLDER")] } });
+      return route.fulfill({ json: mockApiReply(route, { items: [response("OLDER")] }) });
     return route.fulfill({
-      json: { items: [response("LATEST")], nextBefore: cursor },
+      json: mockApiReply(route, { items: [response("LATEST")], nextBefore: cursor }),
     });
   });
   await button(page, "Trade").click();

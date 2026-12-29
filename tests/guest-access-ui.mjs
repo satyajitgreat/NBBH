@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -59,7 +60,7 @@ try {
   });
   await page.route("**/api/v1/sessions/verify", (route) => {
     verify = true;
-    return route.fulfill({ json: { verified: true } });
+    return route.fulfill({ json: mockApiReply(route, { verified: true }) });
   });
   await page.route("**/api/v1/admin/guest-access**", async (route) => {
     const req = route.request(),
@@ -73,10 +74,10 @@ try {
         return route.abort();
       }
       if (filters.page === "2")
-        return route.fulfill({ json: { items: [older], hasMore: false } });
+        return route.fulfill({ json: mockApiReply(route, { items: [older], hasMore: false }) });
       if (filters.q === "A-BOOKS")
-        return route.fulfill({ json: { items: [normal], hasMore: false } });
-      return route.fulfill({ json: { items, hasMore: true } });
+        return route.fulfill({ json: mockApiReply(route, { items: [normal], hasMore: false }) });
+      return route.fulfill({ json: mockApiReply(route, { items, hasMore: true }) });
     }
     const key = req.headers()["idempotency-key"],
       body = req.postDataJSON();
@@ -84,9 +85,9 @@ try {
     if (expired && !verify)
       return route.fulfill({
         status: 403,
-        json: { code: "FRESH_MFA_REQUIRED" },
+        json: mockApiReply(route, { code: "FRESH_MFA_REQUIRED" }),
       });
-    if (recorded.has(key)) return route.fulfill({ json: recorded.get(key) });
+    if (recorded.has(key)) return route.fulfill({ json: mockApiReply(route, recorded.get(key)) });
     if (path === "/hold") {
       const record = { ...make("admin"), order_id: body.orderId };
       items.unshift(record);
@@ -95,7 +96,7 @@ try {
     }
     const row = items.find((x) => path === "/" + x.id + "/review");
     if (!row || row.reviewer || row.maker === "admin")
-      return route.fulfill({ status: 412, json: { code: "STALE_VERSION" } });
+      return route.fulfill({ status: 412, json: mockApiReply(route, { code: "STALE_VERSION" }) });
     Object.assign(row, {
       reviewer: "admin",
       approved: true,
@@ -112,7 +113,7 @@ try {
       await pause;
     }
     if (row === interrupted) return route.abort();
-    return route.fulfill({ json: { ...result, secret } });
+    return route.fulfill({ json: mockApiReply(route, { ...result, secret }) });
   });
   await page.goto("http://127.0.0.1:4101");
   await page.getByLabel("Staff ID").fill("admin");

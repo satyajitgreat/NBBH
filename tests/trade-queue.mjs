@@ -165,8 +165,8 @@ test("trade pages do not truncate posted debt, collections or settlement eligibi
     const eligible = scoped.eligible;
     assert.deepEqual(
       eligible.map((line) => line.invoiceId),
-      bills.map((t) => t.id),
-      "Include all confirmed invoices from just the selected account",
+      bills.slice(1).map((t) => t.id),
+      "Include every eligible invoice for this account and exclude the pending return",
     );
     assert.ok(eligible.every((line) => line.skuId === skuId && line.netPaise === 15000));
     const isolated = await actions({ party: other });
@@ -177,7 +177,7 @@ test("trade pages do not truncate posted debt, collections or settlement eligibi
     assert.ok(review.items.some((row) => row.id === pendingReturn.id));
     assert.deepEqual(review.eligible, []);
     assert.deepEqual(await actions({ party: "%" }), { items: [], eligible: [] });
-    assert.equal((await actions({})).eligible.filter((line) => line.skuId === skuId).length, 66);
+    assert.equal((await actions({})).eligible.filter((line) => line.skuId === skuId).length, 65);
     for (const invalid of [{ party: [account, other] }, { party: "x".repeat(101) }, { party: "\0" }, { account }])
       await assert.rejects(actions(invalid), { name: "ZodError" });
     for (const bad of [

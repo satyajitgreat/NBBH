@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import { chromium } from "playwright-core";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -51,7 +52,7 @@ try {
         failed = false;
         return route.abort();
       }
-      return route.fulfill({ json: { items } });
+      return route.fulfill({ json: mockApiReply(route, { items }) });
     }
     attempts.push({
       path,
@@ -74,10 +75,10 @@ try {
       if (decisions === 2)
         return route.fulfill({
           status: 403,
-          json: { code: "FRESH_MFA_REQUIRED" },
+          json: mockApiReply(route, { code: "FRESH_MFA_REQUIRED" }),
         });
       failed = true;
-      return route.fulfill({ json: { id: peer.attestationId, version: 2 } });
+      return route.fulfill({ json: mockApiReply(route, { id: peer.attestationId, version: 2 }) });
     }
     if (path.endsWith("/" + newRow.id + "/attest")) {
       Object.assign(newRow, {
@@ -86,13 +87,13 @@ try {
         proposer: "admin",
         proposedProof: "SIGNED-NEW",
       });
-      return route.fulfill({ json: { id: newRow.attestationId, version: 1 } });
+      return route.fulfill({ json: mockApiReply(route, { id: newRow.attestationId, version: 1 }) });
     }
-    return route.fulfill({ status: 409, json: { code: "UNEXPECTED_PAYOUT" } });
+    return route.fulfill({ status: 409, json: mockApiReply(route, { code: "UNEXPECTED_PAYOUT" }) });
   });
   await page.route("**/api/v1/sessions/verify", (route) => {
     renewals++;
-    return route.fulfill({ json: { verified: true } });
+    return route.fulfill({ json: mockApiReply(route, { verified: true }) });
   });
   await page.goto("http://127.0.0.1:4101");
   await page.getByLabel("Staff ID").fill("admin");
@@ -199,13 +200,13 @@ try {
   await till.route("**/api/v1/**", (route) => {
     const req = route.request(),
       path = new URL(req.url()).pathname;
-    if (path.endsWith("/me")) return route.fulfill({ json: cashier });
+    if (path.endsWith("/me")) return route.fulfill({ json: mockApiReply(route, cashier) });
     if (path.endsWith("/returns/lookup/" + replacementReceipt)) {
       if (++exactReads === 1) return route.abort();
-      return route.fulfill({ json: { items: [replacement] } });
+      return route.fulfill({ json: mockApiReply(route, { items: [replacement] }) });
     }
     if (path.endsWith("/returns/history"))
-      return route.fulfill({ json: { items: [unpaid, withdrawn] } });
+      return route.fulfill({ json: mockApiReply(route, { items: [unpaid, withdrawn] }) });
     if (req.method() === "POST") {
       writes.push({
         path,
@@ -224,17 +225,17 @@ try {
       } else
         return route.fulfill({
           status: 409,
-          json: { code: "UNEXPECTED_WRITE" },
+          json: mockApiReply(route, { code: "UNEXPECTED_WRITE" }),
         });
       if (writes.length % 2 === 1) return route.abort();
       return route.fulfill({
-        json: {
+        json: mockApiReply(route, {
           id: path.includes("/paid") ? unpaid.id : withdrawn.id,
           version: 2,
-        },
+        }),
       });
     }
-    return route.fulfill({ json: { items: [] } });
+    return route.fulfill({ json: mockApiReply(route, { items: [] }) });
   });
   till.on("dialog", (dialog) => {
     if (dialog.type() === "prompt")

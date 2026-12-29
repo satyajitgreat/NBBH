@@ -1,3 +1,4 @@
+import { mockApiReply } from "./mock-api-reply.mjs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -60,13 +61,13 @@ try {
   await page.route("**/api/v1/**", (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname.split("/api/v1/")[1];
-    if (path === "me") return route.fulfill({ json: me });
+    if (path === "me") return route.fulfill({ json: mockApiReply(route, me) });
     if (path === "returns/exchanges" && failRead) {
       failRead = false;
       return route.abort();
     }
     if (path === "returns/exchanges")
-      return route.fulfill({ json: { items: rows, serverTime } });
+      return route.fulfill({ json: mockApiReply(route, { items: rows, serverTime }) });
     if (req.method() === "POST") {
       posts.push({
         path,
@@ -80,13 +81,13 @@ try {
       if (!match)
         return route.fulfill({
           status: 422,
-          json: { code: "UNEXPECTED_WRITE" },
+          json: mockApiReply(route, { code: "UNEXPECTED_WRITE" }),
         });
       if (match === rows[1]) {
         // A stock check refused the handover. The operator must recheck the
         // record, even if the first read fails as well.
         failRead = true;
-        return route.fulfill({ status: 409, json: { code: "STOCK_CONFLICT" } });
+        return route.fulfill({ status: 409, json: mockApiReply(route, { code: "STOCK_CONFLICT" }) });
       }
       const isPayout = match === rows[2];
       const result = isPayout ? payout : issued;
@@ -99,9 +100,9 @@ try {
       });
       if (!isPayout && posts.length === 1) return route.abort();
       if (!isPayout) failRead = true;
-      return route.fulfill({ json: result });
+      return route.fulfill({ json: mockApiReply(route, result) });
     }
-    return route.fulfill({ json: { items: [] } });
+    return route.fulfill({ json: mockApiReply(route, { items: [] }) });
   });
   await page.goto("http://127.0.0.1:4101");
   await button("Return").click();

@@ -120,6 +120,13 @@ async function scenario(run) {
       eventId,
       { receiptId, totalPaise: 15000, cashDue: false, packed: true },
     );
+    // Match the receipt, cashier and shift used for recovery on paid orders.
+    const cashier = randomUUID(), shift = randomUUID();
+    await db.all("insert into users(uid,role,loc,device,password) values($1,'CASHIER',$2,'QA','')", cashier, eventId);
+    await db.all("insert into shifts(id,uid,loc,opening) values($1,$2,$3,0)", shift, cashier, eventId);
+    await db.all("update orders set cashier=$2,shift=$3 where id=$1", id, cashier, shift);
+    await db.all("insert into receipts(id,intent,loc,uid,shift,amount,tender) values($1,$2,$3,$4,$5,15000,15000)",
+      receiptId,id,eventId,cashier,shift);
     const hold = () =>
       guestAccess(db, "holdGuestAccess", maker, "", {
         orderId: id,
