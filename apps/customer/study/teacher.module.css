@@ -39,6 +39,31 @@
 .actions {
   gap: 22px;
 }
+.page .replay {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 42px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  color: #07564a;
+  background: #e1f1e8;
+  font-size: 0.94rem;
+  font-weight: 650;
+}
+.page .replay:hover {
+  background: #cce7d8;
+}
+@media (max-width: 540px) {
+  .toolbar .actions:has(.replay) {
+    flex: 1 0 100%;
+    justify-content: space-between;
+  }
+  .page .replay {
+    padding-inline: 8px;
+    font-size: 0.84rem;
+  }
+}
 .page select {
   border: 1px solid #c8d6cc;
   background: white;

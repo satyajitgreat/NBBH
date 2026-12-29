@@ -134,6 +134,10 @@ const translations: Record<string, [string, string]> = {
   ],
   Booklists: ["पुस्तक सूचियाँ", "বইয়ের তালিকা"],
   "Study room": ["पढ़ाई कक्ष", "পড়ার ঘর"],
+  "Study Room replay · Classes 1–12": [
+    "पढ़ाई कक्ष की झलक · कक्षा 1–12",
+    "পড়ার ঘরের ঝলক · শ্রেণি ১–১২",
+  ],
   "How it works": ["कैसे खरीदें", "কীভাবে কিনবেন"],
   "Find my order": ["ऑर्डर खोजें", "অর্ডার খুঁজুন"],
   "My order": ["मेरा ऑर्डर", "আমার অর্ডার"],
@@ -450,8 +454,11 @@ const Locale = createContext({
   lang: "en" as Language,
   set: (_lang: Language) => {},
 });
+export function useLanguage() {
+  return useContext(Locale).lang;
+}
 export function usePrintQuery(){
-  const {lang}=useContext(Locale);
+  const lang=useLanguage();
   return lang==="en"?"":"?lang="+lang;
 }
 export function useText() {

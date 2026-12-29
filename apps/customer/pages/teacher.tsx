@@ -31,6 +31,7 @@ type Answer = Extract<Reply, { lesson: unknown }> & {
 };
 type Notice = Exclude<Reply, { lesson: unknown }>["source"] | "network";
 const icons = {
+  replay: "M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m2 0 6 4-6 4Z",
   bend: "M5 5v8c0 2 1 3 3 3h11m-4-5 5 5-5 5",
   arrow: "M5 12h14m-6-6 6 6-6 6",
   send: "M12 20V4m-7 7 7-7 7 7",
@@ -366,6 +367,12 @@ export default function Teacher({
             {topicName}
           </div>
           <div className={s.actions}>
+            {!answer && !draft && !busy && (
+              <a className={s.replay} href={"/teacher/replay?lang=" + lang}>
+                <Icon name="replay" />
+                {tr("Replay 16 answers", "16 जवाब फिर से देखो")}
+              </a>
+            )}
             {(answer || draft || notice || busy) && (
               <button
                 className={s.reset}

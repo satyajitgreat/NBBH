@@ -4,6 +4,14 @@ The family portal links to `/teacher`. Use English or Hindi and select Class 1 t
 
 The family bookshop and Study Room run in the same customer app. The usual ERP startup provides practice mode when no model is configured. To enable local generation, start the worker and the customer app as described below. The bookshop uses the existing ERP API at `127.0.0.1:4100` by default. Only the customer app needs the tutor configuration. Do not pass a worker key to browser builds or other ERP services.
 
+## Replay the Study Room demo
+
+Use **Study Room replay · Classes 1–12** in the bookshop footer or **Study room → Replay 16 answers** on an empty question screen. The replay at `/teacher/replay` is available in practice mode too. **Play** advances at a reading pace. **Pause**, **Previous**, **Next** and class buttons let a family read at its own pace. Changing classes or hiding the page pauses playback. The URL records the class, turn and menu language so families can return to a saved example.
+
+The 12 initial answers and four follow-ups came from synthetic questions in the local Gemma 4 E2B demo. Classes 1, 7, 8 and 12 show the prior exchange with the follow-up. Switching the menu language keeps the captured words intact. With the local portal running on port 4167, open the [Class 7 geography example](http://127.0.0.1:4167/teacher/replay?class=7&turn=1&lang=hi) and [Class 8 science follow-up](http://127.0.0.1:4167/teacher/replay?class=8&turn=2&lang=hi) to see the Hindi corrections.
+
+**Ask a new question** opens a fresh Study Room in the example's language and class. The replay reads only the bundled `apps/customer/study/replay.json` fixture. It never imports a family's messages, sends the examples to an inference worker or writes to an ERP account. Do not add actual student messages. The test in `tests/teacher-replay.mjs` pins the original demo text and highlights.
+
 ## Try the pilot
 
 1. Choose Class 5 and **Hint first**. Ask `What is 1/2 + 1/4?` Reveal the explanation, then try the different fraction problem. A wrong choice offers another attempt and an optional worked answer.
@@ -89,7 +97,7 @@ The student can uncheck the previous-question option. The model receives no tool
 
 ## Checks and release limits
 
-The existing `./ops verify --env test` job runs `node --test tests/teacher.mjs tests/teacher-generative.mjs` with synthetic provider replies, then `node tests/teacher-ui.mjs` against the built family portal. The browser follows the Study Room link from the mobile bookshop and exercises actual requests, incorrect and correct answers, language changes, a 320-pixel screen, blocked personal data and a cross-origin rejection. CI needs no model download or cloud credentials.
+The existing `./ops verify --env test` job runs `node --test tests/teacher.mjs tests/teacher-generative.mjs tests/teacher-replay.mjs` with synthetic provider replies, then `node tests/teacher-ui.mjs` and `node tests/teacher-replay-ui.mjs` against the built family portal. The browser follows the Study Room link from the mobile bookshop and exercises actual requests, incorrect and correct answers, language changes, a 320-pixel screen, blocked personal data and a cross-origin rejection. Replay checks verify all 16 answers, controls, highlighted text, reload and a blank new exercise with no teacher API calls. CI needs no model download or cloud credentials.
 
 For the real Hindi regression, run `node tests/teacher-chat-ui.mjs 7:hi:typed 8:hi` with the local worker and portal running. Check the capital and currency conversation, then the echolocation follow-up. Set `NBBH_TEST_WEB_PORT` to override the default local test port and `CHROMIUM` to select the browser executable.
 

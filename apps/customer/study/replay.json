@@ -1,0 +1,140 @@
+[
+  {
+    "grade": 1,
+    "lang": "en",
+    "turns": [
+      {
+        "question": "How many legs does an ant have?",
+        "answer": "An ant has six legs. They use their legs to walk and carry things."
+      },
+      {
+        "question": "How many pairs is that?",
+        "answer": "It has three pairs of legs. Each pair has two legs."
+      }
+    ]
+  },
+  {
+    "grade": 2,
+    "lang": "hi",
+    "turns": [
+      {
+        "question": "एक सप्ताह में कितने दिन होते हैं?",
+        "answer": "एक सप्ताह में सात दिन होते हैं।"
+      }
+    ]
+  },
+  {
+    "grade": 3,
+    "lang": "en",
+    "turns": [
+      {
+        "question": "What is the plural of child?",
+        "answer": "The plural of child is children. You can have many children."
+      }
+    ]
+  },
+  {
+    "grade": 4,
+    "lang": "hi",
+    "turns": [
+      {
+        "question": "पृथ्वी के प्राकृतिक उपग्रह का नाम क्या है?",
+        "answer": "पृथ्वी का प्राकृतिक उपग्रह चंद्रमा है।"
+      }
+    ]
+  },
+  {
+    "grade": 5,
+    "lang": "en",
+    "turns": [
+      {
+        "question": "Why does ice float on water?",
+        "answer": "Ice is less dense than water, so it floats. This is because of how the ice is made."
+      }
+    ]
+  },
+  {
+    "grade": 6,
+    "lang": "en",
+    "turns": [
+      {
+        "question": "Which gas do plants absorb during photosynthesis?",
+        "answer": "Plants absorb carbon dioxide from the air during photosynthesis. This gas is used to make their food."
+      }
+    ]
+  },
+  {
+    "grade": 7,
+    "lang": "hi",
+    "turns": [
+      {
+        "question": "नेपाल की राजधानी क्या है?",
+        "answer": "नेपाल की राजधानी का नाम काठमांडू है। यह नेपाल का सबसे बड़ा और सबसे महत्वपूर्ण शहर है।",
+        "highlight": "नेपाल का सबसे बड़ा और सबसे महत्वपूर्ण शहर"
+      },
+      {
+        "question": "उस देश की मुद्रा का नाम क्या है?",
+        "answer": "नेपाल की मुद्रा का नाम नेपाली रुपया है।"
+      }
+    ]
+  },
+  {
+    "grade": 8,
+    "lang": "hi",
+    "turns": [
+      {
+        "question": "चमगादड़ अँधेरे में कीड़े कैसे ढूँढते हैं?",
+        "answer": "चमगादड़ इकोलोकेशन का उपयोग करके अँधेरे में कीड़ों को ढूंढते हैं। वे कीड़े से टकराकर लौटने वाली आवाज़ (प्रतिध्वनि) का उपयोग करते हैं। इससे उन्हें यह पता चलता है कि कीड़ा कहाँ है।"
+      },
+      {
+        "question": "उन्हें कैसे पता चलता है कि कीड़ा कितनी दूर है?",
+        "answer": "आवाज़ जाने और लौटने में लगने वाले समय से उन्हें यह पता चलता है कि कीड़ा कितनी दूर है। आवाज़ जितने कम समय में लौटेगी, कीड़ा उतना ही पास होगा।",
+        "highlight": "जितने कम समय में"
+      }
+    ]
+  },
+  {
+    "grade": 9,
+    "lang": "hi",
+    "turns": [
+      {
+        "question": "सोने का रासायनिक प्रतीक क्या है?",
+        "answer": "सोने का रासायनिक प्रतीक Au है।"
+      }
+    ]
+  },
+  {
+    "grade": 10,
+    "lang": "en",
+    "turns": [
+      {
+        "question": "Which part of a typical animal cell contains most of its DNA?",
+        "answer": "The nucleus contains most of the DNA in a typical animal cell. This is because the nucleus is the control center of the cell and houses the genetic material."
+      }
+    ]
+  },
+  {
+    "grade": 11,
+    "lang": "hi",
+    "turns": [
+      {
+        "question": "बल का एसआई मात्रक क्या है?",
+        "answer": "बल का SI मात्रक न्यूटन (Newton) है।"
+      }
+    ]
+  },
+  {
+    "grade": 12,
+    "lang": "en",
+    "turns": [
+      {
+        "question": "How do scalar and vector quantities differ?",
+        "answer": "Scalar quantities have only magnitude, while vector quantities have both magnitude and direction."
+      },
+      {
+        "question": "Which one is velocity, and why?",
+        "answer": "Velocity is a vector quantity because it has both speed (magnitude) and direction."
+      }
+    ]
+  }
+]

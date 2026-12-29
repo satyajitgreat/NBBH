@@ -60,8 +60,9 @@ up|verify)
  source scripts/start.sh
  if [ "$1" = up ];then wait -n;exit 1;fi
  node apps/admin/e2e.mjs
- node --test tests/teacher.mjs tests/teacher-generative.mjs
+ node --test tests/teacher.mjs tests/teacher-generative.mjs tests/teacher-replay.mjs
  node tests/teacher-ui.mjs
+ node tests/teacher-replay-ui.mjs
  node tests/identity-ui.mjs
  kill -TERM "${pids[0]}"
  wait "${pids[0]}"

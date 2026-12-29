@@ -1,6 +1,6 @@
 import { ChildSets, RemovedBooks } from "../ChildSets";
 import { SchoolNotice } from "../../../packages/ui/shared";
-import { useText, usePrintQuery } from "../Language";
+import { useLanguage, useText, usePrintQuery } from "../Language";
 import React, { useState, useEffect, useRef } from "react";
 import {
   Lines,
@@ -54,6 +54,7 @@ const next: Record<string, string> = {
 };
 export default function Guest() {
   const t = useText();
+  const language = useLanguage();
   const printQuery=usePrintQuery();
   const [events, list] = useState<School[]>([]),
     [event, choose] = useState(""),
@@ -1215,7 +1216,13 @@ export default function Guest() {
         </fieldset>
         <Guide />
         <footer>
-          Navin Bharati Book House <span>nbbh.shop</span>
+          Navin Bharati Book House
+          {!order && !event && (
+            <a className="backlink" href={language === "hi" ? "/teacher/replay?lang=hi" : "/teacher/replay"}>
+              {t("Study Room replay · Classes 1–12")}
+            </a>
+          )}
+          <span>nbbh.shop</span>
         </footer>
       </main>
     </div>

@@ -1,6 +1,6 @@
 # Navin Bharati Book House ERP
 
-**[Study Room for Classes 1–12](docs/ops/study-room.md)** · Open the family portal at `/teacher` for English and Hindi lessons, worked maths and optional local Gemma 4 E2B answers with follow-up questions.
+**[Study Room for Classes 1–12](docs/ops/study-room.md)** · Open the family portal at `/teacher` for English and Hindi lessons, worked maths and optional local Gemma 4 E2B answers. [Replay 16 saved answers](docs/ops/study-room.md#replay-the-study-room-demo) at `/teacher/replay` without starting a model.
 
 **[Local audit and release review](docs/quality/NBBH-REVIEW.md)** · [Investigation log](docs/quality/NBBH-AUDIT.md)
 
