@@ -1855,6 +1855,28 @@ test("Mobile exchange removes stale actions after either history read fails", as
     assert.equal(p.posts().length, 0);
   }
 });
+test("Mobile exchange drafts stay with their original quote, including payout evidence", async () => {
+  const cash = "Exchange cash received in rupees", proof = "Exchange payout reference";
+  const p = await servicePhone();
+  p.fill(cash, "500");
+  await p.taps(loadService);
+  assert.equal(p.find(cash).value, "500");
+  p.row.version++;
+  await p.taps(loadService);
+  assert.equal(p.find(cash).value, "");
+  assert.equal(p.find(/Finish exchange/).disabled, true);
+  p.fill(cash, "500");
+  p.row.differencePaise = -10000;
+  p.row.replacementPaise = 20000;
+  await p.taps(loadService);
+  assert.equal(p.find(proof).value, "");
+  assert.equal(p.find(/Finish exchange/).disabled, true);
+  p.fill(proof, "SLIP-2");
+  p.row.expires = new Date(Date.now() + 120000).toISOString();
+  await p.taps(loadService);
+  assert.equal(p.find(proof).value, "");
+  assert.equal(p.posts().length, 0);
+});
 test("Mobile exchange exact lookup and edits cannot display another family's payout or handover", async () => {
   const p = await servicePhone({ emptyLookup: true });
   const label = "Exact receipt, invoice, return ID or payout reference";

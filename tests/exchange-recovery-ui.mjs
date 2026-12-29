@@ -211,6 +211,19 @@ try {
     .waitFor({ state: "hidden" });
   assert.equal(await tender.inputValue(), "600");
   assert.ok(await cash.isEnabled());
+  // A previously counted amount is not proof of a payout on a revised quote.
+  Object.assign(rows[1], {differencePaise:-40000, replacementPaise:10000, refundPaise:50000});
+  await refresh.click();
+  await payoutInput.waitFor();
+  assert.equal(await payoutInput.inputValue(), "");
+  assert.ok(await cash.isDisabled());
+  await payoutInput.fill("600");
+  Object.assign(rows[1], {differencePaise:40000, replacementPaise:50000, refundPaise:10000});
+  await refresh.click();
+  await tender.waitFor();
+  assert.equal(await tender.inputValue(), "");
+  assert.ok(await cash.isDisabled());
+  await tender.fill("600");
   // Simulate a slow phone clock. The server says only 2 seconds remain.
   serverTime = new Date(Date.parse(rows[1].expires) - 2000).toISOString();
   await refresh.click();
@@ -228,6 +241,8 @@ try {
   rows[1].expires = new Date(Date.parse(serverTime) + 4000).toISOString();
   await refresh.click();
   await cash.waitFor();
+  assert.equal(await tender.inputValue(), "");
+  await tender.fill("600");
   page.removeAllListeners("dialog");
   page.once("dialog", async (dialog) => {
     await new Promise((resolve) => setTimeout(resolve, 4250));

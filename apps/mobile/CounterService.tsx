@@ -1,5 +1,7 @@
 import {
   exchangeCash,
+  exchangeDraftKey,
+  currentExchangeDrafts,
   exchangeDeadline,
   timeLeft,
   validExchangeAmounts,
@@ -163,6 +165,7 @@ export function CounterService({
       // when a lookup matches a previous exchange in an invoice chain.
       history(result.items);
       list(rows);
+      enterCash((current) => currentExchangeDrafts(current, rows));
       searched(code);
       find(code);
       references({});
@@ -491,9 +494,10 @@ export function CounterService({
             );
           })}
           {exchanges.map((x) => {
+            const draft = exchangeDraftKey(x);
             const payoutReference =
-              x.differencePaise < 0 ? notes[x.id]?.trim() : undefined;
-            const tender = exchangeCash(notes[x.id] ?? "", x.differencePaise);
+              x.differencePaise < 0 ? notes[draft]?.trim() : undefined;
+            const tender = exchangeCash(notes[draft] ?? "", x.differencePaise);
             const due =
               x.differencePaise > 0
                 ? "Collect " + money(x.differencePaise)
@@ -536,8 +540,8 @@ export function CounterService({
                     {x.differencePaise > 0 &&
                       field(
                         "Exchange cash received in rupees",
-                        notes[x.id] ?? "",
-                        (v) => enterCash((old) => ({ ...old, [x.id]: v })),
+                        notes[draft] ?? "",
+                        (v) => enterCash((old) => ({ ...old, [draft]: v })),
                       )}
                     {tender && (
                       <Text>Return {money(tender.changePaise)} change</Text>
@@ -545,8 +549,8 @@ export function CounterService({
                     {x.differencePaise < 0 &&
                       field(
                         "Exchange payout reference",
-                        notes[x.id] ?? "",
-                        (v) => enterCash((old) => ({ ...old, [x.id]: v })),
+                        notes[draft] ?? "",
+                        (v) => enterCash((old) => ({ ...old, [draft]: v })),
                       )}
                     <Button
                       disabled={

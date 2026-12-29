@@ -12,6 +12,40 @@ export function exchangeCash(value: string, due: number) {
   return { cashReceivedPaise, changePaise: cashReceivedPaise - due };
 }
 
+type ExchangeQuote = {
+  id: string;
+  version: number;
+  invoice: string;
+  sku: string;
+  replacement: string;
+  qty: number;
+  expires: string;
+  refundPaise: number;
+  replacementPaise: number;
+  differencePaise: number;
+  approved: boolean | null;
+  replacementInvoice: string | null;
+};
+
+// Never interpret cash typed for a previous quote as a payout reference,
+// even if the return ID has not changed. Keep other open drafts separate.
+export function exchangeDraftKey(row: ExchangeQuote) {
+  return JSON.stringify([
+    row.id, row.version, row.invoice, row.sku, row.replacement, row.qty,
+    row.expires, row.refundPaise, row.replacementPaise, row.differencePaise,
+  ]);
+}
+
+export function currentExchangeDrafts(notes: Record<string, string>, rows: ExchangeQuote[]) {
+  const keep: Record<string, string> = {};
+  for (const row of rows) {
+    if (row.approved !== true || row.replacementInvoice || !validExchangeAmounts(row)) continue;
+    const key = exchangeDraftKey(row);
+    if (notes[key]) keep[key] = notes[key];
+  }
+  return keep;
+}
+
 export type ExchangeDeadline = {
   validUntil: number;
   monotonicUntil: number;

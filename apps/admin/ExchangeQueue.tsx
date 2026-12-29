@@ -1,5 +1,7 @@
 import {
   exchangeCash,
+  exchangeDraftKey,
+  currentExchangeDrafts,
   exchangeDeadline,
   timeLeft,
   validExchangeAmounts,
@@ -73,6 +75,7 @@ export function ExchangeQueue() {
           return row;
         }),
       );
+      enter((current) => currentExchangeDrafts(current, latest.items));
       requireRefresh(false);
       inspect?.(latest.items);
     } catch (error) {
@@ -103,7 +106,8 @@ export function ExchangeQueue() {
   }, [rows]);
 
   const blocked = busy || locked || stale;
-  function saved(id: string, result: Receipt) {
+  function saved(quote: Exchange, result: Receipt) {
+    const { id } = quote;
     show(result);
     // Keep every other customer's counted tender. A failed reload must not
     // present this receipt as a second instruction to collect or pay cash.
@@ -123,7 +127,7 @@ export function ExchangeQueue() {
     );
     enter((current) => {
       const remaining = { ...current };
-      delete remaining[id];
+      delete remaining[exchangeDraftKey(quote)];
       return remaining;
     });
   }
@@ -157,9 +161,10 @@ export function ExchangeQueue() {
       )}
       {rows?.length === 0 && <p>No exchanges to show.</p>}
       {rows?.map((x) => {
-        const tender = exchangeCash(notes[x.id] ?? "", x.differencePaise);
+        const draft = exchangeDraftKey(x);
+        const tender = exchangeCash(notes[draft] ?? "", x.differencePaise);
         const payoutReference =
-          x.differencePaise < 0 ? notes[x.id]?.trim() : undefined;
+          x.differencePaise < 0 ? notes[draft]?.trim() : undefined;
         const due =
           x.differencePaise > 0
             ? "Collect " + money(x.differencePaise)
@@ -231,9 +236,9 @@ export function ExchangeQueue() {
                       inputMode="decimal"
                       autoComplete="off"
                       maxLength={14}
-                      value={notes[x.id] ?? ""}
+                      value={notes[draft] ?? ""}
                       onChange={(e) =>
-                        enter({ ...notes, [x.id]: e.target.value })
+                        enter({ ...notes, [draft]: e.target.value })
                       }
                     />
                     {!blocked &&
@@ -250,11 +255,11 @@ export function ExchangeQueue() {
                   <label>
                     Exchange payout reference
                     <input
-                      value={notes[x.id] ?? ""}
+                      value={notes[draft] ?? ""}
                       autoComplete="off"
                       maxLength={100}
                       onChange={(e) =>
-                        enter({ ...notes, [x.id]: e.target.value })
+                        enter({ ...notes, [draft]: e.target.value })
                       }
                     />
                     Use a separate disbursement slip for the difference.
@@ -302,13 +307,13 @@ export function ExchangeQueue() {
                         cashReceivedPaise: tender?.cashReceivedPaise,
                         differencePaise: x.differencePaise,
                       },
-                      saved: (result) => saved(x.id, result),
+                      saved: (result) => saved(x, result),
                       async checkExchange() {
                         let confirmed = false;
                         await load((items) => {
                           const row = items.find((item) => item.id === x.id);
                           if (!row?.replacementInvoice || !row.replacementReceipt) return;
-                          saved(x.id, {
+                          saved(x, {
                             invoiceId: row.replacementInvoice,
                             receiptId: row.replacementReceipt,
                             cashReceivedPaise: row.cashReceivedPaise ?? undefined,
