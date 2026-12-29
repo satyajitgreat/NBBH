@@ -384,7 +384,7 @@ try {
     await route.abort();
   }, {times:1});
   await click(admin,"Import bank debits");
-  await admin.getByRole("alert").waitFor();
+  await admin.getByRole("alert").filter({ hasText: "Confirmation unavailable" }).waitFor();
   assert.equal(await admin.locator("form[data-intent]").count(), 0);
   const retryImport = admin.waitForRequest(r => r.url().endsWith("/supplier-bank/statements"));
   await click(admin,"Retry supplier bank action");
