@@ -1,0 +1,157 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createMonitor } from "../apps/customer/study/monitor.ts";
+import { liveFact } from "../apps/customer/study/live-facts.ts";
+import {
+  periodic,
+  ciaaw,
+  nist,
+  identities,
+} from "../apps/customer/study/elements.ts";
+import { copper, studySources } from "../packages/contracts/studySources.ts";
+import { routes } from "../packages/contracts/index.ts";
+import { sourceReport } from "../apps/api/studySources.ts";
+
+function table(url) {
+  if (url === periodic)
+    return Response.json({
+      Table: {
+        Columns: { Column: ["AtomicNumber", "Symbol", "Name"] },
+        Row: identities.map((pair, i) => ({
+          Cell: [String(i + 1), ...pair.split(":")],
+        })),
+      },
+    });
+  const rows = identities
+    .slice(0, url === nist ? 92 : 118)
+    .map(
+      (pair, i) =>
+        "<tr><td>" +
+        (i + 1) +
+        "</td><td>" +
+        pair.replace(":", "</td><td>") +
+        "</td></tr>",
+    );
+  return new Response("<table>" + rows.join("") + "</table>", {
+    headers: { "Content-Type": "text/html" },
+  });
+}
+const hi = { question: copper[0].question, lang: "hi", grade: 8 };
+test("family and isolated drill caches stay separate and every step is measured", async () => {
+  const calls = [];
+  const monitor = createMonitor(async (url, init) => {
+    calls.push(url);
+    assert.equal(init.credentials, "omit");
+    assert.deepEqual(Object.keys(init.headers), ["Accept"]);
+    return table(url);
+  });
+  const initial = monitor.report(true, true);
+  assert.equal(initial.drills.single.complete, false);
+  assert.equal(initial.drills, monitor.report(true, true).drills);
+  const [first, shared] = await Promise.all([
+    liveFact(hi, monitor.online),
+    liveFact(hi, monitor.online),
+  ]);
+  assert.equal(first.lesson.explanation, copper[0].answer);
+  assert.deepEqual(first, shared);
+  const next = await liveFact(
+    { ...hi, question: copper[1].question, previous: first.about },
+    monitor.online,
+  );
+  assert.equal(next.lesson.explanation, copper[1].answer);
+  const deadline = Date.now() + 5000;
+  while (!initial.drills.single.complete || !initial.drills.double.complete) {
+    assert.ok(Date.now() < deadline);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  const data = studySources.parse(monitor.report(false, true));
+  assert.deepEqual(calls.sort(), [ciaaw, nist, periodic].sort());
+  assert.equal(data.recent.length, 1);
+  assert.equal(data.recent[0].accepted, "PubChem");
+  assert.equal(data.recent[0].cacheHits, 1);
+  for (const [test, source] of [
+    [data.drills.single, "CIAAW"],
+    [data.drills.double, "NIST"],
+  ]) {
+    assert.equal(test.lookup.accepted, source);
+    assert.ok(test.symbol && test.number && test.complete);
+    assert.equal(test.lookup.cacheHits, 1);
+    assert.ok(test.followUpMs >= 0);
+    assert.deepEqual(
+      test.lookup.attempts.map((a) => [a.source, a.status, a.validated]),
+      [
+        ...Array(3).fill(["PubChem", 503, false]),
+        ...(source === "NIST" ? [["CIAAW", 503, false]] : []),
+        [source, 200, true],
+      ],
+    );
+  }
+  assert.doesNotMatch(
+    JSON.stringify(data),
+    /Copper|ताँबे|परमाणु|question|answer|cookie|https:/i,
+  );
+  assert.equal(
+    studySources.safeParse({
+      ...data,
+      recent: [{ ...data.recent[0], question: "private" }],
+    }).success,
+    false,
+  );
+});
+test("no fake success on invalid HTTP 200, hard failure or live mode off", async () => {
+  let count = 0;
+  const monitor = createMonitor(async (url) => {
+    count++;
+    if (url === periodic) return Response.json({});
+    if (url === ciaaw) return new Response(null, { status: 403 });
+    throw Error("sensitive detail");
+  });
+  assert.equal(monitor.report(true, false).state, "disabled");
+  assert.equal(count, 0);
+  for (let i = 0; i < 13; i++)
+    assert.equal((await liveFact(hi, monitor.online)).source, "unconfirmed");
+  const { recent } = studySources.parse(monitor.report(false, true));
+  assert.equal(recent.length, 12);
+  assert.equal(recent[0].accepted, null);
+  assert.deepEqual(
+    recent[0].attempts.map((a) => a.status),
+    [200, 403, "unavailable"],
+  );
+  assert.equal(recent[0].attempts[0].validated, false);
+  assert.doesNotMatch(JSON.stringify(recent), /sensitive/);
+});
+test("staff operations require ADMIN and the server bridge fails closed", async (t) => {
+  assert.equal(routes.studySources[2], "ADMIN");
+  assert.equal(routes.runStudyChecks[2], "ADMIN");
+  assert.throws(() =>
+    routes.runStudyChecks[3].parse({ url: "https://example.org/" }),
+  );
+  const saved = process.env.NBBH_STUDY_MONITOR_KEY;
+  t.after(() => {
+    if (saved === undefined) delete process.env.NBBH_STUDY_MONITOR_KEY;
+    else process.env.NBBH_STUDY_MONITOR_KEY = saved;
+  });
+  delete process.env.NBBH_STUDY_MONITOR_KEY;
+  assert.equal((await sourceReport(false)).state, "unconfigured");
+  process.env.NBBH_STUDY_MONITOR_KEY = "b".repeat(64);
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.match(
+      url,
+      /^http:\/\/(127\.0\.0\.1|customer):4102\/api\/study-sources$/,
+    );
+    assert.equal(init.method, "POST");
+    assert.equal(init.redirect, "error");
+    assert.equal(
+      init.headers["x-study-monitor"],
+      process.env.NBBH_STUDY_MONITOR_KEY,
+    );
+    assert.equal(init.headers.cookie, undefined);
+    return Response.json(
+      { question: "untrusted" },
+      { headers: { "content-length": "24" } },
+    );
+  });
+  assert.equal((await sourceReport(true)).state, "disconnected");
+  assert.equal(fetch.mock.calls.length, 1);
+  assert.equal(fetch.mock.calls[0].error, undefined);
+});

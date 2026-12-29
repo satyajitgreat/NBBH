@@ -28,6 +28,7 @@ import { Curriculum } from "../Curriculum";
 import { SchoolSetup } from "../SchoolSetup";
 import { FamilyShop } from "../FamilyShop";
 import { FamilyReplay } from "../FamilyJourney";
+import { StudySources } from "../StudySources";
 import { ReceiptLink } from "../ReceiptPreview";
 import { QuotationSimulator } from "../QuotationSimulator";
 import { Suppliers } from "../Suppliers";
@@ -313,6 +314,7 @@ function ShiftDesk({ u, refresh, closed, onClosed }: DeskProps & {
           "Bank reconciliation",
           "School setup",
           "Family bookshop",
+          "Study Room sources",
           "Booklists",
           "Economics",
           "Quotation simulator",
@@ -383,6 +385,7 @@ function ShiftDesk({ u, refresh, closed, onClosed }: DeskProps & {
       {view === "School setup" && admin && <SchoolSetup user={u.userId} navigate={tab}/>}
       {view === "Quotation simulator" && admin && <QuotationSimulator key={u.userId} userId={u.userId}/>}
       {view === "Family bookshop" && admin && <FamilyShop navigate={tab}/>}
+      {view === "Study Room sources" && admin && <StudySources key={u.userId}/>}
       {view === "Family pickup replay" && (admin||queue) && <FamilyReplay navigate={tab}/>}
       {view === "Booklists" && admin && <Curriculum user={u.userId}/>}
       {view === "Supplier ledger" && admin && <Suppliers user={u.userId}/>}

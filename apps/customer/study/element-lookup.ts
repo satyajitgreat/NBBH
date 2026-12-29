@@ -31,6 +31,20 @@ type Read = (
   signal: AbortSignal,
 ) => Promise<DocumentBody>;
 
+// Only public table downloads are observed. Concurrent readers share one trace.
+export type LookupObserver = {
+  begin: () => {
+    attempt: (
+      source: ElementSource,
+    ) => (
+      status: number | "timeout" | "cancelled" | "unavailable",
+      retrieved?: string,
+    ) => void;
+    finish: () => void;
+  };
+  cached: () => void;
+};
+
 function temporary(error: unknown) {
   if (error instanceof PublisherError)
     return [408, 425, 429, 500, 502, 503, 504].includes(error.status);
@@ -63,21 +77,44 @@ type Pending = {
 
 // Share only the public table, never a question or a result for one student.
 // An individual cancellation must not disconnect other readers.
-export function elementLookup(read: Read) {
+export function elementLookup(read: Read, observer?: LookupObserver) {
   let current: Pending | undefined;
   let retryAt = 0;
-  async function resolve(signal: AbortSignal) {
+  async function resolve(
+    signal: AbortSignal,
+    trace?: ReturnType<LookupObserver["begin"]>,
+  ) {
+    async function validated(source: ElementSource, attempt: AbortSignal) {
+      const record = trace?.attempt(source);
+      let received = false;
+      try {
+        const document = await read(source, attempt);
+        received = true;
+        attempt.throwIfAborted();
+        const elements = parseElements(source, document.body);
+        record?.(200, document.retrievedAt);
+        return { ...document, elements };
+      } catch (error) {
+        record?.(
+          signal.aborted
+            ? "cancelled"
+            : attempt.aborted
+              ? "timeout"
+              : error instanceof PublisherError
+                ? error.status
+                : received
+                  ? 200
+                  : "unavailable",
+        );
+        throw error;
+      }
+    }
     // Reserve part of the 12s question deadline for the independent sources.
     const primary = AbortSignal.any([signal, AbortSignal.timeout(6000)]);
     for (let i = 0; i < 3 && Date.now() >= retryAt; i++) {
       const attempt = AbortSignal.any([primary, AbortSignal.timeout(2200)]);
       try {
-        const document = await read(periodic, attempt);
-        attempt.throwIfAborted();
-        return {
-          ...document,
-          elements: parseElements(periodic, document.body),
-        };
+        return await validated(periodic, attempt);
       } catch (error) {
         signal.throwIfAborted();
         if (error instanceof PublisherError)
@@ -107,12 +144,7 @@ export function elementLookup(read: Read) {
       signal.throwIfAborted();
       const attempt = AbortSignal.any([signal, AbortSignal.timeout(2750)]);
       try {
-        const document = await read(provider, attempt);
-        attempt.throwIfAborted();
-        return {
-          ...document,
-          elements: parseElements(provider, document.body),
-        };
+        return await validated(provider, attempt);
       } catch {
         signal.throwIfAborted();
       }
@@ -123,7 +155,9 @@ export function elementLookup(read: Read) {
     signal.throwIfAborted();
     if (!current || current.controller.signal.aborted) {
       const controller = new AbortController();
-      const work = resolve(controller.signal).finally(() => {
+      const trace = observer?.begin();
+      const work = resolve(controller.signal, trace).finally(() => {
+        trace?.finish();
         if (current?.controller === controller) current = undefined;
       });
       current = { controller, work, readers: 0 };

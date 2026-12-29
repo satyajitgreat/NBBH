@@ -1,6 +1,6 @@
 name: nbbh-local
 x-core: &core
-  environment:
+  environment: &core-env
     APP_ENV: local
     COMPOSE_LOCAL: "yes"
     RELEASE_ID: compose-local
@@ -32,6 +32,9 @@ services:
     volumes: [credentials:/app/.local/local]
   api:
     <<: *core
+    environment:
+      <<: *core-env
+      NBBH_STUDY_MONITOR_KEY: ${NBBH_STUDY_MONITOR_KEY:-}
     build: {context: ., target: api}
     depends_on:
       migrate: {condition: service_completed_successfully}
@@ -57,6 +60,8 @@ services:
       migrate: {condition: service_completed_successfully}
   customer:
     build: {context: ., target: customer}
+    environment:
+      NBBH_STUDY_MONITOR_KEY: ${NBBH_STUDY_MONITOR_KEY:-}
     read_only: true
     depends_on:
       api: {condition: service_healthy}

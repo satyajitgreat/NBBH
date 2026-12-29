@@ -46,6 +46,7 @@ const groups = [
       "School setup",
       "Family bookshop",
       "Family pickup replay",
+      "Study Room sources",
       "Booklists",
       "School receiving",
       "Mobile handover",

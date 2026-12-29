@@ -320,6 +320,7 @@ const screens=[register[0],...rows.slice(1).map(row=>{
     return [...columns,screen,"browser-exercised",denial,recovery,columns[1]==="excel"?"e2e.mjs":"service-ui.mjs"].join(",");
   }
   if(columns[1]==="trainingReplay")return [...columns,"Eastern Carrier replay","implemented","synthetic records only","return to live records","training-replay.mjs"].join(",");
+  if(["studySources","runStudyChecks"].includes(columns[1]))return [...columns,"Study Room sources","implemented","admin only","refresh publisher checks","study-sources.mjs"].join(",");
     if(columns[1]==="findBooklists")return [...columns,"Family bookshop","implemented","published and open schools","retry search","family-access.mjs"].join(",");
     if(["simulateQuotation","schoolQuotations","saveSchoolQuotation","schoolQuotationPdf"].includes(columns[1]))return [...columns,"Quotation simulator","implemented","admin only","review costs and recalculate","quotation-ui.mjs"].join(",");
     if(["shopLists","shopDesk","publishNotice"].includes(columns[1]))return [...columns,"Family bookshop","implemented","admin","refresh published school details","bookshop.mjs"].join(",");

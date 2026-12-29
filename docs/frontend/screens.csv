@@ -119,6 +119,8 @@ A20,decideSchoolLink,post,reports/school-links/{id}/review,ADMIN,9.38.0,Economic
 A20,schoolProfit,get,reports/school-profit,ADMIN,9.38.0,Economics,implemented,admin,refresh,profit.mjs
 A20,saveSchoolQuotation,post,admin/school-quotations/save,ADMIN,9.38.0,Quotation simulator,implemented,admin only,review costs and recalculate,quotation-ui.mjs
 A20,schoolQuotations,get,admin/school-quotations,ADMIN,9.38.0,Quotation simulator,implemented,admin only,review costs and recalculate,quotation-ui.mjs
+A20,studySources,get,admin/study-sources,ADMIN,9.38.0,Study Room sources,implemented,admin only,refresh publisher checks,study-sources.mjs
+A20,runStudyChecks,post,admin/study-sources/check,ADMIN,9.38.0,Study Room sources,implemented,admin only,refresh publisher checks,study-sources.mjs
 A20,schoolQuotationPdf,get,admin/school-quotations/{id}/school.pdf,ADMIN,9.38.0,Quotation simulator,implemented,admin only,review costs and recalculate,quotation-ui.mjs
 A20,simulateQuotation,post,admin/quotation-simulator,ADMIN,9.38.0,Quotation simulator,implemented,admin only,review costs and recalculate,quotation-ui.mjs
 A20,profitExcel,get,reports/school-profit.xlsx,ADMIN,9.38.0,Economics,implemented,admin,refresh,profit.mjs

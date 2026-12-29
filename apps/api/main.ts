@@ -19,6 +19,7 @@ import {schoolRegister} from "./schoolRegister.js";
 import { sendSchoolCopy } from "./printQuotation.js";
 import { saveSchoolCopy, savedSchoolCopies, readSchoolCopy } from "./schoolCopy.js";
 import { simulateQuotation } from "./quotation.js";
+import { sourceReport } from "./studySources.js";
 import {shiftControl} from "./shiftControl.js";
 import {custody} from "./custody.js";
 import {costOps,costing} from "./costing.js";
@@ -359,7 +360,18 @@ async function handler(req: Request, res: Response) {
             )
           )?.id;
       }
-      if(op==="simulateQuotation"){
+      if(op==="studySources" || op==="runStudyChecks"){
+        // Audit access before contacting the family service. Release the DB
+        // connection and user lock first. No business command or outbox event.
+        ref="study-sources";
+        await all("insert into audit(actor,role,loc,device,shift,op,ref,rid,outcome) values($1,$2,$3,$4,$5,$6,$7,$8,'OK')",...audit());
+        await all("commit");
+        releaseConnection(c);
+        c=undefined;
+        if(res.destroyed) return;
+        const report=await sourceReport(op==="runStudyChecks");
+        return res.json({...report,requestId:rid,serverTime:new Date()});
+      }else if(op==="simulateQuotation"){
         // An authenticated calculation, not an ERP command. Audit the access
         // without persisting the proposed terms, result or an outbox event.
         result=await simulateQuotation(db,b);

@@ -3,6 +3,7 @@ import {
   elementLookup,
   PublisherError,
   type DocumentBody,
+  type LookupObserver,
 } from "./element-lookup.ts";
 export { periodic };
 const bank = "https://api.worldbank.org/v2/country";
@@ -47,7 +48,10 @@ function format(url: string) {
   throw Error("Unsupported source");
 }
 
-export function publisher(send: typeof fetch = fetch): Publisher {
+export function publisher(
+  send: typeof fetch = fetch,
+  observer?: LookupObserver,
+): Publisher {
   // Bound memory and outbound work across peers. Cache public documents
   // only, retaining the original fetch time even on a cache hit.
   const pages = new Map<string, DocumentBody>();
@@ -114,7 +118,7 @@ export function publisher(send: typeof fetch = fetch): Publisher {
       active--;
     }
   }
-  const elements = elementLookup(download);
+  const elements = elementLookup(download, observer);
   async function document(url: string, signal: AbortSignal) {
     if (url === periodic) return elements(signal);
     try {
@@ -131,8 +135,10 @@ export function publisher(send: typeof fetch = fetch): Publisher {
     if (url === ciaaw || url === nist)
       throw Error("Use the validated element lookup");
     const prior = pages.get(url);
-    if (prior && Date.now() - Date.parse(prior.retrievedAt) < 300_000)
+    if (prior && Date.now() - Date.parse(prior.retrievedAt) < 300_000) {
+      if (url === periodic) observer?.cached();
       return prior;
+    }
     pages.delete(url);
     const result = await document(url, signal);
     signal.throwIfAborted();
@@ -142,8 +148,6 @@ export function publisher(send: typeof fetch = fetch): Publisher {
     return result;
   };
 }
-
-export const online = publisher();
 
 export function deadline(signal?: AbortSignal, ms = 12000) {
   const timeout = AbortSignal.timeout(ms);

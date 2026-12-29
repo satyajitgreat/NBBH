@@ -3,6 +3,7 @@ import { stockPage } from "./stockQuery.ts";
 import { batchPageSize, importSummary } from "./catalogue.ts";
 import {controlResult} from "./control.ts";
 import { z } from "zod";
+import { studySources } from "./studySources.ts";
 import {deliveryDeskResponse,deliveryResult} from "./deliveries.ts";
 import {returnInventory,returnAction,publisherClaim} from "./returns.ts";
 import { fulfilmentResponse } from "./fulfilment.ts";
@@ -313,6 +314,8 @@ export const responses: Record<string, z.ZodType> = {
   saveSchoolQuotation:savedOffer,
   schoolQuotations:z.strictObject({items:z.array(savedOffer),hasMore:z.boolean()}),
   simulateQuotation: quotationPreview,
+  studySources,
+  runStudyChecks: studySources,
   publishNotice: z.object({id, version}),
   catalogue: publicCatalogue,
   events: schoolDirectory,
