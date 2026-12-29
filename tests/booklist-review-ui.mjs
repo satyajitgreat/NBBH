@@ -164,7 +164,12 @@ try {
   await maker
     .getByLabel("Agreement reference or reason")
     .fill("Checked test terms");
-  await maker.getByLabel(/I checked the campus/).check();
+  const termsCheck = maker.getByLabel(/I checked the campus/);
+  await termsCheck.check();
+  await maker.getByLabel("Commission on books").fill("12");
+  assert.equal(await termsCheck.isChecked(), false);
+  await maker.getByLabel("Commission on books").fill("15");
+  await termsCheck.check();
   maker.once("dialog", (d) => d.accept());
   const id = await interrupt(
     maker,
@@ -185,7 +190,12 @@ try {
   const schoolForm = checker.locator("form").filter({ hasText: school });
   await schoolForm.getByLabel("Decision").selectOption("approve");
   await schoolForm.getByLabel("Review note").fill("Verified school terms");
-  await schoolForm.getByLabel(/I checked this proposal/).check();
+  const decisionCheck = schoolForm.getByLabel(/I checked this proposal/);
+  await decisionCheck.check();
+  await schoolForm.getByLabel("Decision").selectOption("decline");
+  assert.equal(await decisionCheck.isChecked(), false);
+  await schoolForm.getByLabel("Decision").selectOption("approve");
+  await decisionCheck.check();
   let approvals = 0;
   checker.on("request", (r) => {
     if (r.method() === "POST" && r.url().endsWith("/decision")) approvals++;

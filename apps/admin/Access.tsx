@@ -1,3 +1,4 @@
+import { requireExplicitAction } from "./explicitAction";
 import { Count } from "./Custody";
 import { type Piece, countTotal } from "../../packages/cash";
 import React, { useEffect, useState } from "react";
@@ -171,6 +172,13 @@ function Recovery({
   return (
     <form
       className="stack"
+      onKeyDown={requireExplicitAction}
+      onChange={(event) => {
+        // Count can also contain a required empty-drawer checkbox.
+        const verified = event.currentTarget.elements.namedItem("verified");
+        if (verified instanceof HTMLInputElement && event.nativeEvent.target !== verified)
+          verified.checked = false;
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         const form = event.currentTarget;

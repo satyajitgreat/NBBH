@@ -1,3 +1,4 @@
+import { requireExplicitAction, resetVerification } from "./explicitAction";
 import React, { useEffect, useState } from "react";
 import { call } from "../../packages/api-client/browser";
 import { useDeskPosting } from "./useDeskPosting";
@@ -243,6 +244,8 @@ export function SchoolSetup({
         {adding && (
           <form
             className="box"
+            onKeyDown={requireExplicitAction}
+            onChange={resetVerification}
             onSubmit={(e) => {
               e.preventDefault();
               submit(e.currentTarget);
@@ -305,6 +308,8 @@ export function SchoolSetup({
               <form
                 key={p.id}
                 className="box"
+                onKeyDown={requireExplicitAction}
+                onChange={resetVerification}
                 onSubmit={(e) => {
                   e.preventDefault();
                   submit(e.currentTarget, p);

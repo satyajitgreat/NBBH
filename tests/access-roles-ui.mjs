@@ -111,6 +111,7 @@ try {
           recovery("maker", "admin", counted),
           recovery("legacy", "other"),
           recovery("review", "other", counted),
+          {...recovery("pending", "admin", counted), recovery:null},
         ],
       }),
     });
@@ -125,6 +126,21 @@ try {
       has: page.locator("strong").filter({ hasText: "offline" + id }),
     });
   await card("maker").waitFor();
+  const pending = card("pending");
+  const verified = pending.getByLabel(/All receipts, cash, seals/);
+  await verified.check();
+  await pending.getByLabel(/Phone physically secured/).check();
+  assert.equal(await verified.isChecked(), false);
+  await verified.check();
+  await pending.getByLabel(/remaining after all sales/).fill("1");
+  assert.equal(await verified.isChecked(), false);
+  await verified.check();
+  await pending.getByLabel(/Private recovery records/).fill("[]");
+  assert.equal(await verified.isChecked(), false);
+  await verified.check();
+  await pending.getByLabel(/pieces$/).first().fill("1");
+  assert.equal(await verified.isChecked(), false);
+  console.log("PASS changes to lost-device evidence and counts require renewed verification");
   const decision = "Approve recovery and close drawer",
     decline = "Decline and retain quarantine";
   assert.equal(

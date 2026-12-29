@@ -1450,7 +1450,7 @@ function Queue({ u, submit, pay }: { u: User; submit: ReleaseAction; pay: Family
                         if(reason)act("decideGuestRefund",{approve,reason});
                       }}>{approve?"Authorize cash refund":"Decline refund"}</button>)}
                     {!o.accessHold && u.role==="CASHIER" && o.exception.state==="AUTHORIZED" && !o.refundCodeReady && <p>Ask the guest to generate a fresh refund code. Wait for the verification form before paying.</p>}
-                    {!error && !o.accessHold && !o.dispute && o.action==="CASH" && u.role==="CASHIER" && o.exception.state==="AUTHORIZED" && o.refundCodeReady && <form autoComplete="off" onChange={e=>{
+                    {!error && !o.accessHold && !o.dispute && o.action==="CASH" && u.role==="CASHIER" && o.exception.state==="AUTHORIZED" && o.refundCodeReady && <form autoComplete="off" onKeyDown={requireExplicitAction} onChange={e=>{
                       const verified = e.currentTarget.elements.namedItem("verified");
                       if (verified instanceof HTMLInputElement && e.nativeEvent.target !== verified)
                         verified.checked = false;

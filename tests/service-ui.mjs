@@ -891,6 +891,14 @@ try {
   await counter.getByLabel("Disbursement reference").press("Enter");
   assert.equal(await counter.getByLabel("Receipt and recipient verified").evaluate(box => box.validity.valueMissing), true);
   await counter.getByLabel("Receipt and recipient verified").check();
+  const paymentField = counter.getByLabel("Disbursement reference");
+  await paymentField.evaluate(input => {
+    input.form.addEventListener("submit", () => {
+      input.dataset.submitted = "yes";
+    }, {once:true});
+  });
+  await paymentField.press("Enter");
+  assert.equal(await paymentField.getAttribute("data-submitted"), null);
   const payoutResponse = counter.waitForResponse((r) =>
     r.url().endsWith("/refund-payment"),
   );
