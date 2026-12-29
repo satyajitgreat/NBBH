@@ -1,5 +1,10 @@
-export const periodic =
-  "https://pubchem.ncbi.nlm.nih.gov/rest/pug/periodictable/JSON";
+import { periodic, ciaaw, nist } from "./elements.ts";
+import {
+  elementLookup,
+  PublisherError,
+  type DocumentBody,
+} from "./element-lookup.ts";
+export { periodic };
 const bank = "https://api.worldbank.org/v2/country";
 export const countries = bank + "?format=json&per_page=400";
 export const population =
@@ -18,14 +23,17 @@ export function textbook(book: Book, page: string) {
   return "https://openstax.org/books/" + books[book] + "/pages/" + page;
 }
 
-type Download = { body: string; retrievedAt: string };
-export type Publisher = (url: string, signal: AbortSignal) => Promise<Download>;
+export type Publisher = (
+  url: string,
+  signal: AbortSignal,
+) => Promise<DocumentBody>;
 
 // Closed list of public datasets and textbook pages. Never forward a search
 // string, a request header, a cookie, a model URL or a student identifier.
 function format(url: string) {
   if ([periodic, countries, population, area].includes(url))
     return "application/json";
+  if (url === ciaaw || url === nist) return "text/html";
   for (const book of Object.keys(books) as Book[]) {
     const base = textbook(book, "");
     if (
@@ -40,42 +48,34 @@ function format(url: string) {
 }
 
 export function publisher(send: typeof fetch = fetch): Publisher {
-  // Bound memory and outbound work across all peers. Cache public documents
+  // Bound memory and outbound work across peers. Cache public documents
   // only, retaining the original fetch time even on a cache hit.
-  const pages = new Map<string, Download>();
+  const pages = new Map<string, DocumentBody>();
   let active = 0;
-  return async (url, signal) => {
-    const mime = format(url);
+  async function download(
+    url: string,
+    signal: AbortSignal,
+  ): Promise<DocumentBody> {
     signal.throwIfAborted();
-    const prior = pages.get(url);
-    if (prior && Date.now() - Date.parse(prior.retrievedAt) < 300_000)
-      return prior;
-    pages.delete(url);
+    const mime = format(url);
     if (active >= 4) throw Error("Busy");
     active++;
     try {
-      const request = () =>
-        send(url, {
-          signal,
-          redirect: "error",
-          cache: "no-store",
-          credentials: "omit",
-          referrerPolicy: "no-referrer",
-          headers: { Accept: mime },
-        });
-      // One retry for transient DNS / socket errors within the original deadline.
-      const response = await request().catch((error: unknown) => {
-        signal.throwIfAborted();
-        const code = (error as { cause?: { code?: string } })?.cause?.code;
-        if (code !== "EAI_AGAIN" && code !== "ECONNRESET") throw error;
-        return request();
+      const response = await send(url, {
+        signal,
+        redirect: "error",
+        cache: "no-store",
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+        headers: { Accept: mime },
       });
-      const limit = mime === "text/html" ? 4_000_000 : 256_000;
+      const isTable = url === periodic || url === ciaaw || url === nist;
+      const limit = mime === "text/html" && !isTable ? 4_000_000 : 256_000;
       const reader = response.body?.getReader();
-      if (!reader) throw Error("Empty");
       try {
+        if (response.status !== 200) throw new PublisherError(response);
+        if (!reader) throw Error("Empty");
         if (
-          response.status !== 200 ||
           response.redirected ||
           (response.url && response.url !== url) ||
           response.headers
@@ -98,22 +98,48 @@ export function publisher(send: typeof fetch = fetch): Publisher {
         }
         body += decoder.decode();
         signal.throwIfAborted();
-        if (mime === "application/json") JSON.parse(body);
-        else if (
-          !body.includes("os-index-item") &&
-          !body.includes('data-type="term"')
-        )
-          throw Error("Missing textbook content");
-        const result = { body, retrievedAt: new Date().toISOString() };
-        if (pages.size >= 12) pages.delete(pages.keys().next().value!);
-        pages.set(url, result);
-        return result;
+        if (!isTable) {
+          if (mime === "application/json") JSON.parse(body);
+          else if (
+            !body.includes("os-index-item") &&
+            !body.includes('data-type="term"')
+          )
+            throw Error("Missing textbook content");
+        }
+        return { body, retrievedAt: new Date().toISOString() };
       } finally {
-        await reader.cancel().catch(() => {});
+        await reader?.cancel().catch(() => {});
       }
     } finally {
       active--;
     }
+  }
+  const elements = elementLookup(download);
+  async function document(url: string, signal: AbortSignal) {
+    if (url === periodic) return elements(signal);
+    try {
+      return await download(url, signal);
+    } catch (error) {
+      signal.throwIfAborted();
+      const code = (error as { cause?: { code?: string } })?.cause?.code;
+      if (code !== "EAI_AGAIN" && code !== "ECONNRESET") throw error;
+      return download(url, signal);
+    }
+  }
+  return async (url, signal) => {
+    signal.throwIfAborted();
+    if (url === ciaaw || url === nist)
+      throw Error("Use the validated element lookup");
+    const prior = pages.get(url);
+    if (prior && Date.now() - Date.parse(prior.retrievedAt) < 300_000)
+      return prior;
+    pages.delete(url);
+    const result = await document(url, signal);
+    signal.throwIfAborted();
+    if (pages.size >= 12 && !pages.has(url))
+      pages.delete(pages.keys().next().value!);
+    pages.set(url, result);
+    return result;
   };
 }
 

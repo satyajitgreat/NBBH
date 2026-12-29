@@ -65,6 +65,7 @@ export type OnlineSource = {
   title: string;
   url: string;
   retrievedAt: string;
+  alternate?: boolean;
 };
 export type FactCheck =
   | { status: "supported"; claims: { text: string; reference: Reference }[] }
