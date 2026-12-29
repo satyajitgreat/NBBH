@@ -188,7 +188,12 @@ try {
   await field("Adjustment evidence", "Checked bank record");
   await checkExplicitSubmit(a.getByLabel("Adjustment evidence", {exact:true}));
   await click(a, "Submit adjustment");
-  await a.getByText(/FIX-UI.*PENDING/).waitFor();
+  // A broad text locator can join a pending reference to the approved state
+  // of an older adjustment in the same voucher. Check one heading at a time.
+  const adjustment = (page, ref, state) => page.locator("strong")
+    .filter({ hasText: new RegExp("^" + ref + " · " + state + " · ") });
+  const posted = (page, text) => page.locator("p").filter({ hasText: text });
+  await adjustment(a, "FIX-UI", "PENDING").waitFor();
   const approveChange = async (ref) => {
     await click(c, "Refresh accounting");
     await c
@@ -196,10 +201,10 @@ try {
       .fill("Verified with bank");
     await checkExplicitDecision(c.getByLabel("Check " + ref, { exact: true }));
     await click(c, "Approve " + ref);
-    await c.getByText(new RegExp(ref + ".*APPROVED")).waitFor();
+    await adjustment(c, ref, "APPROVED").waitFor();
   };
   await approveChange("FIX-UI");
-  await c.getByText(/Net paid .*12.00.*UTR-REV/).waitFor();
+  await posted(c, /Net paid .*12\.00.*UTR-REV.*Journal #/).waitFor();
   console.log("PASS reviewed payout correction and replacement proof");
   for (const p of [a, c]) {
     await click(p, "Economics");
@@ -278,12 +283,12 @@ try {
   await field("Adjustment bank proof", "BACK-UTR");
   await field("Adjustment evidence", "Verified receipt");
   await click(a, "Submit adjustment");
-  await a.getByText(/BACK-UI.*PENDING/).waitFor();
+  await adjustment(a, "BACK-UI", "PENDING").waitFor();
   await approveChange("BACK-UI");
-  await c.getByText(/Recovered .*12.00.*Net paid .*0.00/).waitFor();
+  await posted(c, /Recovered .*12\.00.*Net paid .*0\.00/).waitFor();
   console.log("PASS full bank recovery after return");
   await click(a, "Refresh accounting");
-  await a.getByText(/Recovered .*12.00.*Net paid .*0.00/).waitFor();
+  await posted(a, /Recovered .*12\.00.*Net paid .*0\.00/).waitFor();
   const adjust = a.getByText("Adjust voucher TRANSFER01", { exact: true });
   if (
     !(await a.getByLabel("Adjustment reference", { exact: true }).isVisible())
@@ -294,7 +299,7 @@ try {
   await field("Adjustment bank proof", "FINAL-PROOF");
   await field("Adjustment evidence", "Verified amended transfer proof");
   await click(a, "Submit adjustment");
-  await a.getByText(/PROOF-UI.*PENDING/).waitFor();
+  await adjustment(a, "PROOF-UI", "PENDING").waitFor();
   const recovery = (page) =>
     page.getByRole("region", { name: "Recovery receipt BACK-UI", exact: true });
   const correct = recovery(a).getByRole("button", {
@@ -309,10 +314,10 @@ try {
     .waitFor();
   assert.equal(await correct.isDisabled(), true);
   await approveChange("PROOF-UI");
-  await c.getByText(/Net paid .*0.00.*FINAL-PROOF/).waitFor();
+  await posted(c, /Net paid .*0\.00.*FINAL-PROOF.*Journal #/).waitFor();
   console.log("PASS proof correction retains previously verified receipts");
   await click(a, "Refresh accounting");
-  await a.getByText(/Net paid .*0.00.*FINAL-PROOF/).waitFor();
+  await posted(a, /Net paid .*0\.00.*FINAL-PROOF.*Journal #/).waitFor();
   await recovery(a)
     .getByText(/BACK-UI.*12\.00.*BACK-UTR.*Journal #/)
     .waitFor();
@@ -332,11 +337,9 @@ try {
   await receipt
     .getByRole("button", { name: "Submit receipt correction" })
     .click();
-  await a.getByText(/RECEIPT-UI.*PENDING/).waitFor();
+  await adjustment(a, "RECEIPT-UI", "PENDING").waitFor();
   await approveChange("RECEIPT-UI");
-  await c
-    .getByText(/Recovered .*10\.00.*Net paid .*2\.00.*FINAL-PROOF/)
-    .waitFor();
+  await posted(c, /Recovered .*10\.00.*Net paid .*2\.00.*FINAL-PROOF.*Journal #/).waitFor();
   await recovery(c)
     .getByText(/BACK-UI.*10\.00.*INWARD-UI.*Journal #/)
     .waitFor();
