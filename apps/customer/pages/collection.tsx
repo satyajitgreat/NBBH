@@ -146,25 +146,27 @@ export default function Guest() {
     let live = true;
     async function init() {
       setFamily(storedOrders());
-      let id = null;
-      let checkingOrder = false;
-      try { id = savedOrderId(sessionStorage.getItem(ref)); } catch { warnStorage(true); }
-      try {
-        const all = await call("events");
+      let id:string|null=null;
+      try {id=savedOrderId(sessionStorage.getItem(ref))} catch {warnStorage(true)}
+      // A family can still collect a paid order if the public directory fails.
+      const directory = call("events").then((all) => {
         if (!live) return;
         list(all.items);
         if (id) return;
         const target = new URLSearchParams(location.search).get("event");
         if (target && all.items.some((e: any) => e.id === target))
           choose(target);
-        if (id) {
-          checkingOrder = true;
+      });
+      try {
+        if (!id) await directory;
+        else {
+          void directory.catch(() => {});
           const x = await call("track", { id });
           if (live) accept(x);
         }
       } catch (e) {
         if (live) {
-          if (id && checkingOrder && retireOrder(e, id)) return;
+          if (id && retireOrder(e,id)) return;
           if(id && ![401,403,404].includes((e as any).status)){
             block(true);fail(unknown);
           }else fail(id?"Your family session ended. Reopen this page and use the order reference and restore secret.":explain(e));
