@@ -131,7 +131,9 @@ try {
   await button(c, "Refresh bank records").click();
   await line(c, unexpected).waitFor({ state: "detached" });
   assert.equal(decisions, 1);
-  await c.getByLabel("Include reviewed lines").check();
+  const includeReviewed = c.getByLabel("Include reviewed lines");
+  await includeReviewed.click();
+  await c.waitForFunction(el => el.checked && !el.matches(":disabled"), await includeReviewed.elementHandle());
   await c.getByLabel("Find a statement line").fill(statement);
   await button(c, "Search statements").click();
   await line(c, reference).getByText("MATCHED", { exact: true }).waitFor();

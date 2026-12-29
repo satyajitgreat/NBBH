@@ -166,8 +166,9 @@ try {
   }, { times: 1 });
   await click(c, "Refresh statement matches");
   await c.getByText(/A selected journal changed/).waitFor();
+  await click(c, "Reset settlement selection");
   await click(c, "Refresh statement matches");
-  await c.getByText("Match journal entries and fees").click();
+  await c.getByRole("checkbox", { name: /PART-300/ }).check();
   await c.getByRole("checkbox", { name: /PART-700/ }).check();
   await c.getByLabel("Bank fee INR").fill("0.25");
   await c
@@ -180,10 +181,9 @@ try {
     await route.abort();
   }, { times: 1 });
   await click(c, "Verify grouped settlement");
-  await c.locator("form").filter({has:c.getByLabel("Settlement evidence",{exact:true})})
-    .getByRole("alert").waitFor();
+  await c.getByRole("button", { name: "Retry bank action" }).waitFor();
   const replay = c.waitForRequest(r => r.url().endsWith("/settle"));
-  await click(c, "Verify grouped settlement");
+  await click(c, "Retry bank action");
   assert.ok(key);
   assert.equal((await replay).headers()["idempotency-key"],key);
   await c.getByText(/DEPOSIT-UI · MATCHED$/).waitFor();

@@ -210,7 +210,7 @@ export async function requisition(
     const quote = await quoteCost(db, product.publisher, { skuId: s.sku, quantity });
     check(Number.isSafeInteger(quote.amount * quantity), "BAD_AMOUNT", 422);
     if (live!.row.seasonal)
-      check(BigInt(quote.amount) * BigInt(quantity) <= BigInt(live!.row.ceiling), "PURCHASE_LIMIT");
+      check(BigInt(product.cost) * BigInt(quantity) <= BigInt(live!.row.ceiling), "PURCHASE_LIMIT");
     pricing = {
       term: quote.term ?? null, amount: quote.amount,
       standard: String(product.cost), list: String(quote.price),

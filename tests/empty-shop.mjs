@@ -342,7 +342,21 @@ test("Vacant shop to one sealed school set, one paid family collection and zero 
   await assert.rejects(other("reviewBankDebit", match, debit), {
     code: "STALE_VERSION",
   });
-  await other("reviewBankDebit", match, { id: debit.id, version: 1 });
+  // The supplier ledger and the general bank book are reconciled independently.
+  const journal = (await admin("bankDesk")).unmatched.find(j => j.reference === "DEMO-190");
+  assert.equal(journal.amountPaise, 19000);
+  const account = "TRAINING";
+  const mapping = await admin("mapBankEntries", {
+    account, rail: "BANK", journalIds: [journal.journalId], reason,
+  });
+  await other("reviewBankMap", { approve: true, reason }, mapping);
+  await admin("importBankStatement", {
+    account, reference: "TRAINING-BANK",
+    rows: [{ date: today, rail: "BANK", direction: "OUT", reference: "DEMO-190", amountPaise: 19000 }],
+  });
+  const candidate = (await other("bankDesk")).items.find(row => row.reference === "DEMO-190");
+  assert.equal(candidate.state, "SUGGESTED");
+  await other("reviewBankRow", { approve: true, reason, journalId: journal.journalId }, candidate);
   execFileSync(process.execPath, ["scripts/wait-test-outbox.mjs"]);
   const report = JSON.parse(
     execFileSync(

@@ -76,17 +76,27 @@ export function Suppliers({ user }: { user: string }) {
   const [active, setActive] = useState({ q: "", scope: "all" });
   const [q, search] = useState("");
   const [openOnly, setOpenOnly] = useState(false);
-  async function reload(page = 1, criteria = active) {
+  async function reload(page = 1, criteria = active, reportChange = true) {
     const result = await call("supplierDesk", {
       query: { ...criteria, page: String(page) },
     });
     set(result);
     setActive(criteria);
+    if (selected) {
+      const next = (result as Ledger).orders.find(item => item.reference === order);
+      if (!next || next.invoice !== selected.invoice ||
+          next.balancePaise !== selected.balancePaise || next.returnPending) {
+        select("");
+        setAdvance("");
+        setInput("");
+        if (reportChange) throw Error("Invoice or balance changed. Check the bank evidence and select the purchase again.");
+      }
+    }
   }
   function clear() {
     search("");
     setOpenOnly(false);
-    return reload(1, { q: "", scope: "all" });
+    return reload(1, { q: "", scope: "all" }, false);
   }
   useEffect(() => {
     run(reload);
@@ -161,7 +171,7 @@ export function Suppliers({ user }: { user: string }) {
           version: entry.version,
           body: { approve, verified, reason: fields.get("reason") },
           saved: () => form.reset(),
-          read: () => reload(),
+          read: () => reload(1, active, false),
         };
       }
       if (!valid || incomplete)
@@ -184,7 +194,7 @@ export function Suppliers({ user }: { user: string }) {
           if (code !== "INVOICE_LIST_CHANGED") return;
           select("");
           setAdvance("");
-          await reload();
+          await reload(1, active, false);
           throw Error(
             "The invoice list changed. Check the bank evidence and select the purchase again.",
           );

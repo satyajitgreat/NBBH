@@ -124,7 +124,7 @@ export async function workOrders(
 ) {
   const { one, all } = db;
   // Work requests and delivery paths both carry UUIDs. Keep movement keys canonical.
-  id = id.toLowerCase();
+  if (id) id = id.toLowerCase();
   const isPack = packOps.includes(op),
     kind = isPack ? "PACK" : "QUOTE",
     admin = a.role === "ADMIN";

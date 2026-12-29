@@ -20,7 +20,8 @@ import {File} from "expo-file-system";
 import * as SQLite from "expo-sqlite";
 import * as SecureStore from "expo-secure-store";
 import * as Crypto from "expo-crypto";
-import { call, Operation, Options } from "../../packages/api-client";
+import type { Operation, Options } from "../../packages/api-client";
+import { call } from "../../packages/api-client/browser";
 import {counterKeys,counterSchema,removeRefusal,recordReturn,writeLedger,saveReceipt,checkpoint,rememberCounter,forgetCounter,unlockCounter} from "../../packages/counter-store";
 import { queueClaim, acknowledgeClaim, basket, AllocationLine, prepareCash, acknowledge, Ledger, startReturn, refreshAllocation, reconnectLedger, validCashLedger, validPaymentReports } from "../../packages/offline";
 // Only a running development server may default to the Android emulator.

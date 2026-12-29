@@ -364,8 +364,19 @@ async function phone(
       randomUUID,
       getRandomBytesAsync: async (n) => new Uint8Array(n),
     },
-    "expo-sqlite": { openDatabaseAsync: async () => db },
-    "expo-file-system": {},
+    "expo-sqlite": {
+      defaultDatabaseDirectory: "/test/sqlite",
+      openDatabaseAsync: async () => db,
+    },
+    "expo-file-system": {
+      File: class {
+        constructor(directory, name) {
+          assert.equal(directory, "file:///test/sqlite");
+          this.exists = name === "nbbh.db" && secure.get("counter_storage") === "ready";
+          this.size = this.exists ? 4096 : 0;
+        }
+      },
+    },
     "expo-print": {},
     "expo-sharing": {},
     "./Scan": {},
@@ -403,6 +414,7 @@ async function phone(
       assert.ok(Object.hasOwn(deps, key), key);
       return deps[key];
     },
+    __DEV__: true,
     process: { env: {} },
     Date: class extends Date {
       static now() {
@@ -413,10 +425,12 @@ async function phone(
     clearTimeout,
     AbortController,
   });
-  const expand = (x) =>
-    flow?.service && x.type === deps["./CounterService"].CounterService
-      ? x.type(x.props)
-      : x;
+  const expand = (x) => {
+    if (x.type?.name === "Counter" ||
+        (flow?.service && x.type === deps["./CounterService"].CounterService))
+      return x.type(x.props);
+    return x;
+  };
   function screen() {
     slot = 0;
     ref = 0;

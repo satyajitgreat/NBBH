@@ -1479,9 +1479,12 @@ test("split card sale cash exceptions need unique independent evidence before an
     admin("proposePayoutProof", { ...attest, amountPaise: 1 }, request),
     { code: "CHECK_RETURN_PAYMENT" },
   );
-  for (const reference of ["slip001", "cardproof01"]) {
-    await assert.rejects(cash("confirmReturnPayment", { ...proof, reference }, request), { code: "PROOF_USED" });
-    await assert.rejects(admin("proposePayoutProof", { ...attest, reference }, request), { code: "PROOF_USED" });
+  for (const [reference, code] of [
+    ["slip001", "PROOF_USED"],
+    ["cardproof01", "SEPARATE_EVIDENCE_REQUIRED"],
+  ]) {
+    await assert.rejects(cash("confirmReturnPayment", { ...proof, reference }, request), { code });
+    await assert.rejects(admin("proposePayoutProof", { ...attest, reference }, request), { code });
   }
   assert.equal((await find(cash,request.id.toUpperCase()))[0].id,request.id);
   const initial = await admin("proposePayoutProof", attest, request);

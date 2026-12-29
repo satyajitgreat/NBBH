@@ -380,7 +380,7 @@ type SettlementProps = {
 };
 export function Settlement(props: SettlementProps) {
   const [opened, show] = useState(false);
-  if (!props.entries.length) return null;
+  if (!opened && !props.entries.length) return null;
   return (
     <details
       onToggle={(e) => {
@@ -397,7 +397,8 @@ function SettlementFields({
   entries: available,
   submit,
 }: SettlementProps) {
-  const [ids, set] = useState<string[]>([]);
+  const [chosen, set] = useState<Record<string, number>>({});
+  const ids = Object.keys(chosen);
   const [values, change] = useState<Record<string, string>>({});
   const [fee, setFee] = useState("");
   const feePaise =
@@ -407,6 +408,15 @@ function SettlementFields({
         ? Math.round(Number(fee) * 100)
         : NaN;
   const selected = available.filter((j) => ids.includes(j.journalId));
+  if (selected.length !== ids.length ||
+      selected.some(j => chosen[j.journalId] !== j.amountPaise)) {
+    return <div role="alert">
+      A selected journal changed. Check the remaining amounts before matching.
+      <button type="button" onClick={() => { set({}); change({}); setFee(""); }}>
+        Reset settlement selection
+      </button>
+    </div>;
+  }
   const portion = (j: any) => {
     const raw = values[j.journalId];
     return raw === undefined
@@ -428,6 +438,7 @@ function SettlementFields({
       className="stack"
       onSubmit={(e) => {
         e.preventDefault();
+        if (!valid) return;
         const reason = new FormData(e.currentTarget).get("reason");
         submit({
           op: split ? "splitBankMatch" : "matchSettlement",
@@ -457,13 +468,12 @@ function SettlementFields({
           <input
             type="checkbox"
             checked={ids.includes(j.journalId)}
-            onChange={(e) =>
-              set(
-                e.target.checked
-                  ? [...ids, j.journalId]
-                  : ids.filter((id) => id !== j.journalId),
-              )
-            }
+            onChange={(e) => {
+              const next = { ...chosen };
+              if (e.target.checked) next[j.journalId] = j.amountPaise;
+              else delete next[j.journalId];
+              set(next);
+            }}
           />{" "}
           {j.reference} · {j.date} · Journal {j.journalId} ·{" "}
           {money(j.amountPaise)}
@@ -511,16 +521,7 @@ function SettlementFields({
         Settlement evidence
         <input required minLength={3} name="reason" />
       </label>
-      <button
-        disabled={
-          remaining !== 0 ||
-          selected.some(
-            (j) => !(portion(j) > 0 && portion(j) <= j.amountPaise),
-          ) ||
-          selected.length < (split || feePaise > 0 ? 1 : 2) ||
-          selected.length > 100
-        }
-      >
+      <button disabled={!valid}>
         {split ? "Verify split settlement" : "Verify grouped settlement"}
       </button>
     </form>

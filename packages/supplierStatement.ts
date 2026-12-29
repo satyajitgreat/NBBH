@@ -13,7 +13,7 @@ const row = z.tuple([
   code,
   code,
   z.literal("DEBIT"),
-  z.string().regex(/^[1-9]\d{0,11}$/),
+  z.string().regex(/^(?:[1-9]\d{0,11}|1000000000000)$/),
   z.literal("INR"),
   z
     .string()

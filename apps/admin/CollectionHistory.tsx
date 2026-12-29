@@ -145,13 +145,13 @@ export function CollectionHistory({
               {r.state === "PENDING" && r.maker !== user && (
                 <form
                   className="row"
+                  onKeyDown={requireExplicitAction}
                   onSubmit={(e) => {
                     e.preventDefault();
+                    const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+                    if (decision !== "yes" && decision !== "no") return;
                     const reason = new FormData(e.currentTarget).get("reason"),
-                      approve =
-                        (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
-                          "value",
-                        ) === "yes";
+                      approve = decision === "yes";
                     update("reviewCollectionReversal", r, () => ({
                       reason,
                       approve,

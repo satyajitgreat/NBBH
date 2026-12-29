@@ -106,7 +106,11 @@ test("newer history cannot hide active accounts or resurrect superseded invitati
   await assert.rejects(post(admin,"manageStaff",{action:"RESEND",reason:"Mailbox confirmed"},old),{code:"ACCOUNT_EXISTS"});
   await q(`insert into staff_invites(id,uid,email,role,loc,issuer,status)
     select gen_random_uuid(),'old-'||n,'old-'||n||'@example.invalid','PACKER','A','admin','REVOKED' from generate_series(1,201) n`);
-  assert.ok((await call("staffAccess",{base,token:admin})).items.some(x=>x.id===invite.id&&x.status==="USED"));
+  const directory=await call("staffAccess",{base,token:admin,query:{scope:"active"}});
+  assert.ok(directory.items.some(x=>x.id===invite.id&&x.status==="USED"));
+  const history=await call("staffAccess",{base,token:admin,query:{scope:"all",q:userId}});
+  assert.ok(history.items.some(x=>x.id===old&&x.status==="FAILED"));
+  assert.ok(history.items.some(x=>x.id===invite.id&&x.status==="USED"));
 });
 test("MFA replay refused and second device rejected",async()=>{
   await assert.rejects(post(null,"login",{userId,password}),{status:401});

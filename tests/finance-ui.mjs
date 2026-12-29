@@ -377,7 +377,7 @@ try {
   await a.locator("details").filter({has:a.getByLabel("Review statement draft")})
     .getByRole("alert").first().waitFor();
   const retry = a.waitForRequest(r => r.url().endsWith("/bank-statements") && r.method()==="POST");
-  await click(a, "Import for independent review");
+  await click(a, "Retry bank action");
   assert.ok(importKey);
   assert.equal((await retry).headers()["idempotency-key"],importKey);
   await a.getByText(/UTR-UI.*SUGGESTED/).waitFor();
