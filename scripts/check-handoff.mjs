@@ -52,6 +52,31 @@ assert.equal(current.baseline, "evidence/v9-local-summary-" + baselineVersion + 
 const baseline = reportJson(current.baseline);
 const baselineEvidence = read("evidence/v9-verification-" + baselineVersion + ".txt");
 const prior = structuredClone(contract);
+// Validate both new admin operations before recovering the exact preceding
+// contract. Historical checks must still match the build that ran them.
+const studyRoutes = [
+  ["/admin/study-sources", "get", "studySources"],
+  ["/admin/study-sources/check", "post", "runStudyChecks"],
+];
+const reportSchema = prior.paths[studyRoutes[0][0]].get.responses[200].content["application/json"].schema;
+assert.deepEqual(reportSchema.required, ["state", "recent", "drills", "cooldown", "requestId", "serverTime"]);
+assert.equal(reportSchema.properties.recent.maxItems, 12);
+for (const [path, method, id] of studyRoutes) {
+  const route = prior.paths[path];
+  assert.deepEqual(Object.keys(route), [method]);
+  const op = route[method];
+  assert.equal(op.operationId, id);
+  assert.equal(op.description, "ADMIN");
+  assert.deepEqual(op.responses[200].content["application/json"].schema, reportSchema);
+  if (method === "post") {
+    const body = op.requestBody.content["application/json"].schema;
+    assert.deepEqual(body.properties, {});
+    assert.equal(body.additionalProperties, false);
+  }
+  delete prior.paths[path];
+}
+assert.equal(createHash("sha256").update(JSON.stringify(prior,null,2)).digest("hex"),current.beforeStudySourcesSha256);
+assert.ok(read(evidence).includes(current.beforeStudySourcesSha256));
 // Restore just the validation delta so preceding transport checks stay reproducible.
 const byName = Object.fromEntries(Object.values(prior.paths).flatMap(path =>
   Object.values(path).map(op => [op.operationId, op])));
@@ -399,8 +424,8 @@ assert.equal(local.api,baselineVersion);
 assert.equal(version, local.milestone + ".0");
 assert.equal(local.migration,baseline.migration);
 assert.equal(local.integration.contractDigest,previousHash);
-assert.equal(local.integration.operations,operations.length - additions.length);
-assert.equal(local.integration.paths,paths - additions.length);
+assert.equal(local.integration.operations,operations.length - additions.length - studyRoutes.length);
+assert.equal(local.integration.paths,paths - additions.length - studyRoutes.length);
 assert.match(local.contractDigest, /^[a-f0-9]{64}$/);
 const originalSQL = migrationPlan([]).slice(0,baseline.migration).map(({name,hash}) => [name,hash]);
 assert.equal(local.migrationDigest,createHash("sha256").update(JSON.stringify(originalSQL)).digest("hex"));

@@ -1,9 +1,11 @@
 NBBH 9.38.0 | Integrated contract | HOLD
-Contract SHA-256 4ab8c0c925d276a4e7d60255356b2ac1db92d3a4bffc0d8930e661830743828d
-374 operations on 352 paths through migration 126. See evidence/v9-local-summary-9.38.0.json.
+Contract SHA-256 d0d1c4dd8b45a83f1140cdedc8fe10d29d22f2d33a45c04a997cdafc2f8f7446
+376 operations on 354 paths through migration 126. See evidence/v9-local-summary-9.38.0.json.
+Study Room adds two administrator operations for publisher monitoring and isolated fallback checks.
 Pre-merge results in evidence/v9.38-local-regression-126.json apply to the local audit snapshot only.
 
 Reconstructed API fingerprints after reversing each reviewed change, ending at the GitHub parent contract.
+beforeStudySourcesSha256 4ab8c0c925d276a4e7d60255356b2ac1db92d3a4bffc0d8930e661830743828d
 beforeValidationSha256 748869e8362e5ee3bbfd628b90ca7380593087395cfb02cb6bd497abedc08650
 beforeTransportSha256 30d9b8b1e1ec515b153893061f76dec90a78f5b5c6bf943ad1a4b9e9b3fe9652
 beforeTradeYearSha256 b4990235aca337e60bae478e4c6932edfd9a2185183067b32964f1773620eaca
