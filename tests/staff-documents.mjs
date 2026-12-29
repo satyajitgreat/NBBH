@@ -28,14 +28,14 @@ for(const op of ["excel","schoolExcel","profitExcel","paymentExcel","financialEx
         assert.match(s.name,lang==="hi"?/[\u0900-\u097f]/:/[\u0980-\u09ff]/);
         const prev=original.worksheets[i];
         assert.equal(s.rowCount,prev.rowCount,s.name);
-        if(op==="schoolExcel" && prev.name==="Scope")
-          assert.equal(s.getCell("A2").value,lang==="hi"?"सभी आयोजन":"সব অনুষ্ঠান");
         if(op==="schoolExcel" && prev.name==="Scope"){
+          assert.equal(prev.getCell("A2").value,"All events");
+          assert.equal(s.getCell("A2").value,lang==="hi"?"सभी आयोजन":"সব অনুষ্ঠান");
           const note=prev.getColumn(1).values.findIndex(v=>String(v).startsWith("Daily cash shows gross receipts."));
           assert.ok(note>2,"School register must explain which amounts include refunds");
           const guidance=s.getCell(note,1).text;
           assert.match(guidance,lang==="hi"?/दोबारा न घटाएँ/:/আবার বিয়োগ করবেন না/);
-          for(const address of ["A2","B2","C2"])
+          for(const address of ["B2","C2"])
             assert.equal(s.getCell(address).value,prev.getCell(address).value);
         }
         if(["Scope","Control"].includes(prev.name))continue;

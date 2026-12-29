@@ -42,6 +42,7 @@ async function fixtures() {
       };
       const r = await call("simulateQuotation", { base, token, body: terms });
       const expected = {
+        previewDigest: r.previewDigest,
         salesPaise: r.salesPaise, eligiblePaise: r.eligiblePaise, grossPaise: r.grossPaise,
         netPaise: r.proposed.netPaise, commissionPaise: r.proposed.commissionPaise,
         prices: r.lines.map((l) => l.pricePaise),

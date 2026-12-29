@@ -467,6 +467,12 @@ export function QuotationSimulator({ userId }: { userId: string }) {
       />
     </label>
   );
+  const names = new Map<string, number>();
+  for (const l of lists) {
+    const name = listName(l);
+    names.set(name, (names.get(name) ?? 0) + 1);
+  }
+  const isAmbiguous = (l: List) => (names.get(listName(l)) ?? 0) > 1;
   const choose = (bps: number) => update("commission", String(bps / 100));
   let request: QuotationInput | undefined,
     message = "";
@@ -594,11 +600,14 @@ export function QuotationSimulator({ userId }: { userId: string }) {
                                   r !== row && r.list.recipeId === l.recipeId,
                               )}
                             >
-                              {listName(l)}
+                              {listName(l)}{isAmbiguous(l) ? " · " + l.recipeId : ""}
                             </option>
                           ))}
                         </select>
                       </label>
+                      {isAmbiguous(row.list) && (
+                        <small className="qsListId">Booklist ID · {row.list.recipeId}</small>
+                      )}
                       <div className="qsPair">
                         <label>
                           Expected sets

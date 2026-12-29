@@ -79,6 +79,7 @@ export function Settlements({
   const sync = async () => {
     setLoaded(false);
     await reload();
+    await refresh();
   };
   const submit = (build: () => SettlementAction) => {
     if (!loaded) return;

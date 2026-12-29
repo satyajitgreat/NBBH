@@ -91,7 +91,7 @@ try {
   const waiting = await delayed.promise;
   await open.click();
   await field.waitFor({ state: "hidden" });
-  await waiting.fulfill({ json: invoice }).catch(() => {});
+  await waiting.fulfill({ json: mockApiReply(waiting, invoice) }).catch(() => {});
   await open.click();
   await field.waitFor();
   assert.equal(

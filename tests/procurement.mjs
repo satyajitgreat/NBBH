@@ -2,7 +2,6 @@ import Excel from "exceljs";
 import { suppliers } from "../dist/apps/api/suppliers.js";
 import { stockDesk } from "../dist/apps/api/stock.js";
 import { sealCounts } from "../dist/apps/api/sealCounts.js";
-import { purchaseList } from "../dist/apps/api/purchasing.js";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
@@ -68,21 +67,41 @@ test("Pending approvals and open orders remain visible beyond 200 entries",async
       select gen_random_uuid(),'COUNT-'||i,'QUEUE-'||i,'warehouse','{}',0,'[]' from generate_series(1,201) i`);
     const reader={all:async(sql,...params)=>(await db.query(sql,params)).rows};
     const inQueue=x=>x.reference.startsWith("QUEUE-");
-    const stock=await stockDesk(reader,"stockDesk",{role:"ADMIN",loc:"shop"});
-    const active=stock.checks.filter(x=>x.loc.startsWith("COUNT-"));
-    assert.equal(active.length,201);
-    assert(active.every(x=>x.expected===null&&x.counted===null));
-    assert.equal(stock.transfers.filter(inQueue).length,201);
-    assert.equal((await sealCounts(reader,"sealCounts",{role:"ADMIN",loc:"shop"})).items.filter(inQueue).length,201);
+    const manager={role:"ADMIN",loc:"shop"};
+    const filters={transferQuery:"QUEUE-",purchaseQuery:"QUEUE-",countQuery:"COUNT-"};
+    const first=await stockDesk(reader,"stockDesk",manager,filters);
+    const next=await stockDesk(reader,"stockDesk",manager,{
+      ...filters,transferPage:"2",purchasePage:"2",countPage:"2",
+    });
+    for(const list of ["checks","transfers","purchases"]){
+      assert.deepEqual(first.pages[list],{page:1,hasMore:true});
+      assert.deepEqual(next.pages[list],{page:2,hasMore:false});
+      assert.equal(first[list].length,200);
+      assert.equal(next[list].length,1);
+      const results=[...first[list],...next[list]];
+      const refs=results.map(x=>list==="checks"?x.loc:x.reference);
+      assert.equal(new Set(refs).size,201);
+      if(list==="checks"){
+        assert(results.every(x=>x.loc.startsWith("COUNT-")&&x.expected===null&&x.counted===null));
+      }else assert(results.every(inQueue));
+    }
+    assert.equal((await sealCounts(reader,"sealCounts",manager)).items.filter(inQueue).length,201);
     const local={role:"WAREHOUSE",loc:"COUNT-1"};
-    const isolated=await stockDesk(reader,"stockDesk",local);
+    const isolated=await stockDesk(reader,"stockDesk",local,{});
     assert.equal(isolated.checks.length,1);
     assert.equal(isolated.transfers.length,0);
     assert.equal((await sealCounts(reader,"sealCounts",local)).items.length,1);
-    const desk=await suppliers(reader,"supplierDesk");
-    assert.equal(desk.entries.filter(inQueue).length,201);
-    assert.equal((await purchaseList(reader,{role:"ADMIN",loc:"shop"})).filter(inQueue).length,201);
-    assert.equal((await purchaseList(reader,{role:"WAREHOUSE",loc:"shop"})).filter(inQueue).length,0);
+    const warehouse=await stockDesk(reader,"stockDesk",{role:"WAREHOUSE",loc:"shop"},filters);
+    assert.equal(warehouse.purchases.length,0);
+    const entries=page=>suppliers(reader,"supplierDesk",manager,{},undefined,undefined,{page,q:"QUEUE-"});
+    const suppliersFirst=await entries("1"),suppliersNext=await entries("2");
+    assert.equal(suppliersFirst.hasMore,true);
+    assert.equal(suppliersNext.hasMore,false);
+    assert.equal(suppliersFirst.entries.length,200);
+    assert.equal(suppliersNext.entries.length,1);
+    const pending=[...suppliersFirst.entries,...suppliersNext.entries];
+    assert.equal(new Set(pending.map(x=>x.reference)).size,201);
+    assert(pending.every(x=>inQueue(x)&&x.state==="PENDING"));
   } finally {
     await db.query("rollback");
   }
