@@ -5,6 +5,8 @@ import { calculate } from "./math.ts";
 import { reading } from "./notes.ts";
 import { authenticContext, generateLesson } from "./generate.ts";
 import { science } from "./science.ts";
+import { checkedLesson } from "./checked.ts";
+import { checkDraft, contradicted } from "./references.ts";
 import {
   isGenerative,
   localModel,
@@ -144,8 +146,10 @@ export async function teach(
   if (!authenticContext(q)) return { source: "unknown" };
   const math = calculate(q);
   if (math) return { source: "math", lesson: math };
-  const supported = science(q);
+  const supported = checkedLesson(q) ?? science(q);
   if (supported) return supported;
+  if (q.context && contradicted(q.context.text, q.previous))
+    return { source: "unknown" };
   if (q.previous && !q.context) {
     const prompt = q.question
       .toLowerCase()
@@ -244,7 +248,10 @@ export async function teach(
       (q.lang === "hi" && !/[\u0900-\u097F]/.test(answer.explanation))
     )
       return { source: "unknown" };
-    return { source: "model", lesson: answer };
+    const verification = checkDraft(q, answer.explanation);
+    if (!verification || contradicted(output, q.question))
+      return { source: "unknown" };
+    return { source: "model", lesson: answer, verification };
   } catch {
     return { source: "unavailable" };
   } finally {

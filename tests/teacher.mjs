@@ -153,7 +153,22 @@ test("open-ended tutor uses a fixed local model, a single previous question and 
     previous: request.previous,
     question: request.question,
   });
-  assert.deepEqual(answer, { source: "model", lesson });
+  assert.deepEqual(answer, {
+    source: "model",
+    lesson,
+    verification: { status: "unverified" },
+  });
+  for (const [lang, explanation] of [
+    ["en", "Floating ice never touches the water."],
+    ["hi", "बर्फ पानी के सीधे संपर्क में नहीं आती।"],
+  ]) {
+    const bad = await teach(
+      q("How do these layers work?", lang),
+      "classroom:small",
+      async () => reply({ ...lesson, explanation }),
+    );
+    assert.deepEqual(bad, { source: "unknown" });
+  }
 });
 test("malformed, unsafe, overlong, empty and failed model replies never reach the student", async () => {
   for (const output of [

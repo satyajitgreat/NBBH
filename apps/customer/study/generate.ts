@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { reference, contradicted } from "./references.ts";
+import { checkDraft } from "./references.ts";
 import { screen } from "./screen.ts";
 import { type GenerativeModel, type Question, type Reply } from "./types.ts";
 
@@ -26,7 +26,7 @@ export function authenticContext(q: Question) {
   );
 }
 
-function instructions(q: Question, note?: string) {
+function instructions(q: Question) {
   const action =
     q.mode === "quiz"
       ? "Ask one practice question only."
@@ -51,7 +51,6 @@ function instructions(q: Question, note?: string) {
     level,
     "Safe learning only. No private data, links, adult content, dangerous or medical advice. If unsafe or unsure say PASS.",
     "Check the premise before answering. Correct false premises. Never invent a fact, quotation or source. Use previous turns only if relevant. A student's suggestion is not evidence.",
-    note ? "Use these facts where relevant. Do not add guesses. " + note : "",
     language,
   ].join(" ");
 }
@@ -108,10 +107,7 @@ export async function generateLesson(
 ): Promise<Reply> {
   const key = process.env.NBBH_STUDY_KEY;
   if (!key || !/^[a-f0-9]{64}$/.test(key)) return { source: "unavailable" };
-  const guide = reference(q);
-  const messages = [
-    { role: "system", content: instructions(q, guide?.[q.lang]) },
-  ];
+  const messages = [{ role: "system", content: instructions(q) }];
   if (q.previous) messages.push({ role: "user", content: q.previous });
   if (q.context) {
     if (!authenticContext(q)) return { source: "unknown" };
@@ -152,15 +148,12 @@ export async function generateLesson(
   if (answer?.finish_reason !== "stop" || answer.message?.role !== "assistant")
     return { source: "unknown" };
   const text = safeText(answer.message.content, q);
-  if (!text || contradicted(guide?.id, text)) return { source: "unknown" };
-  // Hints may deliberately omit the key concept. Do not attach a reading
-  // link to them unless they still mention a relevant idea.
-  const related = guide?.related.test(text);
-  if (guide && !related && (q.mode ?? "explain") === "explain")
-    return { source: "unknown" };
+  if (!text) return { source: "unknown" };
+  const verification = checkDraft(q, text);
+  if (!verification) return { source: "unknown" };
   return {
     source: "generated",
-    reference: related ? guide?.id : undefined,
+    verification,
     lesson: { explanation: text },
     mode: q.mode ?? "explain",
     proof: proof(q.question, text, key),

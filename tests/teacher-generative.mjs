@@ -2,11 +2,7 @@ import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { randomBytes } from "node:crypto";
 import { input, teach } from "../apps/customer/study/teacher.ts";
-import {
-  generativeModel,
-  curious,
-  level,
-} from "../apps/customer/study/types.ts";
+import { generativeModel, curious } from "../apps/customer/study/types.ts";
 const key = randomBytes(32).toString("hex");
 const answer = (content, finish_reason = "stop") =>
   Response.json({
@@ -21,7 +17,11 @@ const answer = (content, finish_reason = "stop") =>
       },
     ],
   });
-const q = { grade: 5, lang: "en", question: "Why does ice float on water?" };
+const q = {
+  grade: 5,
+  lang: "en",
+  question: "What changes as a puddle gets colder?",
+};
 const off = () => {
   throw Error("Unexpected inference");
 };
@@ -38,18 +38,10 @@ test("generative study pilot", async (t) => {
       for (let grade = 1; grade <= 12; grade++)
         for (const [j, lang] of ["en", "hi"].entries()) {
           const text = [
-            [
-              "Whiskers help cats sense nearby objects.",
-              "मूँछें बिल्ली को पास की चीज़ों का पता लगाने में मदद करती हैं।",
-            ],
-            ["Ice is less dense than water.", "बर्फ पानी से कम घनी होती है।"],
-            ["Bats listen for echoes.", "चमगादड़ प्रतिध्वनि सुनते हैं।"],
-            [
-              "Gravity curves the satellite's path.",
-              "गुरुत्वाकर्षण उपग्रह का पथ मोड़ता है।",
-            ],
-          ][level(grade)][j];
-          const question = curious[level(grade)][j];
+            "Whiskers help cats sense nearby objects.",
+            "मूँछें बिल्ली को पास की चीज़ों का पता लगाने में मदद करती हैं।",
+          ][j];
+          const question = curious[0][j];
           const mode = ["explain", "hint", "quiz"][grade % 3];
           const r = await teach(
             { grade, lang, question, mode },
@@ -144,7 +136,7 @@ test("generative study pilot", async (t) => {
       const prompt = {
         grade: 8,
         lang: "hi",
-        question: "चमगादड़ को कैसे पता चलता है कि कीड़ा कितनी दूर है?",
+        question: "आवाज़ लौटने में कितना समय लगता है?",
       };
       for (const [original, expected = original] of [
         [
@@ -324,66 +316,79 @@ test("generative study pilot", async (t) => {
       c.abort();
       assert.equal((await p).source, "unavailable");
       assert.equal(
-        (await teach(q, generativeModel, async () => answer("Ice floats.")))
-          .source,
+        (
+          await teach(q, generativeModel, async () =>
+            answer("The water cools."),
+          )
+        ).source,
         "generated",
       );
     },
   );
 
   await t.test(
-    "reference notes supplement generation and wrong claims fail closed",
+    "verify all generated sentences against trusted statements before returning a source",
     async () => {
-      const examples = [
+      for (const [question, lang, text, reference] of [
         [
-          q,
+          "What is the density of frozen H2O compared to liquid H2O?",
+          "en",
+          "Ice is less dense than water.",
           "usgs",
-          /insulates/,
-          "Ice floats because it is less dense than water.",
-          "The lake will overflow.",
         ],
+        ["बर्फ कैसे बनती है?", "hi", "बर्फ का घनत्व पानी से कम होता है।", "usgs"],
         [
-          { ...q, lang: "hi", question: "चमगादड़ अँधेरे में कीड़े कैसे ढूँढते हैं?" },
+          "What do flying mammals listen for?",
+          "en",
+          "Bats listen for echoes.",
           "nps",
-          /प्रतिध्वनि/,
-          "ये प्रतिध्वनि से कीड़े का पता लगाते हैं।",
-          "चमगादड़ प्रकाश संश्लेषण से शिकार करते हैं।",
         ],
         [
-          { ...q, question: "How do satellites orbit?" },
-          "nasa",
-          /circular orbit/,
+          "What force curves a spacecraft’s path?",
+          "en",
           "Gravity bends the satellite's path.",
+          "nasa",
         ],
-      ];
-      for (const [prompt, ref, re, valid, broken] of examples) {
-        const r = await teach(prompt, generativeModel, async (_, o) => {
-          assert.match(JSON.parse(o.body).messages[0].content, re);
-          return answer(valid);
-        });
+        [
+          "चाँद इतना उजला क्यों है?",
+          "hi",
+          "चाँद सूर्य के प्रकाश को परावर्तित करता है।",
+          "daylight",
+        ],
+      ]) {
+        const r = await teach(
+          { ...q, question, lang },
+          generativeModel,
+          async () => answer(text),
+        );
         assert.equal(r.source, "generated");
-        assert.equal(r.reference, ref);
-        assert.equal(r.lesson.explanation, valid);
-        if (broken)
-          assert.equal(
-            (await teach(prompt, generativeModel, async () => answer(broken)))
-              .source,
-            "unknown",
-          );
+        assert.deepEqual(r.verification, {
+          status: "supported",
+          claims: [{ text, reference }],
+        });
+        assert.equal(r.lesson.explanation, text);
+        assert.match(r.proof, /^[a-f0-9]{64}$/);
+      }
+      for (const bad of [
+        "Ice is less dense than water. It never touches water.",
+        "Ice is less dense than water. It glows purple.",
+        "Floating ice does not touch water.",
+        "Ice is less dense than water, according to an invented source.",
+        "Bats find insects using photosynthesis.",
+        "Satellites orbit without gravity.",
+        "Source: NASA. This has been verified by scientists.",
+        "Read https://untrusted.invalid to check my claim.",
+      ]) {
+        const r = await teach(q, generativeModel, async () => answer(bad));
+        assert.deepEqual(r, { source: "unknown" }, bad);
       }
       const other = await teach(
         { ...q, question: "What is the capital of Nepal?" },
         generativeModel,
-        async (_, o) => {
-          assert.doesNotMatch(
-            JSON.parse(o.body).messages[0].content,
-            /Use these facts/,
-          );
-          return answer("Kathmandu.");
-        },
+        async () => answer("Kathmandu."),
       );
       assert.equal(other.source, "generated");
-      assert.equal(other.reference, undefined);
+      assert.deepEqual(other.verification, { status: "unverified" });
     },
   );
 });

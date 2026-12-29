@@ -34,26 +34,47 @@ export const references = {
     "USGS · Water density",
     "https://www.usgs.gov/water-science-school/science/water-density",
   ],
+  lake: [
+    "University of Idaho · What happens beneath the ice?",
+    "https://iwrri.uidaho.edu/what-happens-beneath-the-ice/",
+  ],
   nps: [
     "National Park Service · Echolocation",
     "https://www.nps.gov/subjects/bats/echolocation.htm",
   ],
   nasa: [
-    "NASA · Planetary orbits",
-    "https://science.nasa.gov/learn/basics-of-space-flight/chapter5-1/",
+    "NASA · Gravity and mechanics",
+    "https://science.nasa.gov/learn/basics-of-space-flight/chapter3-4/",
+  ],
+  speed: [
+    "NASA · Satellite orbits (p. 9)",
+    "https://assets.science.nasa.gov/content/dam/science/cds/eclips/assets/documents/educator-guide-launchpad-satellite-orbits.pdf#page=9",
+  ],
+  moon: ["NASA · Moon phases", "https://science.nasa.gov/moon/moon-phases/"],
+  daylight: [
+    "NASA · Moon near the edge",
+    "https://science.nasa.gov/image-article/apod-2025-april-12-moon-near-the-edge/",
+  ],
+  delay: [
+    "University of Maryland · Echo delay (p. 1)",
+    "https://science.umd.edu/faculty/wilkinson/honr278c/PDF/Simmons98.pdf#page=1",
   ],
 } as const;
 export type Reference = keyof typeof references;
+export type FactCheck =
+  | { status: "supported"; claims: { text: string; reference: Reference }[] }
+  | { status: "unverified" };
 export type Reply =
   | {
       source: "reference";
       reference: Reference;
+      verification?: FactCheck;
       lesson: Lesson;
       about?: string;
     }
   | {
       source: "generated";
-      reference?: Reference;
+      verification: FactCheck;
       lesson: { explanation: string };
       proof: string;
       mode: StudyMode;
@@ -66,7 +87,8 @@ export type Reply =
       title?: string;
       about?: string;
     }
-  | { source: "library" | "math" | "model"; lesson: Lesson; about?: string }
+  | { source: "library" | "math"; lesson: Lesson; about?: string }
+  | { source: "model"; lesson: Lesson; verification: FactCheck; about?: never }
   | {
       source:
         "privacy" | "safety" | "support" | "unavailable" | "unknown" | "busy";

@@ -8,6 +8,7 @@ import {
   curious,
   references,
   type Context,
+  type FactCheck,
   localModel,
   level,
   starters,
@@ -64,19 +65,11 @@ function Icon({ name }: { name: keyof typeof icons }) {
   );
 }
 
-function StudySource({
-  id,
-  hi,
-  related = false,
-}: {
-  id: Reference;
-  hi: boolean;
-  related?: boolean;
-}) {
+function StudySource({ id, hi }: { id: Reference; hi: boolean }) {
   const [label, href] = references[id];
   return (
     <small className={s.caution}>
-      {related ? (hi ? "और पढ़ें" : "Related reading") : hi ? "स्रोत" : "Source"} ·{" "}
+      {hi ? "स्रोत" : "Source"} ·{" "}
       <a
         href={href}
         target="_blank"
@@ -86,6 +79,54 @@ function StudySource({
         {label}
       </a>
     </small>
+  );
+}
+
+function Explanation({
+  text,
+  check,
+  hi,
+}: {
+  text: string;
+  check?: FactCheck;
+  hi: boolean;
+}) {
+  if (!check) return <p>{text}</p>;
+  if (check.status === "unverified")
+    return (
+      <>
+        <div className={s.unverified}>
+          {hi
+            ? "इस एआई जवाब की पुष्टि हमारे स्रोतों से नहीं हुई है। शिक्षक से जाँच लो।"
+            : "We couldn’t confirm this AI answer from our sources. Check it with a teacher."}
+        </div>
+        <p>{text}</p>
+      </>
+    );
+  const groups: { reference: Reference; text: string }[] = [];
+  for (const claim of check.claims) {
+    const prior = groups.at(-1);
+    if (prior?.reference === claim.reference) prior.text += " " + claim.text;
+    else groups.push({ ...claim });
+  }
+  return (
+    <section
+      className={s.evidence}
+      aria-label={hi ? "तथ्यों की जाँच" : "Fact check"}
+    >
+      <strong>
+        <Icon name="shield" />
+        {hi
+          ? "इन तथ्यों का मिलान हमारे अध्ययन स्रोतों से हुआ है"
+          : "Facts checked against our study sources"}
+      </strong>
+      {groups.map(({ reference, text }, i) => (
+        <div key={i}>
+          <p>{text}</p>
+          <StudySource id={reference} hi={hi} />
+        </div>
+      ))}
+    </section>
   );
 }
 
@@ -301,9 +342,11 @@ export default function Teacher({
         ...data,
         question,
         earlier:
-          data.source === "retrieval" || data.source === "generated"
-            ? earlier
-            : undefined,
+          data.source === "reference" && data.about
+            ? { question: data.about }
+            : data.source === "retrieval" || data.source === "generated"
+              ? earlier
+              : undefined,
       });
       type("");
       guess(undefined);
@@ -371,7 +414,9 @@ export default function Teacher({
                 warn(undefined);
                 if (answer && !draft.trim())
                   void ask(
-                    answer.about ?? answer.question,
+                    answer.source === "reference"
+                      ? answer.question
+                      : (answer.about ?? answer.question),
                     false,
                     grade,
                     l,
@@ -423,7 +468,9 @@ export default function Teacher({
                 warn(undefined);
                 if (answer && !draft.trim())
                   void ask(
-                    answer.about ?? answer.question,
+                    answer.source === "reference"
+                      ? answer.question
+                      : (answer.about ?? answer.question),
                     false,
                     g,
                     lang,
@@ -489,7 +536,11 @@ export default function Teacher({
               {answer.question}
             </h1>
             <div className={s.aiText} aria-live="polite">
-              <p>{answer.lesson.explanation}</p>
+              <Explanation
+                text={answer.lesson.explanation}
+                check={answer.verification}
+                hi={hi}
+              />
             </div>
             <div className={s.adjust}>
               {answer.mode === "hint" && (
@@ -572,15 +623,6 @@ export default function Teacher({
                 </>
               )}
             </div>
-            {answer.reference && (
-              <StudySource id={answer.reference} hi={hi} related />
-            )}
-            <small className={s.caution}>
-              {tr(
-                "AI answer. Check important facts with a teacher. This answer hasn’t been independently verified.",
-                "यह एआई का जवाब है। इसकी अलग से जाँच नहीं हुई है। ज़रूरी बातें शिक्षक से जाँच लो।",
-              )}
-            </small>
           </article>
         )}
         {answer && lesson && (
@@ -615,9 +657,13 @@ export default function Teacher({
               )}
             </span>
             <h1 tabIndex={-1} ref={result}>
-              {answer.about ?? answer.question}
+              {answer.source === "reference"
+                ? answer.question
+                : (answer.about ?? answer.question)}
             </h1>
-            {answer.about && <strong>{answer.question}</strong>}
+            {answer.source !== "reference" && answer.about && (
+              <strong>{answer.question}</strong>
+            )}
             {!expanded && !practice && (
               <div className={s.tip}>
                 <strong>{tr("A small hint", "छोटा संकेत")}</strong>
@@ -626,7 +672,13 @@ export default function Teacher({
             )}
             {expanded ? (
               <div className={s.explain}>
-                <p>{lesson.explanation}</p>
+                <Explanation
+                  text={lesson.explanation}
+                  check={
+                    "verification" in answer ? answer.verification : undefined
+                  }
+                  hi={hi}
+                />
                 <div className={s.tip}>
                   <strong>{tr("Try this example", "उदाहरण देखो")}</strong>
                   <p>{lesson.example}</p>
@@ -642,12 +694,16 @@ export default function Teacher({
                 <Icon name="arrow" />
               </button>
             )}
-            {answer.source === "reference" && (expanded || correct) && (
-              <>
-                {answer.reference === "air" && <StudySource id="pot" hi={hi} />}
-                <StudySource id={answer.reference} hi={hi} />
-              </>
-            )}
+            {answer.source === "reference" &&
+              !answer.verification &&
+              (expanded || correct) && (
+                <>
+                  {answer.reference === "air" && (
+                    <StudySource id="pot" hi={hi} />
+                  )}
+                  <StudySource id={answer.reference} hi={hi} />
+                </>
+              )}
             {expanded &&
               (answer.source === "library" || answer.source === "reference") &&
               follow && (
@@ -718,6 +774,15 @@ export default function Teacher({
                     </p>
                   )}
                 </div>
+                {correct &&
+                  !expanded &&
+                  answer.source === "reference" &&
+                  answer.verification?.status === "supported" &&
+                  [
+                    ...new Set(
+                      answer.verification.claims.map((c) => c.reference),
+                    ),
+                  ].map((id) => <StudySource key={id} id={id} hi={hi} />)}
                 {attempt !== undefined && !correct && !more && (
                   <button
                     className={s.secondary}

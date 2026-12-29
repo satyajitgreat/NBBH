@@ -130,7 +130,7 @@ try {
   assert.equal(await page.getByRole("article").count(), 0);
   // Run these regressions against both practice and model-enabled builds.
   const card = page.getByRole("article");
-  async function askScience(text, lang, previous) {
+  async function askScience(text, lang, previous, reference = "pot") {
     await box.fill(text);
     const result = page.waitForResponse(
       (r) => r.url() === origin + "/api/teacher",
@@ -144,7 +144,15 @@ try {
     assert.equal((await response.request().allHeaders()).cookie, undefined);
     const reply = await response.json();
     assert.equal(reply.source, "reference");
-    assert.equal(reply.reference, "pot");
+    assert.equal(reply.reference, reference);
+    if (reference !== "pot") {
+      assert.equal(reply.verification.status, "supported");
+      assert.equal(
+        reply.verification.claims.map((c) => c.text).join(" "),
+        reply.lesson.explanation,
+      );
+      assert.equal(reply.proof, undefined);
+    }
     await card.getByText(text, { exact: true }).waitFor();
   }
   const source = card.getByRole("link", { name: /Surat Science Centre/ });
@@ -197,6 +205,76 @@ try {
   await snap("matka-quiz");
   console.log(
     "PASS earthen-pot science in English and Hindi, hint, follow-up, citation, quiz and retry",
+  );
+  await button("नया सवाल").click();
+  await button("पहले संकेत").click();
+  const lake =
+    "सर्दियों में झील के ऊपर बर्फ की परत तैरती है। यह परत नीचे के पानी को जमने से कैसे बचाती है?";
+  await askScience(lake, "hi", undefined, "usgs");
+  const links = card.getByRole("link");
+  await card.getByText("छोटा संकेत").waitFor();
+  assert.equal(await links.count(), 0);
+  await card.getByRole("button", { name: "समझाओ", exact: true }).click();
+  const checkIce = async () => {
+    await card.getByRole("region", { name: "तथ्यों की जाँच" }).waitFor();
+    assert.match(
+      await card.innerText(),
+      /सीधे संपर्क[\s\S]*ऊष्मा जाने की गति धीमी/u,
+    );
+    assert.doesNotMatch(await card.innerText(), /संपर्क में नहीं|नहीं छूती/u);
+    assert.deepEqual(
+      await links.evaluateAll((nodes) => nodes.map((n) => n.href)),
+      [
+        "https://www.usgs.gov/water-science-school/science/water-density",
+        "https://iwrri.uidaho.edu/what-happens-beneath-the-ice/",
+      ],
+    );
+    assert.ok(
+      await links.evaluateAll((nodes) =>
+        nodes.every(
+          (n) => n.target === "_blank" && n.rel.includes("noreferrer"),
+        ),
+      ),
+    );
+    await width();
+  };
+  await checkIce();
+  await askScience(
+    "क्या झील में तैरती बर्फ नीचे के पानी को छूती है? पिछली बात जाँचो। क्या यह परत पानी से गर्मी निकलने की गति धीमी करती है?",
+    "hi",
+    lake,
+    "usgs",
+  );
+  await checkIce();
+  await snap("lake-hi");
+  await button("नया सवाल").click();
+  await page.getByLabel(/Language/).selectOption("en");
+  const floating = "How can an ice cube float with most of it underwater?";
+  await askScience(floating, "en", undefined, "usgs");
+  await card.getByRole("region", { name: "Fact check" }).waitFor();
+  assert.match(await card.innerText(), /below the waterline.*less dense/);
+  assert.equal(await links.count(), 1);
+  await askScience(
+    "What if it sank in a lake in winter?",
+    "en",
+    floating,
+    "usgs",
+  );
+  await card.getByText(/could freeze again/).waitFor();
+  await width();
+  await page.getByLabel(/Language/).selectOption("hi");
+  await card.getByText(/अगर बर्फ डूब जाती/).waitFor();
+  await width();
+  await button("नया सवाल").click();
+  await button("अभ्यास").click();
+  await askScience(lake, "hi", undefined, "usgs");
+  assert.equal(await links.count(), 0);
+  await button("पानी से ऊष्मा धीरे निकलती है").click();
+  await card.getByText(/बिल्कुल सही/).waitFor();
+  assert.equal(await links.count(), 2);
+  await width();
+  console.log(
+    "PASS ice contact, heat flow, source mapping, bilingual follow-ups and quiz",
   );
   assert.deepEqual(errors, []);
   console.log(

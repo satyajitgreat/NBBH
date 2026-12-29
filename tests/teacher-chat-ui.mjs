@@ -19,6 +19,20 @@ const typed = {
     "वेग इनमें से कौन सी राशि है और क्यों?",
   ],
 };
+const checkedFollowUps = [
+  [
+    "What if it sank in a lake in winter?",
+    "अगर बर्फ डूब जाती तो सर्दियों में झील पर क्या असर पड़ता?",
+  ],
+  [
+    "How do they know how far away an insect is?",
+    "उन्हें कैसे पता चलता है कि कीड़ा कितनी दूर है?",
+  ],
+  [
+    "Would it move faster in a lower circular orbit?",
+    "अगर कक्षा की त्रिज्या कम हो जाए तो चाल कैसे बदलेगी?",
+  ],
+];
 // Check content as well as delivery. Keep these expectations out of the app and
 // model prompt. A correct-looking page alone is not evidence of a correct answer.
 const facts = {
@@ -81,6 +95,7 @@ try {
         12,
       );
       const pair = typed[id];
+      const checked = !pair && level(grade) > 0;
       const start = pair?.[0] ?? curious[level(grade)][hi ? 1 : 0];
       const suffix = grade + "-" + lang + (pair ? "-typed" : "");
       await snap(suffix + "-home");
@@ -105,9 +120,15 @@ try {
           Math.round((Date.now() - begin) / 1000) + "s",
           data.lesson?.explanation,
         );
-        assert.equal(data.source, "generated");
-        assert.equal(data.mode, "explain");
-        assert.match(data.proof, /^[a-f0-9]{64}$/);
+        if (checked) {
+          assert.equal(data.source, "reference");
+          assert.equal(data.verification.status, "supported");
+          assert.equal(data.proof, undefined);
+        } else {
+          assert.equal(data.source, "generated");
+          assert.equal(data.mode, "explain");
+          assert.match(data.proof, /^[a-f0-9]{64}$/);
+        }
         assert.equal(body.grade, grade);
         assert.equal(body.lang, lang);
         const text = data.lesson.explanation;
@@ -120,7 +141,26 @@ try {
         await page
           .getByRole("heading", { name: body.question, exact: true })
           .waitFor();
-        await page.getByText(text, { exact: true }).last().waitFor();
+        if (checked) {
+          for (const claim of data.verification.claims)
+            await page
+              .getByRole("article")
+              .getByText(claim.text, { exact: false })
+              .first()
+              .waitFor();
+        } else {
+          await page.getByText(text, { exact: true }).last().waitFor();
+          if (data.verification.status === "unverified") {
+            const card = page.getByRole("article");
+            assert.equal(await card.getByRole("link").count(), 0);
+            assert.match(
+              await card.innerText(),
+              hi
+                ? /पुष्टि हमारे स्रोतों से नहीं हुई/
+                : /couldn’t confirm this AI answer/,
+            );
+          }
+        }
         assert.ok(
           await page.evaluate(
             () => document.documentElement.scrollWidth <= innerWidth + 1,
@@ -138,18 +178,25 @@ try {
       await snap(suffix + "-answer");
       assert.equal(await page.getByRole("checkbox").isChecked(), true);
       const more = page.getByRole("article").getByRole("button").first();
-      const follow = pair?.[1] ?? (await more.innerText()).trim();
+      const follow =
+        pair?.[1] ??
+        (checked
+          ? checkedFollowUps[level(grade) - 1][hi ? 1 : 0]
+          : (await more.innerText()).trim());
       await box.fill(follow);
       const b = await observe(() => box.press("Enter"));
       assert.equal(b.body.previous, start);
-      assert.equal(b.body.context.text, a.text);
-      assert.equal(b.body.context.proof, a.data.proof);
+      if (checked) assert.equal(b.body.context, undefined);
+      else {
+        assert.equal(b.body.context.text, a.text);
+        assert.equal(b.body.context.proof, a.data.proof);
+        await page.getByText(a.text, { exact: true }).first().waitFor();
+      }
       assert.notEqual(a.text, b.text);
-      await page.getByText(a.text, { exact: true }).first().waitFor();
       await snap(suffix + "-follow");
       if (pair) {
-        assert.equal(a.data.reference, undefined);
-        assert.equal(b.data.reference, undefined);
+        assert.equal(a.data.verification.status, "unverified");
+        assert.equal(b.data.verification.status, "unverified");
       }
       if (facts[id]) {
         assert.match(a.text, facts[id][0], id + " first answer");
@@ -174,7 +221,7 @@ try {
       assert.equal(await box.inputValue(), "");
       assert.equal(await page.getByRole("article").count(), 0);
       assert.deepEqual(errors, []);
-      console.log("PASS generated follow-up, context, layout and clear", id);
+      console.log("PASS follow-up, context, layout and clear", id);
     } catch (error) {
       failures.push(id);
       console.error("FAIL", id, error.message.slice(0, 300));
