@@ -493,17 +493,7 @@ export function BankReconciliation({ user }: { user: string }) {
                   </p>
                 ) : (
                   <form
-                    onChange={(event) => {
-                      if (
-                        event.target instanceof HTMLInputElement &&
-                        event.target.name === "checked"
-                      )
-                        return;
-                      const attestation =
-                        event.currentTarget.elements.namedItem("checked");
-                      if (attestation instanceof HTMLInputElement)
-                        attestation.checked = false;
-                    }}
+                    onChange={resetVerification}
                     onSubmit={(e) => {
                       e.preventDefault();
                       send(e.currentTarget, d);

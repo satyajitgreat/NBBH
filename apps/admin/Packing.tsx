@@ -6,6 +6,11 @@ import { call } from "../../packages/api-client/browser";
 import { useDeskPosting } from "./useDeskPosting";
 import { stamp } from "../../packages/ui/shared";
 const QRCode = require("./qr/index.js");
+function resetPackingChecks(e: React.FormEvent<HTMLFormElement>) {
+  if (e.target instanceof HTMLInputElement && e.target.type === "checkbox") return;
+  for (const check of e.currentTarget.querySelectorAll<HTMLInputElement>('input[type="checkbox"][required]'))
+    check.checked = false;
+}
 function Label({ bag, lang }: { bag: any; lang: string }) {
   const qr = new QRCode(-1, 0);
   qr.addData(bag.id);
@@ -392,7 +397,7 @@ export function Packing({ location, user }: { location: string; user: any }) {
                   <form
                     className="stack"
                     key={dispatch?.id ?? "request"}
-                    onSubmit={(e) => transfer(e)}
+                    onChange={resetPackingChecks} onSubmit={(e) => transfer(e)}
                   >
                     <label>
                       Send to
@@ -450,7 +455,7 @@ export function Packing({ location, user }: { location: string; user: any }) {
               </details>
             )}
             {!bag.used && !awaiting && !dispatch && (
-              <form className="stack" onSubmit={(e) => submit(e, bag)}>
+              <form className="stack" onChange={resetPackingChecks} onSubmit={(e) => submit(e, bag)}>
                 <label>
                   After opening
                   <select name="recipeId">
@@ -508,7 +513,7 @@ export function Packing({ location, user }: { location: string; user: any }) {
                       {stamp(x.expectedAt)}
                     </strong>
                     {x.destination === location && (
-                      <form className="stack" onSubmit={(e) => transfer(e, x)}>
+                      <form className="stack" onChange={resetPackingChecks} onSubmit={(e) => transfer(e, x)}>
                         <Scanner
                           label="Scan delivery label"
                           onStart={() =>
@@ -560,7 +565,7 @@ export function Packing({ location, user }: { location: string; user: any }) {
           </details>
         )}
         {desk && (
-          <form className="box stack" onSubmit={(e) => submit(e)}>
+          <form className="box stack" onChange={resetPackingChecks} onSubmit={(e) => submit(e)}>
             <p>
               Buildable quantities are alternatives. The combined plan checks
               shared items across all selected sets.
