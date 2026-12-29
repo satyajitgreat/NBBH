@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { input, teach } from "../../study/teacher";
+import { online } from "../../study/publishers";
 export const config = { api: { bodyParser: { sizeLimit: "6kb" } } };
 
 // This pilot has its own endpoint, separate from /api/v1 and every ERP session.
@@ -49,6 +50,7 @@ export default async function handler(
       process.env.NBBH_TUTOR_MODEL,
       fetch,
       controller.signal,
+      process.env.NBBH_STUDY_LIVE === "off" ? undefined : online,
     );
     if (!res.destroyed) return res.status(200).json(answer);
   } finally {

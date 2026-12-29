@@ -791,6 +791,12 @@
   color: #075e4b;
   text-underline-offset: 3px;
 }
+.excerpt {
+  margin: 0.6rem 0;
+  color: #334940;
+  line-height: 1.6;
+  font-family: Georgia, serif;
+}
 .unverified {
   font-size: 0.94rem;
   line-height: 1.6;

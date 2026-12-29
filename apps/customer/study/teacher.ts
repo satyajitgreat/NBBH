@@ -7,6 +7,8 @@ import { authenticContext, generateLesson } from "./generate.ts";
 import { science } from "./science.ts";
 import { checkedLesson } from "./checked.ts";
 import { checkDraft, contradicted } from "./references.ts";
+import { liveFact } from "./live-facts.ts";
+import type { Publisher } from "./publishers.ts";
 import {
   isGenerative,
   localModel,
@@ -137,6 +139,7 @@ export async function teach(
   model = "",
   send: typeof fetch = fetch,
   signal?: AbortSignal,
+  readSource?: Publisher,
 ): Promise<Reply> {
   const notice =
     screen(q.question) ??
@@ -150,6 +153,10 @@ export async function teach(
   if (supported) return supported;
   if (q.context && contradicted(q.context.text, q.previous))
     return { source: "unknown" };
+  if (readSource) {
+    const answer = await liveFact(q, readSource, signal);
+    if (answer) return answer;
+  }
   if (q.previous && !q.context) {
     const prompt = q.question
       .toLowerCase()
@@ -194,6 +201,7 @@ export async function teach(
         send,
         signal ? AbortSignal.any([signal, timeout]) : timeout,
         readLimited,
+        readSource,
       );
     }
     const deadline = AbortSignal.timeout(30000);

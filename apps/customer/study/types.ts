@@ -61,10 +61,22 @@ export const references = {
   ],
 } as const;
 export type Reference = keyof typeof references;
+export type OnlineSource = {
+  title: string;
+  url: string;
+  retrievedAt: string;
+};
 export type FactCheck =
   | { status: "supported"; claims: { text: string; reference: Reference }[] }
+  | { status: "passage"; source: OnlineSource; excerpt: string }
   | { status: "unverified" };
 export type Reply =
+  | {
+      source: "live";
+      citation: OnlineSource;
+      lesson: { explanation: string };
+      about: string;
+    }
   | {
       source: "reference";
       reference: Reference;
@@ -91,7 +103,13 @@ export type Reply =
   | { source: "model"; lesson: Lesson; verification: FactCheck; about?: never }
   | {
       source:
-        "privacy" | "safety" | "support" | "unavailable" | "unknown" | "busy";
+        | "privacy"
+        | "safety"
+        | "support"
+        | "unavailable"
+        | "unknown"
+        | "busy"
+        | "unconfirmed";
     };
 
 export const level = (grade: number) =>

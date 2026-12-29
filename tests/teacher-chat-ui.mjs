@@ -124,6 +124,14 @@ try {
           assert.equal(data.source, "reference");
           assert.equal(data.verification.status, "supported");
           assert.equal(data.proof, undefined);
+        } else if (data.source === "live") {
+          assert.equal(id, "7:hi:typed");
+          assert.equal(body.question, start);
+          assert.equal(
+            data.citation.url,
+            "https://api.worldbank.org/v2/country/NPL?format=json",
+          );
+          assert.equal(data.proof, undefined);
         } else {
           assert.equal(data.source, "generated");
           assert.equal(data.mode, "explain");
@@ -150,7 +158,28 @@ try {
               .waitFor();
         } else {
           await page.getByText(text, { exact: true }).last().waitFor();
-          if (data.verification.status === "unverified") {
+          if (
+            data.source === "live" ||
+            data.verification.status === "passage"
+          ) {
+            const citation = data.citation ?? data.verification.source;
+            const article = page.getByRole("article");
+            assert.equal(
+              await article.getByRole("link").getAttribute("href"),
+              citation.url,
+            );
+            assert.equal(
+              await article.locator("time").getAttribute("datetime"),
+              citation.retrievedAt,
+            );
+            if (data.source === "generated") {
+              assert.equal(new URL(citation.url).hostname, "openstax.org");
+              assert.equal(
+                await article.locator("blockquote").innerText(),
+                data.verification.excerpt,
+              );
+            }
+          } else if (data.verification.status === "unverified") {
             const card = page.getByRole("article");
             assert.equal(await card.getByRole("link").count(), 0);
             assert.match(
@@ -185,8 +214,9 @@ try {
           : (await more.innerText()).trim());
       await box.fill(follow);
       const b = await observe(() => box.press("Enter"));
-      assert.equal(b.body.previous, start);
-      if (checked) assert.equal(b.body.context, undefined);
+      assert.equal(b.body.previous, a.data.about ?? start);
+      if (checked || a.data.source === "live")
+        assert.equal(b.body.context, undefined);
       else {
         assert.equal(b.body.context.text, a.text);
         assert.equal(b.body.context.proof, a.data.proof);
@@ -195,8 +225,12 @@ try {
       assert.notEqual(a.text, b.text);
       await snap(suffix + "-follow");
       if (pair) {
-        assert.equal(a.data.verification.status, "unverified");
-        assert.equal(b.data.verification.status, "unverified");
+        for (const turn of [a, b]) {
+          if (turn.data.source === "generated")
+            assert.ok(
+              ["unverified", "passage"].includes(turn.data.verification.status),
+            );
+        }
       }
       if (facts[id]) {
         assert.match(a.text, facts[id][0], id + " first answer");

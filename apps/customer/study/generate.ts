@@ -1,4 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { compareTextbook } from "./textbooks.ts";
+import type { Publisher } from "./publishers.ts";
 import { checkDraft } from "./references.ts";
 import { screen } from "./screen.ts";
 import { type GenerativeModel, type Question, type Reply } from "./types.ts";
@@ -104,6 +106,7 @@ export async function generateLesson(
   send: typeof fetch,
   signal: AbortSignal,
   read: (r: Response) => Promise<unknown>,
+  readSource?: Publisher,
 ): Promise<Reply> {
   const key = process.env.NBBH_STUDY_KEY;
   if (!key || !/^[a-f0-9]{64}$/.test(key)) return { source: "unavailable" };
@@ -114,43 +117,79 @@ export async function generateLesson(
     messages.push({ role: "assistant", content: q.context.text });
   }
   messages.push({ role: "user", content: q.question });
-  const response = await send("http://127.0.0.1:4166/v1/chat/completions", {
-    method: "POST",
-    signal,
-    cache: "no-store",
-    redirect: "error",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: "Bearer " + key,
-    },
-    body: JSON.stringify({
-      model,
-      messages,
-      stream: false,
-      cache_prompt: false,
-      chat_template_kwargs: { enable_thinking: false },
-      temperature: 0.1,
-      seed: 42,
-      top_p: 0.9,
-      max_tokens: q.lang === "hi" ? 250 : 180,
-    }),
-  });
-  if (response.status === 429 || response.status === 503)
-    return { source: "busy" };
-  if (!response.ok) return { source: "unavailable" };
-  const body = (await read(response)) as {
-    choices?: Array<{
-      finish_reason?: string;
-      message?: { role?: string; content?: unknown };
-    }>;
-  };
-  const answer = body?.choices?.[0];
-  if (answer?.finish_reason !== "stop" || answer.message?.role !== "assistant")
-    return { source: "unknown" };
-  const text = safeText(answer.message.content, q);
+  async function complete(
+    messages: { role: string; content: string }[],
+    maxTokens: number,
+  ) {
+    const response = await send("http://127.0.0.1:4166/v1/chat/completions", {
+      method: "POST",
+      signal,
+      cache: "no-store",
+      redirect: "error",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + key,
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        stream: false,
+        cache_prompt: false,
+        chat_template_kwargs: { enable_thinking: false },
+        temperature: 0.1,
+        seed: 42,
+        top_p: 0.9,
+        max_tokens: maxTokens,
+      }),
+    });
+    if (response.status === 429 || response.status === 503)
+      return { source: "busy" } as const;
+    if (!response.ok) return { source: "unavailable" } as const;
+    const body = (await read(response)) as {
+      choices?: Array<{
+        finish_reason?: string;
+        message?: { role?: string; content?: unknown };
+      }>;
+    };
+    const answer = body?.choices?.[0];
+    if (
+      answer?.finish_reason !== "stop" ||
+      answer.message?.role !== "assistant"
+    )
+      return { source: "unknown" } as const;
+    return { content: answer.message.content };
+  }
+  const result = await complete(messages, q.lang === "hi" ? 250 : 180);
+  if (result.source) return result;
+  const text = safeText(result.content, q);
   if (!text) return { source: "unknown" };
-  const verification = checkDraft(q, text);
+  let verification = checkDraft(q, text);
   if (!verification) return { source: "unknown" };
+  if (
+    readSource &&
+    verification.status === "unverified" &&
+    (!q.mode || q.mode === "explain") &&
+    !q.practice
+  ) {
+    const comparison = await compareTextbook(
+      q,
+      text,
+      readSource,
+      async (instruction, data) => {
+        const selection = await complete(
+          [
+            { role: "system", content: instruction },
+            { role: "user", content: JSON.stringify(data) },
+          ],
+          48,
+        );
+        return typeof selection.content === "string" ? selection.content : "";
+      },
+      signal,
+    );
+    if (comparison.status === "conflict") return { source: "unknown" };
+    verification = comparison;
+  }
   return {
     source: "generated",
     verification,

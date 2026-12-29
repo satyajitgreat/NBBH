@@ -9,6 +9,7 @@ import {
   references,
   type Context,
   type FactCheck,
+  type OnlineSource,
   localModel,
   level,
   starters,
@@ -26,6 +27,7 @@ type Answer = Extract<Reply, { lesson: unknown }> & {
   question: string;
   earlier?: {
     question: string;
+    subject?: string;
     explanation?: string;
     topic?: string;
     context?: Context;
@@ -82,6 +84,26 @@ function StudySource({ id, hi }: { id: Reference; hi: boolean }) {
   );
 }
 
+function SourceLink({ source, hi }: { source: OnlineSource; hi: boolean }) {
+  return (
+    <small className={s.caution}>
+      <a href={source.url} rel="noopener noreferrer" target="_blank">
+        {source.title}
+      </a>
+      <br />
+      {hi ? "स्रोत से लिया गया" : "Retrieved"}{" "}
+      <time dateTime={source.retrievedAt}>
+        {new Date(source.retrievedAt).toLocaleString(hi ? "hi-IN" : "en-IN", {
+          dateStyle: "medium",
+          timeStyle: "short",
+          timeZone: "Asia/Kolkata",
+        })}{" "}
+        IST
+      </time>
+    </small>
+  );
+}
+
 function Explanation({
   text,
   check,
@@ -92,6 +114,31 @@ function Explanation({
   hi: boolean;
 }) {
   if (!check) return <p>{text}</p>;
+  if (check.status === "passage")
+    return (
+      <section
+        className={s.evidence}
+        aria-label={hi ? "पाठ्यपुस्तक से मिलान" : "Textbook comparison"}
+      >
+        <p>{text}</p>
+        <div>
+          <strong>
+            {hi
+              ? "एआई को इस पाठ में मिलता-जुलता तथ्य मिला"
+              : "AI found supporting text online"}
+          </strong>
+          <blockquote lang="en" className={s.excerpt}>
+            {check.excerpt}
+          </blockquote>
+          <SourceLink source={check.source} hi={hi} />
+          <small className={s.caution}>
+            {hi
+              ? "एआई से मिलान में गलती हो सकती है। मूल अंग्रेज़ी पाठ शिक्षक के साथ पढ़ो।"
+              : "AI can misread a passage. Compare the answer with the original text and ask a teacher."}
+          </small>
+        </div>
+      </section>
+    );
   if (check.status === "unverified")
     return (
       <>
@@ -134,6 +181,7 @@ export function getServerSideProps() {
   const model = process.env.NBBH_TUTOR_MODEL ?? "";
   return {
     props: {
+      live: process.env.NBBH_STUDY_LIVE !== "off",
       modelEnabled: Boolean(process.env.NBBH_TUTOR_MODEL),
       generative: isGenerative(model) ? modelNames[model] : "",
       retrieval: process.env.NBBH_TUTOR_MODEL === localModel,
@@ -143,10 +191,12 @@ export function getServerSideProps() {
 
 export default function Teacher({
   modelEnabled,
+  live,
   retrieval,
   generative,
 }: {
   modelEnabled: boolean;
+  live: boolean;
   retrieval: boolean;
   generative: string;
 }) {
@@ -196,6 +246,10 @@ export default function Teacher({
     support: tr(
       "Your safety matters. Please talk to a trusted adult, teacher or caregiver now. If you’re in immediate danger, get to a safe place and contact local emergency services.",
       "तुम्हारी सुरक्षा ज़रूरी है। अभी किसी भरोसेमंद बड़े या शिक्षक से बात करो। अगर अभी खतरा है तो सुरक्षित जगह पर जाओ और स्थानीय आपात सेवा से मदद लो।",
+    ),
+    unconfirmed: tr(
+      "I couldn’t confirm this fact online. Try naming one country or element, or check again later.",
+      "ऑनलाइन स्रोत से इस तथ्य की पुष्टि नहीं हो सकी। एक देश या तत्व का नाम लिखो या थोड़ी देर बाद फिर कोशिश करो।",
     ),
     unknown: tr(
       "I don’t have a reliable answer to that yet. Try a topic below or write the calculation with numbers and symbols.",
@@ -284,8 +338,8 @@ export default function Teacher({
       return;
     }
     const req: Question = { question, grade: gradeNow, lang: languageNow };
+    req.mode = how;
     if (generative) {
-      req.mode = how;
       if (fromLibrary || (replay && answer?.source === "library"))
         req.practice = true;
     }
@@ -295,7 +349,11 @@ export default function Teacher({
         ? answer?.earlier
         : asFollow && answer
           ? {
-              question: answer.about ?? answer.question,
+              question:
+                answer.source === "live"
+                  ? answer.question
+                  : (answer.about ?? answer.question),
+              subject: answer.source === "live" ? answer.about : undefined,
               explanation:
                 expanded || answer.source === "generated"
                   ? answer.lesson.explanation
@@ -308,7 +366,7 @@ export default function Teacher({
             }
           : undefined;
     if (earlier) {
-      req.previous = earlier.question;
+      req.previous = earlier.subject ?? earlier.question;
       if (earlier.topic) req.topic = earlier.topic;
       if (earlier.context) req.context = earlier.context;
     }
@@ -344,7 +402,9 @@ export default function Teacher({
         earlier:
           data.source === "reference" && data.about
             ? { question: data.about }
-            : data.source === "retrieval" || data.source === "generated"
+            : data.source === "retrieval" ||
+                data.source === "generated" ||
+                data.source === "live"
               ? earlier
               : undefined,
       });
@@ -366,7 +426,10 @@ export default function Teacher({
       }
     }
   }
-  const lesson = answer?.source === "generated" ? undefined : answer?.lesson;
+  const lesson =
+    answer?.source === "generated" || answer?.source === "live"
+      ? undefined
+      : answer?.lesson;
   const questionPair = curious[band];
   const suggestedFollowUp = [
     tr("What if a cat is in the dark?", "अँधेरे में इनसे क्या मदद मिलती है?"),
@@ -414,7 +477,7 @@ export default function Teacher({
                 warn(undefined);
                 if (answer && !draft.trim())
                   void ask(
-                    answer.source === "reference"
+                    answer.source === "reference" || answer.source === "live"
                       ? answer.question
                       : (answer.about ?? answer.question),
                     false,
@@ -468,7 +531,7 @@ export default function Teacher({
                 warn(undefined);
                 if (answer && !draft.trim())
                   void ask(
-                    answer.source === "reference"
+                    answer.source === "reference" || answer.source === "live"
                       ? answer.question
                       : (answer.about ?? answer.question),
                     false,
@@ -506,6 +569,44 @@ export default function Teacher({
               <Telescope />
             </div>
           </div>
+        )}
+        {answer?.source === "live" && (
+          <article className={s.card}>
+            {answer.earlier && (
+              <div className={s.earlier}>
+                <span>{tr("Your previous question", "तुम्हारा पिछला सवाल")}</span>
+                <strong>{answer.earlier.question}</strong>
+                {answer.earlier.explanation && (
+                  <p>{answer.earlier.explanation}</p>
+                )}
+              </div>
+            )}
+            <div className={s.sourceLine}>
+              <span className={s.aiLabel}>
+                <Icon name="world" />
+                {tr("Online sources", "ऑनलाइन स्रोत")}
+              </span>
+              <span>
+                {tr("Class", "कक्षा")} {grade}
+              </span>
+            </div>
+            <h1 tabIndex={-1} ref={result}>
+              {answer.question}
+            </h1>
+            <section aria-live="polite" className={s.evidence}>
+              <strong>
+                <Icon name="shield" />
+                {tr(
+                  "Checked against the publisher’s data",
+                  "प्रकाशक के आँकड़ों से जाँच की गई",
+                )}
+              </strong>
+              <div className={s.aiText}>
+                <p>{answer.lesson.explanation}</p>
+                <SourceLink source={answer.citation} hi={hi} />
+              </div>
+            </section>
+          </article>
         )}
         {answer?.source === "generated" && (
           <article className={s.card}>
@@ -890,8 +991,12 @@ export default function Teacher({
           <div className={s.waiting}>
             <span role="status">
               {tr(
-                "Preparing an answer on this computer…",
-                "इसी कंप्यूटर पर जवाब तैयार हो रहा है…",
+                live
+                  ? "Preparing an answer and checking available sources…"
+                  : "Preparing an answer on this computer…",
+                live
+                  ? "जवाब तैयार हो रहा है और उपलब्ध स्रोत जाँचे जा रहे हैं…"
+                  : "इसी कंप्यूटर पर जवाब तैयार हो रहा है…",
               )}
             </span>
             <span>
@@ -922,6 +1027,15 @@ export default function Teacher({
             "नाम, फ़ोन नंबर और निजी कोड मत लिखो।",
           )}
         </p>
+        {live && (
+          <p className={s.privacy}>
+            <Icon name="world" />
+            {tr(
+              "Explain checks selected online sources. Your questions stay with NBBH.",
+              "समझाओ मोड में चुनिंदा ऑनलाइन स्रोतों की जाँच होती है। आपके सवाल NBBH के पास ही रहते हैं।",
+            )}
+          </p>
+        )}
         {generative && !answer && (
           <div className={s.model}>
             <div>
