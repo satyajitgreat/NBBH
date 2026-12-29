@@ -717,7 +717,7 @@ try {
   await verifiedSign.click();
   await counter.route("**/counter/payee", route => route.abort(), {times:1});
   await click(counter, "Refresh sign status");
-  await counter.getByText(/Physical UPI sign .*Check unavailable/).waitFor();
+  await counter.getByText(/Physical UPI sign .*Sign check unavailable/).waitFor();
   assert.equal(await verifiedSign.count(),0);
   await click(counter, "Refresh sign status");
   await verifiedSign.waitFor();

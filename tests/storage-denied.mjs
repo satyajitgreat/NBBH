@@ -54,7 +54,7 @@ try {
     assert.equal(item.restorePrompt, 1);
     assert.deepEqual(errors, []);
     assert.equal(
-      await page.getByText(/Browser storage unavailable/).count(),
+      await page.getByText(/This browser cannot remember orders/).count(),
       mode.endsWith("-disabled") ? 1 : 0,
     );
     page.on("dialog", (dialog) => dialog.accept());
