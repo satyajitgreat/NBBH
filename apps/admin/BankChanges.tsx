@@ -21,6 +21,7 @@ export function BankRequest({
         {route ? "Correct journal mapping" : "Undo statement match"}
       </summary>
       <form
+        onKeyDown={requireExplicitAction}
         className="stack"
         onSubmit={(e) => {
           e.preventDefault();

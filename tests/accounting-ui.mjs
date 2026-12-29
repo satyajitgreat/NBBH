@@ -1,4 +1,4 @@
-import { checkExplicitDecision } from "./explicit-decision.mjs";
+import { checkExplicitDecision, checkExplicitSubmit } from "./explicit-decision.mjs";
 import { checkBankClearance } from "./bank-clearance.mjs";
 import pg from "pg";
 import { historicalSale } from "./legacy-cost-fixture.mjs";
@@ -62,6 +62,7 @@ try {
   await field("Accounting reference", "CLOSE-UI");
   await field("Through date (IST)", "2023-12-31");
   await field("Accounting evidence", "Trial balance reviewed");
+  await checkExplicitSubmit(a.getByLabel("Accounting evidence",{exact:true}));
   await click(a, "Request period close");
   await a.getByText(/CLOSE-UI.*PENDING/).waitFor();
   await click(c, "Refresh accounting");

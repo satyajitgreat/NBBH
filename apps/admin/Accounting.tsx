@@ -1,3 +1,4 @@
+import { requireExplicitAction } from "./explicitAction";
 import { useFinanceCommand } from "./useFinanceCommand";
 import type { BankAction } from "./useBankDesk";
 import { Payments, Balance } from "./Commission";
@@ -39,6 +40,7 @@ export function Accounting({ user }: { user: string }) {
           </select>
         </label>
         <form
+          onKeyDown={requireExplicitAction}
           key={String(close)}
           className="stack"
           onSubmit={(e) => {
@@ -203,6 +205,7 @@ export function Accounting({ user }: { user: string }) {
           <details>
             <summary>Correct a locked expense</summary>
             <form
+              onKeyDown={requireExplicitAction}
               className="stack"
               onSubmit={(e) => {
                 e.preventDefault();
@@ -435,6 +438,7 @@ function SettlementFields({
     selected.length >= (split || feePaise > 0 ? 1 : 2) && selected.length <= 100;
   return (
     <form
+      onKeyDown={requireExplicitAction}
       className="stack"
       onSubmit={(e) => {
         e.preventDefault();

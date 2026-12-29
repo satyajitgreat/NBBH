@@ -148,6 +148,7 @@ export function Balance({ x, run, load }: Props & { x: any }) {
       )}
       {(x.payee || !x.reservedPaise) && x.balancePaise > x.reservedPaise && (
         <form
+          onKeyDown={requireExplicitAction}
           className="row"
           onSubmit={(e) => {
             e.preventDefault();
@@ -278,6 +279,7 @@ function Adjust({
                   receipt. The outgoing payment stays unchanged.
                 </p>
                 <form
+                  onKeyDown={requireExplicitAction}
                   className="row"
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -340,6 +342,7 @@ function Adjust({
             must preserve funds already recovered.
           </p>
           <form
+            onKeyDown={requireExplicitAction}
             key={p.revision + ":" + mode}
             className="row"
             onSubmit={(e) => {

@@ -247,6 +247,7 @@ export function Attribution({
               Paid till vouchers are available automatically.
             </p>
             <form
+              onKeyDown={requireExplicitAction}
               className="row"
               onSubmit={(e) => {
                 e.preventDefault();
@@ -301,6 +302,7 @@ export function Attribution({
             {source && !row && <p role="alert">Expense source changed. Select it again and review its current assignment.</p>}
             {row && (
               <form
+                onKeyDown={requireExplicitAction}
                 className="stack"
                 key={source}
                 onSubmit={(e) => {

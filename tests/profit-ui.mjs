@@ -1,4 +1,4 @@
-import { checkExplicitDecision } from "./explicit-decision.mjs";
+import { checkExplicitDecision, checkExplicitSubmit } from "./explicit-decision.mjs";
 import pg from "pg";
 import { historicalSale } from "./legacy-cost-fixture.mjs";
 import { randomUUID } from "node:crypto";
@@ -165,6 +165,7 @@ try {
   await field("Payment reference", "TRANSFER01");
   await field("Payment rupees", "12.50");
   await field("Payment evidence", "Verified account and invoice");
+  await checkExplicitSubmit(a.getByLabel("Payment evidence", {exact:true}));
   await click(a, "Request payment for REV-UI");
   await a.getByText(/TRANSFER01.*PENDING/).waitFor();
   await click(c, "Refresh accounting");
@@ -185,6 +186,7 @@ try {
   await field("Correct total rupees", "12");
   await field("Adjustment bank proof", "UTR-REV");
   await field("Adjustment evidence", "Checked bank record");
+  await checkExplicitSubmit(a.getByLabel("Adjustment evidence", {exact:true}));
   await click(a, "Submit adjustment");
   await a.getByText(/FIX-UI.*PENDING/).waitFor();
   const approveChange = async (ref) => {
@@ -326,6 +328,7 @@ try {
   await receipt
     .getByLabel("Reason for receipt correction")
     .fill("Verified bank credit amount");
+  await checkExplicitSubmit(receipt.getByLabel("Reason for receipt correction"));
   await receipt
     .getByRole("button", { name: "Submit receipt correction" })
     .click();

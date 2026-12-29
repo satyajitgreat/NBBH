@@ -1,3 +1,4 @@
+import { requireExplicitAction } from "./explicitAction";
 import React, { useEffect, useMemo, useState } from "react";
 import { useFinanceCommand } from "./useFinanceCommand";
 import {IncidentGate} from "./IncidentGate";
@@ -201,6 +202,7 @@ export function Controls({user}:{user:string}) {
       </details>
       <ColumnMap controls apply={put}/>
       <form
+        onKeyDown={requireExplicitAction}
         className="box stack"
         onSubmit={(e) => {
           e.preventDefault();

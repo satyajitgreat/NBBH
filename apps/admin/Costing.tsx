@@ -109,6 +109,7 @@ export function BankMapping({
       {alert}
       {available.length > 0 && (
         <form
+          onKeyDown={requireExplicitAction}
           className="stack"
           onSubmit={(e) => {
             e.preventDefault();
@@ -220,6 +221,7 @@ export function Costing({ user }: { user: string }) {
           standard product cost applies.
         </small>
         <form
+          onKeyDown={requireExplicitAction}
           className="stack"
           onSubmit={(e) => {
             e.preventDefault();
@@ -375,6 +377,7 @@ export function Costing({ user }: { user: string }) {
           )}
           {desk.unallocated.map((x: any) => (
             <form
+              onKeyDown={requireExplicitAction}
               key={JSON.stringify([x.invoice, x.source, x.partial, x.missing, x.totalPaise, x.lines])}
               className="box stack"
               onSubmit={(e) => {

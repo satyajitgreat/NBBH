@@ -1,3 +1,4 @@
+import { checkExplicitSubmit } from "./explicit-decision.mjs";
 import { chromium } from "playwright-core";
 import fs from "node:fs";
 import assert from "node:assert/strict";
@@ -49,6 +50,7 @@ try {
   await csv.fill(sample+"\nSUPPLIER_ADVANCE,P2,shop,HIST-ADV,2500");
   await a.getByLabel("Batch reference",{exact:true}).fill("HIST-BATCH");
   await a.getByLabel("Evidence and reason",{exact:true}).fill("Checked legacy supplier balances");
+  await checkExplicitSubmit(a.getByLabel("Evidence and reason", {exact:true}));
   let batchKey;
   await a.route("**/admin/controls/batches",async route=>{
     batchKey=route.request().headers()["idempotency-key"];
@@ -57,6 +59,14 @@ try {
   },{times:1});
   await submit.click();
   await a.locator("fieldset").filter({has:a.getByRole("heading",{name:"Administration controls"})}).getByRole("alert").first().waitFor();
+  // Even a second interrupted draft must not evict the first receipt key.
+  const batchReference = a.getByLabel("Batch reference",{exact:true});
+  await batchReference.fill("HIST-ALTERNATE");
+  await a.route("**/admin/controls/batches",route=>route.abort(),{times:1});
+  const other = a.waitForEvent("requestfailed", r => r.url().endsWith("/admin/controls/batches"));
+  await submit.click();
+  assert.notEqual((await other).headers()["idempotency-key"],batchKey);
+  await batchReference.fill("HIST-BATCH");
   const replay=a.waitForRequest(r=>r.url().endsWith("/admin/controls/batches"));
   await submit.click();
   assert.ok(batchKey);
