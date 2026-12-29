@@ -13,6 +13,11 @@ export const copper = [
   },
 ] as const;
 const source = z.enum(["PubChem", "CIAAW", "NIST"]);
+export const tableLinks = {
+  PubChem: "https://pubchem.ncbi.nlm.nih.gov/periodic-table/",
+  CIAAW: "https://ciaaw.org/atomic-weights.htm",
+  NIST: "https://physics.nist.gov/PhysRefData/XrayMassCoef/tab1.html",
+} as const;
 const ms = z.int().nonnegative();
 const attempt = z.strictObject({
   source,
@@ -38,6 +43,19 @@ const scenario = z.strictObject({
   followUpMs: ms.nullable(),
   complete: z.boolean(),
 });
+const recoveryCheck = z.strictObject({
+  outage: lookup,
+  withheld: z.boolean(),
+  retry: scenario.nullable(),
+  complete: z.boolean(),
+});
+// A fixed classroom drill has no access to the staff report or family activity.
+export const classroomDemo = z.strictObject({
+  enabled: z.boolean(),
+  test: recoveryCheck.nullable(),
+  cooldown: ms,
+});
+export type ClassroomDemo = z.infer<typeof classroomDemo>;
 export const studySources = z.strictObject({
   state: z.enum(["ready", "disabled", "unconfigured", "disconnected"]),
   recent: z.array(lookup).max(12),
@@ -45,12 +63,7 @@ export const studySources = z.strictObject({
     .strictObject({
       single: scenario,
       double: scenario,
-      recovery: z.strictObject({
-        outage: lookup,
-        withheld: z.boolean(),
-        retry: scenario.nullable(),
-        complete: z.boolean(),
-      }),
+      recovery: recoveryCheck,
     })
     .nullable(),
   cooldown: ms,

@@ -47,6 +47,10 @@ try {
 
   const page = await login("admin");
   const dashboard = page.getByRole("region", { name: "Study Room sources" });
+  const diagnostics = dashboard.getByRole("region", {
+    name: "Publisher diagnostics",
+  });
+  const tour = dashboard.getByRole("region", { name: "Recovery walkthrough" });
   const first = page.waitForResponse(staff + path);
   await nav(page).click();
   const response = await first;
@@ -124,7 +128,8 @@ try {
     assert.deepEqual(route.request().postDataJSON(), {});
     return show(route);
   });
-  await dashboard.getByRole("button", { name: "Run all three checks" }).click();
+  await tour.getByText("Recorded example").waitFor();
+  await tour.getByRole("button", { name: "Run all three checks" }).click();
   const recovery = dashboard.getByRole("region", {
     name: "Three-source recovery",
   });
@@ -136,11 +141,13 @@ try {
     0,
   );
   await recovery.getByText(/पुष्टि नहीं हो सकी/).waitFor();
+  await tour.getByText(/पुष्टि नहीं हो सकी/).waitFor();
+  assert.equal(await tour.getByRole("link").count(), 0);
   sample.drills.recovery.retry = scenario("CIAAW");
   sample.drills.recovery.complete = true;
   await recovery.getByText("Recovery verified").waitFor();
   assert.equal(await recovery.getByText("Live · 503").count(), 3);
-  await dashboard
+  await diagnostics
     .getByText(copper[1].answer, { exact: true })
     .first()
     .waitFor();
@@ -152,19 +159,28 @@ try {
     "Verified from cache · No new publisher request",
   ])
     assert.equal(
-      await dashboard.getByText(text, { exact: true }).count(),
+      await diagnostics.getByText(text, { exact: true }).count(),
       text.startsWith("PubChem") ? 4 : 3,
     );
-  assert.equal(await dashboard.getByText("Simulated · 503").count(), 12);
-  assert.equal(await dashboard.getByText("Live · 200").count(), 3);
+  assert.equal(await diagnostics.getByText("Simulated · 503").count(), 12);
+  assert.equal(await diagnostics.getByText("Live · 200").count(), 3);
   assert.deepEqual(
-    await dashboard
+    await diagnostics
       .getByRole("link")
       .evaluateAll((links) => links.map((a) => a.hostname)),
     ["ciaaw.org", "ciaaw.org", "physics.nist.gov"],
   );
   await dashboard.getByRole("button", { name: "Pause updates" }).click();
   await dashboard.getByText(/Updates paused/).waitFor();
+  await tour.getByText(copper[1].answer, { exact: true }).waitFor();
+  await tour.getByRole("button", { name: "Replay this run" }).click();
+  assert.equal(await tour.getByText("Simulated · 503").count(), 5);
+  await tour.getByRole("button", { name: /Follow-up/ }).click();
+  await tour.getByText(copper[1].answer, { exact: true }).waitFor();
+  assert.equal(
+    await tour.getByRole("link").getAttribute("href"),
+    "https://ciaaw.org/atomic-weights.htm",
+  );
   sample.drills.recovery.retry = {
     lookup: sample.drills.recovery.outage,
     symbol: false,
@@ -174,6 +190,10 @@ try {
   };
   await dashboard.getByRole("button", { name: "Refresh now" }).click();
   await recovery.getByText("Still unavailable").waitFor();
+  await tour.getByText("Replay · last check").waitFor();
+  await tour.getByRole("button", { name: "Recorded example" }).click();
+  await tour.getByRole("button", { name: /Next/ }).click();
+  await tour.getByText(/पुष्टि नहीं हो सकी/).waitFor();
   assert.equal(await recovery.getByRole("link").count(), 0);
   assert.equal(
     await recovery.getByText(copper[1].answer, { exact: true }).count(),

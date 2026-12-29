@@ -39,6 +39,11 @@
 .actions {
   gap: 22px;
 }
+.toolbar .actions {
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 10px;
+}
 .page .replay {
   display: inline-flex;
   align-items: center;

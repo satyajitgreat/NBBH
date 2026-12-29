@@ -568,6 +568,12 @@ export default function Teacher({
           </div>
           <div className={s.actions}>
             {!answer && !draft && !busy && (
+              <a className={s.replay} href={"/teacher/recovery?lang=" + lang}>
+                <Icon name="shield" />
+                {tr("Recovery demo", "स्रोत जाँच का डेमो")}
+              </a>
+            )}
+            {!answer && !draft && !busy && (
               <a className={s.replay} href={"/teacher/replay?lang=" + lang}>
                 <Icon name="replay" />
                 {tr("Replay 16 answers", "16 जवाब फिर से देखो")}
