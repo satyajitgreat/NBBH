@@ -7,7 +7,7 @@ import {availableBag,queuePacking} from "./samples.js";
 import { reserve } from "./pickup.js";
 import { checkReturnableSet, priceSaleSet } from "./setPricing.js";
 import { priceCounter } from "../../packages/discount.js";
-import { type DB, check, uuid, total, sort } from "./core.js";
+import { type DB, check, uuid, sort } from "./core.js";
 import { aliasKey, compactScanMatch, numericScan, validISBN, lockCatalogue } from "./catalogue.js";
 // Call only after acquiring the intent lock. A single statement keeps draft,
  // latest quote and posting status on the same committed snapshot.

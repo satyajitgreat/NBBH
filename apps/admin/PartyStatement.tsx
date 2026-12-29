@@ -1,5 +1,4 @@
 import { requireExplicitAction } from "./explicitAction";
-import { useFinanceCommand } from "./useFinanceCommand";
 import {PrintLanguage} from "./PrintLanguage";
 import {statementText} from "./statementLabels";
 import React,{useState} from "react";
@@ -66,7 +65,6 @@ type StatementAction = {
   savedId?: string;
 };
 export function PartyStatements(){
-  const send=useFinanceCommand();
   const {busy,run,alert}=useTask();
   const [data,set]=useState<PartyStatement>();
   const [limit,show]=useState(50);

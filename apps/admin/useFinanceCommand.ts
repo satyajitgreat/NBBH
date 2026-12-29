@@ -1,5 +1,6 @@
 import { useRef } from "react";
-import { call, type Options } from "../../packages/api-client";
+import type { Options } from "../../packages/api-client";
+import { call } from "../../packages/api-client/browser";
 
 type Command = "freezeStatement" | "verifyStatement" |
   "offerCash" | "signCash" | "recountCash" | "depositCash" | "reviewDeposit" |

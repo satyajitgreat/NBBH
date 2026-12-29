@@ -216,7 +216,7 @@ export default function Replay() {
               </button>
             </div>
             <div className={s.track} aria-hidden="true">
-              {frames.map((f, i) => (
+              {frames.map((_, i) => (
                 <span
                   key={i}
                   className={

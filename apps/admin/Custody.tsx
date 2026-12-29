@@ -1,4 +1,4 @@
-import { requireExplicitAction, resetVerification } from "./explicitAction";
+import { requireExplicitAction } from "./explicitAction";
 import { Payouts, ShiftReview, DepositCorrection } from "./ShiftControl";
 import React, { useState, useEffect, useRef } from "react";
 import type { Operation } from "../../packages/api-client";

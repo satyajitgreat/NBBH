@@ -4,8 +4,6 @@ import React, { useState } from "react";
 import type { SubmitPosting } from "./useDeskPosting";
 import { stamp } from "../../packages/ui/shared";
 
-const draftId=(task:{id:string;version:number})=>task.id+":"+task.version;
-
 // An independent opening counts every line against the recorded contents and
 // replaces the old seal. A failed check stays visible for a later recount.
 export type Opening = {

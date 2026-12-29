@@ -1,4 +1,4 @@
-import { requireExplicitAction, resetVerification } from "./explicitAction";
+import { requireExplicitAction } from "./explicitAction";
 import { useFinanceCommand } from "./useFinanceCommand";
 import { useBankDesk } from "./useBankDesk";
 import { BankRequest, BankChanges } from "./BankChanges";

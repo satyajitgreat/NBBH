@@ -1,4 +1,4 @@
-import { requireExplicitAction, resetVerification } from "./explicitAction";
+import { requireExplicitAction } from "./explicitAction";
 import React, { useEffect, useState } from "react";
 import { call } from "../../packages/api-client/browser";
 import { money, stamp, paise } from "../../packages/ui/shared";

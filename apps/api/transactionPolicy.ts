@@ -3,6 +3,7 @@
 const snapshotReads = new Set([
   "accountingDesk",
   "attributionDesk",
+  "bag",
   "bagTransfers",
   "bankDesk",
   "cashDesk",
@@ -27,6 +28,7 @@ const snapshotReads = new Set([
   "inspectionCases",
   "invoice",
   "offlineReview",
+  "offlineStatus",
   "packingDesk",
   "packingHistory",
   "packingSlipExcel",
@@ -63,6 +65,7 @@ const snapshotReads = new Set([
   "supplierBank",
   "supplierDesk",
   "supplyPlan",
+  "track",
   "tradeList",
   "tradeSchools",
 ]);

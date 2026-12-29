@@ -271,3 +271,15 @@ test("ADR 059: invoice lookup, intent recovery and receipt PDF read one snapshot
     assert.equal(transactionPolicy(op, true), "standard");
   }
 });
+
+test("Order payment holds, bag checks and current offline grants use one snapshot per read", () => {
+  for (const [path, op] of [
+    ["/guest/orders/{id}", "track"],
+    ["/bags/{id}", "bag"],
+    ["/offline/current", "offlineStatus"],
+  ]) {
+    assert.equal(contract.paths[path].get.operationId, op);
+    assert.equal(transactionPolicy(op, false), "snapshot");
+    assert.equal(transactionPolicy(op, true), "standard");
+  }
+});

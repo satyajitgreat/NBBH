@@ -1,4 +1,4 @@
-import { requireExplicitAction, resetVerification } from "./explicitAction";
+import { requireExplicitAction } from "./explicitAction";
 import { PrintLink } from "./PrintLanguage";
 import React, { useEffect, useRef, useState } from "react";
 import type { Operation } from "../../packages/api-client";

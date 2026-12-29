@@ -1,4 +1,4 @@
-import { requireExplicitAction, resetVerification } from "./explicitAction";
+import { requireExplicitAction } from "./explicitAction";
 import { PrintLink } from "./PrintLanguage";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client/browser";
