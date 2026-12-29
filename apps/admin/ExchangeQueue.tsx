@@ -52,7 +52,7 @@ export function ExchangeQueue() {
     [receipt, show] = useState<Receipt>(),
     [stale, requireRefresh] = useState(false);
 
-  async function load() {
+  async function load(inspect?: (items: Exchange[]) => void) {
     const started = Date.now();
     const monotonicStart = performance.now();
     try {
@@ -74,6 +74,7 @@ export function ExchangeQueue() {
         }),
       );
       requireRefresh(false);
+      inspect?.(latest.items);
     } catch (error) {
       requireRefresh(true);
       throw error;
@@ -146,7 +147,7 @@ export function ExchangeQueue() {
           Refresh exchanges and check the original receipt before proceeding.
         </p>
       )}
-      {receipt && (
+      {receipt && !pending && (
         <p role="status">
           Latest replacement invoice {receipt.invoiceId} ·{" "}
           <ReceiptLink href={"/api/v1/receipts/" + receipt.receiptId + "/pdf"}>
@@ -302,6 +303,22 @@ export function ExchangeQueue() {
                         differencePaise: x.differencePaise,
                       },
                       saved: (result) => saved(x.id, result),
+                      async checkExchange() {
+                        let confirmed = false;
+                        await load((items) => {
+                          const row = items.find((item) => item.id === x.id);
+                          if (!row?.replacementInvoice || !row.replacementReceipt) return;
+                          saved(x.id, {
+                            invoiceId: row.replacementInvoice,
+                            receiptId: row.replacementReceipt,
+                            cashReceivedPaise: row.cashReceivedPaise ?? undefined,
+                            changePaise: row.changePaise ?? undefined,
+                            payoutReference: row.payoutReference ?? undefined,
+                          });
+                          confirmed = true;
+                        });
+                        return confirmed;
+                      },
                       read: load,
                       rejected: async (code) => {
                         if (

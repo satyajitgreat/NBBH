@@ -229,10 +229,9 @@ export function ReturnHistory({ administrator }: { administrator?: string }) {
                         onSubmit={(e) => {
                           e.preventDefault();
                           const data = new FormData(e.currentTarget);
-                          const approve =
-                            (
-                              e.nativeEvent as SubmitEvent
-                            ).submitter?.getAttribute("value") === "approve";
+                          const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+                          if (decision !== "approve" && decision !== "reject") return;
+                          const approve = decision === "approve";
                           if (
                             confirm(
                               approve

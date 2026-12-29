@@ -294,8 +294,12 @@ export function CustomerActions({
     ? matches.slice((currentPage - 1) * pageSize, currentPage * pageSize)
     : possible;
   const pinned = latest && !visible.includes(latest);
-  const reason = latest && restrictions?.get(latest.reference);
   const current = selection?.document;
+  // Pending inspections remove the invoice from the eligible list, but the
+  // original reference still identifies why the saved count cannot be posted.
+  const reason = physical && current
+    ? pending.get(current.reference)
+    : latest && restrictions?.get(latest.reference);
   const lines = selection?.lines ?? [];
   const capacity = (id: string) => (physical ? (eligible.get(id) ?? []) : []);
   const changed =

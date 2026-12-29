@@ -92,10 +92,10 @@ try{
     await optional.getByText("School set",{exact:true}).waitFor();
     const panel=optional.locator("details").filter({hasText:"Review items / Request changes"});
     if(!await panel.evaluate(d=>d.open))await panel.locator("summary").click();
-    const extra=panel.locator(".line").filter({hasText:"Notebook"});
-    await extra.getByRole("button",{name:"Add",exact:true}).waitFor();
+    const extra=panel.getByRole("button",{name:"Add Notebook",exact:true});
+    await extra.waitFor();
     if(!i){
-      await extra.getByRole("button",{name:"Add",exact:true}).click();
+      await extra.click();
       await optional.getByRole("button",{name:"Include this set and choose another child"}).click();
     }
   }

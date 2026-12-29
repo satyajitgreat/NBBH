@@ -152,7 +152,7 @@ try {
   assert.equal(await a.getByLabel(/I verified the customer/).isChecked(), false);
   await a.getByLabel(/I verified the customer/).check();
   await action(a, "Submit payout proof for review", "/attest");
-  await a.getByText("A different administrator must review your payout proof.").waitFor();
+  await a.getByText("A different administrator must review this evidence.").waitFor();
   assert.equal(await a.getByLabel("Independent payout evidence").count(), 0);
   await action(c, "Refresh return payments", "/returns/history");
   await c.getByText(/Under independent review/).waitFor();
@@ -183,8 +183,8 @@ try {
   c.on("dialog", (d) => d.accept(d.type() === "prompt" ? "PROOF-UI-01" : ""));
   await click(c, "Record completed payout");
   assert.equal((await recordResponse).status(), 200);
-  await c.getByText(/Do not pay again. Refresh or look up/).waitFor();
-  assert.equal(await c.getByText("Record completed payout").count(), 0);
+  await c.getByText(/Payout action saved.*Do not pay again/).waitFor();
+  assert.ok(await c.getByRole("button", {name:"Record completed payout"}).isDisabled());
   await action(c, "Refresh return payments", "/returns/history");
   await c.getByText(/Paid .*PROOF-UI-01/).waitFor();
   const voucher = await c
@@ -238,11 +238,11 @@ try {
     await route.abort();
   }, {times:1});
   await click(c, "Complete exchange");
-  await c.getByText(/Do not repeat the handover/).waitFor();
-  await click(c, "Refresh exchanges");
+  await c.getByText(/Do not collect or pay cash or hand over books again/).waitFor();
+  await click(c, "Check exchange status");
   const [retried, exchange] = await Promise.all([
     c.waitForRequest(r => r.url().endsWith("/complete")),
-    action(c, "Retry original exchange record", "/complete"),
+    action(c, "Retry exchange action", "/complete"),
   ]);
   assert.ok(interrupted);
   assert.equal(retried.headers()["idempotency-key"], interrupted);
@@ -280,15 +280,15 @@ try {
     await route.abort();
   });
   await click(c, "Complete exchange");
-  await c.getByText(/Do not repeat the handover/).waitFor();
-  assert.equal(await complete.count(), 0);
+  await c.getByText(/Do not collect or pay cash or hand over books again/).waitFor();
+  assert.ok(await complete.isDisabled());
   assert.equal(await c.getByRole("link", { name: "Print replacement receipt" }).count(), 0);
   await c.route("**/returns/exchanges", route => route.fulfill({json:{...staleQueue,requestId:route.request().headers()["x-request-id"]}}), {times:1});
-  await click(c, "Refresh exchanges");
-  await c.getByRole("button", { name: "Retry original exchange record" }).waitFor();
-  assert.equal(await complete.count(), 0);
+  await click(c, "Check exchange status");
+  await c.getByRole("button", { name: "Retry exchange action" }).waitFor();
+  assert.ok(await complete.isDisabled());
   assert.equal(completions, 1);
-  await click(c, "Refresh exchanges");
+  await click(c, "Check exchange status");
   const recoveredLink = c.getByRole("link", { name: "Print replacement receipt" });
   await recoveredLink.waitFor();
   assert.ok((await recoveredLink.getAttribute("href")).includes(cheaper.receiptId));
@@ -582,7 +582,7 @@ try {
   }))
     await signForm.locator('[name="' + key + '"]').fill(value);
   await action(a, "Propose merchant address", "/payees/proposals");
-  await a.getByText("Another administrator must verify this merchant address.").waitFor();
+  await a.getByText("Another administrator must review this proposal.").waitFor();
   assert.equal(await a.getByRole("button",{name:"Approve merchant"}).count(),0);
   await controller
     .getByText("UPI signs and investigations", { exact: true })
@@ -737,7 +737,7 @@ try {
   await buyer.getByText(/Pickup paused for access verification/).waitFor();
   assert.equal(await buyer.getByText(paid.receiptId, { exact: false }).count(), 0);
   assert.equal(await buyer.getByRole("link", { name: /Print original cash receipt/ }).count(), 0);
-  await a.getByText("Another administrator must independently review this request.", {exact:true}).waitFor();
+  await a.getByText("A different administrator must review your request.", {exact:true}).waitFor();
   assert.equal(await a.getByRole("button",{name:"Record recovery decision"}).count(),0);
   await controller.getByText("Lost guest access", { exact: true }).click();
   await click(controller, "Refresh recovery cases");

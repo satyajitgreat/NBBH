@@ -12,6 +12,7 @@ type Instruction = {
   body: unknown;
   saved: (result: any) => void;
   read: Read;
+  checkExchange?: () => Promise<boolean>;
   rejected?: (code: string) => Promise<void>;
 };
 type Prepared = Instruction | undefined;
@@ -62,7 +63,7 @@ export function useDeskPosting(desk: keyof typeof desks) {
   // Retain an uncertain instruction only in the active staff screen. After a
   // known commit, the only remaining operation is to fetch the updated report.
   async function post(request: Pending) {
-    const { op, saved, read, rejected, ...options } = request;
+    const { op, saved, read, rejected, checkExchange, ...options } = request;
     let result;
     try {
       result = await call(op, options);
@@ -197,6 +198,17 @@ export function useDeskPosting(desk: keyof typeof desks) {
               desk === "approval") &&
               " Do not repeat any payment."}
           </p>
+          {pending.checkExchange && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => run(async () => {
+                if (await pending.checkExchange?.()) recover(undefined);
+              })}
+            >
+              Check exchange status
+            </button>
+          )}
           <button
             type="button"
             disabled={busy}
@@ -209,6 +221,7 @@ export function useDeskPosting(desk: keyof typeof desks) {
       {readback && !busy && (
         <p role="alert" className="error">
           {name} action saved. Refresh {report} to see the latest records.
+          {desk === "payout" && " Do not pay again."}
         </p>
       )}
     </div>
