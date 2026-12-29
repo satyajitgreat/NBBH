@@ -279,7 +279,13 @@ try {
   await review("OUT-UI", "Authorize refund", "AUTHORIZED");
   await a.getByLabel("Bank or cancellation reference").fill("TRANSFER-UI");
   await a.getByLabel("Completion evidence").fill("Bank acknowledged");
+  const confirmed = a.waitForEvent("dialog").then(async dialog => {
+    const message = dialog.message();
+    await dialog.accept();
+    return message;
+  });
   await interrupt(a, "customer-actions/*/finish", action(a, "Record bank payout"));
+  assert.equal(await confirmed, "Has the bank confirmed this refund?");
   await a.getByText(/OUT-UI.*PAID/).waitFor();
   console.log("PASS browser bank refund authorization and completion");
   await a
