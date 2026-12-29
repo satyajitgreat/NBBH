@@ -1,7 +1,6 @@
 import { requireExplicitAction } from "./explicitAction";
 import { SchoolLinks } from "./SchoolLinks";
-import React, { useState, useEffect } from "react";
-import { call } from "../../packages/api-client";
+import React, { useState } from "react";
 import { useFinanceCommand } from "./useFinanceCommand";
 type Review = "reviewCostBill" | "reviewCostPlan";
 import { money, paise, stamp, useTask } from "../../packages/ui/shared";
@@ -10,23 +9,18 @@ export function Attribution({
   user,
   refresh,
   results,
+  desk: d,
 }: {
   user: string;
   refresh: () => Promise<void>;
   results?: any[];
+  desk?: any;
 }) {
-  const [d, set] = useState<any>(),
-    [source, select] = useState(""),
+  const [source, select] = useState(""),
     [basis, choose] = useState("MANUAL"),
     [lines, edit] = useState<any[]>([]);
   const { run, busy, alert } = useTask();
   const send = useFinanceCommand();
-  async function sync() {
-    set(await call("attributionDesk"));
-  }
-  useEffect(() => {
-    if (results) void run(sync);
-  }, [results]);
   // An open form must never inherit the version of a newer assignment.
   const sourceKey = (x: any) => JSON.stringify([x.id, x.version, x.amountPaise]);
   const row = d?.sources.find((x: any) => sourceKey(x) === source);

@@ -1,6 +1,6 @@
-import {PrintLink} from "./PrintLanguage";
+import { PrintLink } from "./PrintLanguage";
 import React, { useState } from "react";
-import { call } from "../../packages/api-client";
+import { call } from "../../packages/api-client/browser";
 import { money, useTask } from "../../packages/ui/shared";
 
 export function SchoolRegister() {
@@ -15,6 +15,7 @@ export function SchoolRegister() {
       if (v) query[k] = String(v);
     });
     return run(async () => {
+      set(undefined);
       const data = await call("schoolRegister", { query });
       options(data.schools);
       set({ ...data, query });
@@ -24,7 +25,8 @@ export function SchoolRegister() {
     <details
       className="box"
       onToggle={(e) => {
-        if (e.target === e.currentTarget && e.currentTarget.open && !report) void load();
+        if (e.target === e.currentTarget && e.currentTarget.open && !report)
+          void load();
       }}
     >
       <summary>School register</summary>
@@ -60,9 +62,12 @@ export function SchoolRegister() {
       {report && (
         <>
           <p>
-            Cash follows receipt dates. Group counts follow handover dates.
-            Sunday activity is separate from weekly totals. UPI is excluded
-            until verified school tenders are available. The Remaining pickups sheet shows current balances for receipts paid during the selected dates.
+            Cash shows gross receipts. Pickup refunds include family refunds and
+            counter cancellations on the date paid. Net cash deducts returns and
+            pickup refunds once. Group counts follow handover dates. Sunday
+            activity is separate from weekly totals. UPI is excluded until
+            verified school tenders are available. The Remaining pickups sheet
+            shows current balances for receipts paid during the selected dates.
           </p>
           <PrintLink
             className="button"
@@ -76,7 +81,12 @@ export function SchoolRegister() {
           {!report.days.length ? (
             <p>No activity for these filters.</p>
           ) : (
-            <div style={{ overflowX: "auto" }}>
+            <div
+              role="region"
+              aria-label="Daily school activity"
+              tabIndex={0}
+              style={{ overflowX: "auto" }}
+            >
               <table>
                 <thead>
                   <tr>
@@ -92,7 +102,9 @@ export function SchoolRegister() {
                       "Pickup refunds",
                       "Net cash",
                     ].map((h) => (
-                      <th key={h}>{h}</th>
+                      <th scope="col" key={h}>
+                        {h}
+                      </th>
                     ))}
                   </tr>
                 </thead>
@@ -106,7 +118,10 @@ export function SchoolRegister() {
                             <summary>Class breakdown</summary>
                             <ul>
                               {d.byClass.map((g: any) => (
-                                <li key={g.label}>Class {g.label} · {g.full} full · {g.partial} partial</li>
+                                <li key={g.label}>
+                                  Class {g.label} · {g.full} full · {g.partial}{" "}
+                                  partial
+                                </li>
                               ))}
                             </ul>
                           </details>
@@ -129,7 +144,9 @@ export function SchoolRegister() {
                 </tbody>
                 <tfoot>
                   <tr>
-                    <th colSpan={2}>Selected activity</th>
+                    <th scope="row" colSpan={2}>
+                      Selected activity
+                    </th>
                     {[
                       "full",
                       "partial",

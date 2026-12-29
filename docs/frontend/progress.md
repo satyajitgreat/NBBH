@@ -2,7 +2,15 @@
 
 See [service workflows](../ops/service-9.37.md) and [9.38 cutover requirements](../ops/cutover-9.38.md). Versioned entries below describe the behavior and test scope at each checkpoint.
 
-Both Next.js clients and the Expo counter import the same generated API client. Contract 9.38.0 at SHA-256 `5658faa18980ade03f5608a066539f3e68cd5e0f12c4fc1f8cf4bfb63fb77cda`. See screens.csv for individual operation coverage. Two browser entry routes, with role-specific views, and one native cashier screen with online and leased offline cash. No third-party analytics or service worker.
+Both Next.js clients and the Expo counter import the same generated API client. Contract 9.38.0 at SHA-256 `4ab8c0c925d276a4e7d60255356b2ac1db92d3a4bffc0d8930e661830743828d`. See screens.csv for individual operation coverage. Two browser entry routes, with role-specific views, and one native cashier screen with online and leased offline cash. No third-party analytics or service worker.
+
+In Trade, select a settlement account to see physical returns. Find a return by invoice reference or SKU. The list shows twenty invoice choices at once and keeps a selected draft visible during search. When eligibility changes, review the updated transaction before submitting a new count.
+
+The family recovery desk lists 30 cases at a time. Search by school, order or request reference. Open requests appear oldest first and the independent review filter excludes the maker. See [ADR 092](../quality/ADR-092.md).
+
+Stock control supports independent searches and pagination for transfers, purchase orders and physical counts. A new draft, dispatch or count returns its own list to the first page. Other filters remain in place.
+
+Finance separates the current variance from the first blind count and shows independent sign-off. The catalogue selector now loads batch summaries. Retry an interrupted save or publication from the same editor to reuse the original command. After a reload, refresh batches and check the saved revision before trying again.
 
 The admin-only [quotation simulator](../ops/quotation.md) is under Accounts. Results refresh when assumptions change. Leaving the screen discards unsaved inputs. Saved offers remain available under **Saved quotations** for school PDF generation. Check history before retrying an uncertain save.
 
@@ -140,7 +148,7 @@ Staff can save and review catalogue revisions, search by local name or ISBN and 
 
 ## 9.3.0
 
-Staff access supports administrator MFA renewal and independent review of quarantined allocations. The phone can opt into biometric restart for an existing lease. The local session cannot perform online sales, returns or synchronization. See [operating procedures](../ops/recovery-and-access.md). Expo's SQLCipher source passed a [native Linux process restart test](../../evidence/v9-cipher-validation.txt). [Preview configuration](../../evidence/v9-preview-validation.txt) and the Android bundle passed. Backup is disabled. The biometric prompt, OS keystore, in-place upgrade and cold launch on an actual Android phone remain unverified.
+Staff access supports administrator MFA renewal and independent review of quarantined allocations. An interrupted offline decision retains the original instruction for retry while that screen is open. Approval controls require another administrator and recorded cash denominations. The phone can opt into biometric restart for an existing lease. The local session cannot perform online sales, returns or synchronization. See [operating procedures](../ops/recovery-and-access.md). Expo's SQLCipher source passed a [native Linux process restart test](../../evidence/v9-cipher-validation.txt). [Preview configuration](../../evidence/v9-preview-validation.txt) and the Android bundle passed. Backup is disabled. The biometric prompt, OS keystore, in-place upgrade and cold launch on an actual Android phone remain unverified.
 
 ## Historical 9.2.0
 

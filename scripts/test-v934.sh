@@ -5,9 +5,9 @@ umask 077
 export APP_ENV=test NBBH_DRILL=disposable NEXT_TELEMETRY_DISABLED=1
 export PATH="$PWD/node_modules/.bin:$PATH"
 case "${1:-}" in
-  finance) cases=(accounting bank-changes costing attribution profit quotation cash-custody shift-control exchange-bank) ;;
-  supply) cases=(cartons credit customer-actions fulfilment receivables requisitions routing work-orders) ;;
-  portal) cases=(training-replay family-report accounting-ui attribution-ui finance-ui custody-ui pickup-ui profit-ui quotation-ui routing-ui school-register shift-control-ui staff-purchasing-ui) ;;
+  finance) cases=(accounting supplier-queue bank-changes bank-dates costing attribution profit quotation cash-custody shift-control counter-pricing exchange-bank) ;;
+  supply) cases=(empty-shop exchange-stock school-handover family-revision family-assisted offline-assignment seasonal-budget stock-queue cartons catalogue-order catalogue-summary sign-check credit customer-workbook customer-actions fulfilment receivables requisitions routing work-orders work-queue trade-queue) ;;
+  portal) cases=(training-replay family-report accounting-ui bank-recovery-ui statement-preview-ui supplier-recovery-ui supplier-entry-ui booklist-review-ui stock-queue-ui stock-recovery-ui attribution-ui finance-ui custody-ui profit-ui quotation-ui catalogue-recovery-ui staff-session-ui access-roles-ui identity-ui guest-access-ui checkout-tabs-ui checkout-rejection-ui cart-recovery-ui pickup-recovery-ui exchange-recovery-ui payout-recovery-ui counter-commands-ui routing-ui credit-picking-ui work-queue-ui trade-queue-ui settlement-session-ui payee-sign-ui payee-admin-ui school-register register-recovery-ui report-refresh-ui requisition-recovery-ui plan-recovery-ui family-payment-ui private-lookup-ui shift-recovery-ui shift-control-ui pickup-ui staff-purchasing-ui) ;;
   *) exit 2 ;;
 esac
 mkdir -p .local
@@ -36,7 +36,11 @@ finish(){
   pg_ctl -D "$d/data" stop -m fast -t 120
 }
 trap finish EXIT
-node database/run.mjs --seed
+if [[ $1 == empty-shop ]]; then
+  node database/run.mjs
+else
+  node database/run.mjs --seed
+fi
 node dist/apps/api/main.js & pids+=($!)
 node dist/apps/worker/main.js & pids+=($!)
 curl --retry 25 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:4100/readyz >/dev/null
@@ -45,6 +49,8 @@ if [[ $2 == portal ]]; then
   curl --retry 25 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:4101/ >/dev/null
   node "tests/$1.mjs"
   if [[ $1 == family-report ]]; then node tests/family-report-ui.mjs; fi
+  if [[ $1 == guest-access-ui ]]; then node tests/guest-access-journey.mjs; fi
+  if [[ $1 == quotation-ui ]]; then node tests/quotation-recovery-ui.mjs; fi
 else
   node --test "tests/$1.mjs"
 fi
@@ -56,6 +62,9 @@ kill -TERM "${pids[@]}"
 wait
 pids=()
 NBBH_RECOVERY_CONTROLS=1 node scripts/reconcile.mjs | tee .local/test/ledger-control.json
+case "$1" in
+  receivables|bank-changes|empty-shop) node tests/finance-recovery.mjs "$1" ;;
+esac
 RUN
   ); then
     failed+=("$suite")

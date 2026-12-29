@@ -1,5 +1,13 @@
 # Purchase and inventory exceptions
 
+## Find stock records
+
+In **Stock control**, search transfers by reference, SKU or location. Search purchase orders by reference, publisher, destination or any SKU in the order. Search physical counts by SKU, location or counter. Each list keeps its own filters. Choose **Find** to apply a search. Select the open-only option to focus on unfinished work.
+
+Each page lists up to 200 records. Open orders come before closed orders. A purchase stays open until matching, cancellation, withdrawal or decline. Its remaining units show how many copies can still arrive. Withdrawn and declined drafts keep the original quantities with zero units open. A search for one title returns all titles on that order.
+
+Use **Next** and **Previous** in that list. If another person posts a change, records can move between pages. Search for the reference before acting and verify it against the physical document. When a refresh fails, the previous results stay on screen until another search succeeds.
+
 ## Restock and incoming supply
 
 Open **Restock** at the affected location. Each row is a draft. Nothing is reserved or ordered by editing it.
@@ -10,6 +18,8 @@ Open **Restock** at the affected location. Each row is a draft. Nothing is reser
 4. Refresh after recalculation. Review recent changes and draft revisions. Confirm availability with the warehouse before acting. Recheck timing after a deadline passes. The background sweep can take up to 15 minutes when there is no activity.
 5. In the administrator controls workbook, compare **Restock drafts** and **Incoming supply** using the draft ID and revision. Check REFRESH rows again after recalculation. SET TARGET indicates a missing target. Projected free includes proposed transfers and purchases and excludes uncertain supply. For example, 15 needed with a minimum of 19 and a pack of six produces a purchase suggestion of 24 and nine excess copies. No draft is a supplier instruction.
 
+If the draft changes, choose **Refresh supply plan** and recheck the quantity and source. When a settings change or new request loses its reply, use **Retry supply plan action** on the same screen. If a save was confirmed and only the read failed, choose **Refresh supply plan**. Use the saved draft number and request ID to check the requisition before entering another one.
+
 ## Requisition review and conversion
 
 1. In **Restock**, an administrator opens the local supply plan, sets a future deadline, saves and refreshes after recalculation. Open **Request supply** and choose the proposed warehouse transfer or supplier purchase. Enter an arrival in Indian Standard Time no later than the deadline and give a reason. Submit one source at a time. For a mixed requirement, dispatch the transfer first, then refresh before requesting the residual purchase.
@@ -18,6 +28,8 @@ Open **Restock** at the affected location. Each row is a draft. Nothing is reser
 4. For **PURCHASE**, the approving administrator chooses **Create approved purchase order** after checking the terms again. The REQ number becomes the purchase reference. The original requester is the maker and the reviewer is the signatory. This records internal authorization. It does not transmit anything to a supplier. Receive and match the order using Stock control.
 5. For **TRANSFER**, staff at the source warehouse open **Restock** and refresh approved dispatches. Check the actual books before confirming dispatch. Dispatch moves loose copies into transit. The destination records a separate receipt. The source queue excludes supplier costs, decision notes and financial exports.
 6. Refresh to see the linked document, received and remaining quantities. A late delivery stays visible for follow-up. Do not use cancellation to undo a converted order. Check the actual purchase or shipment before submitting replacement demand. A linked document is not proof of receipt.
+
+If a decision, order or dispatch loses its reply, keep the screen open and choose **Retry requisition action**. This checks the same instruction. Do not move the books again or place another order. If the desk says the action was saved, choose **Refresh requisitions**. Note the REQ number and document ID after confirmation. Approved transfers leave the dispatch queue once posted. After leaving the screen, look up the reference in **Stock control** before starting a new action.
 
 ## Change an approved supplier order
 
@@ -106,7 +118,13 @@ Use this only when the publisher keeps or destroys the refused copies and sends 
 
 ## Supplier balances
 
-Use **Supplier ledger** to record a completed bank debit or allocate an existing advance. The app cannot initiate a transfer. Enter amounts in integer paise, with a unique bank or allocation reference and an evidence note. Do not enter banking credentials. Only independently verified entries post. The purchase creator and goods receiver cannot approve its payment. A pending return blocks payment and allocation until the claim is settled. Decline a stale proposal with a reason and recheck the current balance before submitting a replacement.
+Use **Supplier ledger** to record a completed bank debit or allocate an existing advance. The app cannot initiate a transfer. Choose the publisher or eligible purchase, enter a unique bank or allocation reference and add the evidence note. Keep banking credentials out of the note.
+
+**Check the amount unit before submitting.** The ledger starts in **Rupees (₹)**. For ₹190 enter `190.00` in **Amount in INR**. The preview must read **Recording ₹190.00 · 19,000 paise**. To use integer paise, select **Paise** first. Switching units converts an amount already entered. Typing `19000` in the rupee field would mean ₹19,000. The separate [bank statement CSV](nbbh-shop.md) always uses whole paise in `amount_paise`.
+
+A different administrator checks the amount against the bank evidence before posting. The purchase creator and goods receiver cannot approve its payment. A pending return blocks payment and allocation until the claim is settled. Decline a stale proposal with a reason and recheck the current balance before submitting a replacement.
+
+If confirmation is interrupted, retry the original instruction on the same screen. After a saved message, refresh the ledger. If the screen was closed, find the original reference and check its status before taking further action.
 
 ## Local controls
 

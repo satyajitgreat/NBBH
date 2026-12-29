@@ -1,4 +1,5 @@
 import { checkExplicitDecision } from "./explicit-decision.mjs";
+import { checkBankClearance } from "./bank-clearance.mjs";
 import pg from "pg";
 import { historicalSale } from "./legacy-cost-fixture.mjs";
 import { chromium } from "playwright-core";
@@ -333,6 +334,7 @@ try {
     [open.amountPaise, open.grossPaise, open.account, open.rail],
     [500, 700, "STORE", "UPI"],
   );
+  checkBankClearance(0, 2);
   console.log(
     "PASS browser partial allocation and verified remaining journal balance",
   );

@@ -8,6 +8,8 @@ Select English, Hindi or Bengali on the bookshop or collection page. If an order
 
 Use the order reference and private restore secret if the session has ended. Keep the recovery slip separate from pickup codes. The slip check compares the handwritten details on the device. Clear the family session before handing over a shared device.
 
+If the family has lost both forms of access, follow the [independent recovery procedure](service-9.37.md#guest-service). Use the receipt total in rupees. A cashier or packer cannot issue a replacement restore code.
+
 Local verification uses `bash scripts/test-work-orders.sh collection` after a verified test build. It simulates lost replies after the server commits, an older tab trying to submit and failed retrieval on the family bookshop. The standard browser run also covers language persistence and interrupted updates on the collection page.
 
 ## School pickup and reconciliation
@@ -29,6 +31,19 @@ Select **Any refund** to include both partial and full pickup refunds. Open orde
 The drawer is shift-wide. This order report does not certify a bank deposit or replace the full ERP reconciliation.
 
 The portal suite exercises the API and a phone-sized staff screen with disposable orders. Run `bash scripts/test-v934.sh portal` in the isolated Linux test workspace.
+
+## Reviewing historical pickups
+
+Use the configured reporting connection. Hosted use requires the report role. Run `node scripts/family-review.mjs` for counts by issue, or `node scripts/family-review.mjs --school EVENT_CODE` for the affected order IDs at one event. Replace `EVENT_CODE` with the exact school event identifier. Keep the output with authorised staff. Both modes run in a read-only transaction.
+
+| Finding | Evidence to check |
+| --- | --- |
+| HOLD_REVISION_OR_REQUEST | Compare the order revision with the original request and independent decision. Keep pickup on hold if they disagree. |
+| OWNER_AND_ASSISTED_ACCESS | Reconcile the current family owner with the assisted transfer and redemption record before issuing access. |
+| ACCESS_HISTORY | Check the sequence, independent reviewer, supporting evidence and expiry of each decision and redemption. |
+| UNASSIGNED_SIBLING_ISSUE | Compare signed pickup evidence, issued titles, refunds and individual child receipts. Do not infer which child received a shared title. |
+
+Have a second operator verify the resolution using original records. Use the approved order and handover workflows for supported corrections. Escalate inconsistent history for controlled repair and preserve the evidence. Rerun the report and strict reconciliation before clearing the hold. An empty report alone does not establish financial clearance.
 
 ## Running the integrated shop
 
@@ -54,7 +69,8 @@ The example schools, prices and stock in the local database are synthetic. They 
 | Paying for unwanted items | Optional items start excluded. Each line has a price, copy count and reversible action. The basket shows the running total and amount due online. | A phone-width test confirmed ₹800 → ₹1,200 → ₹800. A separate ₹500 estimate matched the API quote. |
 | Returning to an outdated basket | A tab stores a selection tied to its list version and exact item details. A changed edition or price invalidates that selection. A missing or mismatched total blocks acceptance. | Selection tests cover changes to the version, price, edition, title, optional flag, quantities and exclusions. |
 | Losing order access on a poor connection | Existing orders can reopen independently of the directory. Requests have a timeout. Interrupted order changes prompt a status read. When the state cannot be confirmed, the page pauses changes. | Session isolation, secret replacement, logout and concurrent draft limits passed. Further network fault testing is required. |
-| Reporting stock and cash as reconciled despite a bad family order | The read-only report includes `family_quote_drift` and fails if it is nonzero. It checks the historical school list, selected lines, pricing, exclusions, total and payment record. For a revised order it checks the agreed prices against the saved acceptance. Each child’s class, languages, section and list version must match the historical list. A paid legacy order missing acceptance evidence needs manual review. Keep the original record intact. | Synthetic mismatches were detected. The strict local report passed after a verified school handover. |
+| Reporting stock and cash as reconciled despite a bad family order | The read-only report includes `family_quote_drift` and fails if it is nonzero. It checks the historical school list, selected lines, pricing, exclusions, total and payment record. Revised prices are allowed for a prior quote reference. | Synthetic mismatches were detected. The strict local report passed after a verified school handover. |
+| Transferring a paid order during an independent access review | Both recovery paths wait for the review. The report counts unresolved requests under `open_guest_access_reviews`. Finish these before strict close. `family_access_drift` counts orders with conflicting holds, ownership or approval history. | On any mismatch, keep the handover paused and have an independent reviewer compare the original request, decision, redemption and order version. Never edit evidence or issue a replacement code to clear a report. |
 | Returning staff-only details in public discovery | The catalogue, school directory and search results have separate public response schemas. No staff login is required for discovery. | Public API tests check returned fields, malformed filters, pagination and consistency with the catalogue. |
 
 ## What the local results cover

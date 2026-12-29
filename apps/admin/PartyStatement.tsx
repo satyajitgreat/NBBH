@@ -3,7 +3,7 @@ import { useFinanceCommand } from "./useFinanceCommand";
 import {PrintLanguage} from "./PrintLanguage";
 import {statementText} from "./statementLabels";
 import React,{useState} from "react";
-import {call} from "../../packages/api-client";
+import {call} from "../../packages/api-client/browser";
 import type {PartyStatement,StatementArchive} from "../../packages/contracts/partyStatement";
 import {money,useTask} from "../../packages/ui/shared";
 
@@ -58,6 +58,13 @@ function save(s:PartyStatement,lang:string,record?:Snapshot){
   a.click();
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
+type StatementAction = {
+  op: "freezeStatement" | "verifyStatement";
+  key: string;
+  account: { kind: string; code: string };
+  body: Record<string, unknown>;
+  savedId?: string;
+};
 export function PartyStatements(){
   const send=useFinanceCommand();
   const {busy,run,alert}=useTask();
@@ -68,6 +75,32 @@ export function PartyStatements(){
   const [selected,select]=useState<string>();
   const record=records.find(x=>x.id===selected);
   const [account,scope]=useState<{kind:string,code:string}>();
+  const [pending, remember] = useState<StatementAction>();
+  async function complete(action: StatementAction) {
+    let id = action.savedId;
+    if (!id) {
+      try {
+        const saved = await call(action.op, { body: action.body, key: action.key });
+        id = saved.id;
+      } catch (error: any) {
+        // An interrupted write may already have committed. Keep the exact
+        // body with its key in memory until staff decide how to proceed.
+        if (!error.status || error.status === 408 || error.status >= 500) {
+          remember(action);
+          throw Error("The response was interrupted. Retry the same request or check the statement archive.");
+        }
+        throw error;
+      }
+    }
+    try {
+      await loadArchive(action.account, id);
+      remember(undefined);
+    } catch {
+      // The decision is known. Retry only the read, even if the user clicks twice.
+      remember({ ...action, savedId: id });
+      throw Error("The change was saved. Reopen the saved statement to see its status.");
+    }
+  }
   function clear(){set(undefined);select(undefined);list([]);scope(undefined)}
   async function loadArchive(p:{kind:string,code:string},snapshot?:string){
     const result:StatementArchive=await call("statementArchive",{query:{...p,...(snapshot?{snapshot}:{})}});
@@ -75,7 +108,21 @@ export function PartyStatements(){
   }
   return <details className="box">
     <summary>Customer statements and supplier history</summary>
-    <fieldset className="stack" disabled={busy}>
+    {alert}
+    {pending && <div className="box stack">
+      <strong>{pending.savedId ? "Saved" : "Confirmation needed"} · {pending.account.code}</strong>
+      {pending.savedId && <span>Snapshot {pending.savedId}</span>}
+      <div className="actions">
+        <button type="button" disabled={busy} onClick={() => run(() => complete(pending))}>
+          {pending.savedId ? "Reopen saved statement" : "Retry same request"}
+        </button>
+        <button type="button" className="light" disabled={busy} onClick={() => run(async () => {
+          await loadArchive(pending.account);
+          remember(undefined);
+        })}>Check statement archive</button>
+      </div>
+    </div>}
+    <fieldset className="stack" disabled={busy || !!pending}>
       <form className="stack" onChange={clear} onSubmit={e=>{
         e.preventDefault();
         const f=new FormData(e.currentTarget);
@@ -100,7 +147,6 @@ export function PartyStatements(){
         <button>Load party statement</button>
         <button value="archive">View saved statements for all dates</button>
       </form>
-      {alert}
       {account && <div className="stack">
         <strong>{records.length} saved statements for {account.code}</strong>
         {records.map(r=><button key={r.id} disabled={selected===r.id} onClick={()=>run(()=>loadArchive(account,r.id))}>
@@ -118,9 +164,12 @@ export function PartyStatements(){
           <small>Historical reconstruction. Save a copy for independent verification before issuing it.</small>
           <button onClick={()=>run(async()=>{
             const {kind,code,start,end,opening,closing}=data;
-            const {id}=await send("freezeStatement",{body:{kind,code,...(start?{start}:{}),end,opening,closing,previewDigest:data.previewDigest}});
-            clear();
-            await loadArchive({kind,code},id);
+            await complete({
+              op: "freezeStatement",
+              key: crypto.randomUUID(),
+              account: { kind, code },
+              body: { kind, code, ...(start ? {start} : {}), end, opening, closing, previewDigest: data.previewDigest },
+            });
           })}>Save historical snapshot</button>
         </> : <>
           <p>Snapshot {record.id} · {record.captured}</p>
@@ -133,10 +182,13 @@ export function PartyStatements(){
             if(decision!=="approve"&&decision!=="reject")return;
             const approve=decision==="approve";
             run(async()=>{
-              await send("verifyStatement",{body:{snapshot:record.id,evidence:f.get("evidence"),approve,
-                opening:Number(f.get("opening")),closing:Number(f.get("closing"))}});
-              clear();
-              await loadArchive({kind:data.kind,code:data.code},record.id);
+              await complete({
+                op: "verifyStatement",
+                key: crypto.randomUUID(),
+                account: { kind: data.kind, code: data.code },
+                body: { snapshot:record.id, evidence:f.get("evidence"), approve,
+                  opening:Number(f.get("opening")), closing:Number(f.get("closing")) },
+              });
             });
           }}>
             <small>Use a separate register for the same period. Enter signed integer paise. Reject if the totals or entries disagree.</small>

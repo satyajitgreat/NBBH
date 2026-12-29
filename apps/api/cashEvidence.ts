@@ -6,6 +6,7 @@ export async function reserveEvidence(
   db: DB,
   references: string[],
   slipError = "PROOF_USED",
+  proposalId: string | null = null,
 ) {
   const refs = references.map((value) => value.toUpperCase());
   check(new Set(refs).size === refs.length, "SEPARATE_EVIDENCE_REQUIRED");
@@ -22,8 +23,9 @@ export async function reserveEvidence(
        union all select from counter_payment_proofs where reference=any($1)
        union all select from counter_route_exceptions where proof=any($1)
        union all select from pickup_card_exceptions where proof=any($1)
+       union all select from payout_attestations p where upper(p.reference)=any($1) and p.id is distinct from $2::uuid and not exists(select from payout_decisions d where d.proposal=p.id)
        union all select from payout_decisions where approved and evidence=any($1)`,
-      refs,
+      refs, proposalId,
     )),
     "PROOF_USED",
   );

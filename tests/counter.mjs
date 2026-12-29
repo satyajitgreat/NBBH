@@ -4,10 +4,11 @@ import assert from "node:assert/strict";
 import pg from "pg";
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { call } from "../packages/api-client/index.ts";
 import { randomUUID as uuid } from "node:crypto";
 if (process.env.APP_ENV !== "test") throw Error("test only");
-const base = "http://127.0.0.1:4100";
+const base = "http://127.0.0.1:" + (process.env.PORT || 4100);
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await db.connect();
 after(() => db.end());
@@ -129,7 +130,8 @@ async function reconciled() {
     if (!(await read("select 1 from outbox where done is null limit 1"))) break;
     await new Promise((r) => setTimeout(r, 50));
   }
-  const result = spawnSync(process.execPath, ["scripts/reconcile.mjs"], {
+  const reconcile = fileURLToPath(new URL("../scripts/reconcile.mjs", import.meta.url));
+  const result = spawnSync(process.execPath, [reconcile], {
     encoding: "utf8",
   });
   assert.equal(result.status, 0, result.stderr || result.stdout);

@@ -12,7 +12,7 @@ import { returnValue } from "../../packages/discount.js";
 import { registerData, addRegisters, supplierPositions, supplierAdvances } from "./register.js";
 import {bankTotals} from "./bank.js";
 import { type DB, digest, uuid, check } from "./core.js";
-import { assess, parseTitles, publishTitles } from "./catalogue.js";
+import { assess, batchSummaries, parseTitles, publishTitles } from "./catalogue.js";
 import Excel from "exceljs";
 import PDFDocument from "pdfkit";
 import {line,printSale,type PrintLanguage} from "./printSale.js";
@@ -39,6 +39,7 @@ export async function office(
   b: any,
   id: string,
   v: number,
+  query: Record<string, unknown> = {},
 ) {
   const { all, one, move, post } = db;
   if (op === "report" || op === "excel") {
@@ -49,7 +50,9 @@ coalesce(sum(case when credit='Sales'  then amount when debit='Sales' then -amou
 coalesce(sum(case when debit='Cash' then amount when credit='Cash' then -amount end),0)::float8 "cashPaise",
 coalesce(sum(case when debit='COGS' then amount when credit='COGS' then -amount end),0)::float8 "costPaise",
 coalesce((select sum(card) from receipts),0)::float8 "cardPaise",
-coalesce((select json_agg(y) from (select id,loc,uid cashier,closed,counted::float8, (expected-counted)::float8 shortage from drawer_control s where counted is not null order by closed desc,id)y),'[]') counts from journal`);
+coalesce((select json_agg(y) from (select id,loc,uid cashier,closed,counted::float8,
+  (expected-counted)::float8 shortage,latest::float8,attempt,discrepancy,status
+  from shift_control s order by closed desc,id)y),'[]') counts from journal`);
 summary.bank=await bankTotals(db);
     summary.physical=await one("select * from physical_control");
     summary.supplier=await one(`select coalesce(sum(greatest(balance,0)),0)::float8 "payablePaise",
@@ -115,6 +118,8 @@ summary.bank=await bankTotals(db);
       "insert into import_revisions(batch,author,hash,original,items,version,reason) values($1,$2,$3,$4,$5,$6,$7) returning batch id,version",
       ...values, op === "stage" ? 1 : v+1, b.reason ?? "Initial submission");
   }
+  if (op === "imports" && Object.keys(query).length)
+    return batchSummaries(db, a.uid, a.role === "ADMIN", query);
   if (op === "imports")
     return {items:await all(`select distinct on(i.id) i.id,i.uid,r.hash,r.items,r.version
       from imports i join import_revisions r on i.id=r.batch where i.posted is null
@@ -363,19 +368,21 @@ export async function sendFile(op: string, result: any, res: Response) {
     res.attachment(x.number+".xlsx");res.send(await book.xlsx.writeBuffer());return;
   }
   if(op==="creditPickExcel"||op==="challanExcel"){
-    const pick=op==="creditPickExcel",d=result.detail;
+    const pick=op==="creditPickExcel";
+    const {debtor,channel,stockFrom}=result;
+    const lineRow=(l:{sku:string;title:string;quantity:number})=>[l.sku,l.title,l.quantity];
     const book=new Excel.Workbook(),sheet=book.addWorksheet(pick?tr("Picking list"):tr("Delivery challan"));
-    const number=(pick?"PICK-":"DC-")+result.number+(pick?"":"-"+result.version);
+    const number=(pick?"PICK-":"DC-")+result.number+"-"+result.version;
     sheet.addRows([
      ["NAVIN BHARATI BOOK HOUSE",pick?tr("Picking list"):tr("Delivery challan"),number],
-     [tr("Customer"),d.debtor,"PO",result.customer_order],
-     [tr("Quote"),"QUOTE-"+result.number,tr("Channel"),d.channel,tr("Fulfilment"),d.stockFrom??(d.channel==="ROUTED"?tr("Publisher direct"):"shop")],
-     pick?[d.stockFrom??"Shop",tr("Remaining reserved copies"),tr("Check live balance before issue")]:[tr("Invoice reference"),result.reference,tr("Delivery proof"),result.proof],
+     [tr("Customer"),debtor,"PO",result.customerOrder],
+     [tr("Quote"),"QUOTE-"+result.number,tr("Channel"),channel,tr("Fulfilment"),stockFrom??(channel==="ROUTED"?tr("Publisher direct"):"shop")],
+     pick?[stockFrom??"Shop",tr("Remaining reserved copies"),tr("Check live balance before issue")]:[tr("Invoice reference"),result.reference,tr("Delivery proof"),result.proof],
      ["SKU",tr("Title"),tr("Units")],
-     ...result.lines.map((l:any)=>[l.sku,d.titles.find((x:any)=>x.sku===l.sku)?.title,l.quantity]),
+     ...result.lines.map(lineRow),
      [tr("Total units"),"",result.lines.reduce((n:number,l:any)=>n+l.quantity,0)],
-     ...result.cartons.flatMap((c:any)=>[[tr("Carton"),c.reference],...c.lines.map((l:any)=>[l.skuId,d.titles.find((p:any)=>p.sku===l.skuId)?.title,l.quantity])]),
-     [tr("Prepared by"),"",pick?tr("Checked by"):tr("Received by")]
+     ...result.cartons.flatMap((c:any)=>[[tr("Carton"),c.reference],...c.lines.map(lineRow)]),
+     [tr("Prepared by"),"",tr(pick?"Checked by":"Received by")]
     ]);
     sheet.columns.forEach((col,i)=>{col.width=i===1?45:30;col.alignment={wrapText:true}});
     sheet.getRow(1).font={bold:true};
@@ -383,15 +390,16 @@ export async function sendFile(op: string, result: any, res: Response) {
     res.attachment(number+".xlsx");res.send(await book.xlsx.writeBuffer());return;
   }
   if(op==="creditQuoteExcel"||op==="packingSlipExcel"){
-    const pack=op==="packingSlipExcel",d=result.detail;
+    const pack=op==="packingSlipExcel";
     const book=new Excel.Workbook(),sheet=book.addWorksheet(pack?tr("Packing slip"):tr("Quotation"));
     const number=(pack?"PACK-":"QUOTE-")+result.number;
     sheet.addRows([
       ["NAVIN BHARATI BOOK HOUSE",pack?tr("Packing slip"):tr("Quotation"),number],
-      [tr("Reference"),result.reference,tr("Revision"),result.version,tr("Status"),result.state],
+      [tr("Reference"),result.reference,tr("Revision"),result.version,...(pack?[tr("Status"),result.state]:[])],
       [tr("Created UTC"),result.created.toISOString(),tr("Valid until UTC"),result.expires.toISOString()]
     ]);
     if(pack){
+      const d=result.detail;
       sheet.addRows([...(d.plans??[d]).flatMap((p:any)=>[[tr("Location"),result.loc,tr("Recipe"),p.recipeId],
         [tr("Target"),p.target,tr("Already sealed"),p.sealed,tr("To pack"),p.quantity]]),
         ["SKU",tr("Title"),tr("Edition"),tr("Required"),tr("Free at request"),tr("Other plans")],
@@ -399,10 +407,10 @@ export async function sendFile(op: string, result: any, res: Response) {
         [tr("Bag identifiers"),tr("Recipe")],...result.labels.map((x:any)=>[x.bag,x.recipe]),
         [tr("Check the current request and independent inspection before release.")]]);
     }else{
-      sheet.addRows([[tr("Customer"),d.debtor,tr("Due date"),d.dueDate],
-        [tr("Terms"),result.reason,tr("Source"),d.stockFrom??(d.channel==="ROUTED"?tr("Publisher direct"):"shop")],["SKU",tr("Quantity"),tr("Unit INR"),tr("Line INR"),tr("Title")],
-        ...d.lines.map((l:any)=>[l.skuId,l.quantity,l.unitPaise/100,l.unitPaise*l.quantity/100,d.titles.find((p:any)=>p.sku===l.skuId)?.title]),
-        [tr("Total INR"),d.invoice/100],[tr("Subject to stock availability and credit approval.")]]);
+      sheet.addRows([[tr("Customer"),result.debtor,tr("Due date"),result.dueDate],
+        [tr("Terms"),result.terms],["SKU",tr("Quantity"),tr("Unit INR"),tr("Line INR"),tr("Title")],
+        ...result.lines.map((l:any)=>[l.skuId,l.quantity,l.unitPaise/100,l.unitPaise*l.quantity/100,l.title]),
+        [tr("Total INR"),result.invoice/100],[tr("Subject to stock availability and credit approval.")]]);
     }
     sheet.columns.forEach((col,i)=>{col.width=i===1?42:29;col.alignment={wrapText:true}});
     sheet.getRow(1).font={bold:true};

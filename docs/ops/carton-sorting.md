@@ -1,6 +1,6 @@
 # Navin Bharati Book House • Carton sorting
 
-NBBH staff web app · synthetic records only · production remains on hold.
+NBBH staff web app · V9.38.0 · synthetic records only · production remains on hold. Use the complete schema through migration 126 with matching services.
 
 ## Pilot at one receiving site
 
@@ -45,7 +45,7 @@ A carton contains 62 copies of a shared maths book, two damaged. The first two b
 
 ## Engineering notes
 
-The change adds migration 062, eight operations, their generated client and contracts, a shared allocation function, the staff screen and synthetic tests. Registration creates no inventory. A carton uses the approved purchase and its current version. The normal receipt route refuses orders with unchecked cartons. A unique carton check and the existing command key protect replay. All procurement, stock, hold and journal changes share the transaction. A placement moves custody within a hold. The original transfer service consumes held copies when dispatching a bin. Holds on school bins and any still-unplaced carton copies are part of total stock. Pending issues and damaged copies have no purchase receipt.
+Migration 062 introduced the carton sorting records. The original feature added eight operations, a generated client and contracts, a shared allocation function, the staff screen and synthetic tests. Registration creates no inventory. A carton uses the approved purchase and its current version. The normal receipt route refuses orders with unchecked cartons. A unique carton check and the existing command key protect replay. All procurement, stock, hold and journal changes share the transaction. A placement moves custody within a hold. The original transfer service consumes held copies when dispatching a bin. Holds on school bins and any still-unplaced carton copies are part of total stock. Pending issues and damaged copies have no purchase receipt.
 
 Install the repository dependencies as documented in the [README](../../README.md). The standard `./ops verify --env test` run includes the carton tests. For a focused run, use a disposable test database and preserve the original database and any offline data. With the repository's test environment and DATABASE_URL set, run the following commands in order.
 

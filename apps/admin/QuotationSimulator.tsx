@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import type { SavedOffer } from "../../packages/contracts/schoolCopy";
-import { SaveOffer, SavedOffers, quotationAttempts } from "./SchoolOffer";
-import { call } from "../../packages/api-client";
+import { SaveOffer, SavedOffers, useQuotationSave } from "./SchoolOffer";
+import { call } from "../../packages/api-client/browser";
 import type {
   BookshopResults,
   ShopSchool,
@@ -127,13 +127,11 @@ function Forecast({
   q,
   rows,
   choose,
-  onSaved,
-  attempts,
+  command,
   manualName,
 }: {
   manualName: string;
-  attempts: ReturnType<typeof quotationAttempts>;
-  onSaved: (value: SavedOffer) => void;
+  command: ReturnType<typeof useQuotationSave>;
   q: QuotationInput;
   rows: Selection[];
   choose: (bps: number) => void;
@@ -223,7 +221,7 @@ function Forecast({
           </span>
         </div>
       </div>
-      <SaveOffer q={q} result={r} onSaved={onSaved} attempts={attempts} />
+      <SaveOffer q={q} result={r} command={command} />
       <div className="qsCard">
         <h3>How much can we offer?</h3>
         {r.eligiblePaise === 0 ? (
@@ -378,8 +376,9 @@ function Forecast({
 }
 
 export function QuotationSimulator({ userId }: { userId: string }) {
-  const [attempts] = useState(() => quotationAttempts(userId));
   const [latest, remember] = useState<SavedOffer>();
+  const command = useQuotationSave(userId, remember);
+  const [reviewing, review] = useState(false);
   const [schools, setSchools] = useState<ShopSchool[]>([]);
   const [school, schoolId] = useState("");
   const [manualName, nameManual] = useState("");
@@ -483,15 +482,20 @@ export function QuotationSimulator({ userId }: { userId: string }) {
         <span className="qsTag">Admin only</span>
       </div>
       <p>
-        Estimate NBBH’s profit before offering a school commission. These
-        scenarios do not change agreements, stock or accounts.
+        {reviewing
+          ? "Review the saved terms and download the school copy. Your current calculation is hidden."
+          : "Estimate NBBH’s profit before offering a school commission. These scenarios do not change agreements, stock or accounts."}
       </p>
-      <SavedOffers latest={latest} />
-      <nav className="qsJump" aria-label="Quotation sections">
+      <SavedOffers latest={latest} open={reviewing} setOpen={review} />
+      <nav
+        className="qsJump"
+        aria-label="Quotation sections"
+        hidden={reviewing}
+      >
         <a href="#quote-input">Edit offer</a>
         <a href="#quote-profit">View profit ↓</a>
       </nav>
-      <div className="qsGrid">
+      <div className="qsGrid" hidden={reviewing}>
         <div className="qsStack" id="quote-input">
           <div className="qsCard">
             <div className="qsLine">
@@ -735,8 +739,7 @@ export function QuotationSimulator({ userId }: { userId: string }) {
               rows={rows}
               choose={choose}
               manualName={manualName}
-              attempts={attempts}
-              onSaved={remember}
+              command={command}
             />
           ) : (
             <div role="status" className="qsEmpty">

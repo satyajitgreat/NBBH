@@ -1,6 +1,7 @@
 import {clearHandovers,recordCount,validateCount} from "./custody.js";
 import {costVariance,recordCosts} from "./costing.js";
 import {commission} from "./accounting.js";
+import { priceSaleSet } from "./setPricing.js";
 import {availableBag} from "./samples.js";
 import { check, uuid, type DB } from "./core.js";
 
@@ -127,6 +128,15 @@ function view(g:any) {
     remaining:g.remaining, nextSequence:g.next_seq, issuedAt:g.issued.toISOString(),
     expiresAt:g.expires.toISOString(), state:g.state};
 }
+export async function deviceEligible({one}:DB,id:string,binding:string) {
+  return !!(await one(`select 1 from offline_grants g
+    join staff_identity i using(uid) join users u using(uid)
+    join shifts s on s.id=g.shift and s.uid=g.uid and s.loc=g.loc
+    where g.id=$1 and g.state='OPEN' and g.expires>now() and s.closed is null
+    and u.active and u.role='CASHIER' and u.loc=g.loc and u.device=g.device
+    and i.binding=$2 and i.revoked_at is null
+    and exists(select from service_gate where singleton and mode='OPEN')`,id,binding));
+}
 export async function offline(db:DB,op:string,a:any,b:any,id:string,key:string,approved?:ApprovedRecovery) {
   const {one,all,move,post}=db;
   if(op==="requestRecovery"||op==="decideRecovery")return recovery(db,op,a,b,id);
@@ -165,8 +175,17 @@ export async function offline(db:DB,op:string,a:any,b:any,id:string,key:string,a
     return {conflicts,items:rows.map(g=>({...view(g),userId:g.uid,recovery:g.recovery}))};
   }
   check(a.shift && a.paired,"ENROLLED_SHIFT_REQUIRED",403);
+  // The approved recovery path can post receipts and count returns for a
+  // revoked cashier. New reservations and handset reads require the live drawer.
+  if(op==="offlineStatus" || op==="allocateOffline") {
+    check(await one(`select 1 from shifts s join users u using(uid)
+      where s.id=$1 and s.uid=$2 and s.loc=$3 and s.closed is null
+      and u.active and u.loc=s.loc and u.role='CASHIER' and u.device=$4`,
+      a.shift,a.uid,a.loc,a.device),"ENROLLED_SHIFT_REQUIRED",403);
+  }
   if(op==="offlineStatus") {
-    const g=await one("select * from offline_grants where uid=$1 and device=$2 and state<>'CLOSED'",a.uid,a.device);
+    const g=await one("select * from offline_grants where uid=$1 and state<>'CLOSED'",a.uid);
+    check(!g || (g.device===a.device && g.shift===a.shift && g.loc===a.loc),"ENROLLED_SHIFT_REQUIRED",403);
     return {grant:g?view(g):null};
   }
   check(a.shift===b.shiftId.toLowerCase(),"SHIFT_REQUIRED",403);
@@ -184,8 +203,14 @@ export async function offline(db:DB,op:string,a:any,b:any,id:string,key:string,a
       const bag=await availableBag(db,bagId,a.loc);
       check(bag && bag.items.length,"BAG_CONFLICT");
       const rule=await one("select id,rate_bps from set_prices where recipe=$1 and exists(select from recipes where id=$1 and event=$2) and approved order by decided desc limit 1",bag.recipe,a.loc);
+      const start = lines.length;
       for(const x of bag.items) await add(x.skuId,x.quantity,{bagId,recipeId:bag.recipe,opened:false,edition:x.edition,recipeVersion:x.recipeVersion,
         ruleId:rule?.id??null,rateBps:rule?.rate_bps??0});
+      // Keep the frozen grant and its replay format unchanged.
+      if (rule?.rate_bps) priceSaleSet(
+        lines.slice(start).map((item) => ({ ...item, disposition: "HAND_OVER" })),
+        rule.rate_bps,
+      );
     }
     const quantity=lines.reduce((n,x)=>n+x.quantity,0);
     check(quantity>0 && quantity<=100 && lines.reduce((n,x)=>n+x.quantity*x.pricePaise,0)<=1e12,"INVALID_ALLOCATION",422);

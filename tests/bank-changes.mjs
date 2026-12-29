@@ -1,3 +1,4 @@
+import { checkBankClearance } from "./bank-clearance.mjs";
 import { test, after } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -159,6 +160,7 @@ test("split one receipt across two statements, including a second journal and fe
   const rem = await open("BIG");
   assert.equal(rem.amountPaise, 6000);
   assert.equal(rem.grossPaise, 10000);
+  checkBankClearance(1, 2);
   await assert.rejects(correction(rem, "BLOCK"), { code: "BANK_ROUTE_IN_USE" });
   await assert.rejects(split(await bank("PART-B"), [[j, 7000]]), {
     code: "SETTLEMENT_MISMATCH",
@@ -169,6 +171,7 @@ test("split one receipt across two statements, including a second journal and fe
   ]);
   assert.equal(await open("BIG"), undefined);
   assert.equal(await fee(), 100);
+  checkBankClearance(0, 0);
 });
 test("independent undo posts fee compensation once and releases just the selected portion", async () => {
   const a = await bank("PART-A");

@@ -69,7 +69,7 @@ test("Weekly class register preserves original cash columns and counts locally n
     ],
   };
   const days = schoolTabs((name, columns) => {
-    const sheet=wb.addWorksheet(name);
+    const sheet = wb.addWorksheet(name);
     sheet.addRow(columns);
     return sheet;
   }, data);
@@ -79,7 +79,7 @@ test("Weekly class register preserves original cash columns and counts locally n
     { label: "11", full: 1, partial: 0 },
   ]);
   assert.deepEqual(days[1].byClass, []);
-  assert.deepEqual(days[2].byClass, [{label: "11", full: 1, partial: 0}]);
+  assert.deepEqual(days[2].byClass, [{ label: "11", full: 1, partial: 0 }]);
   const week = wb.getWorksheet("Mon-Sat"),
     sun = wb.getWorksheet("Sunday exceptions");
   const labels = week.getRow(1).values;
@@ -149,4 +149,127 @@ test("Sunday-only export keeps zero-net receipts and custom classes without a we
   assert.equal(sunday.rowCount,3);
   assert.deepEqual(sunday.getRow(2).values.slice(15),[0,0,1,3.03,0,0,0,0]);
   assert.deepEqual(sunday.getRow(3).values.slice(15),[0,0,0,0,0,0,0,0]);
+});
+
+test("A sibling's local class label is included when the family collected in one visit", async () => {
+  const book = new Excel.Workbook();
+  const event = "RV",
+    day = "2026-12-21";
+  const first = { classLabel: "5", exclude: [] };
+  const data = {
+    tickets: [
+      {
+        loc: event,
+        day,
+        number: "78",
+        detail: {
+          ...first,
+          childGroups: [
+            first,
+            { classLabel: "LKG", exclude: ["ART"] },
+            { classLabel: "11", exclude: [] },
+          ],
+        },
+      },
+    ],
+    bags: [],
+    collections: [
+      { loc: event, day, id: "R78", amount: "15000", card: "5000" },
+    ],
+    returns: [],
+    cancellations: [],
+  };
+  const days = schoolTabs((name, columns) => {
+    const sheet = book.addWorksheet(name);
+    sheet.addRow(columns);
+    return sheet;
+  }, data);
+  assert.deepEqual(days[0].byClass, [
+    { label: "5", full: 1, partial: 0 },
+    { label: "LKG", full: 0, partial: 1 },
+    { label: "11", full: 1, partial: 0 },
+  ]);
+  assert.equal(days[0].cash, 15000);
+  assert.equal(days[0].card, 5000);
+  const file = new Excel.Workbook();
+  await file.xlsx.load(await book.xlsx.writeBuffer());
+  const week = file.getWorksheet("Mon-Sat"),
+    headers = week.getRow(1).values;
+  assert.equal(week.getCell("O8").value, 150);
+  assert.equal(week.getCell("P8").value, 0);
+  assert.equal(file.getWorksheet("Collections").getCell("E2").value, 50);
+  for (const label of ["5", "Class LKG", "Class 11"]) {
+    const col = headers.indexOf(label);
+    assert.ok(col > 0);
+    assert.equal(week.getCell(8, col).value, 1);
+  }
+  assert.equal(file.getWorksheet("Full sets").rowCount, 3);
+  assert.equal(file.getWorksheet("Partial sets").getCell("D2").value, "LKG");
+});
+
+test("refund-only day is valid, with gross receipts and disbursements counted separately", async () => {
+  const { responses } = await import("../dist/packages/contracts/responses.js");
+  const book = new Excel.Workbook();
+  const loc = "RV",
+    day = "2026-12-22";
+  const data = {
+    tickets: [],
+    bags: [],
+    collections: [
+      {
+        loc,
+        day: "2026-12-21",
+        id: "Payment",
+        amount: "40000",
+        card: "0",
+        family_refund: false,
+      },
+      {
+        loc,
+        day,
+        id: "Family refund",
+        amount: "-20000",
+        card: "0",
+        family_refund: true,
+      },
+    ],
+    returns: [],
+    cancellations: [{ loc, day, amount: "5000" }],
+  };
+  const days = schoolTabs((name, columns) => {
+    const sheet = book.addWorksheet(name);
+    sheet.addRow(columns);
+    return sheet;
+  }, data);
+  responses.schoolRegister.parse({ schools: [loc], days });
+  assert.equal(days[0].cash, 40000);
+  assert.equal(days[1].cash, 0);
+  assert.equal(days[1].cancellations, 25000);
+  assert.equal(days[1].cash - days[1].refunds - days[1].cancellations, -25000);
+  assert.equal(book.getWorksheet("Collections").getCell("D3").value, -200);
+  assert.equal(book.getWorksheet("Mon-Sat").getCell("O8").value, 200);
+});
+
+test("register preview and Excel reject year zero before querying PostgreSQL", async () => {
+  const { schoolRegister } = await import("../dist/apps/api/schoolRegister.js");
+  let reads = 0;
+  const db = {
+    all: async () => {
+      reads++;
+      return [];
+    },
+  };
+  for (const download of [false, true]) {
+    for (const query of [
+      { start: "0000-01-01" },
+      { end: "0000-12-31" },
+      { start: "2026-02-01", end: "2026-01-31" },
+    ]) {
+      await assert.rejects(schoolRegister(db, query, download), {
+        code: "INVALID_DATE_RANGE",
+        status: 422,
+      });
+    }
+  }
+  assert.equal(reads, 0);
 });

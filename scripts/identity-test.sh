@@ -7,6 +7,7 @@ exec 9>.local/workspace.lock
 flock -n 9 || exit 1
 [[ ! -e .local/test && ! -L .local/test ]]
 export PORT=4100
+export NBBH_DRILL=disposable
 export NBBH_TEST_MFA_KEY=$(openssl rand -hex 32)
 export PATH="$PWD/node_modules/.bin:$PATH"
 tsc

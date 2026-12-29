@@ -1,3 +1,16 @@
+NBBH 9.38.0 | Integrated contract | HOLD
+Contract SHA-256 4ab8c0c925d276a4e7d60255356b2ac1db92d3a4bffc0d8930e661830743828d
+374 operations on 352 paths through migration 126. See evidence/v9-local-summary-9.38.0.json.
+Pre-merge results in evidence/v9.38-local-regression-126.json apply to the local audit snapshot only.
+
+Reconstructed API fingerprints after reversing each reviewed change, ending at the GitHub parent contract.
+beforeValidationSha256 748869e8362e5ee3bbfd628b90ca7380593087395cfb02cb6bd497abedc08650
+beforeTransportSha256 30d9b8b1e1ec515b153893061f76dec90a78f5b5c6bf943ad1a4b9e9b3fe9652
+beforeTradeYearSha256 b4990235aca337e60bae478e4c6932edfd9a2185183067b32964f1773620eaca
+beforeConflictTimeSha256 9930bc3658efded65dfaa48a27e38325511a32006a7ea8f154c2e3e6088245ad
+mergedContractSha256 bebd34b1154f2bd21bd7fb6f97008cf41a3a75be1af12371af6e6318ae5ae753
+
+Previous local audit
 NBBH 9.38.0 | API validation | HOLD
 Contract SHA-256 5658faa18980ade03f5608a066539f3e68cd5e0f12c4fc1f8cf4bfb63fb77cda
 374 operations, 352 paths. Candidate migrations 001–126.
@@ -49,6 +62,126 @@ NBBH 9.38.0 | API version alignment | HOLD
 Contract SHA-256 20ff99de301db799b162fe8836a11f201b9fc0155bab7cb91425bd3212f3c4af
 371 operations, 349 paths. Migrations 001–124.
 Current metadata in evidence/v9-local-summary-9.38.0.json
+
+Only info.version changed in OpenAPI. The generated client and server share the new fingerprint.
+The handoff check restores the previous version in memory and compares the entire contract with
+the 9.37.0 digest in evidence/v9-local-summary-9.37.0.json. See evidence/v9-verification-9.37.0.txt
+for the original local test scopes. The previous load and restore data retain their original versions.
+
+Local verification of 9.38.0 on Node 24.18.0
+* The generated artifacts passed scripts/generate.mjs --check and the API compiled with TypeScript.
+* The compiled API passed /readyz and returned version 9.38.0 at /version with the client fingerprint and migration 124.
+* All six tests in tests/quotation.mjs passed on disposable PostgreSQL, including role denials and the read-only admin projection.
+* The handoff, cutover, release and V9 test suites passed locally.
+No deployment, migration or production acceptance.
+
+Previous GitHub audit
+NBBH 9.38.0 | Combined audit | HOLD
+Contract SHA-256 bebd34b1154f2bd21bd7fb6f97008cf41a3a75be1af12371af6e6318ae5ae753
+374 operations, 352 paths. Migrations 001–125.
+Current metadata in evidence/v9-local-summary-9.38.0.json
+
+Statement previews bind the complete report on the account-scoped returns contract.
+The handoff check reconstructs that earlier contract. Recovery v4 covers 86 tables.
+Use new matching source and restored reports. See ADR-098, ADR-099 and ADR-100.
+
+NBBH 9.38.0 | Local returns review | HOLD
+Contract SHA-256 43acc9838497098a73304a53d72dc32131c164d388126f0e4c786f8d7ff131bd
+374 operations, 352 paths. Migrations 001–125.
+Current metadata in evidence/v9-local-summary-9.38.0.json
+
+The customer action read accepts the settlement account. The handoff
+check reconstructs the previous family access contract. See ADR-097.
+
+NBBH 9.38.0 | Earlier family access review | HOLD
+Contract SHA-256 681d0811dc5733c196b5d2f5f63e7b90c3354fd2f088dbecd86d3defe29a56ba
+374 operations, 352 paths. Migrations 001–125.
+Current metadata in evidence/v9-local-summary-9.38.0.json
+
+Family access review uses bounded pages and school, order or request filters.
+The handoff check verifies the earlier Trade contract. See ADR-092.
+
+NBBH 9.38.0 | Earlier Trade review | HOLD
+Contract SHA-256 11a07b43626d8fa0632a884f1319f904afc7080895bedc0a639c85ee4bd9bb81
+374 operations, 352 paths. Migrations 001–125.
+Current metadata in evidence/v9-local-summary-9.38.0.json
+
+Trade invoices and pending collections have independent pages. Settlement
+bills follow the selected account. See ADR-086.
+
+NBBH 9.38.0 | Earlier work queue review | HOLD
+Contract SHA-256 6307b0b16d5959b1041c94c11ad060a4c1f8f1cf6327b9c123b77c53a3cf4d80
+374 operations, 352 paths. Migrations 001–125.
+
+Packing requests and credit quotations now use filtered, 30-request pages.
+The handoff check verifies the previous staff contract. See ADR-085.
+
+NBBH 9.38.0 | Earlier staff review | HOLD
+Contract SHA-256 e4a839452665e58549ec378824e0de0f6d0d4baa20ed8a4082174bc8a2f971c4
+374 operations, 352 paths. Migrations 001–125.
+
+Staff access supports pages, status filters and search by assignment,
+user, role or location. The handoff check verifies the previous inventory
+contract. See docs/quality/NBBH-AUDIT.md for local checks.
+
+NBBH 9.38.0 | Earlier inventory review | HOLD
+Contract SHA-256 82a4236330fe92bdb27187dac447eb36b914a4956a61274bcdd106a0c66c9f07
+374 operations, 352 paths. Migrations 001–125.
+
+Stock transfers, purchases and physical counts support independent
+pages and search. The handoff check verifies the previous supplier ledger
+contract. See docs/quality/NBBH-AUDIT.md for local checks.
+
+NBBH 9.38.0 | Earlier supplier ledger review | HOLD
+Contract SHA-256 51765c530eda046bee78afbd734d5bc159ec7dcd652822629361164e1ed2b061
+374 operations, 352 paths. Migrations 001–125.
+
+Supplier ledger entries can be searched and paged. The handoff check
+verifies the earlier supplier bank, catalogue, quotation and 9.37 contracts.
+See docs/quality/NBBH-AUDIT.md for the local verification scope.
+
+NBBH 9.38.0 | Earlier supplier debit review | HOLD
+Contract SHA-256 283bc200bed892214ac74a93c83054cbb63467f135e149a222f7f4f7300ad7d2
+374 operations, 352 paths. Migrations 001–125.
+
+Supplier bank lines include a revision for independent review. The handoff check
+reproduces the previous audited catalogue and drawer contract and the earlier
+quotation and 9.37 contracts. See docs/quality/NBBH-AUDIT.md for local checks.
+
+NBBH 9.38.0 | Earlier catalogue and drawer audit | HOLD
+Contract SHA-256 579e3f4659dd267d64ab2a103cbd7fa091c6441c143b1fda0bdf3cc7f4f46e9e
+374 operations, 352 paths. Migrations 001–125.
+Archived metadata for the audit before supplier debit revisions.
+
+The staff catalogue can request summaries in pages of 25. The administrator's
+drawer report retains the initial count and adds the latest count and review.
+The handoff check reproduces the previous quotation schema before checking
+the prior release. See docs/quality/NBBH-AUDIT.md for local verification.
+The historical results below describe the identified earlier build.
+
+NBBH 9.38.0 | Admin school quotations | HOLD
+Contract SHA-256 41d1f144a5a901cf9963757247b8693b4301b240090f23f12fe3887ab8393c9c
+374 operations, 352 paths. Migrations 001–125.
+Archived quotation contract, recorded before the local audit.
+
+The statement preview and freeze operations now require matching preview digests.
+The quotation-only revision used 6c3fc3f4013d73d9e7cadbc705a46be0d7664c0678ffb1d46e459821630ed582.
+The save, history and PDF routes require ADMIN. The handoff check independently verifies the previous
+contract without those three routes and the migration digest through 124.
+
+Local checks on disposable PostgreSQL and Node 24.18.0
+* Applied through 125 and reran the migrations. The compiled API reported 9.38.0 and passed readiness.
+* All seven quotation tests passed, including role denials, stale pricing and duplicate requests.
+* The staff production build ran in Chromium. Saved 115 sets, reopened the offer after refresh,
+  checked the school PDF text at 15% commission and downloaded it using its quotation reference.
+* The saved PDF was unchanged after adjusting a test purchase cost. The cost was restored.
+* Generation, handoff, cutover, release and V9 checks passed. Deployment remains on hold.
+
+Historical results below apply to the version alignment before saved quotations.
+
+NBBH 9.38.0 | API version alignment | HOLD
+Contract SHA-256 20ff99de301db799b162fe8836a11f201b9fc0155bab7cb91425bd3212f3c4af
+371 operations, 349 paths. Migrations 001–124.
 
 Only info.version changed in OpenAPI. The generated client and server share the new fingerprint.
 The handoff check restores the previous version in memory and compares the entire contract with

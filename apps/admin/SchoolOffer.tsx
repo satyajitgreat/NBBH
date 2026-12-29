@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
-import { call } from "../../packages/api-client";
+import { call } from "../../packages/api-client/browser";
 import type {
   QuotationPreview,
   QuotationInput,
 } from "../../packages/contracts/quotation";
-import type { SavedOffer } from "../../packages/contracts/schoolCopy";
+import type { SavedOffer, SaveSchoolOffer } from "../../packages/contracts/schoolCopy";
 import { money } from "../../packages/ui/shared";
 import { ReceiptLink } from "./ReceiptPreview";
 
@@ -50,61 +50,83 @@ export function quotationAttempts(userId: string) {
   };
 }
 
-export function SaveOffer({
-  q,
-  result,
-  onSaved,
-  attempts,
-}: {
-  attempts: ReturnType<typeof quotationAttempts>;
-  q: QuotationInput;
-  result: QuotationPreview;
-  onSaved: (copy: SavedOffer) => void;
-}) {
+// The forecast remounts after edits. An uncertain command belongs to the
+// simulator session, so restoring exactly the same figures can safely retry it.
+export function useQuotationSave(userId: string, onSaved: (copy: SavedOffer) => void) {
+  const [attempts] = useState(() => quotationAttempts(userId));
   const lock = useRef(false);
-  const [saving, setBusy] = useState(false),
-    [saved, setSaved] = useState<SavedOffer>(),
-    [error, setError] = useState("");
-  if (q.source.kind !== "lists") return null;
-  const a = result.proposed;
-  async function save() {
+  const [saving, setBusy] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(new Map<string, string>());
+  const [last, setLast] = useState<{
+    signature: string;
+    reference?: string;
+    error?: string;
+  }>();
+
+  async function save(body: SaveSchoolOffer) {
     if (lock.current) return;
+    const signature = JSON.stringify(body);
+    const key = attempts.begin(body.expected.previewDigest);
     lock.current = true;
     setBusy(true);
-    setError("");
     try {
-      const key = attempts.begin(result.previewDigest);
-      const copy = await call("saveSchoolQuotation", {
-        key,
-        body: {
-          terms: q,
-          expected: {
-            previewDigest: result.previewDigest,
-            salesPaise: result.salesPaise,
-            eligiblePaise: result.eligiblePaise,
-            commissionPaise: a.commissionPaise,
-            grossPaise: result.grossPaise,
-            netPaise: a.netPaise,
-            prices: result.lines.map((l) => l.pricePaise),
-          },
-        },
-      });
-      attempts.confirm(result.previewDigest);
-      setSaved(copy);
+      const copy = await call("saveSchoolQuotation", { key, body });
+      attempts.confirm(body.expected.previewDigest);
+      if (unconfirmed.has(signature)) {
+        const remaining = new Map(unconfirmed);
+        remaining.delete(signature);
+        setUnconfirmed(remaining);
+      }
+      setLast({ signature, reference: copy.reference });
       onSaved(copy);
     } catch (e: any) {
-      setError(
+      const error =
         e.code === "QUOTE_CHANGED"
-          ? "The school, booklist or terms changed. Reset and review the quotation before saving."
+          ? "Pricing changed. Refresh the booklists and check the figures before saving."
           : e.status === 403
             ? "Administrator verification required. Sign in again."
-            : "Save could not be confirmed. Retry to check this quotation.",
-      );
+            : e.status === 401
+              ? "Your session expired. Sign in again and check Saved quotations before retrying."
+              : undefined;
+      if (!error) setUnconfirmed(new Map(unconfirmed).set(signature, key));
+      setLast({ signature, error });
     } finally {
       lock.current = false;
       setBusy(false);
     }
   }
+  return { saving, save, last, unconfirmed };
+}
+
+export function SaveOffer({
+  q,
+  result,
+  command,
+}: {
+  q: QuotationInput;
+  result: QuotationPreview;
+  command: ReturnType<typeof useQuotationSave>;
+}) {
+  if (q.source.kind !== "lists") return null;
+  const a = result.proposed;
+  const body: SaveSchoolOffer = {
+    terms: { ...q, source: q.source },
+    expected: {
+      previewDigest: result.previewDigest,
+      salesPaise: result.salesPaise,
+      eligiblePaise: result.eligiblePaise,
+      commissionPaise: a.commissionPaise,
+      grossPaise: result.grossPaise,
+      netPaise: a.netPaise,
+      prices: result.lines.map((l) => l.pricePaise),
+    },
+  };
+  const signature = JSON.stringify(body);
+  const status = command.last?.signature === signature ? command.last : undefined;
+  const retry = command.unconfirmed.has(signature);
+  const error = status?.error ?? (retry
+    ? "Save could not be confirmed. Retry these exact terms or check Saved quotations before leaving."
+    : undefined);
   return (
     <div className="qsCard offerSave">
       <div className="qsLine">
@@ -121,30 +143,42 @@ export function SaveOffer({
         The school copy shows class prices and the proposed commission. Internal
         calculations stay here. Saving does not send it.
       </small>
-      <button type="button" onClick={save} disabled={saving || !!saved}>
-        {saving
+      <button
+        type="button"
+        onClick={() => command.save(body)}
+        disabled={command.saving || !!status?.reference}
+      >
+        {command.saving
           ? "Saving…"
-          : saved
-            ? "Saved · " + saved.reference
-            : "Save quotation"}
+          : status?.reference
+            ? "Saved · " + status.reference
+            : retry ? "Retry save" : "Save quotation"}
       </button>
       {error && <span role="alert">{error}</span>}
     </div>
   );
 }
-export function SavedOffers({ latest }: { latest?: SavedOffer }) {
-  const [reload, retry] = useState(0);
+export function SavedOffers({
+  latest,
+  open,
+  setOpen,
+}: {
+  latest?: SavedOffer;
+  open: boolean;
+  setOpen: (value: boolean) => void;
+}) {
   const [cursor, setCursor] = useState<string>();
   const more = !!cursor,
     [pending, setPending] = useState(false);
   const [previous, setPrevious] = useState<SavedOffer[]>([]),
     [error, setError] = useState(false);
-  const [open, setOpen] = useState(false),
-    panel = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [checking, setChecking] = useState(true);
+  const [attempt, retry] = useState(0);
   useEffect(() => {
     const ac = new AbortController();
+    setChecking(true);
     setError(false);
-    setPending(true);
     call("schoolQuotations", { signal: ac.signal })
       .then((r) => {
         if (!ac.signal.aborted) {
@@ -161,17 +195,19 @@ export function SavedOffers({ latest }: { latest?: SavedOffer }) {
         if (!ac.signal.aborted) setError(true);
       })
       .finally(() => {
-        if (!ac.signal.aborted) setPending(false);
+        if (!ac.signal.aborted) setChecking(false);
       });
     return () => ac.abort();
-  }, [reload]);
+  }, [attempt]);
   useEffect(() => {
     if (latest) {
       setPrevious((old) => [latest, ...old.filter((x) => x.id !== latest.id)]);
       setOpen(true);
-      panel.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
-  }, [latest]);
+  }, [latest, setOpen]);
+  useEffect(() => {
+    if (open) panel.current?.focus();
+  }, [open]);
   async function older() {
     if (pending || !cursor) return;
     setError(false);
@@ -194,7 +230,13 @@ export function SavedOffers({ latest }: { latest?: SavedOffer }) {
   }
   const list = previous;
   return (
-    <div ref={panel} className="qsCard offerHistory">
+    <div
+      ref={panel}
+      className="qsCard offerHistory"
+      role="region"
+      aria-label="Saved quotations"
+      tabIndex={-1}
+    >
       <div className="qsLine">
         <h3>Saved quotations</h3>
         <button
@@ -202,14 +244,15 @@ export function SavedOffers({ latest }: { latest?: SavedOffer }) {
           className="light"
           disabled={!list.length}
           aria-expanded={open}
+          aria-controls="saved-school-offers"
           onClick={() => setOpen(!open)}
         >
           {open
-            ? "Hide"
+            ? "Back to simulator"
             : list.length
               ? "View saved (" + list.length + (more ? "+" : "") + ")"
-              : pending
-                ? "Loading quotations…"
+              : checking
+                ? "Checking history…"
                 : error
                   ? "History unavailable"
                   : "No saved offers"}
@@ -217,78 +260,86 @@ export function SavedOffers({ latest }: { latest?: SavedOffer }) {
       </div>
       {error && (
         <p role="alert">
-          Unable to load earlier quotations.
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => (more ? older() : retry((n) => n + 1))}
-          >
-            Retry quotation history
-          </button>
+          Could not load saved quotations.{" "}
+          {more && previous.length ? (
+            "Try loading older quotations again."
+          ) : (
+            <button
+              type="button"
+              disabled={checking}
+              onClick={() => retry((n) => n + 1)}
+            >
+              Retry history
+            </button>
+          )}
         </p>
       )}
-      {open &&
-        list.map((s) => (
-          <article key={s.id} className="offerRecord">
-            <div className="qsLine">
-              <span className="offerRef">{s.reference}</span>
-              <span className="qsTag">Saved · Not sent</span>
-            </div>
-            <div className="qsLine">
-              <h3>
-                {s.offer.school} · {s.offer.sets} sets
-                {s.offer.year ? " · " + s.offer.year : ""}
-              </h3>
-              <span>
-                {new Date(s.issued).toLocaleDateString("en-IN", {
-                  day: "numeric",
-                  month: "short",
-                  year: "numeric",
-                  timeZone: "Asia/Kolkata",
-                })}
-              </span>
-            </div>
-            {s.offer.lines.map((l, i) => (
-              <div key={i} className="qsLine">
-                <span>
-                  {l.label} · {l.sets} × {money(l.pricePaise)}
-                </span>
-                <b>{money(l.sets * l.pricePaise)}</b>
-              </div>
-            ))}
-            {s.offer.discountPaise > 0 && (
+      <div id="saved-school-offers" className="offerList" hidden={!open}>
+        {open &&
+          list.map((s) => (
+            <article key={s.id} className="offerRecord">
               <div className="qsLine">
-                <span>Discount</span>
-                <b>{money(s.offer.discountPaise)}</b>
+                <span className="offerRef">{s.reference}</span>
+                <span className="qsTag">Saved · Not sent</span>
               </div>
-            )}
-            <div className="qsLine qsTotal">
-              <span>Quoted value</span>
-              <b>{money(s.offer.salesPaise)}</b>
-            </div>
-            <div className="qsLine">
-              <span>
-                School commission · {pct(s.offer.commissionBps)} of{" "}
-                {money(s.offer.eligiblePaise)}{" "}
-                {s.offer.basis === "books" ? "in books" : "in sales"}
-                {s.offer.capPaise !== null
-                  ? " · Capped at " + money(s.offer.capPaise)
-                  : ""}
-              </span>
-              <b>{money(s.offer.commissionPaise)}</b>
-            </div>
-            <div className="qsLine offerFooter">
-              <small>School copy · Prices and commission only</small>
-              <ReceiptLink
-                className="button offerPdf"
-                selectableLanguage={false}
-                href={"/api/v1/admin/school-quotations/" + s.id + "/school.pdf"}
-              >
-                Generate school PDF
-              </ReceiptLink>
-            </div>
-          </article>
-        ))}
+              <div className="qsLine">
+                <h3>
+                  {s.offer.school} · {s.offer.sets} sets
+                  {s.offer.year ? " · " + s.offer.year : ""}
+                </h3>
+                <span>
+                  {new Date(s.issued).toLocaleDateString("en-IN", {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                    timeZone: "Asia/Kolkata",
+                  })}
+                </span>
+              </div>
+              {s.offer.lines.map((l, i) => (
+                <div key={i} className="qsLine">
+                  <span>
+                    {l.label} · {l.sets} × {money(l.pricePaise)}
+                  </span>
+                  <b>{money(l.sets * l.pricePaise)}</b>
+                </div>
+              ))}
+              {s.offer.discountPaise > 0 && (
+                <div className="qsLine">
+                  <span>Discount</span>
+                  <b>{money(s.offer.discountPaise)}</b>
+                </div>
+              )}
+              <div className="qsLine qsTotal">
+                <span>Quoted value</span>
+                <b>{money(s.offer.salesPaise)}</b>
+              </div>
+              <div className="qsLine">
+                <span>
+                  School commission · {pct(s.offer.commissionBps)} of{" "}
+                  {money(s.offer.eligiblePaise)}{" "}
+                  {s.offer.basis === "books" ? "in books" : "in sales"}
+                  {s.offer.capPaise !== null
+                    ? " · Capped at " + money(s.offer.capPaise)
+                    : ""}
+                </span>
+                <b>{money(s.offer.commissionPaise)}</b>
+              </div>
+              <div className="qsLine offerFooter">
+                <small>School copy · Prices and commission only</small>
+                <ReceiptLink
+                  className="button offerPdf"
+                  selectableLanguage={false}
+                  href={
+                    "/api/v1/admin/school-quotations/" + s.id + "/school.pdf"
+                  }
+                >
+                  Generate school PDF
+                </ReceiptLink>
+              </div>
+            </article>
+          ))}
+      </div>
       {open && more && (
         <button
           type="button"

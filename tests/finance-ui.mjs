@@ -172,8 +172,29 @@ try {
   assert.ok(await section.getByRole("button",{name:"Download printable statement"}).isDisabled());
   await through.fill("2000-01-01");
   await click(a,"Load party statement");
+  const attempts = [];
+  const freezePath = "**/reports/statement-archive";
+  await a.route(freezePath, async route => {
+    const request = route.request();
+    if (request.method() !== "POST") return route.continue();
+    const result = await route.fetch();
+    assert.equal(result.status(), 200);
+    const {previewDigest} = request.postDataJSON();
+    assert.match(previewDigest, /^[a-f0-9]{64}$/);
+    attempts.push({ id: (await result.json()).id, key: request.headers()["idempotency-key"], previewDigest });
+    if (attempts.length === 1) return route.abort();
+    await route.fulfill({ response:result });
+  });
   await click(a,"Save historical snapshot");
+  await section.getByText(/The response was interrupted/).waitFor();
+  assert.equal(attempts.length, 1);
+  assert.ok(attempts[0].id && attempts[0].key);
+  assert.ok(await section.getByRole("button", {name:"Save historical snapshot"}).isDisabled());
+  await click(a,"Retry same request");
   await section.getByText(/Waiting for another administrator/).waitFor();
+  await a.unroute(freezePath);
+  assert.deepEqual(attempts, [attempts[0], attempts[0]]);
+  await section.getByText("1 saved statements for School-A", {exact:true}).waitFor();
   assert.ok(await section.getByRole("button",{name:"Download printable statement"}).isDisabled());
   await c.getByText("Customer statements and supplier history",{exact:true}).click();
   await c.getByLabel("Customer or supplier code",{exact:true}).fill("School-A");
@@ -185,8 +206,17 @@ try {
   const evidenceField=c.getByLabel("Register reference",{exact:true});
   await evidenceField.evaluate(input=>input.form.requestSubmit());
   await evidenceField.press("Enter");
+  let reviews = 0;
+  c.on("request", req => {
+    if (req.method() === "POST" && req.url().endsWith("/reports/statement-verification")) reviews++;
+  });
+  await c.route("**/reports/statement-archive?*", route => route.abort(), {times:1});
   await click(c,"Verify cutoff");
+  await c.getByText(/The change was saved/).waitFor();
+  await click(c,"Reopen saved statement");
   await c.getByText(/Cutoff verified/).waitFor();
+  assert.equal(reviews, 1);
+  console.log("PASS statement retry preserves one snapshot and archive refresh never replays a decision");
   const [verified]=await Promise.all([c.waitForEvent("download"),click(c,"Download printable statement")]);
   const snapshot=fs.readFileSync(await verified.path(),"utf8");
   assert.match(snapshot,/Verified snapshot/);
@@ -221,11 +251,18 @@ try {
       .getByText("Customer receipts and credit notes", { exact: true })
       .click();
     await click(p, "Refresh customer balances");
-    if (p === a)
-      await a.getByLabel("Settlement account").selectOption("School-A");
-    await p
-      .getByText("Returns, refunds and reversals", { exact: true })
-      .click();
+    // Both refresh and account selection reload this fieldset. A summary can
+    // receive a click while the controls inside it are still disabled.
+    const account = p.getByLabel("Settlement account").and(p.locator("select:enabled"));
+    await account.waitFor({ state: "visible" });
+    if (p === a) {
+      await account.selectOption("School-A");
+      await account.waitFor({ state: "visible" });
+      assert.equal(await account.inputValue(), "School-A");
+    }
+    const returns = p.getByText("Returns, refunds and reversals", { exact: true });
+    await returns.click();
+    await returns.and(p.locator("details[open] > summary")).waitFor();
   }
   await a.getByLabel("Original transaction").selectOption(bill.id);
   await a.getByText(/AGREE-UI.*Return by/).waitFor();
@@ -251,6 +288,7 @@ try {
   await click(a, "Submit customer action");
   await a.getByText(/EXCHANGE-UI.*PENDING/).waitFor();
   await click(c, "Refresh customer balances");
+  await c.getByLabel("Settlement account").and(c.locator("select:enabled")).waitFor();
   const request = c
     .locator("article")
     .filter({ hasText: /EXCHANGE-UI.*PENDING/ });

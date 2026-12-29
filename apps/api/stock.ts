@@ -1,3 +1,5 @@
+import { stockFilters } from "./stockFilters.js";
+import { checkRecipeDiscount } from "./setPricing.js";
 import { type DB, check, uuid } from "./core.js";
 import {purchaseList,purchasing} from "./purchasing.js";
 export const deskOps = new Set([
@@ -52,6 +54,7 @@ export async function stockDesk(
     );
     check((prior?.id ?? null) === b.previous, "STALE_VERSION", 412);
     check((prior?.rate_bps ?? 0) !== b.rateBps, "UNCHANGED", 422);
+    await checkRecipeDiscount(db, b.recipeId, b.rateBps);
     const draft = await one(
       "insert into set_prices(id,recipe,rate_bps,reason,creator) values($1,$2,$3,$4,$5) on conflict do nothing returning id,1 version",
       uuid(),
@@ -65,12 +68,13 @@ export async function stockDesk(
   }
   if (op === "decidePrice") {
     const draft = await one(
-      "select recipe,creator from set_prices where id::text=$1 and approved is null",
+      "select recipe,creator,rate_bps from set_prices where id::text=$1 and approved is null",
       id,
     );
     check(draft && v === 1, "STALE_VERSION", 412);
     check(draft.creator !== a.uid, "INDEPENDENT_REVIEW", 403);
     await one("select id from recipes where id=$1 for update", draft.recipe);
+    if (b.approve) await checkRecipeDiscount(db, draft.recipe, draft.rate_bps);
     const decision = await one(
       "update set_prices set reviewer=$2,approved=$3,decided=clock_timestamp() where id=$1 and approved is null returning id,approved,2 version",
       id,
@@ -113,34 +117,35 @@ export async function stockDesk(
         (select delta from count_decisions where count_id=physical_counts.id) delta,
         (select replacement from count_decisions where count_id=physical_counts.id) replacement`);
   if (op === "stockDesk") {
+    const filter = stockFilters(b);
     const destinations = await all(
       "select distinct loc from users where role='WAREHOUSE' and active and ($1 or loc<>$2) order by loc",
       admin,
       loc,
     );
-    const transfers = await all(
-      `select ${shipment} from (
-        select *,row_number() over (partition by (quantity>received) order by created desc,id) recency
-        from consignments where $1 or $2 in(origin,destination)
-      ) scoped where quantity>received or recency<=200 order by (quantity>received) desc,created desc,id`,
-      admin,
-      loc,
-    );
-    const purchases=await purchaseList(db,a);
-    const checks = await all(
-      `select ${counts} from (
-        select *,row_number() over (partition by (state in ('OPEN','REVIEW','INVESTIGATE')) order by created desc,id) recency
-        from physical_counts where $1 or loc=$2
-      ) physical_counts where state in ('OPEN','REVIEW','INVESTIGATE') or recency<=200
-      order by (state in ('OPEN','REVIEW','INVESTIGATE')) desc,created desc,id`,
-      admin,
-      loc,
-    );
+    const transfer = filter("transfer");
+    const transfers = transfer.select(await all(
+      `select ${shipment} from consignments
+       where ($1 or $2 in(origin,destination)) and ($3 or quantity>received)
+       and ($4::text='' or position(lower($4) in lower(concat_ws(' ',reference,sku,origin,destination)))>0)
+       order by (quantity>received) desc,created desc,id limit $5 offset $6`,
+      admin, loc, ...transfer.args,
+    ));
+    const purchases = await purchaseList(db,a,filter("purchase"));
+    const count = filter("count");
+    const checks = count.select(await all(
+      `select ${counts} from physical_counts
+       where ($1 or loc=$2) and ($3 or state in ('OPEN','REVIEW','INVESTIGATE'))
+       and ($4::text='' or position(lower($4) in lower(concat_ws(' ',sku,loc,counter)))>0)
+       order by (state in ('OPEN','REVIEW','INVESTIGATE')) desc,created desc,id limit $5 offset $6`,
+      admin, loc, ...count.args,
+    ));
     return {
       destinations: destinations.map((x) => x.loc),
-      transfers,
-      purchases,
-      checks,
+      transfers: transfers.items,
+      purchases: purchases.items,
+      checks: checks.items,
+      pages: { transfers: transfers.meta, purchases: purchases.meta, checks: checks.meta },
       asOf: new Date(),
     };
   }

@@ -1,15 +1,23 @@
 import React, { useState } from "react";
-import { call } from "../../packages/api-client";
+import { call } from "../../packages/api-client/browser";
 import { money, useTask } from "../../packages/ui/shared";
 import { ReceiptLink } from "./ReceiptPreview";
+import { LookupPanel } from "./LookupPanel";
 
 export function GuestCashHistory() {
+  return (
+    <LookupPanel title="Guest cash history">
+      {(signal) => <CashSearch signal={signal} />}
+    </LookupPanel>
+  );
+}
+
+function CashSearch({ signal }: { signal: AbortSignal }) {
   const { run, busy, alert } = useTask();
   const [key, enter] = useState(""),
     [row, show] = useState<any>();
   return (
-    <details className="box">
-      <summary>Guest cash history</summary>
+    <>
       <p>
         After an interruption, compare this record with the customer receipt and
         signed payout slip. A posted entry must never be paid twice.
@@ -19,7 +27,7 @@ export function GuestCashHistory() {
           e.preventDefault();
           show(undefined);
           run(async () =>
-            show(await call("guestCashHistory", { id: key.trim() })),
+            show(await call("guestCashHistory", { id: key.trim(), signal })),
           );
         }}
       >
@@ -56,7 +64,13 @@ export function GuestCashHistory() {
             Tendered {money(row.tenderPaise)} · Change {money(row.changePaise)}{" "}
             · Receipt {money(row.amountPaise)}
           </p>
-          <ReceiptLink href={"/api/v1/orders/cash-receipt/"+encodeURIComponent(row.orderId)}>Print original cash receipt (PDF)</ReceiptLink>
+          <ReceiptLink
+            href={
+              "/api/v1/orders/cash-receipt/" + encodeURIComponent(row.orderId)
+            }
+          >
+            Print original cash receipt (PDF)
+          </ReceiptLink>
           <strong>Posted guest refunds {money(row.refundedPaise)}</strong>
           <p>
             Returns of collected books appear separately in Return payments and
@@ -80,6 +94,6 @@ export function GuestCashHistory() {
           ))}
         </section>
       )}
-    </details>
+    </>
   );
 }

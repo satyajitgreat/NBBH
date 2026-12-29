@@ -1,11 +1,13 @@
 import type { AppProps } from "next/app";
 import { Languages, useText } from "../Language";
+import { useRouter } from "next/router";
 import Head from "next/head";
 import "../../../packages/ui/bookhouse.css";
 import "../family.css";
 function SkipLink() {
   const t = useText();
-  return <a href="#main" className="skip-link no-print">{t("Skip to school order")}</a>;
+  const router = useRouter();
+  return <a href="#main" className="skip-link no-print">{router.pathname.startsWith("/teacher") ? "Skip to study room" : t("Skip to school order")}</a>;
 }
 export default function App({ Component, pageProps }: AppProps) {
   return (

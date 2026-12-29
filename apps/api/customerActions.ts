@@ -1,3 +1,4 @@
+import { customerActionQuery } from "../../packages/contracts/tradeQuery.js";
 import { type DB, check, uuid } from "./core.js";
 import { checkSettlementPosting, settlements } from "./settlements.js";
 import { checkCredit, trade, tradeTerms } from "./trade.js";
@@ -178,18 +179,30 @@ export async function customerActions(
 ) {
   id = id.toLowerCase();
   const { one, all, post, move } = db;
-  if (op === "customerActions")
+  if (op === "customerActions") {
+    const { party } = customerActionQuery.parse(b);
     return {
-      items: await all("select * from action_details order by created desc"),
-      eligible: await all(
-        `select c."invoiceId",c."skuId",c.units,c."netPaise"::float8,w.policy,w.deadline,w.expired,w."allowException"
-         from return_capacity c join return_windows w on w.id=c."invoiceId"
-         where c.units>0 and c."netPaise">0
-         and not exists(select from disputed_routes d where d.invoice=c."invoiceId")
-         and not exists(select from customer_action_status a where a.invoice_id=c."invoiceId" and a.state='PENDING')
-         order by c."invoiceId",c."skuId" collate "C"`,
+      items: await all(
+        "select * from action_details where ($1::text is null or debtor=$1) order by created desc,id",
+        party || null,
       ),
+      eligible:
+        party === ""
+          ? []
+          : await all(
+              `select c."invoiceId",c."skuId",c.units,c."netPaise"::float8,
+                w.policy,w.deadline,w.expired,w."allowException"
+              from trade t join return_capacity c on c."invoiceId"=t.id
+              join return_windows w on w.id=t.id
+              where ($1::text is null or t.debtor=$1) and t.confirmed_by is not null
+                and c.units>0 and c."netPaise">0
+                and not exists(select from disputed_routes d where d.invoice=c."invoiceId")
+                and not exists(select from customer_action_status a where a.invoice_id=c."invoiceId" and a.state='PENDING')
+              order by t.reference,t.id,c."skuId"`,
+              party ?? null,
+            ),
     };
+  }
   check(
     /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id),
     "INVALID_ID",

@@ -2,7 +2,7 @@ import { resetVerification } from "./explicitAction";
 import {PrintLanguage} from "./PrintLanguage";
 import {schoolPrint} from "./schoolPrint";
 import React, { useEffect, useRef, useState } from "react";
-import { call } from "../../packages/api-client";
+import { call } from "../../packages/api-client/browser";
 import type {
   DeliveryCase,
   DeliveryDesk,
@@ -82,6 +82,7 @@ function Reject({
   submit: Save;
 }) {
   const [kind, choose] = useState<keyof typeof names | "">("");
+  const [listId, selectList] = useState("");
   const choices = lists.filter(
     (x) =>
       x.schoolId === plan.schoolId &&
@@ -90,16 +91,21 @@ function Reject({
       x.kind === plan.kind &&
       x.active,
   );
+  const labels = new Map<string, number>();
+  for (const x of choices)
+    labels.set(x.description, (labels.get(x.description) ?? 0) + 1);
+  const target = kind === "WRONG_CLASS"
+    ? choices.find((x) => x.id === listId)
+    : undefined;
   return (
     <form
       className="sf-panel stack"
       onChange={resetVerification}
       onSubmit={(e) => {
         e.preventDefault();
-        if (!kind) return;
+        if (!kind || (kind === "WRONG_CLASS" && !target)) return;
         const form = new FormData(e.currentTarget);
-        const expected =
-          kind === "WRONG_CLASS" ? String(form.get("expected")) : plan.id;
+        const expected = target?.id ?? plan.id;
         const observed =
           kind === "MISSING_BOOKS" ? readCounts(plan.items, form) : [];
         if (
@@ -108,7 +114,11 @@ function Reject({
               row.reference +
               " for " +
               plan.school +
-              "? The original will be blocked from receipt.",
+              "? The original will be blocked from receipt." +
+              (target
+                ? "\n\nSent: " + classNameFor(plan) +
+                  "\nReplace with: " + target.description + " · " + target.id
+                : ""),
           )
         )
           return;
@@ -137,7 +147,10 @@ function Reject({
         <select
           required
           value={kind}
-          onChange={(e) => choose(e.target.value as typeof kind)}
+          onChange={(e) => {
+            selectList("");
+            choose(e.target.value as typeof kind);
+          }}
         >
           <option value="">Choose what happened</option>
           {Object.entries(names).map(([k, n]) => (
@@ -159,11 +172,17 @@ function Reject({
           {kind === "WRONG_CLASS" && (
             <label>
               Expected class and booklist
-              <select name="expected" required defaultValue="">
+              <select
+                name="expected"
+                required
+                value={target?.id ?? ""}
+                onChange={(e) => selectList(e.target.value)}
+              >
                 <option value="">Choose the intended class</option>
                 {choices.map((x) => (
                   <option value={x.id} key={x.id}>
                     {x.description}
+                    {labels.get(x.description)! > 1 ? " · " + x.id : ""}
                   </option>
                 ))}
               </select>
@@ -175,15 +194,28 @@ function Reject({
               )}
             </label>
           )}
+          {target && (
+            <section className="sf-highlight" aria-live="polite">
+              <strong>Requested replacement · {target.description}</strong>
+              <small>Booklist ID · {target.id}</small>
+              {target.items.map((x) => (
+                <p key={x.skuId}>
+                  {x.quantity} × {x.title} {x.edition} · {x.skuId}
+                </p>
+              ))}
+            </section>
+          )}
           <label>
             Rejection notes
             <textarea name="reason" minLength={3} maxLength={300} required />
           </label>
-          <label className="row">
+          <label className="row" key={target?.id ?? ""}>
             <input type="checkbox" required /> I isolated the bag and checked
-            the discrepancy.
+            the discrepancy.{target && " I verified the replacement booklist."}
           </label>
-          <button>Reject delivery</button>
+          <button disabled={kind === "WRONG_CLASS" && !target}>
+            Reject delivery
+          </button>
         </fieldset>
       )}
     </form>
@@ -521,6 +553,9 @@ function CasePanel({
       <h3>
         {expected.school} · {expected.description}
       </h3>
+      {c.kind === "WRONG_CLASS" && (
+        <small>Replacement booklist ID · {expected.id}</small>
+      )}
       <p>
         {c.reference} · {c.origin} → {c.destination}
       </p>
@@ -574,6 +609,7 @@ function CasePanel({
                   expected.school +
                   " · " +
                   expected.description +
+                  (c.kind === "WRONG_CLASS" ? " · " + expected.id : "") +
                   "?",
               )
             )
@@ -705,6 +741,10 @@ export function DeliveryExceptions({
       try {
         await call(op, { body, id, key: intent.current.key });
       } catch (e: any) {
+        if (e.name === "AbortError" || e instanceof TypeError)
+          throw Error(
+            "No confirmation received. Refresh cases to check the latest status before repeating this action.",
+          );
         if (e.code === "WRONG_SECURITY_SEAL")
           throw Error("Seal mismatch. Set the bag aside and verify the label.");
         if (e.code === "NO_SHORTAGE")

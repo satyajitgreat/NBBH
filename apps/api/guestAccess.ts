@@ -1,3 +1,7 @@
+import {
+  guestAccessQuery,
+  guestAccessPageSize,
+} from "../../packages/contracts/guestAccessQuery.js";
 import { check, secret, digest, uuid, type DB } from "./core.js";
 // Both a new session and a signed-in family can redeem the same code.
 // Lock first so time spent waiting for another transaction counts toward expiry.
@@ -42,15 +46,42 @@ export async function guestAccess(
   b: any,
 ) {
   const { all, one } = db;
-  if (op === "guestAccessDesk")
+  if (op === "guestAccessDesk") {
+    const { q, scope, page } = guestAccessQuery.parse(b);
+    // Resolve the page before loading private evidence and review notes.
+    const rows = await all(
+      `with selected as (
+      select r.id,d.request is null pending,r.created
+      from guest_access_requests r
+      join orders o on o.id=r.order_id
+      left join guest_access_decisions d on d.request=r.id
+      where ($1='all' or (d.request is null and ($1='open' or r.maker<>$2)))
+        and ($3='' or strpos(lower(o.event),lower($3))>0 or strpos(r.order_id::text,lower($3))>0 or strpos(r.id::text,lower($3))>0)
+      order by pending desc,case when d.request is null then r.created end,r.created desc,r.id
+      limit $4 offset $5
+    )
+    select r.id,r.order_id,o.event,r.maker,r.evidence,r.reason,r.created,
+           d.reviewer,d.approved,d.reason decision,d.valid_until,
+           case when d.request is null then 'ON_HOLD' when not d.approved then 'DECLINED'
+             when x.request is not null then 'RECOVERED'
+             when o.assisted_request=r.id and o.owner is null and o.assisted_until>statement_timestamp()
+               and d.valid_until>statement_timestamp() then 'ISSUED' else 'EXPIRED' end status
+      from selected s join guest_access_requests r using(id)
+      join orders o on o.id=r.order_id
+      left join guest_access_decisions d on d.request=r.id
+      left join guest_access_redemptions x on x.request=r.id
+      order by s.pending desc,case when s.pending then s.created end,s.created desc,s.id`,
+      scope,
+      uid,
+      q,
+      guestAccessPageSize + 1,
+      (Number(page) - 1) * guestAccessPageSize,
+    );
     return {
-      items:
-        await all(`select r.id,r.order_id,o.event,r.maker,r.evidence,r.reason,r.created,d.reviewer,d.approved,d.reason decision,d.valid_until,
-   case when d.request is null then 'ON_HOLD' when not d.approved then 'DECLINED'
-    when exists(select from guest_access_redemptions x where x.request=r.id) then 'RECOVERED' when o.assisted_request=r.id and o.assisted_until=d.valid_until and d.valid_until>now() then 'ISSUED' else 'EXPIRED' end status
-   from guest_access_requests r join orders o on o.id=r.order_id left join guest_access_decisions d on d.request=r.id
-   order by (d.request is null) desc,r.created desc limit 200`),
+      items: rows.slice(0, guestAccessPageSize),
+      hasMore: rows.length > guestAccessPageSize,
     };
+  }
   if (op === "holdGuestAccess") {
     const o = await one(
       "select * from orders where id=$1 for update",
@@ -116,11 +147,12 @@ export async function guestAccess(
   await all(
     `update orders set detail=detail-'accessHold',proof=null,version=version+1,
    owner=case when $2 then null else owner end,secret=case when $2 then $3 else secret end,
-   assisted_request=case when $2 then $5 else assisted_request end,assisted_until=case when $2 then $4 else assisted_until end where id=$1`,
+   assisted_request=case when $2 then $4 else assisted_request end,
+   assisted_until=case when $2 then (select valid_until from guest_access_decisions where request=$4)
+     else assisted_until end where id=$1`,
     o.id,
     b.approve,
     code ? digest(code) : null,
-    decision.valid_until,
     id,
   );
   return { id, version: 2, secret: code, validUntil: decision.valid_until };

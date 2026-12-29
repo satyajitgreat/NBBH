@@ -1,3 +1,4 @@
+import type { StockWindow } from "./stockFilters.js";
 import {quoteCost} from "./costing.js";
 import {type DB,check,uuid} from "./core.js";
 import {validateSchoolDraft} from "./sortPlan.js";
@@ -8,8 +9,10 @@ function unique(lines:Input[]){
 }
 function present(rows:any[],admin:boolean){
   const p=rows[0];
+  // A draft closure is recorded only on the header and releases every title.
+  const closed=!!(p.cancelled_at||p.closure);
   const lines=rows.map(r=>({
-    skuId:r.sku,quantity:r.quantity,received:r.received,remaining:r.cancelled_at||p.closure?0:r.quantity-r.received,
+    skuId:r.sku,quantity:r.quantity,received:r.received,remaining:closed||r.cancelled_at?0:r.quantity-r.received,
     ...(admin?{unitCostPaise:Number(r.unit_cost),invoiced:r.invoiced,
       invoiceCostPaise:r.invoice_cost===null?null:Number(r.invoice_cost)}:{})
   }));
@@ -20,7 +23,7 @@ function present(rows:any[],admin:boolean){
     received===quantity?"AWAITING_INVOICE":received?"PARTIAL":"APPROVED";
   return {id:p.id,reference:p.reference,publisher:p.publisher,destination:p.destination,
     expectedAt:p.expected_at,version:p.version,creator:p.creator,approver:p.approver,state,
-    skuId:p.sku,quantity,received,remaining:p.cancelled_at||p.closure?0:quantity-received,lines,
+    skuId:p.sku,quantity,received,remaining:closed?0:quantity-received,lines,
     ...(admin?{schoolDraft:p.school_draft,closure:p.closure,splits:p.splits??[],correction:p.correction??null,invoice:p.invoice,totalCostPaise:rows.reduce((n,r)=>n+r.quantity*Number(r.unit_cost),0),
       ...(lines.length===1?{unitCostPaise:lines[0].unitCostPaise,invoiced:p.invoiced,
         invoiceCostPaise:lines[0].invoiceCostPaise}:{})}:{})};
@@ -31,23 +34,26 @@ const projection=`p.*, (select json_build_object('actor',c.actor,'reason',c.reas
   'amountPaise',s.amount,'lines',s.lines,'matched',m.invoice_id is not null) order by s.created)
   from current_splits s left join split_matches m on m.invoice_id=s.id where s.purchase_id=p.id) splits, (select json_build_object('id',c.id,'proposer',c.proposer,'document',c.document,'reason',c.reason)
  from pending_invoice_corrections c where c.purchase_id=p.id) correction`;
-export async function purchaseList(db:DB,a:any){
+export async function purchaseList(db:DB,a:any,window:StockWindow){
   const admin=a.role==="ADMIN";
   const rows=await db.all(`with heads as (
-    select id,created,matched_at is null and cancelled_at is null and c.purchase_id is null is_open,
-      row_number() over (order by created desc,id) recency
-    from procurement left join purchase_draft_closures c on c.purchase_id=id where parent_id is null and
-    ($1 or (destination=$2 and approver is not null)))
+    select p.id,p.created,(p.matched_at is null and p.cancelled_at is null and c.purchase_id is null) is_open
+    from procurement p left join purchase_draft_closures c on c.purchase_id=p.id
+    where p.parent_id is null and ($1 or (p.destination=$2 and p.approver is not null))
+      and ($3 or (p.matched_at is null and p.cancelled_at is null and c.purchase_id is null))
+      and ($4::text='' or position(lower($4) in lower(concat_ws(' ',p.reference,p.publisher,p.destination,p.sku)))>0
+        or exists(select from procurement child where child.parent_id=p.id and position(lower($4) in lower(child.sku))>0))
+    order by is_open desc,p.created desc,p.id limit $5 offset $6)
     select ${projection} from heads h join procurement p on coalesce(p.parent_id,p.id)=h.id
-    where h.is_open or h.recency<=200
-    order by h.is_open desc,h.created desc,h.id,p.parent_id nulls first,p.sku`,admin,a.loc);
+    order by h.is_open desc,h.created desc,h.id,p.parent_id nulls first,p.sku`,admin,a.loc,...window.args);
   const groups=new Map<string,any[]>();
   for(const row of rows){
     const key=row.parent_id??row.id;
     if(!groups.has(key))groups.set(key,[]);
     groups.get(key)!.push(row);
   }
-  return [...groups.values()].map(group=>present(group,admin));
+  const page=window.select([...groups.values()]);
+  return {items:page.items.map(group=>present(group,admin)),meta:page.meta};
 }
 
 export async function purchasing(db:DB,op:string,a:any,b:any,id:string,v:number,requestMaker?:string,schoolDraft=false){

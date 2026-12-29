@@ -995,6 +995,105 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          {
+            "name": "transferQuery",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "transferScope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "type": "string",
+              "enum": [
+                "open",
+                "all"
+              ]
+            }
+          },
+          {
+            "name": "transferPage",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "1",
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,7}$"
+            }
+          },
+          {
+            "name": "purchaseQuery",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "purchaseScope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "type": "string",
+              "enum": [
+                "open",
+                "all"
+              ]
+            }
+          },
+          {
+            "name": "purchasePage",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "1",
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,7}$"
+            }
+          },
+          {
+            "name": "countQuery",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "countScope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "type": "string",
+              "enum": [
+                "open",
+                "all"
+              ]
+            }
+          },
+          {
+            "name": "countPage",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "1",
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,7}$"
+            }
           }
         ],
         "security": [
@@ -1527,6 +1626,71 @@
                         "additionalProperties": false
                       }
                     },
+                    "pages": {
+                      "type": "object",
+                      "properties": {
+                        "transfers": {
+                          "type": "object",
+                          "properties": {
+                            "page": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "hasMore": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "page",
+                            "hasMore"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "purchases": {
+                          "type": "object",
+                          "properties": {
+                            "page": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "hasMore": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "page",
+                            "hasMore"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "checks": {
+                          "type": "object",
+                          "properties": {
+                            "page": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "hasMore": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "page",
+                            "hasMore"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "transfers",
+                        "purchases",
+                        "checks"
+                      ],
+                      "additionalProperties": false
+                    },
                     "asOf": {
                       "type": "string",
                       "format": "date-time",
@@ -1545,6 +1709,7 @@
                     "transfers",
                     "purchases",
                     "checks",
+                    "pages",
                     "asOf",
                     "requestId",
                     "serverTime"
@@ -12297,6 +12462,38 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "type": "string",
+              "enum": [
+                "all",
+                "open"
+              ]
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$"
+            }
           }
         ],
         "security": [
@@ -12321,6 +12518,10 @@
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
                   "type": "object",
                   "properties": {
+                    "nextBefore": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]{0,18}$"
+                    },
                     "items": {
                       "type": "array",
                       "items": {
@@ -14646,6 +14847,38 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "type": "string",
+              "enum": [
+                "all",
+                "open"
+              ]
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$"
+            }
           }
         ],
         "security": [
@@ -14670,6 +14903,10 @@
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
                   "type": "object",
                   "properties": {
+                    "nextBefore": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]{0,18}$"
+                    },
                     "items": {
                       "type": "array",
                       "items": {
@@ -22460,6 +22697,38 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "all"
+              ],
+              "default": "all"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,7}$",
+              "default": "1"
+            }
           }
         ],
         "security": [
@@ -22484,6 +22753,14 @@
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
                   "type": "object",
                   "properties": {
+                    "page": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "hasMore": {
+                      "type": "boolean"
+                    },
                     "orders": {
                       "type": "array",
                       "items": {
@@ -22676,6 +22953,8 @@
                     }
                   },
                   "required": [
+                    "page",
+                    "hasMore",
                     "orders",
                     "advances",
                     "entries",
@@ -23465,6 +23744,11 @@
                           "id": {
                             "type": "string"
                           },
+                          "version": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
                           "statement": {
                             "type": "string"
                           },
@@ -23569,6 +23853,7 @@
                         },
                         "required": [
                           "id",
+                          "version",
                           "statement",
                           "reference",
                           "importer",
@@ -61977,6 +62262,15 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          {
+            "name": "party",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
           }
         ],
         "security": [
@@ -64116,6 +64410,16 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          {
+            "name": "party",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string",
+              "maxLength": 100
+            }
           }
         ],
         "security": [
@@ -64140,6 +64444,83 @@
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
                   "type": "object",
                   "properties": {
+                    "invoices": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "debtor": {
+                            "type": "string"
+                          },
+                          "reference": {
+                            "type": "string"
+                          },
+                          "channel": {
+                            "type": "string"
+                          },
+                          "confirmed_by": {
+                            "type": "string"
+                          },
+                          "outstanding": {
+                            "type": "string",
+                            "pattern": "^-?\\d+$"
+                          },
+                          "stock_from": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "lines": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "skuId": {
+                                  "type": "string"
+                                },
+                                "quantity": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "unitPaise": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "skuId",
+                                "quantity",
+                                "unitPaise"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "version",
+                          "debtor",
+                          "reference",
+                          "channel",
+                          "confirmed_by",
+                          "outstanding",
+                          "stock_from",
+                          "lines"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "parties": {
                       "type": "array",
                       "items": {
@@ -64324,6 +64705,7 @@
                     }
                   },
                   "required": [
+                    "invoices",
                     "parties",
                     "items",
                     "requestId",
@@ -70726,6 +71108,61 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          {
+            "name": "account",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "type": "string",
+              "enum": [
+                "all",
+                "review",
+                "outstanding",
+                "overdue"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "1",
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,7}$"
+            }
+          },
+          {
+            "name": "pendingPage",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "1",
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,7}$"
+            }
           }
         ],
         "security": [
@@ -70750,6 +71187,37 @@
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
                   "type": "object",
                   "properties": {
+                    "accounts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "debtor": {
+                            "type": "string"
+                          },
+                          "postedPaise": {
+                            "type": "string",
+                            "pattern": "^-?\\d+$"
+                          },
+                          "overduePaise": {
+                            "type": "string",
+                            "pattern": "^-?\\d+$"
+                          }
+                        },
+                        "required": [
+                          "debtor",
+                          "postedPaise",
+                          "overduePaise"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "hasMore": {
+                      "type": "boolean"
+                    },
+                    "pendingMore": {
+                      "type": "boolean"
+                    },
                     "items": {
                       "type": "array",
                       "items": {
@@ -70963,6 +71431,9 @@
                     }
                   },
                   "required": [
+                    "accounts",
+                    "hasMore",
+                    "pendingMore",
                     "items",
                     "pending",
                     "requestId",
@@ -70973,6 +71444,9 @@
                 "example": {
                   "items": [],
                   "pending": [],
+                  "accounts": [],
+                  "hasMore": false,
+                  "pendingMore": false,
                   "requestId": "T1",
                   "serverTime": "2026-01-01T00:00:00.000Z"
                 }
@@ -73113,6 +73587,41 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "type": "string",
+              "enum": [
+                "all",
+                "active",
+                "pending",
+                "closed"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "1",
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,7}$"
+            }
           }
         ],
         "security": [
@@ -73137,6 +73646,14 @@
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
                   "type": "object",
                   "properties": {
+                    "page": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "hasMore": {
+                      "type": "boolean"
+                    },
                     "items": {
                       "type": "array",
                       "items": {
@@ -73181,6 +73698,8 @@
                     }
                   },
                   "required": [
+                    "page",
+                    "hasMore",
                     "items",
                     "requestId",
                     "serverTime"
@@ -78158,6 +78677,40 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "type": "string",
+              "enum": [
+                "all",
+                "open",
+                "ready"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "1",
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,7}$"
+            }
           }
         ],
         "security": [
@@ -78261,6 +78814,9 @@
                         "additionalProperties": false
                       }
                     },
+                    "hasMore": {
+                      "type": "boolean"
+                    },
                     "requestId": {
                       "type": "string"
                     },
@@ -78271,6 +78827,7 @@
                   },
                   "required": [
                     "items",
+                    "hasMore",
                     "requestId",
                     "serverTime"
                   ],
@@ -78278,6 +78835,7 @@
                 },
                 "example": {
                   "items": [],
+                  "hasMore": false,
                   "requestId": "T1",
                   "serverTime": "2026-01-01T00:00:00.000Z"
                 }
@@ -121009,6 +121567,29 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "latest": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "attempt": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "discrepancy": {
+                            "type": "boolean"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "OPEN",
+                              "INVESTIGATING",
+                              "REVIEW",
+                              "READY",
+                              "SIGNED"
+                            ]
                           }
                         },
                         "required": [
@@ -121017,7 +121598,11 @@
                           "counted",
                           "shortage",
                           "cashier",
-                          "closed"
+                          "closed",
+                          "latest",
+                          "attempt",
+                          "discrepancy",
+                          "status"
                         ],
                         "additionalProperties": false
                       }
@@ -149748,6 +150333,27 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "summary"
+            },
+            "description": "Use summary for batch metadata only. Omit both parameters for legacy title lists."
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "description": "Requires view=summary. Continue after the final UUID on the previous page."
           }
         ],
         "security": [
@@ -149773,61 +150379,111 @@
                   "type": "object",
                   "properties": {
                     "items": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string"
-                          },
-                          "uid": {
-                            "type": "string"
-                          },
-                          "hash": {
-                            "type": "string"
-                          },
-                          "version": {
-                            "type": "integer",
-                            "exclusiveMinimum": 0,
-                            "maximum": 9007199254740991
-                          },
+                      "anyOf": [
+                        {
+                          "maxItems": 25,
+                          "type": "array",
                           "items": {
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "skuId": {
-                                  "type": "string"
-                                },
-                                "title": {
-                                  "type": "string"
-                                },
-                                "pricePaise": {
-                                  "type": "string"
-                                },
-                                "publisher": {
-                                  "type": "string"
-                                }
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                               },
-                              "required": [
-                                "skuId",
-                                "title",
-                                "pricePaise",
-                                "publisher"
-                              ],
-                              "additionalProperties": false
-                            }
+                              "uid": {
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "titleCount": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "uid",
+                              "version",
+                              "titleCount"
+                            ],
+                            "additionalProperties": false
                           }
                         },
-                        "required": [
-                          "id",
-                          "uid",
-                          "hash",
-                          "version",
-                          "items"
-                        ],
-                        "additionalProperties": false
-                      }
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "uid": {
+                                "type": "string"
+                              },
+                              "hash": {
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "items": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "skuId": {
+                                      "type": "string"
+                                    },
+                                    "title": {
+                                      "type": "string"
+                                    },
+                                    "pricePaise": {
+                                      "type": "string"
+                                    },
+                                    "publisher": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "skuId",
+                                    "title",
+                                    "pricePaise",
+                                    "publisher"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "uid",
+                              "hash",
+                              "version",
+                              "items"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      ]
+                    },
+                    "nextCursor": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "requestId": {
                       "type": "string"

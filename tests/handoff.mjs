@@ -66,6 +66,11 @@ test("the API, generated client and operation registers match the 9.38.0 contrac
       suites.set(name, [...(suites.get(name) ?? []), join(root, name)]);
     }
   }
+  assert.match(
+    readFileSync("README.md", "utf8"),
+    new RegExp("\\b" + ids.size + " (?:registered )?(?:API )?operations\\b"),
+    "README operation count",
+  );
   for (const file of ["docs/backend/operations.csv", "docs/frontend/screens.csv"]) {
     const [header, ...lines] = readEvidence(file).trimEnd().split(/\r?\n/);
     const fields = file.endsWith("operations.csv") ? "status" : "screen,status,denial,recovery,test";
@@ -123,6 +128,33 @@ test("local guide links resolve with exact case and existing Markdown headings",
       }
     }
   }
+});
+
+test("local shop, family and warehouse setup guides agree on the API and migration", () => {
+  const latest = readdirSync("database")
+    .filter((name) => /^\d{3}\.sql$/.test(name))
+    .sort()
+    .at(-1)
+    .slice(0, 3);
+  const guides = [
+    "README.md",
+    "docs/ops/nbbh-shop.md",
+    "docs/ops/family-bookshop.md",
+    "docs/ops/school-fulfilment.md",
+    "docs/ops/carton-sorting.md",
+  ];
+  const stale = [];
+  for (const file of guides) {
+    const body = readFileSync(file, "utf8");
+    // Historical checksum notes can refer to earlier migrations.
+    const targets = Array.from(
+      body.matchAll(/\b(?:schema through migration|migrations through) (\d{3})\b/gi),
+      (match) => match[1],
+    );
+    if (!body.includes(build.version) || !targets.length || targets.some((n) => n !== latest))
+      stale.push(file);
+  }
+  assert.deepEqual(stale, [], "Setup requires API " + build.version + " through migration " + latest);
 });
 
 test("linked local results reject stale contracts, missing restores, wrong sample counts and duplicate proposals", () => {
@@ -186,6 +218,10 @@ test("linked local results reject stale contracts, missing restores, wrong sampl
       [summary, '"beforeValidationSha256": "', '"beforeValidationSha256": "stale'],
       [summary, '"beforeTransportSha256": "', '"beforeTransportSha256": "stale'],
       [summary, '"contractSha256": "', '"contractSha256": "stale'],
+      [summary, '"familyAccessContractSha256": "', '"familyAccessContractSha256": "stale'],
+      [summary, '"tradeContractSha256": "', '"tradeContractSha256": "stale'],
+      [summary, '"workContractSha256": "', '"workContractSha256": "stale'],
+      [summary, '"staffContractSha256": "', '"staffContractSha256": "stale'],
       [summary, '"migrationDigest": "', '"migrationDigest": "stale'],
       [summary, '"beforeConflictTimeSha256": "', '"beforeConflictTimeSha256": "stale'],
       [summary, '"mergedContractSha256": "', '"mergedContractSha256": "stale'],
@@ -193,6 +229,11 @@ test("linked local results reject stale contracts, missing restores, wrong sampl
       [summary, '"priorContractSha256": "', '"priorContractSha256": "stale'],
       [summary, '"quotationMigrationDigest": "', '"quotationMigrationDigest": "stale'],
       [summary, '"migration": 126', '"migration": 123'],
+      [summary, '"returnsContractSha256": "', '"returnsContractSha256": "stale'],
+      [summary, '"stockContractSha256": "', '"stockContractSha256": "stale'],
+      [summary, '"supplierLedgerContractSha256": "', '"supplierLedgerContractSha256": "stale'],
+      [summary, '"supplierBankContractSha256": "', '"supplierBankContractSha256": "stale'],
+      [summary, '"catalogueContractSha256": "', '"catalogueContractSha256": "stale'],
       [summary, baseline, "missing.json"],
       [summary, '"decision": "HOLD"', '"decision": "RELEASE", "decision": "HOLD"'],
       [summary, '"migration": 126', '"migration": 126.000000000000001'],

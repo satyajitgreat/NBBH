@@ -38,6 +38,8 @@ up|verify)
  exec 9>".local/workspace.lock"
  flock -n 9 || exit 1
  if [ "$1" = verify ];then
+   # The test-only browser and ledger fixtures require an explicit target.
+   export NBBH_DRILL=disposable
    NBBH_TEST_MFA_KEY=$(openssl rand -hex 32)
  else
    test -s .local/mfa_key || (umask 077; openssl rand -hex 32 >.local/mfa_key)
@@ -58,6 +60,9 @@ up|verify)
  source scripts/start.sh
  if [ "$1" = up ];then wait -n;exit 1;fi
  node apps/admin/e2e.mjs
+ node --test tests/teacher.mjs tests/teacher-generative.mjs tests/teacher-replay.mjs tests/teacher-science.mjs tests/teacher-online.mjs
+ node tests/teacher-ui.mjs
+ node tests/teacher-replay-ui.mjs
  node tests/identity-ui.mjs
  kill -TERM "${pids[0]}"
  wait "${pids[0]}"

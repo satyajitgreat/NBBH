@@ -1,8 +1,9 @@
-import { requireExplicitAction } from "./explicitAction";
+import { requireExplicitAction, resetVerification } from "./explicitAction";
+import { useDeskPosting, type SubmitPosting } from "./useDeskPosting";
 import { Evidence, ReviewEvidence, documentFingerprint } from "./RouteChecks";
 import React, { useState } from "react";
-import { call } from "../../packages/api-client";
-import { money, paise, useTask } from "../../packages/ui/shared";
+import { call } from "../../packages/api-client/browser";
+import { money, paise } from "../../packages/ui/shared";
 
 export function publisherAmounts(f: FormData) {
   return Array.from(f.entries())
@@ -51,11 +52,11 @@ export function PublisherAmounts({
 export function SettlementForm({
   x,
   load,
-  run,
+  submit,
 }: {
   x: any;
   load: () => Promise<void>;
-  run: ReturnType<typeof useTask>["run"];
+  submit: SubmitPosting;
 }) {
   const [kind, choose] = useState("");
   return (
@@ -63,7 +64,7 @@ export function SettlementForm({
       onSubmit={(e) => {
         e.preventDefault();
         const form = e.currentTarget;
-        run(async () => {
+        submit(() => {
           const body: any = Object.fromEntries(new FormData(form));
           body.amountPaise = paise(body.amountPaise);
           for (const k of Object.keys(body))
@@ -72,14 +73,20 @@ export function SettlementForm({
             body.agreement = x.terms.reference;
             body.allocations = publisherAmounts(new FormData(form));
           }
-          await call("collection", {
+          return {
+            op: "collection",
             id: x.id,
             version: x.version,
             body,
-          });
-          form.reset();
-          choose("");
-          await load();
+            saved() {
+              form.reset();
+              choose("");
+            },
+            read: load,
+            async rejected(code) {
+              if (code === "STALE_VERSION") await load();
+            },
+          };
         });
       }}
     >
@@ -145,15 +152,19 @@ export function RouteAgreements({
 }) {
   const [data, set] = useState<any>(),
     [filter, search] = useState("");
-  const { busy, run, alert } = useTask();
-  const load = async () => {
-    try {
-      set(await call("routeAgreements"));
-    } catch (error) {
-      set(undefined);
-      throw error;
-    }
-  };
+  const {
+    submit,
+    busy,
+    pending,
+    locked,
+    feedback,
+    refresh: reload,
+  } = useDeskPosting("agreement");
+  const load = async () => set(await call("routeAgreements"));
+  async function sync() {
+    await load();
+    await refresh();
+  }
   const match = (x: any) =>
     [
       x.authority,
@@ -168,22 +179,18 @@ export function RouteAgreements({
     <details
       className="box"
       onToggle={(e) => {
-        if (e.target === e.currentTarget && e.currentTarget.open) run(load);
+        if (e.target === e.currentTarget && e.currentTarget.open && !locked)
+          reload(load);
       }}
     >
-      <summary data-guide="routeAgreements">Route agreements and direct payables</summary>
-      <fieldset disabled={busy} className="stack">
-        <button
-          onClick={() =>
-            run(async () => {
-              await load();
-              await refresh();
-            })
-          }
-        >
-          Refresh agreements
-        </button>
-        {alert}
+      <summary data-guide="routeAgreements">
+        Route agreements and direct payables
+      </summary>
+      {feedback}
+      <button disabled={busy || pending} onClick={() => reload(sync)}>
+        Refresh agreements
+      </button>
+      <fieldset disabled={busy || locked} className="stack">
         <details>
           <summary>Propose agreement or revision</summary>
           <form onKeyDown={requireExplicitAction}
@@ -192,7 +199,7 @@ export function RouteAgreements({
               e.preventDefault();
               const el = e.currentTarget,
                 f = new FormData(el);
-              run(async () => {
+              submit(async () => {
                 const fingerprint = await documentFingerprint(f);
                 f.delete("document");
                 const body: any = { ...Object.fromEntries(f), fingerprint };
@@ -202,9 +209,12 @@ export function RouteAgreements({
                   .map((s) => s.trim())
                   .filter(Boolean);
                 body.revision = Number(body.revision);
-                await call("proposeRouteTerms", { body });
-                el.reset();
-                await load();
+                return {
+                  op: "proposeRouteTerms",
+                  body,
+                  saved: () => el.reset(),
+                  read: load,
+                };
               });
             }}
           >
@@ -296,17 +306,12 @@ export function RouteAgreements({
                 : "Legacy terms require new evidence."}
             </small>
             {x.state === "PENDING" && x.maker !== user && (
-              <ReviewEvidence run={run}
+              <ReviewEvidence
                 label={"agreement " + x.reference}
-                submit={async (body) => {
-                  await call("reviewRouteTerms", {
-                    id: x.id,
-                    version: x.version,
-                    body,
-                  });
-                  await load();
-                  await refresh();
-                }}
+                op="reviewRouteTerms"
+                row={x}
+                submit={submit}
+                read={sync}
               />
             )}
           </article>

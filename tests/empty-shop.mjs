@@ -286,6 +286,18 @@ test("Vacant shop to one sealed school set, one paid family collection and zero 
     countedDrawer(15000),
     { id: shift.shiftId, version: 1 },
   );
+  const drawer = async () =>
+    (await other("cashDesk")).counts.find((row) => row.id === shift.shiftId);
+  const closedDrawer = await drawer();
+  assert.deepEqual(
+    [closedDrawer.status, closedDrawer.expected, closedDrawer.latest],
+    ["READY", 15000, 15000],
+  );
+  await other("signShift", {
+    verified: true, proof: "TRAINING-COUNT-150", variancePaise: 0,
+    reason: "Compared the counted drawer with the paid family receipt",
+  }, closedDrawer);
+  assert.equal((await drawer()).status, "SIGNED");
   const payment = await admin("supplierEntry", {
     kind: "PAYMENT",
     reference: "DEMO-190",
@@ -317,6 +329,16 @@ test("Vacant shop to one sealed school set, one paid family collection and zero 
     dateChecked: true,
     reason,
   };
+  assert.equal(debit.version, 1);
+  await assert.rejects(other("reviewBankDebit", match, { id: debit.id }), {
+    code: "STALE_VERSION",
+  });
+  await assert.rejects(other("reviewBankDebit", match, { ...debit, version: 2 }), {
+    code: "STALE_VERSION",
+  });
+  await other("reviewBankDebit", match, debit);
+  const matched = (await other("supplierBank")).lines[0];
+  assert.deepEqual([matched.id, matched.state, matched.version], [debit.id, "MATCHED", 2]);
   await assert.rejects(other("reviewBankDebit", match, debit), {
     code: "STALE_VERSION",
   });
@@ -334,6 +356,11 @@ test("Vacant shop to one sealed school set, one paid family collection and zero 
       { encoding: "utf8" },
     ),
   );
+  assert.equal(Number(report.unsigned_shifts), 0);
+  assert.equal(Number(report.open_investigations), 0);
+  assert.equal(Number(report.cash_differences), 0);
+  assert.equal(Number(report.open_merchant_statements), 0);
+  assert.equal(Number(report.unmatched_bank_entries), 0);
   assert.deepEqual(
     [
       report.ok,
@@ -343,6 +370,13 @@ test("Vacant shop to one sealed school set, one paid family collection and zero 
     ],
     [true, true, 1, 1],
   );
+  const cutover = JSON.parse(
+    execFileSync(process.execPath, ["scripts/reconcile.mjs", "--cutover"], {
+      encoding: "utf8",
+    }),
+  );
+  assert.deepEqual(cutover.blocked, []);
+  assert.equal(cutover.cleared, true);
   assert.equal(
     Number(
       (

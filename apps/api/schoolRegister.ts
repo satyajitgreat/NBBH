@@ -31,9 +31,12 @@ union all select i.loc,to_char(x.issued_at at time zone 'Asia/Kolkata','YYYY-MM-
     `select b.id, r.detail->>'classLabel' label from bags b join recipes r on b.recipe=r.id`,
   );
   const collections = await filtered(
-    `select loc,to_char(receipts.at at time zone 'Asia/Kolkata','YYYY-MM-DD') as "day",receipts.id,(amount-card) amount,card from receipts join events e on e.id=receipts.loc
-      union all select r.loc,to_char(f.paid at time zone 'Asia/Kolkata','YYYY-MM-DD'),f.case_id,-f.amount,0
-      from guest_refunds f join receipts r on r.id=f.receipt order by 2,3`,
+    `select loc,to_char(receipts.at at time zone 'Asia/Kolkata','YYYY-MM-DD') as "day",receipts.id,(amount-card) amount,card,
+      false as family_refund,null::bigint as number from receipts join events e on e.id=receipts.loc
+      union all select r.loc,to_char(f.paid at time zone 'Asia/Kolkata','YYYY-MM-DD'),f.case_id,-f.amount,0,true,i.number
+      from guest_refunds f join receipts r on r.id=f.receipt
+      left join guest_cases g on g.id=f.case_id and g.receipt=f.receipt
+      left join invoices i on i.id=g.invoice and i.loc=r.loc order by 2,3`,
   );
   const returns =
     await filtered(`select i.loc,i.number,f.sku,f.qty,f.amount,f.payment_shift,f.refund_shift,f.approved,exists(select from events where id=i.loc) as is_school,to_char(j.at at time zone 'Asia/Kolkata','YYYY-MM-DD') as "day"
@@ -84,9 +87,12 @@ export function schoolTabs(
     ...Array.from({ length: 10 }, (_, i) => String(i + 1)),
   ];
   const labels = new Map<string,string>(data.bags.map((x: any) => [x.id, x.label]));
+  const familyGroups = (detail: any) => detail.childGroups ?? [detail];
   const extra = new Set<string>();
   for (const t of data.tickets) {
-    const names = t.detail ? (t.detail.childGroups ?? [t.detail]).map((child:any)=>child.classLabel) : t.items.filter((g:any)=>g.bagId).map((g:any)=>labels.get(g.bagId));
+    const names = t.detail
+      ? familyGroups(t.detail).map((child: any) => child.classLabel)
+      : t.items.filter((g:any)=>g.bagId).map((g:any)=>labels.get(g.bagId));
     for (const label of names) {
       if (!label) throw Error("Missing class label");
       if (!classes.includes(label)) extra.add(label);
@@ -171,8 +177,13 @@ export function schoolTabs(
       }
   }
   for (const c of data.collections) {
-    metric(c.loc, c.day).cash += Number(c.amount);
-    metric(c.loc, c.day).card += Number(c.card);
+    // Keep the signed collection and weekly columns intact. Daily cash is
+    // gross, and each reimbursement is deducted once on its payment date.
+    const row = metric(c.loc, c.day);
+    if (c.family_refund) row.cancellations += -Number(c.amount);
+    else row.cash += Number(c.amount);
+    row.card += Number(c.card);
+    day(c.loc, c.day)[12] += Number(c.amount);
     cash?.addRow([
       c.loc,
       c.day,
@@ -217,7 +228,7 @@ export function schoolTabs(
     row.classes.forEach((count: number, i: number) => {
       values[i < 12 ? i : i + 2] = count;
     });
-    values[12] = row.cash;
+    // Column 12 already contains signed collections, including family refunds.
     values[card] = row.card;
     values[card + 1] = row.loose;
     values[card + 2] = row.refunds;
@@ -255,6 +266,7 @@ export function schoolTabs(
   );
 }
 export async function schoolRegister(db: DB, q: any, download: boolean, lang: PrintLanguage = "en") {
+  check(![q?.start, q?.end].some(date => typeof date === "string" && date.startsWith("0000-")), "INVALID_DATE_RANGE", 422);
   const range = query.parse(q);
   check(
     !range.start || !range.end || range.start <= range.end,
@@ -317,9 +329,13 @@ export async function schoolRegister(db: DB, q: any, download: boolean, lang: Pr
     "Date IST",
     "Invoice",
     "Refund INR",
+    "Family refund case",
   ]);
   for (const x of data.cancellations)
     refunds.addRow([x.loc, x.day, x.number, Number(x.amount) / 100]);
+  for (const c of data.collections)
+    if (c.family_refund)
+      refunds.addRow([c.loc, c.day, c.number, -Number(c.amount) / 100, c.id]);
   const outstanding = tab("Remaining pickups", [
     "School",
     "Payment date IST",
@@ -440,6 +456,9 @@ export async function schoolRegister(db: DB, q: any, download: boolean, lang: Pr
   ]);
   scope.addRow([
     "Exchange cash explains the paired sale and return already included in the register. Do not add these amounts again. Blank tender or reference indicates it was not recorded.",
+  ]);
+  scope.addRow([
+    "Daily cash shows gross receipts. The Pickup refunds sheet includes counter and family refunds. Collections and weekly cash already include negative family refunds. Do not subtract them twice.",
   ]);
   return book;
 }

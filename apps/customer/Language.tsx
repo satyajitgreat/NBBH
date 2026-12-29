@@ -114,11 +114,16 @@ const translations: Record<string, [string, string]> = {
   "Refunded": ["धनवापसी हुई","টাকা ফেরত হয়েছে"],
   "Change items for child": ["बच्चे का सामान बदलें","সন্তানের সামগ্রী বদলান"],
   "Remaining items": ["बाकी सामान","বাকি সামগ্রী"],
+  "The school published a new booklist. Select your class and review a new quote.": [
+    "स्कूल ने नई पुस्तक सूची जारी की है। अपनी कक्षा चुनकर नई कीमतें जाँचें।",
+    "স্কুল নতুন বইয়ের তালিকা প্রকাশ করেছে। শ্রেণি বেছে নিয়ে নতুন দাম যাচাই করুন।",
+  ],
   "Child": ["बच्चा","সন্তান"],
   "Cash receipt": ["नकद रसीद","নগদ রসিদ"],
   "Deadline": ["समय सीमा","সময়সীমা"],
   "We could not reopen this order. Retry or recover it with your private restore secret.": ["ऑर्डर फिर नहीं खुला। दोबारा कोशिश करें या निजी कुंजी से ऑर्डर वापस पाएँ।","অর্ডার খোলা যায়নি। আবার চেষ্টা করুন বা গোপন চাবি দিয়ে অর্ডার ফেরান।"],
   "Your family session ended. Reopen this page and use the order reference and restore secret.": ["सत्र समाप्त हो गया है। पन्ना फिर खोलें और ऑर्डर संख्या व गुप्त कुंजी भरें।","সেশন শেষ হয়েছে। পাতা আবার খুলে অর্ডার নম্বর ও গোপন চাবি দিন।"],
+  "This order is no longer available here. Use its current restore secret to reopen it.": ["यह ऑर्डर अब यहाँ उपलब्ध नहीं है। इसे फिर खोलने के लिए इसकी मौजूदा गुप्त कुंजी का उपयोग करें।","এই অর্ডারটি এখানে আর দেখা যাচ্ছে না। আবার খুলতে এর বর্তমান গোপন চাবি ব্যবহার করুন।"],
   "Status unknown. Reconnect and check this order before trying again.": ["स्थिति अज्ञात है। दोबारा कोशिश से पहले जुड़कर ऑर्डर जाँचें।","অবস্থা অজানা। আবার চেষ্টা করার আগে সংযোগ করে অর্ডার দেখুন।"],
   "No phone or printer? Copy the order reference and the following groups onto a private slip. Write once and keep it yourself. Never leave a copy at the desk.": ["ऑर्डर संख्या और नीचे के समूह निजी पर्ची पर लिखें। पर्ची अपने पास रखें। काउंटर पर कोई प्रति न छोड़ें।","অর্ডার নম্বর ও নীচের প্রতিটি অংশ গোপন চিরকুটে লিখুন। নিজের কাছে রাখুন। কাউন্টারে কপি রাখবেন না।"],
   "Check my handwritten slip": ["हाथ से लिखी पर्ची जाँचें","হাতে লেখা চিরকুট যাচাই করুন"],
@@ -164,6 +169,11 @@ const translations: Record<string, [string, string]> = {
     "সময় শেষ। স্কুলের কাউন্টারে যোগাযোগ করুন।",
   ],
   Booklists: ["पुस्तक सूचियाँ", "বইয়ের তালিকা"],
+  "Study room": ["पढ़ाई कक्ष", "পড়ার ঘর"],
+  "Study Room replay · Classes 1–12": [
+    "पढ़ाई कक्ष की झलक · कक्षा 1–12",
+    "পড়ার ঘরের ঝলক · শ্রেণি ১–১২",
+  ],
   "How it works": ["कैसे खरीदें", "কীভাবে কিনবেন"],
   "Find my order": ["ऑर्डर खोजें", "অর্ডার খুঁজুন"],
   "My order": ["मेरा ऑर्डर", "আমার অর্ডার"],
@@ -335,6 +345,17 @@ const translations: Record<string, [string, string]> = {
     "আমি অর্ডারের রেফারেন্স ও গোপন কোড রেখে দিয়েছি।",
   ],
   Current: ["वर्तमान", "বর্তমান"],
+  DRAFT: ["मसौदा", "খসড়া"],
+  SUBMITTED: ["जमा किया गया", "জমা দেওয়া হয়েছে"],
+  IN_REVIEW: ["जाँच जारी है", "যাচাই চলছে"],
+  REVISION_REQUIRED: ["बदलाव ज़रूरी है", "পরিবর্তন প্রয়োজন"],
+  APPROVED: ["मंज़ूर", "অনুমোদিত"],
+  FUNDED: ["भुगतान मिला", "টাকা পাওয়া গেছে"],
+  PART_RELEASED: ["कुछ किताबें मिलीं", "কিছু বই সংগ্রহ হয়েছে"],
+  REFUNDED: ["पैसे लौटाए गए", "টাকা ফেরত দেওয়া হয়েছে"],
+  CLOSED: ["पूरा हुआ", "সম্পূর্ণ"],
+  CANCELLED: ["रद्द हुआ", "বাতিল"],
+  EXPIRED: ["समय समाप्त", "মেয়াদ শেষ"],
   Open: ["खोलें", "খুলুন"],
   "Start another order": ["नया ऑर्डर करें", "নতুন অর্ডার করুন"],
   "Clear family session": ["सत्र बंद करें", "পরিবারের সেশন বন্ধ করুন"],
@@ -463,8 +484,11 @@ const Locale = createContext({
   lang: "en" as Language,
   set: (_lang: Language) => {},
 });
+export function useLanguage() {
+  return useContext(Locale).lang;
+}
 export function usePrintQuery(){
-  const {lang}=useContext(Locale);
+  const lang=useLanguage();
   return lang==="en"?"":"?lang="+lang;
 }
 export function useText() {

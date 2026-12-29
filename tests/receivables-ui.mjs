@@ -17,6 +17,47 @@ async function dropCommittedResponse(route) {
   await route.abort();
 }
 const click = (p, name) => p.getByRole("button", { name, exact: true }).click();
+const action = (root, name) => root.getByRole("button", { name, exact: true });
+async function interrupt(p, path, trigger) {
+  const calls = [];
+  const routePath = "**/api/v1/" + path;
+  await p.route(routePath, async (route) => {
+    const r = route.request();
+    if (r.method() !== "POST") return route.continue();
+    const response = await route.fetch();
+    const reply = await response.json();
+    calls.push({
+      status: response.status(),
+      body: r.postDataJSON(),
+      key: r.headers()["idempotency-key"],
+      version: r.headers()["if-match"],
+      id: reply.id,
+    });
+    if (calls.length === 1) return route.abort();
+    await route.fulfill({ response });
+  });
+  await Promise.all([
+    p.waitForEvent("requestfailed", { predicate: (r) => r.method() === "POST" }),
+    trigger.click(),
+  ]);
+  assert.equal(calls[0].status, 200);
+  assert.ok(calls[0].key && calls[0].id);
+  await p.locator('details:has(summary[data-guide="settlementDesk"]) [role="alert"]')
+    .filter({ hasText: /\S/ }).first().waitFor();
+  const retry = action(p, "Retry settlement action");
+  await retry.waitFor();
+  assert.ok(await trigger.isDisabled());
+  assert.ok(await p.getByLabel("Settlement account").isDisabled());
+  assert.ok(await action(p, "Refresh customer balances").isDisabled());
+  const [response] = await Promise.all([
+    p.waitForResponse((r) => r.request().method() === "POST" &&
+      r.url().endsWith(path.split("*").at(-1))),
+    retry.click(),
+  ]);
+  assert.equal(response.status(), 200, "Recover a committed " + path);
+  assert.deepEqual(calls, [calls[0], calls[0]], "Preserve the original action and outcome");
+  await p.unroute(routePath);
+}
 async function sign(id) {
   const p = await browser.newPage({ viewport: { width: 1200, height: 900 } });
   p.setDefaultTimeout(10000);
@@ -62,19 +103,14 @@ try {
     await a
       .getByLabel("Internal settlement reason")
       .fill("Commercial adjustment");
-    if (ref === "NOTE-A") {
-      let key;
-      await a.route("**/trade/*/credit-notes", async route => {
-        key = route.request().headers()["idempotency-key"];
-        await dropCommittedResponse(route);
-      }, {times:1});
-      await click(a, "Submit for settlement review");
-      await a.getByRole("alert").first().waitFor();
-      const retry = a.waitForRequest(r => r.url().endsWith("/credit-notes"));
-      await click(a, "Submit for settlement review");
-      assert.ok(key);
-      assert.equal((await retry).headers()["idempotency-key"],key);
-    } else await click(a, "Submit for settlement review");
+    const submitButton = action(a, "Submit for settlement review");
+    if (ref === "NOTE-A") await interrupt(a, "trade/*/credit-notes", submitButton);
+    else if (ref === "RCPT-A")
+      await interrupt(a, "customer-settlements/receipts", submitButton);
+    else if (ref === "USE-A")
+      await interrupt(a, "customer-settlements/*/apply", submitButton);
+    else
+      await interrupt(a, "trade/*/credit-notes", submitButton);
     await a.getByText(new RegExp(ref + ".*PENDING")).waitFor();
     await click(c, "Refresh customer balances");
     const article = c
@@ -84,14 +120,9 @@ try {
       .getByLabel("Settlement decision evidence")
       .fill("Checked details");
     await article.getByLabel("Settlement decision evidence").press("Enter");
-    if (ref === "RCPT-A") {
-      await c.route("**/customer-settlements", route => route.abort(), { times: 1 });
-      await click(c, "Refresh customer balances");
-      await c.getByText("Refresh customer balances before continuing.").waitFor();
-      assert.equal(await article.getByRole("button", { name: "Verify and post settlement" }).isDisabled(), true);
-      await click(c, "Refresh customer balances");
-    }
-    await click(article, "Verify and post settlement");
+    if (ref === "RCPT-A")
+      await interrupt(c, "customer-settlements/*/review", action(article, "Verify and post settlement"));
+    else await click(article, "Verify and post settlement");
     await c.getByText(new RegExp(ref + ".*POSTED")).waitFor();
     await click(a, "Refresh customer balances");
     await a.getByText(new RegExp(ref + ".*POSTED")).waitFor();
@@ -167,15 +198,45 @@ try {
     prepay,
   );
   await click(a, "Refresh customer balances");
-  for (const p of [a, c])
+  // The refresh reloads the account and temporarily disables its fieldset.
+  // Wait for the new receipt and an interactive desk before expanding returns.
+  await a.getByText(/PREPAID-UI.*POSTED/).waitFor();
+  for (const p of [a, c]) {
+    await p
+      .getByLabel("Settlement account")
+      .and(p.locator("select:enabled"))
+      .waitFor();
     await p
       .getByText("Returns, refunds and reversals", { exact: true })
       .click();
+    await p
+      .locator('details[open] > summary[data-guide="customerActions"]')
+      .waitFor();
+  }
   const review = async (ref, button, state) => {
     await a.getByLabel("Action reference").fill(ref);
     await a.getByLabel("Supporting evidence ID").fill("PROOF-" + ref);
     await a.getByLabel("Action reason").fill("Rechecked records");
-    await click(a, "Submit customer action");
+    if (ref === "RET-UI")
+      await interrupt(a, "trade/*/returns", action(a, "Submit customer action"));
+    else if (ref === "OUT-UI") {
+      const amount = a.getByLabel("Refund amount (INR)");
+      await amount.fill("5.000");
+      const posts = [];
+      const watch = (r) => {
+        if (r.method() === "POST" && r.url().endsWith("/refund")) posts.push(r.url());
+      };
+      a.on("request", watch);
+      await click(a, "Submit customer action");
+      await a.getByText("Enter rupees with up to two decimal places.").waitFor();
+      a.off("request", watch);
+      assert.deepEqual(posts, []);
+      await amount.fill("5");
+      await interrupt(a, "customer-settlements/*/refund", action(a, "Submit customer action"));
+    }
+    else if (ref === "PART-UI")
+      await interrupt(a, "customer-settlements/*/reverse", action(a, "Submit customer action"));
+    else await click(a, "Submit customer action");
     await a.getByText(new RegExp(ref + ".*PENDING")).waitFor();
     await click(c, "Refresh customer balances");
     const card = c
@@ -184,12 +245,29 @@ try {
     await card
       .getByLabel("Independent check evidence")
       .fill("Verified supporting evidence");
-    await click(card, button);
+    if (ref === "OUT-UI") {
+      await interrupt(c, "customer-actions/*/review", action(card, button));
+    } else if (ref === "RET-UI") {
+      let writes = 0;
+      const watch = (r) => {
+        if (r.method() === "POST" && r.url().endsWith("/review")) writes++;
+      };
+      c.on("request", watch);
+      await c.route(/\/api\/v1\/customer-actions(?:\?.*)?$/, (route) => route.abort(), { times: 1 });
+      await click(card, button);
+      await c.getByText(/Settlement action saved.*refresh/i).waitFor();
+      assert.ok(await action(card, button).isDisabled());
+      await click(c, "Refresh customer balances");
+      await c.getByText(new RegExp(ref + ".*" + state)).waitFor();
+      c.off("request", watch);
+      assert.equal(writes, 1);
+    } else await click(card, button);
     await c.getByText(new RegExp(ref + ".*" + state)).waitFor();
     await click(a, "Refresh customer balances");
     await a.getByText(new RegExp(ref + ".*" + state)).waitFor();
   };
   await a.getByLabel("Original transaction").selectOption(sale.id);
+  assert.equal(await a.getByLabel("Original transaction").inputValue(), sale.id);
   await a.getByLabel("Received BK1").fill("1");
   await a.getByLabel("Damaged BK1").fill("1");
   await review("RET-UI", "Accept inspected return", "POSTED");
@@ -198,23 +276,10 @@ try {
   );
   await a.getByRole("combobox",{name:/Customer action/}).selectOption("REFUND");
   await a.getByLabel("Original transaction").selectOption(note.id);
-  await a.getByLabel("Refund amount (INR)").fill("5");
   await review("OUT-UI", "Authorize refund", "AUTHORIZED");
   await a.getByLabel("Bank or cancellation reference").fill("TRANSFER-UI");
   await a.getByLabel("Completion evidence").fill("Bank acknowledged");
-  let payoutKey;
-  await a.route("**/customer-actions/*/finish",async route=>{
-    payoutKey = route.request().headers()["idempotency-key"];
-    await dropCommittedResponse(route);
-  },{times:1});
-  a.once("dialog", (d) => d.accept());
-  await click(a, "Record bank payout");
-  await a.getByRole("alert").first().waitFor();
-  const retry = a.waitForRequest(r=>r.url().endsWith("/finish"));
-  a.once("dialog", (d) => d.accept());
-  await click(a, "Record bank payout");
-  assert.ok(payoutKey);
-  assert.equal((await retry).headers()["idempotency-key"],payoutKey);
+  await interrupt(a, "customer-actions/*/finish", action(a, "Record bank payout"));
   await a.getByText(/OUT-UI.*PAID/).waitFor();
   console.log("PASS browser bank refund authorization and completion");
   await a
@@ -229,6 +294,9 @@ try {
   await review("UNDO-UI", "Approve reversal", "POSTED");
   await a.getByText(/PREPAID-UI.*REVERSED/).waitFor();
   console.log("PASS browser independently approved receipt reversal");
+  console.log("PASS nine interrupted settlement operations recovered without duplicate effects");
 } finally {
+  for (const p of browser.contexts().flatMap((ctx) => ctx.pages()))
+    await p.unrouteAll({ behavior: "wait" });
   await browser.close();
 }

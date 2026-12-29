@@ -102,22 +102,39 @@ export function estimate(q: QuotationInput, lines: Basis[]): QuotationResult {
   };
 }
 
+// Include the ordered publication and product inputs even when changes
+// offset one another in the displayed totals. Never store this on the offer.
+function preview(
+  q: QuotationInput,
+  lines: Basis[],
+  inputs: unknown[],
+  schoolName: string | null = null,
+) {
+  const result = estimate(q, lines);
+  const previewDigest = createHash("sha256")
+    .update("school-quotation-v1\n")
+    .update(JSON.stringify([q, inputs, result]))
+    .digest("hex");
+  return { ...result, previewDigest, schoolName };
+}
+
 export async function simulateQuotation(db: DB, q: QuotationInput) {
-  // Include the ordered publication and product inputs even when changes
-  // offset one another in the displayed totals. Never store this on the offer.
-  function preview(
-    lines: Basis[],
-    inputs: unknown[],
-    schoolName: string | null = null,
-  ) {
-    const result = estimate(q, lines);
-    const previewDigest = createHash("sha256")
-      .update("school-quotation-v1\n")
-      .update(JSON.stringify([q, inputs, result]))
-      .digest("hex");
-    return { ...result, previewDigest, schoolName };
-  }
-  if (q.source.kind === "manual") return preview([], []);
+  if (q.source.kind === "manual") return preview(q, [], []);
+  return (await publishedQuotation(db, q)).forecast;
+}
+
+type CatalogueLabel = {
+  school: string;
+  year: string | null;
+  label: string;
+  extras: boolean;
+};
+
+// Fetch the facts for the school copy in the same statement as the price and
+// stock cost. The HTTP simulator returns only forecast, never the working rows.
+export async function publishedQuotation(db: DB, q: QuotationInput) {
+  if (q.source.kind !== "lists")
+    throw new Error("Published booklists required");
   const { school, lines } = q.source;
   const ids = lines.map((x) => x.recipeId);
   requireValue(new Set(ids).size === ids.length, "QUOTE_DUPLICATE_LIST");
@@ -126,12 +143,15 @@ export async function simulateQuotation(db: DB, q: QuotationInput) {
   const rows = await db.all(
     `
     with chosen as materialized (
-      select r.id, r.detail, e.name,
+      select r.id, r.detail, r.shop_index, e.name,
         encode(sha256(convert_to(r.detail::text,'UTF8')),'hex') as publication
       from published_recipes r join family_events e on e.id=r.event and e.active
       where r.event=$1 and r.id=any($2::text[])
     )
     select r.id, r.name, r.publication, r.detail->>'academicYear' as year,
+           r.shop_index->>'grade' as grade, r.detail->>'section' as section,
+           r.detail->>'language2' as second_language, r.detail->>'language3' as third_language,
+           r.detail->>'kind' as kind,
            (item->>'quantity')::int as units, (item->>'pricePaise')::bigint as price,
            coalesce((item->>'optional')::boolean,false) as optional,
            p.category,p.cost
@@ -142,11 +162,29 @@ export async function simulateQuotation(db: DB, q: QuotationInput) {
     school,
     ids,
   );
+  const labels = new Map<string, CatalogueLabel>();
   const selected = new Map<string, Basis>();
   const options = new Map(lines.map((x) => [x.recipeId, x]));
   const years = new Set<string>();
   for (const r of rows) {
     const line = options.get(r.id)!;
+    if (!labels.has(r.id)) {
+      labels.set(r.id, {
+        school: r.name,
+        year: r.year,
+        label: [
+          "Class " + r.grade,
+          r.section,
+          r.second_language,
+          r.third_language,
+          r.kind,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        extras: false,
+      });
+    }
+    if (r.optional) labels.get(r.id)!.extras = true;
     if (r.optional && !line.includeOptional) continue;
     years.add(r.year);
     requireValue(r.cost != null && r.category != null, "QUOTE_COST_MISSING");
@@ -166,7 +204,8 @@ export async function simulateQuotation(db: DB, q: QuotationInput) {
   }
   requireValue(selected.size === lines.length, "QUOTE_LIST_UNAVAILABLE");
   requireValue(years.size === 1, "QUOTE_MIXED_YEARS");
-  return preview(
+  return { forecast: preview(
+    q,
     ids.map((id) => selected.get(id)!),
     rows
       .filter((r) => !r.optional || options.get(r.id)!.includeOptional)
@@ -180,5 +219,5 @@ export async function simulateQuotation(db: DB, q: QuotationInput) {
         r.price,
       ]),
     rows[0].name,
-  );
+  ), labels };
 }

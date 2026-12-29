@@ -29,12 +29,16 @@ const [admin, station, school, other, cash] = await Promise.all(
   ["admin", "bags", "warehouse", "buyer", "cashier"].map(login),
 );
 const deny = (p, code) => assert.rejects(p, { code });
-const ids = [uuid(), uuid()];
-for (const [i, recipe] of ["A-5-Hindi", "A-6-Hindi-French"].entries())
-  await db.query(
+async function copyList(recipe) {
+  const id = uuid();
+  const { rowCount } = await db.query(
     "insert into recipes(id,event,detail) select $1,event,detail||jsonb_build_object('recipeId',$1::text) from recipes where id=$2",
-    [ids[i], recipe],
+    [id, recipe],
   );
+  assert.equal(rowCount, 1, "Missing booklist fixture " + recipe);
+  return id;
+}
+const ids = [await copyList("A-5-Hindi"), await copyList("A-6-Hindi-French")];
 const report = () => {
   const child = spawnSync(
     process.execPath,
@@ -518,31 +522,35 @@ test("A mixed return assigns both pools, enforces scope, splits by condition and
   assert.equal(done.inventory_value, done.inventory_ledger);
 });
 
+async function mobileSites() {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
+    args: ["--no-sandbox"],
+  });
+  const click = (p, name) =>
+    p.getByRole("button", { name, exact: true }).click();
+  async function staff(userId, view) {
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+    });
+    page.setDefaultTimeout(14000);
+    page.on("dialog", (d) => d.accept());
+    await page.goto(
+      "http://127.0.0.1:" + Number(process.env.NBBH_TEST_WEB_PORT || 4101),
+    );
+    await page.getByLabel("Staff ID").fill(userId);
+    await page.getByLabel("Password").fill(users[userId]);
+    await click(page, "Sign in");
+    await click(page, view);
+    return page;
+  }
+  return { browser, click, staff };
+}
 test(
   "Mobile staff reject a torn bag, confirm return and accept only a counted replacement",
   { skip: process.env.NBBH_FULFILMENT_BROWSER !== "yes" },
   async () => {
-    const browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
-      args: ["--no-sandbox"],
-    });
-    const click = (p, name) =>
-      p.getByRole("button", { name, exact: true }).click();
-    async function staff(userId, view) {
-      const page = await browser.newPage({
-        viewport: { width: 390, height: 844 },
-      });
-      page.setDefaultTimeout(14000);
-      page.on("dialog", (d) => d.accept());
-      await page.goto(
-        "http://127.0.0.1:" + Number(process.env.NBBH_TEST_WEB_PORT || 4101),
-      );
-      await page.getByLabel("Staff ID").fill(userId);
-      await page.getByLabel("Password").fill(users[userId]);
-      await click(page, "Sign in");
-      await click(page, view);
-      return page;
-    }
+    const { browser, click, staff } = await mobileSites();
     try {
       const [original] = (
         await station("bulkPack", {
@@ -809,6 +817,212 @@ test(
         assert.equal((await find(school, t.id)).seal, shipped.seal);
       }
       assert.equal((await find(admin, t.id)).inventoryOpen, 0);
+    } finally {
+      await browser.close();
+    }
+  },
+);
+
+test(
+  "Mobile staff distinguish class lists, replace the right set and recover a shortage",
+  { skip: process.env.NBBH_FULFILMENT_BROWSER !== "yes" },
+  async () => {
+    const { browser, click, staff } = await mobileSites();
+    const problems = [];
+    const checkWidth = async (page, step) => {
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - innerWidth,
+      );
+      if (overflow > 1) problems.push(step + " overflowed by " + overflow);
+    };
+    try {
+      const campus = await staff("warehouse", "Delivery exceptions");
+      const bench = await staff("bags", "Delivery exceptions");
+      const review = await staff("admin", "Return inspection");
+      const tasks = (page) =>
+        page.getByRole("combobox", { name: "Inspection task", exact: true });
+      const field = (page, name) => page.getByLabel(name, { exact: true });
+      const casePicker = (page) => page.getByRole("combobox", { name: "Delivery case" });
+      const count = async (page, items, missing) => {
+        for (const [i, line] of items.entries()) {
+          await page.locator('input[name="line' + i + '"]').fill(
+            String(line.skuId === missing ? 0 : line.quantity),
+          );
+        }
+      };
+      // The custody test retires ids[1] to verify historical fulfilment.
+      // Exercise a new rejection with a separate active list of the same name.
+      const classSix = await copyList("A-6-Hindi-French");
+      for (const kind of ["WRONG_CLASS", "MISSING_BOOKS"]) {
+        const wrong = kind === "WRONG_CLASS";
+        const expected = wrong ? classSix : ids[0];
+        const [bag] = (await station("bulkPack", {
+          plans: [{ recipeId: ids[0], quantity: 1 }],
+          reason: "Mobile class and shortage verification",
+          checked: true,
+        })).items;
+        await verifyPacked(admin, bag.id);
+        const t = await dispatch(bag.id);
+        const { lists } = await school("deliveryDesk");
+        const original = lists.find((x) => x.id === ids[0]);
+        const target = lists.find((x) => x.id === expected);
+        const missing = wrong ? null : original.items[0].skuId;
+        await click(campus, "Refresh cases");
+        await field(campus, "Incoming bag ID").fill(bag.id);
+        await campus.getByRole("combobox", { name: "Problem", exact: true }).selectOption(kind);
+        if (wrong) {
+          const choice = campus.locator('select[name="expected"]');
+          assert.ok(target?.active, "The mobile replacement must be an active booklist");
+          const options = await choice.locator("option").evaluateAll((rows) =>
+            rows.map((row) => row.value),
+          );
+          assert.ok(options.includes(expected));
+          for (const list of lists.filter((list) => !list.active))
+            assert.ok(!options.includes(list.id), "Retired booklists cannot be selected");
+          const labels = await choice.locator("option").allTextContents();
+          if (new Set(labels).size !== labels.length)
+            problems.push("Different active class lists have identical labels");
+          await choice.selectOption("A-6-Hindi-French");
+          const checkClass = campus.getByRole("checkbox", { name: /isolated the bag/ });
+          await checkClass.check();
+          await choice.selectOption(expected);
+          assert.equal(await checkClass.isChecked(), false);
+          const form = campus.locator("form").filter({ has: choice });
+          const shown = await form.innerText();
+          assert.ok(shown.includes(expected));
+          if (!target.items.every((x) => shown.includes(x.skuId) && shown.includes(x.title)))
+            problems.push("Staff cannot verify the intended titles before rejection");
+          await checkWidth(campus, "class choice");
+        } else {
+          await count(campus, original.items, null);
+        }
+        await field(campus, "Rejection notes").fill(wrong ? "Expected class six" : "Short on arrival");
+        await campus.getByRole("checkbox", { name: /isolated the bag/ }).check();
+        if (!wrong) {
+          await click(campus, "Reject delivery");
+          await campus.getByText(/All copies are present/).waitFor();
+          assert.equal(await find(school, t.id), undefined);
+          await count(campus, original.items, missing);
+        }
+        const confirmations = [];
+        campus.once("dialog", (d) => confirmations.push(d.message()));
+        await click(campus, "Reject delivery");
+        await campus.getByText(/School rejection recorded/).waitFor();
+        await casePicker(campus).selectOption(t.id);
+        if (wrong && !confirmations[0]?.includes(target.description))
+          problems.push("Confirmation omits the expected class");
+        const rejected = await find(school, t.id);
+        assert.equal(rejected.expected, expected);
+        assert.equal(rejected.received, null);
+        assert.equal(await campus.getByText("View return inspection").count(), 0);
+        await click(bench, "Refresh cases");
+        await casePicker(bench).selectOption(t.id);
+        await field(bench, "Returned bag ID").fill(bag.id);
+        await field(bench, "Return reference").fill(uuid());
+        await count(bench, original.items, missing);
+        await bench.getByRole("checkbox", { name: /custody/ }).check();
+        if (wrong) {
+          await bench.route("**/api/v1/delivery-exceptions", (route) => route.abort(), { times: 1 });
+        }
+        await click(bench, "Confirm warehouse return");
+        if (wrong) {
+          await bench.getByText(/Refresh the case list before continuing/).waitFor();
+          await bench.getByText(/Warehouse return confirmed/).waitFor();
+          assert.equal(await bench.getByText("Pack replacement").count(), 0);
+          await click(bench, "Refresh cases");
+          await casePicker(bench).selectOption(t.id);
+          assert.ok((await bench.locator("article.sf-panel").innerText()).includes(expected));
+        }
+        await bench.getByRole("checkbox", { name: /verified the class/ }).check();
+        await checkWidth(bench, "replacement list");
+        await click(bench, "Pack replacement");
+        await bench.getByText(/Replacement packed\. Request/).waitFor();
+        const { newBag } = await find(station, t.id);
+        await verifyPacked(admin, newBag);
+        const shipment = await dispatch(newBag);
+        await click(campus, "Refresh cases");
+        await field(campus, "Scan incoming bag").fill(newBag);
+        assert.equal((await find(school, t.id)).seal, null);
+        await field(campus, "Physical seal ID on arrival").fill(shipment.seal);
+        await campus.getByRole("checkbox", { name: /intact physical seal/ }).check();
+        await campus.getByRole("checkbox", { name: /counted every title/ }).check();
+        await click(campus, "Acknowledge bag");
+        await campus.getByText(/Replacement acknowledged ·/).waitFor();
+        const accepted = await find(school, t.id);
+        assert.equal(accepted.seal, shipment.seal);
+        assert.equal(accepted.missingNow, wrong ? 0 : 1);
+        const rows = (await school("schoolFulfilment")).shipments;
+        assert.ok(!rows.some((x) => x.id === t.id));
+        assert.equal(rows.find((x) => x.id === shipment.id && x.received)?.recipeId, expected);
+
+        const assigned = (await station("returnInventory")).items.filter(
+          (x) => x.transferId === t.id,
+        );
+        assert.equal(assigned.length, original.items.length);
+        for (const item of assigned) {
+          const { barcode } = (await db.query(
+            "select barcode from products where sku=$1", [item.skuId],
+          )).rows[0];
+          if (item.pool === "shortage") {
+            assert.equal(item.skuId, missing);
+            await click(bench, "View return inspection");
+            await tasks(bench).selectOption(item.id);
+            await bench.getByText(/Dispatch list 1 · School 0 · Warehouse return 0/).waitFor();
+            assert.equal(await bench.getByText("Inspect recovered copies").count(), 0);
+            await field(bench, "Location searched").fill("Tray 12");
+            await field(bench, "Search findings and evidence reference").fill("Matched loose copy to packing record");
+            await bench.getByRole("checkbox", { name: /compared the counts/ }).check();
+            const attempts = [];
+            await bench.route("**/inventory/returns/*/search", async (route) => {
+              const result = await route.fetch();
+              attempts.push([result.status(), route.request().headers()["idempotency-key"]]);
+              if (attempts.length === 1) return route.abort();
+              await route.fulfill({ response: result });
+            });
+            await click(bench, "Record search");
+            await bench.getByText(/Refresh balances to check/).waitFor();
+            assert.equal(attempts.length, 1);
+            await click(bench, "Record search");
+            await bench.getByText(/Search recorded/).waitFor();
+            assert.equal(attempts.length, 2);
+            assert.ok(attempts[0][1] && attempts[0][0] < 300 && attempts[1][0] < 300);
+            assert.equal(attempts[0][1], attempts[1][1]);
+            const refreshed = (await station("returnInventory")).items.find((x) => x.id === item.id);
+            assert.equal(refreshed.searches.length, 1);
+            await field(bench, "Book barcode").fill(barcode);
+            await bench.getByRole("combobox", { name: "Condition", exact: true }).selectOption("GOOD");
+            await field(bench, "Recovery evidence and condition").fill("Matched clean copy");
+            await bench.getByRole("checkbox", { name: /I have these copies/ }).check();
+            await checkWidth(bench, "shortage investigation");
+            await click(bench, "Recover and send for review");
+            await bench.getByText(/Copies isolated for independent review/).waitFor();
+            assert.equal((await find(school, t.id)).missingNow, 0);
+            assert.equal(await bench.getByText(/Recorded cost|Payables ledger/).count(), 0);
+            await click(review, "Refresh balances");
+            await tasks(review).selectOption(item.id);
+            await field(review, "Independent review notes").fill("Physical copy verified");
+            await review.getByRole("checkbox", { name: /approve release/ }).check();
+            await click(review, "Restore saleable copies");
+            await review.getByText(/Saleable stock restored/).waitFor();
+            await checkWidth(review, "independent release");
+          } else {
+            await station("inspectReturn", {
+              quantity: item.remaining, barcode, checked: true,
+              condition: "GOOD", reason: "Correct edition, all pages present",
+            }, item);
+            const current = (await admin("returnInventory")).items.find((x) => x.id === item.id);
+            await admin("decideInspection", {
+              outcome: "RESTOCK", reason: "Independent physical verification",
+            }, current.inspections[0]);
+          }
+        }
+        assert.equal((await find(admin, t.id)).inventoryOpen, 0);
+      }
+      const end = report();
+      assert.equal(end.return_drift, "0");
+      assert.equal(end.inspection_drift, "0");
+      assert.equal(end.inventory_value, end.inventory_ledger);
+      assert.deepEqual(problems, []);
     } finally {
       await browser.close();
     }

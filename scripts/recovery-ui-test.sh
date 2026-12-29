@@ -19,6 +19,7 @@ cleanup() {
   if [[ -f .local/test/data/postmaster.pid ]]; then pg_ctl -D .local/test/data stop -m fast; fi
 }
 trap cleanup EXIT
+export NBBH_DRILL=disposable
 source scripts/db.sh
 node database/run.mjs --seed
 node dist/apps/api/main.js & api=$!
@@ -27,6 +28,7 @@ next start apps/admin -p 4101 -H 127.0.0.1 & site=$!
 curl --retry 12 --retry-connrefused --retry-delay 1 -sf http://127.0.0.1:4100/readyz >/dev/null
 curl --retry 12 --retry-connrefused --retry-delay 1 -sf http://127.0.0.1:4101/ >/dev/null
 kill -0 "$api" "$site" "$worker"
+node --test --test-concurrency=1 tests/staff-queue.mjs tests/staff-changes.mjs
 node tests/recovery-ui.mjs
 node scripts/wait-test-outbox.mjs
 node scripts/reconcile.mjs

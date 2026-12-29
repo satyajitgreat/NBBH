@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { check, type DB } from "./core.js";
-import { simulateQuotation } from "./quotation.js";
+import { publishedQuotation } from "./quotation.js";
 import {
   offer,
   offerQuery,
@@ -19,7 +19,7 @@ export async function saveSchoolCopy(
   const q = body.terms,
     src = q.source,
     expected = body.expected;
-  const r = await simulateQuotation(db, q);
+  const { forecast: r, labels } = await publishedQuotation(db, q);
   check(
     expected.previewDigest === r.previewDigest &&
       expected.salesPaise === r.salesPaise &&
@@ -32,30 +32,15 @@ export async function saveSchoolCopy(
     "QUOTE_CHANGED",
     409,
   );
-  const lists = await db.all(
-    `select r.id, e.name, r.detail->>'academicYear' school_year,
-    r.shop_index->>'grade' grade,r.detail->>'section' section,
-    r.detail->>'language2' as second_language,r.detail->>'language3' as third_language,r.detail->>'kind' kind,
-    exists(select from jsonb_array_elements(r.detail->'items') i where (i->>'optional')::boolean) extras
-    from published_recipes r join family_events e on e.id=r.event
-    where r.event=$1 and e.active and r.id=any($2::text[])`,
-    src.school,
-    r.lines.map((l) => l.recipeId),
-  );
-  const lookup = new Map(lists.map((row) => [row.id, row]));
-  check(lists.length === r.lines.length, "QUOTE_CHANGED", 409);
+  const school = labels.get(r.lines[0].recipeId)!;
   // Only school-facing fields cross this boundary. Never serialize the forecast or user input here.
   const selected = offer.parse({
-    school: lists[0].name,
-    year: lists[0].school_year,
+    school: school.school,
+    year: school.year,
     lines: r.lines.map((line, i) => {
-      const l = lookup.get(line.recipeId)!;
+      const l = labels.get(line.recipeId)!;
       const label = [
-        "Class " + l.grade,
-        l.section,
-        l.second_language,
-        l.third_language,
-        l.kind,
+        l.label,
         l.extras
           ? src.lines[i].includeOptional
             ? "With optional items"

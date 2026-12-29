@@ -16,7 +16,7 @@ async function sign(userId) {
   await p.getByLabel("Password").fill(users[userId]);
   await click(p, "Sign in");
   await click(p, "Stock control");
-  await p.getByText("Latest 200", { exact: false }).waitFor();
+  await p.getByText(/^Inventory updated /).waitFor();
   return p;
 }
 try {
@@ -50,8 +50,12 @@ try {
   await wh.getByText(/UI-DISPATCH.*RECEIVED/).waitFor();
   await click(buyer, "Refresh");
   await buyer.getByText(/UI-DISPATCH.*RECEIVED/).waitFor();
-  await wh.getByText("Blind stock count", { exact: true }).click();
+  // Wait for the warehouse's own receipt refresh before expanding the count.
+  await wh.getByRole("button", { name: "Refresh", exact: true })
+    .and(wh.locator("button:enabled")).waitFor();
   const form = wh.locator("details").filter({ hasText: "Blind stock count" });
+  await form.locator("summary").click();
+  await form.and(wh.locator("details[open]")).waitFor();
   await form.getByLabel("SKU").fill("BK20");
   await click(form, "Begin count");
   await wh.getByLabel("Physical count", { exact: true }).fill("106");
@@ -342,7 +346,9 @@ try {
   await click(admin,"Supplier ledger");
   await admin.getByLabel("Publisher ID").fill("P41");
   await admin.getByLabel("Bank transaction reference").fill("DEPOSIT-UI95");
+  await admin.getByLabel("Amount unit").selectOption("paise");
   await admin.getByLabel("Amount in paise").fill("2500");
+  await admin.getByText(/Recording ₹25\.00/).waitFor();
   await admin.getByLabel("Evidence note").fill("Test bank advice");
   await click(admin,"Submit supplier entry");
   await admin.getByText(/DEPOSIT-UI95.*PENDING/).waitFor();
@@ -447,7 +453,7 @@ try {
   const openSample=async(description,bagId,sealId)=>{
     await admin.reload();
     await click(admin,"Stock control");
-    await admin.getByText(/Latest 200/).waitFor();
+    await admin.locator("summary").filter({ hasText: "Independent sample openings" }).waitFor();
     const section=admin.locator("details").filter({hasText:"Independent sample openings"});
     await section.locator("summary").first().click();
     const task=section.locator("article").filter({hasText:bagId}).filter({hasText:description});

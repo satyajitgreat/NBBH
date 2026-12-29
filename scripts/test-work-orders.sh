@@ -15,12 +15,13 @@ cd "$work"
 source scripts/db.sh
 source scripts/start.sh
 case "${1:-work}" in
-  ""|work) node tests/work-ui.mjs; node tests/receivables-ui.mjs ;;
-  collection) node tests/collection-retry.mjs; node tests/storage-denied.mjs ;;
+  ""|work) node tests/work-ui.mjs; node tests/receivables-ui.mjs; node tests/settlement-drafts-ui.mjs; node tests/trade-recovery-ui.mjs ;;
+  collection) node tests/family-privacy-ui.mjs; node tests/sibling-selection-ui.mjs; node tests/collection-retry.mjs; node tests/storage-denied.mjs ;;
   service) node tests/service-ui.mjs ;;
   access) node tests/access-ui.mjs ;;
   finance) node tests/finance-ui.mjs ;;
-  accounting|attribution|custody|profit|routing|shift-control) node "tests/$1-ui.mjs" ;;
+  routing) node tests/routing-ui.mjs; node tests/route-recovery-ui.mjs; node tests/route-evidence-ui.mjs ;;
+  accounting|attribution|custody|profit|shift-control) node "tests/$1-ui.mjs" ;;
   school-register) node tests/school-register.mjs ;;
   *) exit 2 ;;
 esac

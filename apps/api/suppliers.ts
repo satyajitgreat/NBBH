@@ -1,3 +1,4 @@
+import { supplierQuery } from "./supplierQuery.js";
 import {type DB,check,uuid} from "./core.js";
 export const supplierOps=new Set(["supplierDesk","supplierEntry","supplierDecision"]);
 export const heldForReturn=`exists(select from inspection_status s join procurement p on p.id=s.purchase_line
@@ -11,18 +12,25 @@ const entryQuery=`select e.id,e.reference,e.publisher,e.kind,e.amount::float8 "a
  left join supplier_payment_documents doc on doc.entry_id=e.id
  left join procurement p on p.id=e.purchase_id left join supplier_entries a on a.id=e.advance_id`;
 
-export async function suppliers(db:DB,op:string,a:any,b:any,id:string,v:number){
+export async function suppliers(db:DB,op:string,a:any,b:any,id:string,v:number,query:unknown={}){
   const {one,all,post}=db;
   if(op==="supplierDesk"){
+    const { page, scope, q } = supplierQuery.parse(query);
+    const size = 200;
+    const entries = await all(
+      entryQuery + ` where ($1::boolean or d.entry is null)
+        and ($2::text='' or strpos(lower(concat_ws(' ',e.reference,e.publisher,p.reference,
+          a.reference,doc.invoice)),lower($2))>0)
+        order by (d.entry is null) desc,e.created desc,e.id limit $3 offset $4`,
+      scope === "all", q, size + 1, (page - 1) * size,
+    );
     return {
+      page, hasMore: entries.length > size,
       orders:await all(`select reference,publisher,invoice,creator,billed::float8 "billedPaise",credited::float8 "creditedPaise",
         paid::float8 "paidPaise",balance::float8 "balancePaise",${heldForReturn} "returnPending" from purchase_balances b order by reference`),
       advances:await all(`select reference,publisher,amount::float8 "amountPaise",balance::float8 "balancePaise"
         from available_advances order by reference`),
-      entries:await all(`with entries as (${entryQuery})
-        select * from entries where state='PENDING'
-        union all (select * from entries where state<>'PENDING' order by created desc,id limit 200)
-        order by version,created desc,id`)
+      entries: entries.slice(0, size)
     };
   }
   async function validate(e:any,approving:boolean){

@@ -286,6 +286,19 @@ const tables = {
   exchange_postings: "action_id",
 };
 export const recoveryTableCount = Object.keys(tables).length;
+// Never substitute a digest from the restored copy for missing source evidence.
+export function sourceRecoveryDigest(report) {
+  if (
+    report?.ok !== true ||
+    report.pending !== "0" ||
+    typeof report.controlDigest !== "string" ||
+    !/^[a-f0-9]{64}$/.test(report.controlDigest)
+  ) {
+    throw Error("Missing or incomplete recovery evidence. Rerun ./ops verify --env test");
+  }
+  return report.controlDigest;
+}
+
 export async function recoveryDigest(client, controls, {cutover=false}={}) {
   const digest = createHash("sha256").update("nbbh-recovery-v3\n");
   const volatile = new Set([

@@ -1,4 +1,6 @@
 import { requireExplicitAction, resetVerification } from "./explicitAction";
+import { StockQueue, stockParams, type StockView } from "./StockQueue";
+import type { StockList } from "../../packages/contracts/stockQuery";
 import {PrintLink} from "./PrintLanguage";
 import {WorkOrders,Amendment} from "./WorkOrders";
 import React, { useEffect, useState } from "react";
@@ -7,10 +9,13 @@ import {SampleOpenings} from "./SampleOpenings";
 import {EditionChecks} from "./EditionChecks";
 import {StockHistory} from "./StockHistory";
 import {PublisherClaim, claimOpen} from "./PublisherClaim";
-import { call, Operation } from "../../packages/api-client";
-import { money, stamp, useTask } from "../../packages/ui/shared";
+import type { Operation } from "../../packages/api-client";
+import { call } from "../../packages/api-client/browser";
+import { useDeskPosting, type SubmitPosting } from "./useDeskPosting";
+import { money, stamp } from "../../packages/ui/shared";
 type User = { userId: string; role: string; locations: string[] };
-function Disposal({ row, run, load }: { row: any; run: (job: () => Promise<void>) => void; load: () => Promise<void> }) {
+type RowProps = { row: any; submit: SubmitPosting; load: () => Promise<void> };
+function Disposal({ row, submit, load }: RowProps) {
   return (
     <form onKeyDown={requireExplicitAction} onChange={resetVerification}
       className="stack"
@@ -21,13 +26,9 @@ function Disposal({ row, run, load }: { row: any; run: (job: () => Promise<void>
           reference: String(d.get("reference")), quantity: Number(d.get("quantity")),
           reason: String(d.get("reason")), certified: true,
         };
-        const signature = JSON.stringify(["disposeClaim", row.id, row.version, body]);
-        if (f.dataset.intent !== signature) { f.dataset.intent = signature; f.dataset.key = crypto.randomUUID(); }
-        run(async () => {
+        submit(() => {
           if (!confirm("Record certified disposal of " + body.quantity + " copies of " + row.skuId + "? Another administrator must approve.")) return;
-          await call("disposeClaim", { id: row.id, version: row.version, key: f.dataset.key, body });
-          f.reset(); delete f.dataset.intent;
-          await load();
+          return {op: "disposeClaim", id: row.id, version: row.version, body, saved: () => f.reset(), read: load};
         });
       }}
     >
@@ -39,7 +40,7 @@ function Disposal({ row, run, load }: { row: any; run: (job: () => Promise<void>
     </form>
   );
 }
-function ProposeCounterDiscount({ row, run, load }: { row: any; run: (job: () => Promise<void>) => void; load: () => Promise<void> }) {
+function ProposeCounterDiscount({ row, submit, load }: RowProps) {
   return (
     <form onKeyDown={requireExplicitAction}
       className="stack"
@@ -54,17 +55,7 @@ function ProposeCounterDiscount({ row, run, load }: { row: any; run: (job: () =>
           reason: String(d.get("reason")),
           previous: row.previous,
         };
-        run(async () => {
-          const intent = JSON.stringify(body);
-          if (form.dataset.intent !== intent) {
-            form.dataset.intent = intent;
-            form.dataset.key = crypto.randomUUID();
-          }
-          await call("proposeCounterDiscount", { body, key: form.dataset.key });
-          delete form.dataset.intent;
-          form.reset();
-          await load();
-        });
+        submit(() => ({op: "proposeCounterDiscount", body, saved: () => form.reset(), read: load}));
       }}
     >
       <label>
@@ -98,45 +89,59 @@ export function StockDesk({ user }: { user: User }) {
   const [draftRows,rows]=useState([0]);
   const [desk, set] = useState<any>(),
     [message, notice] = useState(""),
-    { run, busy, alert } = useTask();
-  const claimKeys = React.useRef(new Map<string, { intent: string; key: string }>());
-  const [blocked, block] = useState(false);
-  const load = async () => {
-    block(true);
-    const d = await call("stockDesk");
-    // Keep the desk blocked until every permitted panel is current. Limit
-    // concurrent reads to two so refreshes do not flood the API at shift start.
-    const controller = new AbortController();
-    const panel = (op: Operation) => call(op, { signal: controller.signal });
-    try {
-      const [seals, samples] = await Promise.all([
-        panel("sealCounts"), panel("sampleDesk"),
-      ]);
-      d.seals = seals.items;
-      d.samples = samples.items;
-      if (admin || wh) {
-        const [cases, changes] = await Promise.all([
-          panel("inspectionCases"), admin ? panel("supplierChanges") : null,
-        ]);
-        d.inspections = cases.items;
-        d.intake = cases.pending;
-        if (admin) d.changes = changes.items;
+    { run, busy, feedback, submit: post, pending, locked, refresh } = useDeskPosting("stock");
+  const submit: SubmitPosting = build => post(() => {
+    notice("");
+    return build();
+  });
+  const latest = React.useRef(0);
+  const view = React.useRef<StockView>({});
+  const load = () => fetchDesk(view.current);
+  const fetchDesk = async (filters: StockView, listsOnly = false) => {
+    const sequence = ++latest.current;
+    // Keep the last complete desk if one section fails. Do not let a slow
+    // refresh from a nested form overwrite a more recent stock change.
+    const inventory = call("stockDesk", { query: stockParams(filters) });
+    if (listsOnly) {
+      const current = await inventory;
+      if (sequence === latest.current) {
+        view.current = filters;
+        set((previous: any) => ({ ...previous, ...current }));
       }
-      if (admin) {
-        const [events, prices] = await Promise.all([
-          panel("serviceEvents"), panel("setPrices"),
-        ]);
-        d.events = events.items;
-        d.prices = prices.items;
-        d.discounts = (await panel("counterDiscounts")).items;
-      }
-    } catch (error) {
-      controller.abort();
-      throw error;
+      return;
     }
-    set(d);
-    block(false);
+    const [d, seals, samples, cases] = await Promise.all([
+      inventory,
+      call("sealCounts"),
+      call("sampleDesk"),
+      admin || wh ? call("inspectionCases") : undefined,
+    ]);
+    d.seals = seals.items;
+    d.samples = samples.items;
+    if (cases) {
+      d.inspections = cases.items;
+      d.intake = cases.pending;
+    }
+    if (admin) {
+      const [changes, events, prices, discounts] = await Promise.all([
+        call("supplierChanges"), call("serviceEvents"), call("setPrices"), call("counterDiscounts"),
+      ]);
+      d.changes = changes.items;
+      d.events = events.items;
+      d.prices = prices.items;
+      d.discounts = discounts.items;
+    }
+    if (sequence === latest.current) {
+      view.current = filters;
+      set(d);
+    }
   };
+  function controls(list: StockList, key: "transfers" | "purchases" | "checks") {
+    const applied = view.current[list];
+    return <StockQueue key={JSON.stringify([list,applied])}
+      list={list} applied={applied} {...desk.pages[key]} shown={desk[key].length}
+      change={(next) => run(() => fetchDesk({...view.current,[list]:next},true))} />;
+  }
   useEffect(() => {
     run(load);
   }, []);
@@ -155,8 +160,7 @@ export function StockDesk({ user }: { user: User }) {
           e.preventDefault();
           const f = e.currentTarget,
             body: any = { ...Object.fromEntries(new FormData(f)), ...extra };
-          run(async () => {
-            notice("");
+          submit(() => {
             if(op==="purchase"){
               body.lines=draftRows.map(k=>{
                 const skuId=body["sku"+k],quantity=Number(body["qty"+k]);
@@ -189,39 +193,29 @@ export function StockDesk({ user }: { user: User }) {
             if (body.rateBps != null) body.rateBps = Number(body.rateBps);
             if (body.quantity != null) body.quantity = Number(body.quantity);
             if (body.unitPaise != null) body.unitPaise = Number(body.unitPaise);
-            const identity = JSON.stringify([op, row?.id, row?.version, body]);
-            if (f.dataset.intent !== identity) {
-              f.dataset.intent = identity;
-              f.dataset.command = crypto.randomUUID();
-            }
-            const result = await call(op, {
-              id: row?.id,
-              version: row?.version,
-              body,
-              key: f.dataset.command,
-            }).catch(async error=>{
-              if(op==="signPurchase"||op==="closePurchaseDraft"){
-                if(["SHORTAGE_CHANGED","ARRIVAL_AFTER_PACK_DATE","DRAFT_CLOSED","REVIEW_ORDER","STALE_VERSION"].includes(error.code)){
-                  await load();
-                  if(["SHORTAGE_CHANGED","ARRIVAL_AFTER_PACK_DATE"].includes(error.code))
-                    throw Error("Demand or arrivals changed. Check Shortages and close the outdated draft before requesting a revised quantity.");
-                  throw Error("The order changed or its arrival date has passed. Review the refreshed order before continuing.");
-                }
-              }
-              throw error;
-            });
-            notice(
-              label +
-                " · " +
-                (result.state ?? "Saved") +
-                (result.state === "STALE"
-                  ? " · Movement detected. Start a new count."
-                  : ""),
-            );
-            f.reset();
-            if(op==="purchase")rows([0]);
-            delete f.dataset.intent;
-            await load();
+            return {
+              op, id: row?.id, version: row?.version, body,
+              read: () => {
+                const list = op === "purchase" ? "purchase" : op === "dispatch" ? "transfer" : op === "countStart" ? "count" : undefined;
+                return list ? fetchDesk({...view.current,[list]:undefined}) : load();
+              },
+              saved(result) {
+                notice(label + " · " + (result.state ?? "Saved") +
+                  (result.state === "STALE" ? " · Movement detected. Start a new count." : ""));
+                f.reset();
+                if (op === "purchase") rows([0]);
+              },
+              async rejected(code) {
+                if (op === "signPurchase" || op === "closePurchaseDraft") {
+                  if (["SHORTAGE_CHANGED","ARRIVAL_AFTER_PACK_DATE","DRAFT_CLOSED","REVIEW_ORDER","STALE_VERSION"].includes(code)) {
+                    await load();
+                    if (["SHORTAGE_CHANGED","ARRIVAL_AFTER_PACK_DATE"].includes(code))
+                      throw Error("Demand or arrivals changed. Check Shortages and close the outdated draft before requesting a revised quantity.");
+                    throw Error("The order changed or its arrival date has passed. Review the refreshed order before continuing.");
+                  }
+                } else if (code === "STALE_VERSION") await load();
+              },
+            };
           });
         }}
       >
@@ -310,25 +304,26 @@ export function StockDesk({ user }: { user: User }) {
     <fieldset disabled={busy} className="stack">
       <div className="row">
         <h2>Stock control</h2>
-        <button className="light" onClick={() => run(load)}>
+        <button className="light" disabled={pending} onClick={() => refresh(load)}>
           Refresh
         </button>
       </div>
-      {alert}
+      {feedback}
       {message && <p role="status">{message}</p>}
-      {blocked && !busy && <p role="alert">Refresh stock control before continuing.</p>}
+      {locked && !busy && <p role="alert">Refresh stock control before continuing.</p>}
       {desk && (
-        <fieldset disabled={blocked} className="stack">
+        <fieldset disabled={locked} className="stack">
           {admin&&<><StockHistory/><EditionChecks userId={user.userId}/></>}
           <small>
-            Updated {stamp(desk.asOf)} · Latest 200 plus all open purchase orders and inspections
+            Inventory updated {stamp(desk.asOf)} · Up to 200 per page, open records first
           </small>
           {admin && (
             <details className="box">
               <summary>Full-set discounts</summary>
               <p>
                 Applies to complete sealed bags at checkout. A different
-                administrator must approve each change.
+                administrator must approve each change. Each copy must keep
+                at least one paise of refund value after rounding.
               </p>
               {desk.prices.map((r: any) => (
                 <details key={r.id} className="box">
@@ -420,7 +415,7 @@ export function StockDesk({ user }: { user: User }) {
                       )}
                     </>
                   ) : (
-                    <ProposeCounterDiscount key={r.previous} row={r} run={run} load={load} />
+                    <ProposeCounterDiscount row={r} submit={submit} load={load} />
                   )}
                 </details>
               ))}
@@ -464,6 +459,7 @@ export function StockDesk({ user }: { user: User }) {
             </details>
           )}
           <h3>Transfers</h3>
+          {controls("transfer", "transfers")}
           {!desk.transfers.length && <p>No transfers.</p>}
           {desk.transfers.map((t: any) => (
             <section className="box stack" key={t.id + ":" + t.version}>
@@ -510,6 +506,7 @@ export function StockDesk({ user }: { user: User }) {
             })}
           </details>}
           <h3>Purchase orders</h3>
+          {controls("purchase", "purchases")}
           {!desk.purchases.length && <p>No orders.</p>}
           {desk.purchases.map((p: any) => (
             <section className="box stack" key={p.id + ":" + p.version}>
@@ -584,7 +581,7 @@ export function StockDesk({ user }: { user: User }) {
                   {action("closePurchaseDraft",p.creator===user.userId?"Withdraw draft":"Decline draft",p,["reason"])}
                 </details>
               </>}
-              {admin&&p.approver&&p.remaining>0&&!p.invoice&&!p.splits.length&&<Amendment order={p} reload={load}/>}
+              {admin&&p.approver&&p.remaining>0&&!p.invoice&&!p.splits.length&&<Amendment order={p} reload={load} submit={submit}/>}
               {admin&&p.state!=="CANCELLED"&&p.approver&&!p.invoice&&p.lines.some((x:any)=>x.invoiced<x.quantity)&&<>
                 {!p.splits.length&&<label>Billing method
                   <select value={split[p.id]?"split":"full"} onChange={e=>{
@@ -628,18 +625,10 @@ export function StockDesk({ user }: { user: User }) {
               {x.dispatchReference&&<p>Dispatched under {x.dispatchReference}</p>}
               {x.history?.map((k:any)=><p key={k.reference}>{k.reference} · {k.units} units · {money(k.amountPaise)} verified by {k.verifiedBy}</p>)}
               {x.claim&&<PublisherClaim row={x} user={user} stockDesk save={(op,row,body)=>{
-                run(async()=>{
-                  notice("");
-                  try {
-                    const intent = JSON.stringify([op, row.version, body]);
-                    const prior = claimKeys.current.get(row.id);
-                    const attempt = prior?.intent === intent ? prior : { intent, key: crypto.randomUUID() };
-                    claimKeys.current.set(row.id, attempt);
-                    const result=await call(op,{id:row.id,version:row.version,body,key:attempt.key});
-                    claimKeys.current.delete(row.id);
-                    notice("Publisher return · "+result.state.replaceAll("_"," "));
-                  } finally { await load(); }
-                });
+                submit(() => ({
+                  op, id: row.id, version: row.version, body, read: load, rejected: load,
+                  saved: result => notice("Publisher return · " + result.state.replaceAll("_", " ")),
+                }));
               }}/>}
               {admin&&x.state==="INSPECTION"&&x.reportedBy!==user.userId&&<>
                 {["DELIVERY_RETURN","RECOVERED"].includes(x.origin)?<p>Open Return inspection for the warehouse findings, stock release and damage decisions.</p>:<>
@@ -665,7 +654,7 @@ export function StockDesk({ user }: { user: User }) {
               </details>}
               {admin&&x.state==="RETURN_DUE"&&<details><summary>Supplier disposal without return</summary>
                 <p>Use only with a signed publisher disposal certificate for up to {x.outstanding} remaining copies. Approval records damage at inventory cost. It does not create supplier credit. A second administrator must approve.</p>
-                <Disposal row={x} run={run} load={load}/>
+                <Disposal row={x} submit={submit} load={load}/>
               </details>}
               {admin&&x.state==="DISPATCHED"&&<details><summary>Supplier refused claim</summary>
                 <p>Apply any accepted credit first. A second administrator must verify refusal of the remaining {claimOpen(x)} copies.</p>
@@ -682,10 +671,11 @@ export function StockDesk({ user }: { user: User }) {
                 </>)}
             </section>)}
           </details>}
-          {admin&&<WorkOrders pack user={user.userId} reload={load}/>}
-          <SampleOpenings items={desk.samples} user={user} run={run} load={load}/>
-          <SealCounts items={desk.seals} user={user} run={run} load={load}/>
+          {admin&&<WorkOrders pack user={user.userId} reload={load} submit={submit}/>}
+          <SampleOpenings items={desk.samples} user={user} submit={submit} load={load}/>
+          <SealCounts items={desk.seals} user={user} post={submit} run={run} load={load}/>
           <h3>Physical counts</h3>
+          {controls("count", "checks")}
           {!desk.checks.length && <p>No counts.</p>}
           {desk.checks.map((c: any) => (
             <section className="box stack" key={c.id + ":" + c.version}>

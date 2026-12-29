@@ -24,21 +24,19 @@ try {
       if (mode === "write-disabled") Storage.prototype.setItem = fail;
     }, mode);
     await page.goto("http://127.0.0.1:4102/collection?event=A");
-    const cls = page.getByLabel("Class");
+    const cls = page.getByRole("combobox", {name:"Class",exact:true});
     const ready = await cls.waitFor({ timeout: 12000 }).then(
       () => true,
       () => false,
     );
     if (ready) {
       await cls.selectOption("5");
-      await page.getByLabel("Second language").selectOption("Hindi");
+      await page.getByRole("combobox", {name:"Second language",exact:true}).selectOption("Hindi");
       await page
         .getByRole("button", { name: "Review quote", exact: true })
         .click();
       await page
-        .getByText("Accept this quote and submit")
-        .waitFor({ timeout: 6000 })
-        .catch(() => {});
+        .getByText("Accept this quote and submit").first().waitFor({timeout:12000});
     }
     const item = {
       mode,

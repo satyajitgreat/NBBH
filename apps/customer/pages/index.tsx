@@ -1,6 +1,7 @@
 import { savedOrderId, slipFields } from "../PrivateSlip";
+import { ChildSets, RemovedBooks } from "../ChildSets";
 import { SchoolNotice } from "../../../packages/ui/shared";
-import { useText, usePrintQuery } from "../Language";
+import { useLanguage, useText, usePrintQuery } from "../Language";
 import React, { useState, useEffect, useRef } from "react";
 import {
   Lines,
@@ -9,7 +10,7 @@ import {
   money,
   explain,
 } from "../../../packages/ui/shared";
-import { call } from "../requests";
+import { call, requestDraft, type PendingDraft } from "../requests";
 import type { Operation } from "../../../packages/api-client";
 import { Guide, Steps } from "../Family";
 import { Bookshop, ShopHeader, type School } from "../Bookshop";
@@ -18,15 +19,16 @@ import {
   resolveList,
   currentQuote,
   classChoices,
-  removedTitles,
   initialExclusions,
   readSelection,
   savedSelection,
   listLabel as label,
   type Booklist,
 } from "../selection";
-const ref = "nbbh:order";
-const basketKey = "nbbh:selection";
+import {
+  basketKey, leaveFamily, ref, restoreOrder, signOutFamily, startFreshOrder,
+  lostAccess, watchOrder, finishedOrder,
+} from "../familySession";
 type FamilyOrder = {
   id: string;
   school: string;
@@ -53,6 +55,7 @@ const next: Record<string, string> = {
 };
 export default function Guest() {
   const t = useText();
+  const language = useLanguage();
   const printQuery=usePrintQuery();
   const [events, list] = useState<School[]>([]),
     [event, choose] = useState(""),
@@ -87,25 +90,15 @@ export default function Guest() {
 
   const quotePanel = useRef<HTMLDivElement>(null);
   const recovery = useRef<HTMLDetailsElement>(null);
-  const cachedDraft = useRef<{ school: string; key: string } | null>(null);
+  const cachedDraft = useRef<PendingDraft>(null);
   const privatePanel = useRef<HTMLDetailsElement>(null);
   const familyChannel = useRef<BroadcastChannel | null>(null);
-  const leave = (signedOut = false) => {
-    try {
-      sessionStorage.removeItem(ref);
-      if (signedOut) sessionStorage.removeItem("nbbh:familyOrders");
-      sessionStorage.removeItem(basketKey);
-    } catch {
-      /* Storage disabled. */
-    }
-    location.replace("/");
-  };
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
     const channel = new BroadcastChannel("nbbh-family");
     familyChannel.current = channel;
     channel.onmessage = ({ data }) => {
-      if (data === "signed-out") leave(true);
+      if (data === "signed-out") leaveFamily();
       if (data?.changed || data?.replaced) setSiblings(null);
       if (order && data?.replaced === order.id) {
         save("");
@@ -117,6 +110,29 @@ export default function Guest() {
       channel.close();
     };
   }, [order?.id]);
+  function retireOrder(error: unknown, id: string) {
+    const access = lostAccess(error, id);
+    if (!access) return false;
+    setSiblings(null);
+    if (access.expired || !order || order.id === id) {
+      seq.current++;
+      cachedDraft.current = null;
+      requested.current = null;
+      setOrder(undefined);
+      setSaved(false);
+      choose("");
+      save("");
+      show("");
+      pause(false);
+      edit(false);
+      clear(false);
+      withdraw(false);
+      inform("");
+      history.replaceState(history.state, "", "/");
+    }
+    fail(access.message);
+    return true;
+  }
   function notifyTabs(message: unknown) {
     // A second channel in this tab would also clear the secret we just issued.
     familyChannel.current?.postMessage(message);
@@ -143,12 +159,8 @@ export default function Guest() {
       } catch (e: any) {
         if (e.status !== 401) throw e;
         if (order) {
-          rememberExpired(order.id);
-          setOrder(undefined);
-          save("");
-          show("");
-          pause(true);
-          throw Error("Your family session ended. Reopen this page and use the order reference and restore secret.");
+          retireOrder(e, order.id);
+          return;
         }
         setSiblings([]);
       }
@@ -157,7 +169,13 @@ export default function Guest() {
   function switchOrder(id: string) {
     if (secret && !saved) return;
     run(async () => {
-      const selected = await call("track", { id });
+      let selected;
+      try {
+        selected = await call("track", { id });
+      } catch(error) {
+        if (!retireOrder(error, id)) throw error;
+        return;
+      }
       seq.current++;
       save("");
       show("");
@@ -188,6 +206,7 @@ export default function Guest() {
     inform("");
     choose(x.eventId);
     if (record.accessHold) {
+      setSaved(false);
       save("");
       show("");
     } else if (privateValue) {
@@ -220,8 +239,8 @@ export default function Guest() {
           const schools = await directory;
           if (live && schools) list(schools);
           return;
-        } catch {
-          if (!live) return;
+        } catch (error) {
+          if (!live || retireOrder(error, id)) return;
           fail(
             "We could not reopen this order. Retry or recover it with your private restore secret.",
           );
@@ -302,8 +321,7 @@ export default function Guest() {
   }, [event, reload]);
   useEffect(() => {
     if (!order) return;
-    // A finished order can still move to a different device or lose its session.
-    const finished = ["CLOSED", "CANCELLED", "EXPIRED", "REFUNDED"].includes(order.state);
+    const finished = finishedOrder(order.state);
     let live = true,
       checking = false,
       cursor: string | undefined,
@@ -313,7 +331,7 @@ export default function Guest() {
       checking = true;
       const n = ++seq.current;
       try {
-        const page = finished ? { resetRequired: true, items: [], nextCursor: undefined } : await call("guestUpdates", {
+        const page = finished ? {resetRequired:true, items:[], nextCursor:null} : await call("guestUpdates", {
           query: cursor ? { cursor } : undefined,
         });
         if (!live || n !== seq.current || lock.current) return;
@@ -346,20 +364,7 @@ export default function Guest() {
         cursor = page.nextCursor ?? undefined;
       } catch (e: any) {
         if (!live || n !== seq.current || lock.current) return;
-        if (e.status === 401 || e.status === 403) {
-          cursor = undefined;
-          lastRead = 0;
-          pause(true);
-          rememberExpired(order.id);
-          setOrder(undefined);
-          save("");
-          setSiblings(null);
-          show("");
-          fail(
-            "Your family session ended. Reopen this page and use the order reference and restore secret.",
-          );
-          return;
-        }
+        if (retireOrder(e, order.id)) return;
         cursor = undefined;
         lastRead = 0;
         pause(true);
@@ -373,14 +378,10 @@ export default function Guest() {
       lastRead = 0;
       void checkOrder();
     };
-    document.addEventListener("visibilitychange", resume);
-    window.addEventListener("online", resume);
-    const t = setInterval(checkOrder, finished ? 60000 : 2000);
+    const stop = watchOrder(finished, checkOrder, resume);
     return () => {
       live = false;
-      clearInterval(t);
-      document.removeEventListener("visibilitychange", resume);
-      window.removeEventListener("online", resume);
+      stop();
     };
   }, [order]);
   function refreshBooklist() {
@@ -404,12 +405,7 @@ export default function Guest() {
     try {
       latest = await call("track", { id });
     } catch (readError: any) {
-      if ([401, 403].includes(readError.status)) {
-        rememberExpired(id);
-        setOrder(undefined);
-        save("");
-        setSiblings(null);
-      }
+      if (retireOrder(readError, id)) return;
       pause(true);
       fail(
         "Status unknown. Reconnect and check this order before trying again.",
@@ -565,7 +561,7 @@ export default function Guest() {
                   {[
                     row.language2,
                     row.language3,
-                    row.state.replaceAll("_", " "),
+                    t(row.state).replaceAll("_", " "),
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -594,7 +590,7 @@ export default function Guest() {
               <button
                 type="button"
                 disabled={!!secret && !saved}
-                onClick={() => leave()}
+                onClick={startFreshOrder}
               >
                 {t("Start another order")}{" "}
               </button>
@@ -696,7 +692,7 @@ export default function Guest() {
                     {t("Retry")}{" "}
                   </button>
                   {!fetchFailed && (
-                    <button className="text-button" onClick={() => leave()}>
+                    <button className="text-button" onClick={leaveFamily}>
                       {t("Browse booklists instead")}{" "}
                     </button>
                   )}
@@ -748,13 +744,7 @@ export default function Guest() {
                         e.preventDefault();
                         const request = { body: slipFields(new FormData(e.currentTarget)) };
                         run(async () => {
-                          let recovered;
-                          try {
-                            recovered = await call("restoreToFamily", request);
-                          } catch (err: any) {
-                            if (err.status !== 401) throw err;
-                            recovered = await call("recover", request);
-                          }
+                          const { order: recovered } = await restoreOrder(request.body);
                           setSiblings(null);
                           clear(false);
                           accept(recovered);
@@ -786,9 +776,7 @@ export default function Guest() {
                 <CopyValue value={order.id} label={t("Copy reference")} />
               </div>
               <strong className="order-number">{order.id}</strong>
-              {order.accessHold ? (
-                <p role="alert">{t("Pickup paused for access verification. Please visit the service counter.")}</p>
-              ) : <details ref={privatePanel} className="private no-print">
+              {!order.accessHold && <details ref={privatePanel} className="private no-print">
                 <summary>
                   {secret
                     ? t("Save your private restore secret")
@@ -815,7 +803,7 @@ export default function Guest() {
                   </>
                 )}
               </details>}
-              <span className="status">{order.state}</span>
+              <span className="status">{t(order.state)}</span>
               {needsRefresh ? (
                 <div className="note stack" role="status">
                   <strong>{t("Your school has changed the booklist.")}</strong>
@@ -827,7 +815,7 @@ export default function Guest() {
                   )}
                 </div>
               ) : (
-                <p role="status">{paused ? (order.paymentReview
+                <p role="status">{order.accessHold ? t("Pickup paused for access verification. Please visit the service counter.") : paused ? (order.paymentReview
                   ? t("Payment under review. Do not pay again.")
                   : t("Pickup paused. Open collection details to check the case."))
                   : order.state==="CLOSED" && order.refundHistory?.length
@@ -924,24 +912,7 @@ export default function Guest() {
                     run(async () => {
                       let x = order;
                       if (!x) {
-                        if (cachedDraft.current?.school !== event) {
-                          cachedDraft.current = {
-                            school: event,
-                            key: crypto.randomUUID(),
-                          };
-                        }
-                        const request = {
-                          key: cachedDraft.current.key,
-                          body: { eventId: event },
-                        };
-                        try {
-                          x = await call("draft", request);
-                        } catch (e: any) {
-                          if (e.status !== 401) throw e;
-                          await call("guestSession");
-                          x = await call("draft", request);
-                        }
-                        cachedDraft.current = null;
+                        x = await requestDraft(cachedDraft, event);
                         setSiblings(null);
                         clear(false);
                         accept(x);
@@ -963,35 +934,31 @@ export default function Guest() {
           )}
           {order?.items && (!draft || reviewing) && (
             <div className="box stack" ref={quotePanel} tabIndex={-1}>
-              <h2>
-                {t("Class")} {order.classLabel} ·{" "}
-                {[order.language2, order.language3].filter(Boolean).join(" / ")}
-              </h2>
-              {order.recipeVersion && (
-                <p>
-                  {label(order)} · v{order.recipeVersion}
-                </p>
-              )}
               {needsRefresh && (
                 <p>{t("Previous quote · for reference only")}</p>
               )}
-              <Lines items={order.items} />
+              {order.childGroups ? (
+                <ChildSets order={order} recipes={recipes} />
+              ) : (
+                <>
+                  <h2>
+                    {t("Class")} {order.classLabel} ·{" "}
+                    {[order.language2, order.language3].filter(Boolean).join(" / ")}
+                  </h2>
+                  {order.recipeVersion && (
+                    <p>
+                      {label(order)} · v{order.recipeVersion}
+                    </p>
+                  )}
+                  <Lines items={order.items} />
+                  <RemovedBooks selection={order} recipes={recipes} />
+                </>
+              )}
               {reviewing && (
                 <p>
                   {t(
                     "Nothing is due online. Approval reserves these books for 15 minutes. Pay cash at the school desk during that time.",
                   )}{" "}
-                </p>
-              )}
-              {order.exclude?.length > 0 && (
-                <p className="note">
-                  {t("Removed ·")}{" "}
-                  {removedTitles(
-                    order.exclude,
-                    order.omittedItems?.length === order.exclude.length
-                      ? { ...order, items: order.omittedItems }
-                      : recipes.find((r) => r.recipeId === order.recipeId),
-                  )}
                 </p>
               )}
               <div className="total row">
@@ -1243,13 +1210,7 @@ export default function Guest() {
                 <button
                   onClick={() =>
                     run(async () => {
-                      try {
-                        await call("guestLogout");
-                      } catch (e: any) {
-                        if (e.status !== 401) throw e;
-                      }
-                      notifyTabs("signed-out");
-                      leave(true);
+                      await signOutFamily(familyChannel.current);
                     })
                   }
                 >
@@ -1264,7 +1225,13 @@ export default function Guest() {
         </fieldset>
         <Guide />
         <footer>
-          Navin Bharati Book House <span>nbbh.shop</span>
+          Navin Bharati Book House
+          {!order && !event && (
+            <a className="backlink" href={language === "hi" ? "/teacher/replay?lang=hi" : "/teacher/replay"}>
+              {t("Study Room replay · Classes 1–12")}
+            </a>
+          )}
+          <span>nbbh.shop</span>
         </footer>
       </main>
     </div>

@@ -137,14 +137,14 @@ try {
   }
   const wh = await sign("bags");
   await click(wh, "Seal");
-  await wh.getByLabel("recipe Id").fill("A-5-Hindi");
-  await wh.getByLabel("bag Id").fill("BAGTEST1");
+  await wh.getByLabel("Booklist recipe ID", { exact: true }).fill("A-5-Hindi");
+  await wh.getByLabel("New bag ID", { exact: true }).fill("BAGTEST1");
   await click(wh, "Confirm seal");
-  await wh.getByText("Recorded").waitFor();
+  await wh.getByText("Bag BAGTEST1 · A-5-Hindi", { exact: true }).waitFor();
   if (env === "test") {
     const opener = await sign("admin");
     await click(opener, "Stock control");
-    await opener.getByText(/Latest 200/).waitFor();
+    await opener.locator("summary").filter({ hasText: "Independent sample openings" }).waitFor();
     const section = opener
       .locator("details")
       .filter({ hasText: "Independent sample openings" });
@@ -240,11 +240,11 @@ try {
     await click(packer, "Check pickup");
     await packer.getByText(/Nothing ready to hand over/).waitFor();
     await click(wh, "Receive");
-    await wh.getByLabel("sku Id").fill("BK44");
-    await wh.getByLabel("quantity").fill("1");
-    await wh.getByLabel("reference").fill("BK44-GR");
+    await wh.getByLabel("SKU", { exact: true }).fill("BK44");
+    await wh.getByLabel("Quantity", { exact: true }).fill("1");
+    await wh.getByLabel("Delivery reference", { exact: true }).fill("BK44-GR");
     await click(wh, "Confirm receive");
-    await wh.getByText("Recorded").waitFor();
+    await wh.getByText("1 × BK44 · Delivery BK44-GR", { exact: true }).waitFor();
     await click(packer, "Check pickup");
     await packer.getByLabel(/Release BK44/).waitFor();
     await packer.getByLabel(/I checked the customer code/).check();

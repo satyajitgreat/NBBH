@@ -1,6 +1,8 @@
 import { requireExplicitAction, resetVerification } from "./explicitAction";
 import React, { useState, useEffect } from "react";
 import { call } from "../../packages/api-client";
+import { call as browserCall } from "../../packages/api-client/browser";
+import { familyConfirmation, type ReleaseAction } from "./HandoverRecovery";
 import { Lines, useTask, stamp, money } from "../../packages/ui/shared";
 import { FamilyRelease } from "./FamilyRelease";
 
@@ -139,7 +141,7 @@ export function PaidPickups() {
     </fieldset>
   );
 }
-export function Handover({ familyAllowed }: { familyAllowed: boolean }) {
+export function Handover({ familyAllowed, submit }: { familyAllowed: boolean; submit: ReleaseAction }) {
   const { run, busy, alert, setError } = useTask();
   const [code, enter] = useState(""),
     [ticket, display] = useState<any>(),
@@ -168,10 +170,10 @@ export function Handover({ familyAllowed }: { familyAllowed: boolean }) {
             const proof = code.trim().toLowerCase();
             if (/^[a-f0-9]{10}$/.test(proof)) {
               if (!familyAllowed) throw Error("Ask the school packer to check this family code.");
-              const order = await call("inspectFamilyPickup", { body: { proof } });
+              const order = await browserCall("inspectFamilyPickup", { body: { proof } });
               display({ ...order, family: true });
             } else if (/^[a-f0-9]{16}$/.test(proof)) {
-              display(await call("inspectPickup", { body: { proof } }));
+              display(await browserCall("inspectPickup", { body: { proof } }));
             } else {
               throw Error("Check the code length and use only digits and letters A to F.");
             }
@@ -208,15 +210,8 @@ export function Handover({ familyAllowed }: { familyAllowed: boolean }) {
             warn={setError}
             release={(body) => run(async () => {
               try {
-                const result = await call("handover", {
-                  id: ticket.id, version: ticket.version, body,
-                });
-                setCompletion(
-                  "Invoice #" + result.invoiceNumber + " · " +
-                  (result.state === "CLOSED"
-                    ? "All items collected. Do not issue again."
-                    : "Partial handover recorded. Ask the family for a new code for the remaining items."),
-                );
+                const result = await submit("handover", ticket, body);
+                setCompletion(familyConfirmation(result));
               } finally {
                 display(null);
                 enter("");
@@ -333,20 +328,17 @@ export function Handover({ familyAllowed }: { familyAllowed: boolean }) {
                   if (modern && !lines.length)
                     throw Error("Select at least one copy.");
                   try {
-                    const result = await call("issuePickup", {
-                      id: ticket.id,
-                      version: ticket.version,
-                      body: {
-                        proof: code.trim().toLowerCase(),
-                        confirmed: true,
-                        ...(modern ? { lines } : {}),
-                      },
+                    const result = await submit("issuePickup", ticket, {
+                      proof: code.trim().toLowerCase(),
+                      confirmed: true,
+                      ...(modern ? { lines } : {}),
                     });
                     display(result);
-                    enter("");
                   } catch (e) {
                     display(null);
                     throw e;
+                  } finally {
+                    enter("");
                   }
                 });
               }}
@@ -397,7 +389,7 @@ export function Handover({ familyAllowed }: { familyAllowed: boolean }) {
               </label>
               <button>Confirm handover</button>
               <small>
-                If the connection drops, check the code again before giving out
+                If the connection drops, check handover status before giving out
                 stock.
               </small>
             </form>

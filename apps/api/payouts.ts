@@ -12,13 +12,24 @@ export async function payoutReview(
   if (op === "lookupReturn" || op === "returnHistory") {
     const key = op === "lookupReturn" ? id : "";
     check(key.length <= 100, "INVALID_LOOKUP");
+    // A payout reference can be arbitrary text. Compare document UUIDs as
+    // UUIDs only when the entire lookup value is a document identifier.
+    const documentId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(key)
+      ? key
+      : null;
     const rows = await all(
       `with scoped as (
         select h.*,w.reason "withdrawalReason",w.withdrawn,
           (w.request is null and state in ('POSTED','AUTHORIZED','REVIEW')) active
         from payout_history h left join counter_withdrawals w on w.request=h.id
         where ($1='ADMIN' or (uid=$2 and loc=$3))
-        and ($4='' or id::text=lower($4) or invoice::text=lower($4) or receipt::text=lower($4) or reference=upper($4))
+        and ($4='' or h.id=$5::uuid or h.invoice=$5 or h.receipt=$5 or reference=upper($4)
+        or h."replacementInvoice"=$5
+        or (h."replacementInvoice",h.loc) = (
+          select i.id,i.loc from receipts r join invoices i on i.intent=r.intent and i.loc=r.loc
+          where r.id=$5
+        )
+        or ($1='ADMIN' and "proposedProof"=upper($4) and "attestationApproved" is null))
       )
       select * from (
         select * from scoped where active
@@ -29,6 +40,7 @@ export async function payoutReview(
       a.uid,
       a.loc,
       key,
+      documentId,
     );
     return {
       items: rows.map(({active,...r}: any) => {
@@ -66,7 +78,12 @@ export async function payoutReview(
       "SEPARATE_EVIDENCE_REQUIRED",
     );
     check(Number(proposal.amount) === row.refundPaise, "CHECK_RETURN_PAYMENT");
-    if (b.approve) await reserveEvidence(db, [proposal.reference, b.evidence]);
+    if (b.approve)
+      check(
+        proposal.reference !== row.exceptionReference,
+        "SEPARATE_EVIDENCE_REQUIRED",
+      );
+    if (b.approve) await reserveEvidence(db, [proposal.reference, b.evidence], "PROOF_USED", id);
     await all(
       "insert into payout_decisions(proposal,reviewer,approved,evidence,reason) values($1,$2,$3,$4,$5)",
       id,
@@ -80,6 +97,10 @@ export async function payoutReview(
     check(!pending, "PAYMENT_UNDER_REVIEW");
     check(row.refundPaise === b.amountPaise, "CHECK_RETURN_PAYMENT");
     if (op === "proposePayoutProof") {
+      check(
+        b.reference.toUpperCase() !== row.exceptionReference,
+        "SEPARATE_EVIDENCE_REQUIRED",
+      );
       await checkPayoutReference(db, b.reference);
       const p = await one(
         "insert into payout_attestations(request,reference,amount,proposer,reason) values($1,$2,$3,$4,$5) returning id",
@@ -94,6 +115,10 @@ export async function payoutReview(
     check(
       op === "confirmReturnPayment" && row.uid === a.uid && row.loc === a.loc,
       "CHECK_RETURN_PAYMENT",
+    );
+    check(
+      b.reference.toUpperCase() !== row.exceptionReference,
+      "SEPARATE_EVIDENCE_REQUIRED",
     );
   }
   if (!decide) await checkPayoutReference(db, b.reference);

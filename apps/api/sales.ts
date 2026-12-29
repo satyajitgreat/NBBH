@@ -5,7 +5,8 @@ import {recordCount,clearHandovers} from "./custody.js";
 import {commission} from "./accounting.js";
 import {availableBag,queuePacking} from "./samples.js";
 import { reserve } from "./pickup.js";
-import { priceCounter, priceSet } from "../../packages/discount.js";
+import { checkReturnableSet, priceSaleSet } from "./setPricing.js";
+import { priceCounter } from "../../packages/discount.js";
 import { type DB, check, uuid, total, sort } from "./core.js";
 import { aliasKey, compactScanMatch, numericScan, validISBN, lockCatalogue } from "./catalogue.js";
 // Call only after acquiring the intent lock. A single statement keeps draft,
@@ -16,6 +17,33 @@ async function cartState(db:DB,intent:string){
    left join lateral (select * from quotes where intent=k.intent order by version desc limit 1) q on true
    left join counter_drafts d on d.intent=k.intent`,intent);
 }
+// Only call with bags already checked for membership at this counter.
+// The same title can be sold loose and from several distinct sealed bags.
+type QuoteGroup = { bagId?: string; items: { skuId: string }[] };
+async function quoteStock(db: DB, location: string, groups: QuoteGroup[]) {
+  const stockLocation = (g: QuoteGroup) => g.bagId ? location + "#" + g.bagId : location;
+  const locations: string[] = [], skus: string[] = [];
+  for (const group of groups) {
+    for (const { skuId } of group.items) {
+      locations.push(stockLocation(group));
+      skus.push(skuId);
+    }
+  }
+  const rows = await db.all(
+    `with requested as (
+       select distinct loc,sku from unnest($1::text[], $2::text[]) as lines(loc,sku)
+     )
+     select r.loc, r.sku, p.title, p.price::int "pricePaise",
+            coalesce(s.units-s.held,0) available, p.cost is not null as costed
+       from requested r join products p on p.sku=r.sku
+       left join stock s on s.sku=r.sku and s.loc=r.loc`,
+    locations, skus,
+  );
+  const key = (loc: string, sku: string) => JSON.stringify([loc, sku]);
+  const stock = new Map(rows.map(row => [key(row.loc, row.sku), row]));
+  return (group: QuoteGroup, sku: string) => stock.get(key(stockLocation(group), sku));
+}
+
 export async function sales(
   db: DB,
   op: string,
@@ -205,8 +233,7 @@ export async function sales(
                  / (cardinality(c.grams)+cardinality(n.grams))) score
              from candidates c cross join needle n group by sku
            )
-           select p.sku "skuId",title,price::int "pricePaise",coalesce(units-held,0) available,
-             barcode,true suggestion
+           select p.sku "skuId",p.title,p.price::int "pricePaise",coalesce(units-held,0) available,p.barcode,true suggestion
            from scored join products p using(sku) left join stock s on p.sku=s.sku and loc=$1
            where score>=0.45 and not exists (
              select 1 from products p where ${literal})
@@ -499,24 +526,6 @@ export async function sales(
         );
       // Read all prices and availability in one snapshot. Keep repeated SKUs
       // separate by line, including copies held inside different sealed bags.
-      const skus: string[] = [], locations: string[] = [];
-      for (const group of b.groups) {
-        const location = group.bagId ? l + "#" + group.bagId : l;
-        for (const item of group.items) {
-          skus.push(item.skuId);
-          locations.push(location);
-        }
-      }
-      const quoted = await all(
-        `select p.sku,p.title,p.price::int "pricePaise",
-          coalesce(s.units-s.held,0) available,p.cost is not null costed
-         from unnest($1::text[],$2::text[]) with ordinality as line(sku,loc,position)
-         left join products p on p.sku=line.sku
-         left join stock s on s.sku=line.sku and s.loc=line.loc
-         order by line.position`,
-        skus, locations,
-      );
-      let lineIndex = 0;
       const groups = b.groups;
       for (const g of groups) {
         if (g.bagId) {
@@ -545,6 +554,9 @@ export async function sales(
             if(item.edition)Object.assign(line,{edition:item.edition,recipeVersion:item.recipeVersion});
           }
         }
+      }
+      const productAt = await quoteStock(db, l, groups);
+      for (const g of groups) {
         for (const i of g.items) {
           if (i.disposition === "LATER")
             check(
@@ -552,14 +564,15 @@ export async function sales(
               "BACKORDER_REQUIRES_LOOSE_PICKUP",
               422,
             );
-          const product = quoted[lineIndex++];
-          check(product?.sku === i.skuId, "UNKNOWN_SKU", 422);
-          check(product.costed, "COST_MISSING", 422);
-          const { title, pricePaise, available } = product;
-          Object.assign(i, { title, pricePaise, available });
+          const p = productAt(g, i.skuId);
+          check(p, "UNKNOWN_SKU", 422);
+          check(p.costed, "COST_MISSING", 422);
+          i.title = p.title;
+          i.pricePaise = p.pricePaise;
+          i.available = p.available;
           if (i.disposition === "HAND_OVER") {
             const need=i.quantity+(g.bagId ? 0 : looseDemand.get(i.skuId) ?? 0);
-            check(available >= need, "STOCK_CONFLICT");
+            check(i.available >= need, "STOCK_CONFLICT");
             if (!g.bagId) looseDemand.set(i.skuId,need);
           }
         }
@@ -570,7 +583,7 @@ export async function sales(
           );
           g.pricing = {
             ruleId: rule?.id ?? null,
-            ...priceSet(g.items, rule?.rate_bps ?? 0),
+            ...priceSaleSet(g.items, rule?.rate_bps ?? 0),
           };
         }
       }
@@ -716,6 +729,7 @@ export async function sales(
         if (g.bagId) {
           await availableBag(db,g.bagId,l);
           check(g.pricing, "QUOTE_CHANGED");
+          checkReturnableSet(g.items);
           await one("select id from recipes where id=$1 for share", g.recipeId);
           const active = await one(
             "select id from set_prices where recipe=$1 and exists(select from recipes where id=$1 and event=$2) and approved order by decided desc limit 1",
@@ -864,19 +878,32 @@ export async function sales(
           left join exchange_tenders e on e.request=p.request left join counter_payment_proofs h on h.request=p.request
           where p.invoice=$1`,row.invoiceId);
       }
-      if(op==="pdf"&&!row.groups[0]?.items){
-        const guest=await one(`select o.detail->'items' items,o.state,
-          (select coalesce(sum(f.amount),0)::float8 from guest_cases c join guest_refunds f on f.case_id=c.id where c.order_id=o.id) refunded
-          from orders o join invoices i on i.intent=o.id::text and i.loc=o.event where i.id=$1 and o.detail->>'invoiceId'=i.id::text`,row.invoiceId);
-        if(guest)row.statement=orderStatement(guest.items,guest.state,row.totalPaise,guest.refunded);
+      // Family invoices use the current child handovers and paid cases.
+      // The invoice's original flat lines alone do not show later pickups.
+      let statement: ReturnType<typeof orderStatement> | undefined;
+      if (!row.groups[0]?.items) {
+        const guest = await one(
+          `select o.detail->'items' items, o.state,
+            (select coalesce(sum(f.amount),0)::float8
+               from guest_cases c join guest_refunds f on f.case_id=c.id and f.receipt=c.receipt
+              where c.order_id=o.id and c.receipt=$2::uuid) refunded
+            from orders o join invoices i on i.intent=o.id::text and i.loc=o.event
+            where i.id=$1 and o.detail->>'invoiceId'=i.id::text
+              and o.detail->>'receiptId'=($2::uuid)::text`,
+          row.invoiceId, row.receiptId,
+        );
+        if (guest) {
+          statement = orderStatement(guest.items, guest.state, row.totalPaise, guest.refunded);
+          if (op === "pdf") row.statement = statement;
+        }
       }
-      const balance = await one(
+      const balance = statement ? undefined : await one(
         "select outstanding::float8 amount,partial,complete,cancelled,c.amount::float8 refund,o.items from pickup_balances left join pos_cancellations c using(invoice) left join pos_outstanding_lines o using(invoice) where invoice=$1",
         row.invoiceId,
       );
       return {
-        refundPaise: balance?.refund ?? 0,
-        pendingPaise: balance?.amount ?? 0,
+        refundPaise: statement?.refunded ?? balance?.refund ?? 0,
+        pendingPaise: statement?.awaiting ?? balance?.amount ?? 0,
         outstandingLines: balance?.items ?? [],
         ...row,
         tenders,

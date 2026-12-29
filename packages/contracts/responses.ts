@@ -1,3 +1,6 @@
+import { workCursor } from "./workQuery.ts";
+import { stockPage } from "./stockQuery.ts";
+import { batchPageSize, importSummary } from "./catalogue.ts";
 import {controlResult} from "./control.ts";
 import { z } from "zod";
 import {deliveryDeskResponse,deliveryResult} from "./deliveries.ts";
@@ -203,7 +206,7 @@ const feed=z.object({resetRequired:z.boolean(),nextCursor:id.nullable(),items:z.
 }))});
 const returnRows=z.object({items:z.array(z.object({id,uid:id,loc:id,invoice:id,receipt:id,policy:id.nullable(),deadline:id.nullable(),late:z.boolean().nullable(),waiver:id.nullable(),originalCardPaise:qty,exceptionReference:id.nullable(),sku:id,qty,refundPaise:qty,expires:date,replacement:id.nullable(),replacementInvoice:id.nullable(),differencePaise:z.int().nullable(),state:id,withdrawalReason:id.nullable(),withdrawn:date.nullable(),recorded:date.nullable(),reference:id.nullable(),decision:id.nullable(),paying_shift:id.nullable(),posted:date.nullable(),attestationId:id.nullable(),proposer:id.nullable().optional(),attestationReason:id.nullable().optional(),proposedProof:id.nullable().optional(),attestedBy:id.nullable().optional(),attestationApproved:z.boolean().nullable(),reviewReason:id.nullable().optional(),reviewEvidence:id.nullable().optional()}))});
 const workRef=z.object({id,version});
-const workList=z.object({items:z.array(workRef.extend({reference:id,number:id,loc:id,maker:id,reason:id,state:id,expires:date,
+const workList=z.object({nextBefore:workCursor.optional(),items:z.array(workRef.extend({reference:id,number:id,loc:id,maker:id,reason:id,state:id,expires:date,
   credit:z.object({limitPaise:z.number(),usedPaise:z.number(),excessPaise:z.number()}).nullable(),stockHolds:z.array(z.object({skuId:id,available:z.number(),unallocated:z.number(),free:z.number()})),exception:z.object({amountPaise:z.number(),expires:date,requester:id,reason:id}).nullable(),reservedPaise:z.number(),deliveries:z.array(z.object({id,reference:id,proof:id,cartons:z.array(z.object({reference:id,lines:z.array(z.object({skuId:id,quantity:z.number()}))})),confirmed:z.boolean(),lines:z.array(z.object({skuId:id,quantity:z.number()}))})),
   detail:z.record(z.string(),z.unknown()),customerOrder:id.nullable(),invoiceId:id.nullable(),bags:z.array(packed),
   history:z.array(z.object({actor:id,state:id,reason:id,posted:date}))}))});
@@ -243,6 +246,8 @@ export const responses: Record<string, z.ZodType> = {
   depositCash:workRef,reviewDeposit:workRef,offerCash:workRef.extend({number:integerText}),
   signCash:workRef,recountCash:workRef,closeShift:z.object({version,state:z.literal("COUNTED")}),
   tradeList:z.object({
+    accounts:z.array(z.object({debtor:id,postedPaise:integerText,overduePaise:integerText})),
+    hasMore:z.boolean(),pendingMore:z.boolean(),
     items:z.array(workRef.extend({
       debtor:id,channel:id,reference:id,due_date:id,overdue_days:qty,
       outstanding:integerText,confirmed_by:id.nullable(),stock_from:id.nullable(),
@@ -352,7 +357,13 @@ export const responses: Record<string, z.ZodType> = {
   stage:z.object({id,version}),
   reviseImport:z.object({id,version}),
   importHistory:z.object({id,posted:z.boolean(),issues:z.array(z.object({row:qty,sku:id,existing:z.boolean(),unknown:z.boolean(),similar:z.boolean()})).optional(),items:z.array(z.object({version,author:id,hash:id,original:id,reason:id}))}),
-  imports:z.object({items:z.array(z.object({id,uid:id,hash:id,version,items:z.array(z.object({skuId:id,title:id,pricePaise:id,publisher:id}))}))}),
+  imports: z.object({
+    items: z.union([
+      z.array(importSummary).max(batchPageSize),
+      z.array(z.object({id,uid:id,hash:id,version,items:z.array(z.object({skuId:id,title:id,pricePaise:id,publisher:id}))})),
+    ]),
+    nextCursor: z.uuid().nullable().optional(),
+  }),
   publish:z.object({id,posted:version}),
   checkImport:z.object({version,extended:z.boolean(),additions:qty,completions:qty,issueCount:qty,reviewKey:id,
     rows:z.array(z.object({skuId:id,title:id,pricePaise:id,publisher:id,publisherName:id.optional(),category:id.optional(),
@@ -444,7 +455,7 @@ export const responses: Record<string, z.ZodType> = {
   }),
   activate:z.object({activated:z.literal(true),userId:id}),
   inviteStaff:status,manageStaff:status,
-  staffAccess:z.object({items:z.array(status.extend({userId:id,locationId:id,role:id,paired:z.boolean()}))}),
+  staffAccess:z.object({page:version,hasMore:z.boolean(),items:z.array(status.extend({userId:id,locationId:id,role:id,paired:z.boolean()}))}),
   allocateOffline:grant,
   offlineStatus:z.object({grant:grant.nullable()}),
   deviceCheck:z.object({active:z.boolean()}),stepUp:z.object({verified:z.literal(true)}),
@@ -452,7 +463,7 @@ export const responses: Record<string, z.ZodType> = {
   payeeDesk:z.object({items:z.array(z.object({id,loc:id,previous:id.nullable(),address:id,label:id,maker:id,reference:id,reason:id,created:date,reviewer:id.nullable(),approved:z.boolean().nullable(),decision:id.nullable(),active:z.boolean()})),
     incidents:z.array(z.object({id,loc:id,cashier:id,device:id,checked:date,reviewer:id.nullable(),reference:id.nullable(),reason:id.nullable()}))}),
   proposePayee:workRef,decidePayee:workRef,clearPayeeHold:workRef,payeeStatus:payeeCheck,verifyPayee:payeeCheck,
-  guestAccessDesk:z.object({items:z.array(z.object({id,order_id:id,event:id,maker:id,evidence:id,reason:id,created:date,reviewer:id.nullable(),approved:z.boolean().nullable(),decision:id.nullable(),valid_until:date.nullable(),status:id}))}),
+  guestAccessDesk:z.object({items:z.array(z.object({id,order_id:id,event:id,maker:id,evidence:id,reason:id,created:date,reviewer:id.nullable(),approved:z.boolean().nullable(),decision:id.nullable(),valid_until:date.nullable(),status:id})),hasMore:z.boolean()}),
   holdGuestAccess:workRef,reviewGuestAccess:workRef.extend({secret:id.optional(),validUntil:date.nullable()}),
   recordClaim:z.object({id,state:z.literal("UNVERIFIED")}),proposeClaim:workRef,decideClaim:workRef,
   claimDesk:z.object({items:z.array(workRef.extend({reference:id,amountPaise:qty,observed:date,received:date,uid:id,loc:id,shift:id,grant_id:id,reports:qty,
@@ -554,6 +565,7 @@ export const responses: Record<string, z.ZodType> = {
     transfers: z.array(transfer),
     purchases: z.array(purchase),
     checks: z.array(count),
+    pages: z.object({ transfers: stockPage, purchases: stockPage, checks: stockPage }),
     asOf: date,
   }),
   dispatch: transfer,
@@ -620,7 +632,7 @@ export const responses: Record<string, z.ZodType> = {
     moves:z.array(z.object({id,version,number:z.union([id,qty]),reference:id,sender:id,recipient:id.nullable(),loc:id,maker:id,receiver:id.nullable(),amountPaise:qty,reason:id,created:date,signer:id.nullable(),accepted:z.boolean().nullable(),signed:date.nullable(),evidence:id.nullable()})),
     counts:z.array(z.union([z.strictObject({id,closed:date,version}),z.object({id,loc:id,uid:id,closed:date,expected:z.int(),counted:qty,version,discrepancy:z.boolean(),latest:qty,status:id,investigator:id.nullable(),unmatched:z.array(id),payouts:qty,history:z.array(z.object({actor:id,action:id,proof:id,reason:id,attempt:qty,expected:z.int(),counted:qty,recorded:date})),attempts:z.array(z.object({attempt:version,total:qty,actor:id,reason:id,recorded:date,pieces:z.array(z.object({valuePaise:qty,quantity:qty}))}))})]))
   }),
-  settlementDesk:z.object({parties:z.array(id),items:z.array(workRef.extend({number:id,debtor:id,reference:id,kind:id,state:id,reason:id,proof:id.nullable(),maker:id,reviewer:id.nullable(),decision:id.nullable(),created:date,posted:date.nullable(),source:id.nullable(),invoice:id.nullable(),amountPaise:qty,remainingPaise:qty,principalPaise:qty,allocations:z.array(z.object({invoiceId:id,reference:id,amountPaise:qty})),lines:z.array(z.object({skuId:id,amountPaise:qty}))}))}),
+  settlementDesk:z.object({invoices:z.array(workRef.extend({debtor:id,reference:id,channel:id,confirmed_by:id,outstanding:integerText,stock_from:id.nullable(),lines:z.array(z.object({skuId:id,quantity:qty,unitPaise:qty}))})),parties:z.array(id),items:z.array(workRef.extend({number:id,debtor:id,reference:id,kind:id,state:id,reason:id,proof:id.nullable(),maker:id,reviewer:id.nullable(),decision:id.nullable(),created:date,posted:date.nullable(),source:id.nullable(),invoice:id.nullable(),amountPaise:qty,remainingPaise:qty,principalPaise:qty,allocations:z.array(z.object({invoiceId:id,reference:id,amountPaise:qty})),lines:z.array(z.object({skuId:id,amountPaise:qty}))}))}),
   amendPurchase:adjustment,packingRequests:workList,creditQuotes:workList,
   requestPacking:workRef,quoteCredit:workRef,packingDecision:workRef,quoteDecision:workRef,
   requestCreditException:workRef,reviewCreditException:workRef,reserveCredit:workRef,releaseCredit:workRef,acceptCreditQuote:workRef,cancelCreditQuote:workRef,cancelPacking:workRef,
@@ -646,19 +658,21 @@ export const responses: Record<string, z.ZodType> = {
       cartons:qty, unchecked:qty, openCartons:qty, openCopies:qty, toPlace:qty,
       consistentCounts:z.boolean(),handoverComplete:z.boolean(),returnsClear:z.boolean(),dockClear:z.boolean()
     }),
-    counts:z.array(z.object({id,loc:id,counted:qty,shortage:z.int(),cashier:id,closed:date.nullable()})),
+    counts:z.array(z.object({id,loc:id,counted:qty,shortage:z.int(),cashier:id,closed:date.nullable(),
+      latest:qty,attempt:qty,discrepancy:z.boolean(),status:z.enum(["OPEN","INVESTIGATING","REVIEW","READY","SIGNED"])})),
     items:z.array(z.object({invoiceNumber:id,totalPaise:qty,locationId:id,postedAt:date,separatePickup:id.nullable()}))
   }),
   supplierBank:z.object({
     page:version,paymentsPage:version,hasMore:z.boolean(),morePayments:z.boolean(),
     control:bankControl,
-    lines:z.array(z.object({id,statement:id,reference:id,importer:id,valueDate:id,publisher:id,invoice:id.nullable(),
+    lines:z.array(z.object({id,version,statement:id,reference:id,importer:id,valueDate:id,publisher:id,invoice:id.nullable(),
       amountPaise:qty,state:id,entryId:id.nullable(),entryPublisher:id.nullable(),entryInvoice:id.nullable(),
       entryPaise:qty.nullable(),proposer:id.nullable(),approver:id.nullable(),reviewer:id.nullable(),
       reviewed:date.nullable(),reason:id.nullable(),postedDate:id.nullable()})),
     unmatched:z.array(z.object({reference:id,publisher:id,amountPaise:qty,invoice:id.nullable()}))
   }),
   supplierDesk:z.object({
+    page:version,hasMore:z.boolean(),
     orders:z.array(z.object({reference:id,publisher:id,invoice:id,creator:id,billedPaise:qty,creditedPaise:qty,paidPaise:qty,balancePaise:z.int(),returnPending:z.boolean()})),
     advances:z.array(z.object({reference:id,publisher:id,amountPaise:qty,balancePaise:qty})),
     entries:z.array(supplierEntry)

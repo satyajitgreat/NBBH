@@ -46,6 +46,10 @@ type FinanceReport = {
     closed: string | null;
     counted: number;
     shortage: number;
+    latest?: number;
+    attempt?: number;
+    discrepancy?: boolean;
+    status?: "OPEN" | "INVESTIGATING" | "REVIEW" | "READY" | "SIGNED";
   }[];
   items: {
     invoiceNumber: string;
@@ -196,7 +200,23 @@ export function FinanceOverview({
   const delta = bank.statementPaise - bank.bankPaise;
   const balanced =
     !delta && !bank.invalid && !bank.openPayments && !bank.openDebits;
-  const variance = r.counts.filter((x) => x.shortage !== 0);
+  // A first-count difference stays on the audit trail even after a
+  // corrected recount. Balance and independent sign-off are separate.
+  const counts = r.counts.map((row) => ({
+    ...row,
+    difference: row.latest == null ? null : row.counted + row.shortage - row.latest,
+  }));
+  const unavailable = counts.some((row) => row.difference === null);
+  const variance = counts.filter((row) => row.difference !== 0);
+  const balancedDrawers = counts.filter((row) => row.difference === 0);
+  const unsigned = counts.filter((row) => row.status !== "SIGNED");
+  const reviewLabel = {
+    OPEN: "Investigation needed",
+    INVESTIGATING: "Under investigation",
+    REVIEW: "Findings awaiting review",
+    READY: "Awaiting sign-off",
+    SIGNED: "Signed off",
+  };
   const invoices = r.items.filter((x) =>
     [x.invoiceNumber, x.locationId, x.separatePickup]
       .join(" ")
@@ -309,10 +329,17 @@ export function FinanceOverview({
         <div className="row">
           <h3>Cash drawer counts</h3>
           <b className={variance.length ? "note" : "status"}>
-            {variance.length + " of " + r.counts.length + " with a difference"}
+            {unavailable
+              ? "Latest counts unavailable. Refresh before closing."
+              : variance.length + " of " + counts.length + " with a current difference"}
           </b>
         </div>
-        {!r.counts.length && <small>No completed counts.</small>}
+        {!counts.length && <small>No completed counts.</small>}
+        {!unavailable && unsigned.length > 0 && (
+          <button className="light no-print" onClick={() => navigate("Cash custody")}>
+            Review unsigned shifts ({unsigned.length})
+          </button>
+        )}
         {r.counts.length > 5 && (
           <label className="actions no-print">
             <input
@@ -324,8 +351,8 @@ export function FinanceOverview({
           </label>
         )}
         {(showAll
-          ? r.counts
-          : [...variance, ...r.counts.filter((x) => !x.shortage)].slice(0, 5)
+          ? counts
+          : [...variance, ...balancedDrawers].slice(0, 5)
         ).map((x) => (
           <div className="line drawer" key={x.id}>
             <div>
@@ -339,15 +366,23 @@ export function FinanceOverview({
               <b>{money(x.counted + x.shortage)}</b>
             </div>
             <div>
-              <small>Counted</small>
-              <b>{money(x.counted)}</b>
+              <small>Latest count</small>
+              <b>{money(x.latest)}</b>
+              {(x.latest == null || (x.attempt ?? 0) > 1 || x.discrepancy) && (
+                <small>First count {money(x.counted)}</small>
+              )}
             </div>
-            <div className={x.shortage ? "error" : "status"}>
-              {x.shortage > 0
-                ? "Short " + money(x.shortage)
-                : x.shortage < 0
-                  ? "Over " + money(-x.shortage)
-                  : "Balanced"}
+            <div>
+              <b className={x.difference === 0 ? "status" : "error"}>
+                {x.difference == null
+                  ? "Check custody"
+                  : x.difference > 0
+                    ? "Short " + money(x.difference)
+                    : x.difference < 0
+                      ? "Over " + money(-x.difference)
+                      : "Balanced"}
+              </b>
+              <small>{x.status ? reviewLabel[x.status] : "Sign-off unavailable"}</small>
             </div>
           </div>
         ))}

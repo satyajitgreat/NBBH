@@ -10,7 +10,7 @@ await db.connect();
 after(() => db.end());
 const read = async (sql, ...args) => (await db.query(sql, args)).rows[0];
 const users = JSON.parse(readFileSync(".local/test/users.json"));
-const base = "http://127.0.0.1:4100";
+const base = "http://127.0.0.1:" + (process.env.PORT || 4100);
 async function session(userId) {
   const { token } = await call("login", {
     base,
@@ -150,6 +150,15 @@ test("expense requires authorization, cash reservation and physical payment proo
   row = await current(shift.id);
   assert.equal(row.status, "SIGNED");
   assert.equal(row.history.length, 6);
+  const drawer = async () => (await admin("report")).counts.find(x => x.id === shift.id);
+  const closed = await drawer();
+  assert.equal(closed.counted, 60000);
+  assert.equal(closed.shortage, 10000);
+  assert.equal(closed.latest, 70000);
+  assert.equal(closed.attempt, 2);
+  assert.equal(closed.discrepancy, true);
+  assert.equal(closed.status, "SIGNED");
+  await assert.rejects(first("report"), {status:403});
   await assert.rejects(
     first("recountCash", { reason, pieces: [] }, { ...blind, version: 2 }),
     { code: "SHIFT_SIGNED" },
@@ -157,6 +166,13 @@ test("expense requires authorization, cash reservation and physical payment proo
   assert.equal((await first("cashDesk")).counts.length, 0);
   const wb = new Excel.Workbook();
   await wb.xlsx.load(Buffer.from(await (await admin("excel")).arrayBuffer()));
+  const register = wb.getWorksheet("Drawer control").getRow(2);
+  assert.equal(register.getCell(1).value, shift.id);
+  assert.equal(register.getCell(9).value, closed.counted / 100);
+  assert.equal(register.getCell(10).value, closed.shortage / 100);
+  assert.equal(register.getCell(13).value, closed.latest / 100);
+  assert.equal(register.getCell(14).value, 0);
+  assert.equal(register.getCell(15).value, closed.status);
   assert.equal(wb.getWorksheet("Shift reviews").rowCount, 7);
   assert.equal(wb.getWorksheet("Cash payouts").rowCount, 4);
 });
@@ -205,8 +221,6 @@ test("deposit matching gates sign-off and bank undo reopens the signed shift bef
     amountPaise: 10000,
     reason,
   });
-  await admin("signCash", { accept: true, reason }, drop);
-  await close(s, 0);
   const draft = (reference) =>
     admin("depositCash", {
       reference,
@@ -214,10 +228,44 @@ test("deposit matching gates sign-off and bank undo reopens the signed shift bef
       moveIds: [drop.id],
       reason,
     });
+  // Pause the second query of an administrator's cash desk while a safe
+  // drop is signed and linked to a deposit. One report must see one instant.
+  await db.query("begin");
+  let reading, initial;
+  try {
+    await db.query("set local lock_timeout = '3s'");
+    await db.query("set local idle_in_transaction_session_timeout = '15s'");
+    await db.query("lock table drawer_counts in access exclusive mode");
+    reading = Promise.allSettled([controller("cashDesk")]);
+    const stop = Date.now() + 5000;
+    let waiting = false;
+    do {
+      const blocked = await read(
+        "select exists(select from pg_locks where relation='drawer_counts'::regclass and mode='AccessShareLock' and not granted and pg_backend_pid()=any(pg_blocking_pids(pid))) waiting",
+      );
+      waiting = blocked.waiting;
+      if (!waiting) await new Promise((resolve) => setTimeout(resolve, 20));
+    } while (!waiting && Date.now() < stop);
+    assert.ok(waiting, "desk must be reading shift counts after loading handovers");
+    await admin("signCash", { accept: true, reason }, drop);
+    initial = await draft("SLIP");
+  } finally {
+    await db.query("rollback");
+  }
+  const [result] = await reading;
+  if (result.status !== "fulfilled") throw result.reason;
+  const previous = result.value;
+  assert.equal(previous.moves.find((x) => x.id === drop.id).accepted, null);
+  assert.equal(previous.deposits.some((x) => x.id === initial.id), false,
+    "cash desk showed a newer deposit alongside a still unsigned handover");
+  const fresh = await controller("cashDesk");
+  assert.equal(fresh.moves.find((x) => x.id === drop.id).accepted, true);
+  assert.ok(fresh.deposits.some((x) => x.id === initial.id));
+  await close(s, 0);
   const posted = await controller(
     "reviewDeposit",
     { approve: true, reason },
-    await draft("SLIP"),
+    initial,
   );
   await assert.rejects(sign(controller, await current(s.id)), {
     code: "DROP_RECONCILIATION_REQUIRED",

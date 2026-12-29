@@ -1,3 +1,5 @@
+import { cashRefusalCode, checkoutRejected } from "./checkout.ts";
+
 // Validate before persisting a pending request. The API amount limit is in paise.
 export function counterPaise(value: string) {
   if (!/^\d+(\.\d{1,2})?$/.test(value)) throw Error("Check rupees");
@@ -10,17 +12,6 @@ export function counterPaise(value: string) {
 
 // A missing command alone cannot establish that payment failed. Replay the
 // exact key under the server's command lock before classifying a refusal.
-const refused = new Set([
-  "SHIFT_REQUIRED",
-  "QUOTE_EXPIRED",
-  "STALE_VERSION",
-  "QUOTE_CHANGED",
-  "STOCK_CONFLICT",
-  "BAG_CONFLICT",
-  "SHORT_STOCK",
-  "NO_PICKUP_STAFF",
-  "MODE_MISMATCH",
-]);
 export async function recoverCheckout(
   lookup: () => Promise<{ state: string; result?: unknown }>,
   replay: () => Promise<unknown>,
@@ -28,18 +19,19 @@ export async function recoverCheckout(
   const prior = await lookup();
   if (prior.state === "SUCCEEDED" && prior.result)
     return { receipt: prior.result };
-  if (prior.state !== "NOT_SEEN")
+  if (prior.state !== "NOT_SEEN" || prior.result !== undefined)
     throw Error("Check the original sale with a supervisor.");
   try {
     return { receipt: await replay() };
   } catch (error) {
-    const { code, status } = error as { code: string; status: number };
-    if (![403, 409, 412, 422].includes(status) || !refused.has(code))
+    if (!error || typeof error !== "object") throw error;
+    const { code, status } = error as { code?: unknown; status?: unknown };
+    if (!cashRefusalCode(code) || !(checkoutRejected(error) || (code === "SHIFT_REQUIRED" && status === 403)))
       throw error;
     const final = await lookup();
     if (final.state === "SUCCEEDED" && final.result)
       return { receipt: final.result };
-    if (final.state !== "NOT_SEEN") throw error;
+    if (final.state !== "NOT_SEEN" || final.result !== undefined) throw error;
     return { refusal: code };
   }
 }

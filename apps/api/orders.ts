@@ -1,6 +1,6 @@
 import { redeemGuestOrder } from "./guestAccess.js";
 import {orderStatement} from "./orderStatement.js";
-import {familyQuote,guestException,reserveGuestBags} from "./guestService.js";
+import {familyQuote,familyValue,guestException,reserveGuestBags} from "./guestService.js";
 import { queueFilters } from "../../packages/contracts/family-report.js";
 import { findBooklists, publishCollection, shopSchools } from "./bookshop.js";
 import { familyRegister, familyReport } from "./family-report.js";
@@ -36,6 +36,15 @@ async function lockFamilyProducts(
   );
 }
 
+// Preserve the selection as it was before repricing. An older published list
+// may be unavailable when a family reviews the change at the school.
+function omittedItems(group: any, remove: string[]) {
+  return [
+    ...(group.omittedItems ?? []),
+    ...group.items.filter((line: any) => remove.includes(line.skuId)),
+  ].map(line => publicCatalogue.shape.items.element.shape.items.element.parse(line));
+}
+
 const pageSize = 20;
 
 export async function orders(
@@ -64,6 +73,11 @@ export async function orders(
     createdAt: o.created,
     ...(o.replaced && { listReplaced: true }),
   });
+  const tracked = async (row: any) => ({
+    ...view(row),
+    paymentReview: row.state === "APPROVED" &&
+      (await one("select outstanding_payment($1) paused", row.id)).paused,
+  });
   if (op === "inspectFamilyPickup") {
     check(a.role === "PACKER", "FORBIDDEN", 403);
     // Family proofs are bound to the order ID. Check only active codes at
@@ -90,26 +104,36 @@ export async function orders(
     // Keep item details, proofs and restore secrets off the switcher.
     const items = await all(
       `with mine as (
-         select o.id, o.event "eventId", e.name school, o.state,
-                case when not (o.detail ? 'accessHold') then o.detail->>'classLabel' end "classLabel",
-                case when not (o.detail ? 'accessHold') then o.detail->>'language2' end "language2",
-                case when not (o.detail ? 'accessHold') then o.detail->>'language3' end "language3", o.created "createdAt",
-                o.state in ('CLOSED','CANCELLED','EXPIRED','REFUNDED') finished
-           from orders o join events e on e.id=o.event where o.owner=$1
-       ), recent as (
-         select * from mine where finished order by "createdAt" desc, id limit 20
+         select id, created, state in ('CLOSED','CANCELLED','EXPIRED','REFUNDED') finished
+           from orders where owner=$1
+       ), chosen as (
+         select * from mine where not finished
+         union all
+         (select * from mine where finished order by created desc, id limit 20)
        )
-       select * from mine where not finished union all select * from recent
-       order by finished, "createdAt" desc, id`,
+       select o.id, o.event "eventId", e.name school, o.state, o.created "createdAt",
+              case when not (o.detail ? 'accessHold') then coalesce(choices.grades, o.detail->>'classLabel') end "classLabel",
+              case when o.detail ? 'accessHold' then null when choices.grades is null then o.detail->>'language2' else choices.language_two end "language2",
+              case when o.detail ? 'accessHold' then null when choices.grades is null then o.detail->>'language3' else choices.language_three end "language3"
+         from chosen join orders o using(id) join events e on e.id=o.event
+         cross join lateral (
+           select string_agg(child->>'classLabel', ' + ' order by ord) grades,
+                  case when count(child->>'language2')=count(*) and count(distinct child->>'language2')=1
+                    then min(child->>'language2') end language_two,
+                  case when count(child->>'language3')=count(*) and count(distinct child->>'language3')=1
+                    then min(child->>'language3') end language_three
+             from jsonb_array_elements(nullif(o.detail->'childGroups','null'::jsonb)) with ordinality as children(child,ord)
+         ) choices
+        order by chosen.finished, chosen.created desc, o.id`,
       a.uid,
     );
     return { items };
   }
-  if (op === "restoreToFamily") {
+  if (op === "restoreToFamily" || op === "recover") {
     check(a.role === "GUEST", "FORBIDDEN", 403);
     check(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(b.id), "INVALID_RECOVERY", 403);
     const { order, rotated } = await redeemGuestOrder(db, a.uid, b.id, b.secret);
-    return { ...view(order), secret: rotated };
+    return { ...await tracked(await one(readOrder + " where o.id=$1", order.id)), secret: rotated };
   }
   if (op === "shopDesk") return shopSchools(db);
   if (op === "familyRegister") return familyRegister(db,id,query);
@@ -294,17 +318,20 @@ export async function orders(
       return { refund, refunds, orderId: id, eventId: o.event,
         receiptId: refund.receipt, paidPaise: receipt.paid, statement };
     }
-    const invoice=await one(`select i.number "invoiceNumber",i.total::float8 "totalPaise",
-      i.items groups,r.id "receiptId",i.at "postedAt"
+    const posted=await one(`select i.number "invoiceNumber",i.total::float8 "totalPaise",
+      i.items groups,r.id "receiptId",i.at "postedAt",
+      coalesce(r.tender,r.amount)::float8 "cashPaise",
+      (r.tender-r.amount)::float8 "changePaise"
       from invoices i join receipts r using(intent)
       where i.intent=$1 and i.id=$2 and r.id=$3 and i.loc=$4`,
       id,o.detail.invoiceId,o.detail.receiptId,o.event);
-    check(invoice,"INVOICE_PENDING",409);
+    check(posted,"INVOICE_PENDING",409);
+    const { cashPaise, ...invoice } = posted;
     return {...invoice,refund,refunds,orderId:id,eventId:o.event,
       statement:orderStatement(o.detail.items,o.state,invoice.totalPaise,refunds.reduce((n,r)=>n+r.amountPaise,0)),
-      tenders:[{kind:"CASH",amountPaise:invoice.totalPaise}]};
+      tenders:[{kind:"CASH",amountPaise:cashPaise}]};
   }
-  if (op === "track") return {...view(o),paymentReview:o.state==="APPROVED"&&(await one("select outstanding_payment($1) paused",id)).paused};
+  if (op === "track") return tracked(o);
   check(o.version === v, "STALE_VERSION", 412);
   if (op === "replaceRestoreSecret") {
     check(a.role === "GUEST" && o.owner === a.uid, "FORBIDDEN", 403);
@@ -422,7 +449,7 @@ export async function orders(
         check(child&&new Set(b.remove).size===b.remove.length&&b.remove.every((sku:string)=>child.items.some((x:any)=>x.skuId===sku)),"INVALID_SELECTION",422);
         const groups=structuredClone(d.childGroups);
         const target=groups[b.childNumber-1];
-        target.omittedItems=[...(target.omittedItems??[]),...target.items.filter((x:any)=>b.remove.includes(x.skuId))];
+        target.omittedItems = omittedItems(target,b.remove);
         target.items=target.items.filter((x:any)=>!b.remove.includes(x.skuId));
         check(target.items.length,"NO_ITEMS",422);
         target.exclude.push(...b.remove);
@@ -441,12 +468,13 @@ export async function orders(
           group.totalPaise=total(group.items);
         }
         const next=[...combined.values()];
-        check(total(next)>0&&total(next)<=1e12,"ORDER_SIZE",422);
+        const value = familyValue(next);
         check(b.remove.length||next.some(x=>d.items.find((p:any)=>p.skuId===x.skuId)?.pricePaise!==x.pricePaise),"NO_CHANGES",422);
         await releaseHolds(db,o);
         delete d.seals;delete d.childBags;
         d.previous={items:d.items,totalPaise:d.totalPaise,quoteId:d.quoteId,childGroups:d.childGroups};
-        d.items=next;d.totalPaise=total(next);d.childGroups=groups;d.exclude=groups[0].exclude;d.omittedItems=groups[0].omittedItems;d.quoteId=uuid();
+        d.items=next;d.totalPaise=value;d.childGroups=groups;d.exclude=groups[0].exclude;d.quoteId=uuid();
+        d.omittedItems = groups[0].omittedItems;
         d.changeReason="Child "+b.childNumber+" · "+(op==="revise"?b.reason:"Requested by customer");
         d.cashDue=false;o.state="REVISION_REQUIRED";o.claimant=null;o.deadline=null;
         break;
@@ -465,10 +493,10 @@ export async function orders(
       const prior = d.items.map((i: any) => ({ ...i }));
       const products = await lockFamilyProducts(db, retained);
       const next = retained.map((item: any) => ({ ...item, pricePaise: products.get(item.skuId)!.price }));
-      check(total(next)>0&&total(next)<=1e12,"ORDER_SIZE",422);
+      const value = familyValue(next);
       check(
         b.remove.length ||
-          total(next) !== d.totalPaise ||
+          value !== d.totalPaise ||
           next.some(
             (x: any, i: number) => x.pricePaise !== prior[i].pricePaise,
           ),
@@ -484,13 +512,10 @@ export async function orders(
         quoteId: d.quoteId,
       };
       d.changeReason = op === "revise" ? b.reason : "Requested by customer";
-      d.omittedItems = [
-        ...(d.omittedItems ?? []),
-        ...prior.filter((i: any) => b.remove.includes(i.skuId)),
-      ];
+      d.omittedItems = omittedItems(d,b.remove);
       d.exclude = [...d.exclude, ...b.remove];
       d.items = next;
-      d.totalPaise = total(next);
+      d.totalPaise = value;
       d.quoteId = uuid();
       d.cashDue = false;
       o.state = "REVISION_REQUIRED";
@@ -615,6 +640,10 @@ export async function orders(
       }else{
         check(items.length===b.skuIds.length,"ALREADY_RELEASED");
         if(seals.length)check(items.length===d.items.length,"SCAN_ALL_SEALS");
+        // An unnumbered first issue must cover every sibling. Older partial
+        // orders without child records can still finish by outstanding title.
+        if (d.childGroups && o.state === "FUNDED")
+          check(items.length === pending.length, "SELECT_COMPLETE_CHILD");
       }
       if(seals.length)check(JSON.stringify(seals)===JSON.stringify(b.bagIds),"SCAN_ALL_SEALS");
       else check(!b.bagIds,"UNEXPECTED_BAGS");

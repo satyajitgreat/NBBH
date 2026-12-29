@@ -230,6 +230,8 @@ test("partial pickup freezes during review, restores after denial and refunds on
     .reduce((sum, i) => sum + i.pricePaise * i.quantity, 0);
   o = await guest("proof", {}, o);
   const display=await statement();
+  assert.ok(display.replace(/\s+/g, " ").includes("Paid CASH INR "+(paid.totalPaise/100).toFixed(2)));
+  assert.ok(!display.includes("Change returned"));
   assert.ok(display.includes("Paid and awaiting pickup INR "+(remaining/100).toFixed(2)));
   for(const [lang,label] of [["hi","मूल"],["bn","মূল"]]){
     const issued=await localizedPDF(guest,"guestBill",o,lang,label);
@@ -1278,11 +1280,17 @@ test("returned copies remain tied to the refund across good and damaged inspecti
   const paid = await fund(await claim(true));
   const op = await guest("proof", {}, await packer("pack", pack, paid));
   const skuId = paid.items[0].skuId;
+  await assert.rejects(
+    packer("handover", { skuIds: [skuId], proof: op.proof }, op),
+    { code: "SELECT_COMPLETE_CHILD" },
+  );
   const invoice = await packer(
     "handover",
-    { skuIds: [skuId], proof: op.proof },
+    { skuIds: op.items.map((item) => item.skuId), proof: op.proof },
     op,
   );
+  assert.equal(invoice.state, "CLOSED");
+  assert.equal(invoice.items.find((item) => item.skuId === skuId).issuedQuantity, 2);
   const request = await cash("refund", {
     invoiceId: invoice.invoiceId,
     receiptId: paid.receiptId.toUpperCase(),

@@ -30,13 +30,40 @@ try {
   await s.getByLabel("Handover reference").fill("SAFE-UI");
   await s.getByLabel("Cash amount (INR)").fill("100");
   await s.getByLabel("Transfer reason").fill("Safe deposit");
+  const attempts = [];
+  const path = "**/api/v1/cash-custody/offers";
+  await s.route(path, async (route) => {
+    const response = await route.fetch();
+    const { id } = await response.json();
+    attempts.push({ key: route.request().headers()["idempotency-key"], id });
+    if (attempts.length === 1) return route.abort();
+    await route.fulfill({ response });
+  });
   await click(s, "Offer cash");
+  await s.getByRole("alert").filter({ hasText: /No confirmation received.*Refresh custody/i }).waitFor();
+  assert.equal(attempts.length, 1);
+  const [retry] = await Promise.all([s.waitForResponse(path), click(s, "Offer cash")]);
+  assert.equal(attempts.length, 2);
+  assert.ok(attempts[0].key && attempts[0].id);
+  assert.equal(attempts[0].key, attempts[1].key, "a lost handover response must reuse the original command");
+  assert.equal(retry.status(), 200);
+  assert.equal(attempts[1].id, attempts[0].id);
   await s.getByText("Pending", { exact: true }).waitFor();
   await click(a, "Cash custody");
   await a.getByLabel("Handover evidence").fill("Physical count witnessed");
   await checkExplicitDecision(a.getByLabel("Handover evidence"));
+  let signatures = 0;
+  a.on("request", (r) => {
+    if (r.method() === "POST" && r.url().endsWith("/sign")) signatures++;
+  });
+  await a.route("**/api/v1/cash-custody", (route) => route.abort(), { times: 1 });
   await click(a, "Sign for cash");
+  await a.getByText(/recorded.*refresh custody/i).waitFor();
+  assert.equal(await a.getByRole("button", { name: "Sign for cash", exact: true }).count(), 0);
+  await click(a, "Refresh custody");
   await a.getByText(/Received · admin/).waitFor();
+  assert.equal(signatures, 1);
+  console.log("PASS lost transfer response and post-signature refresh without repeating a decision");
   console.log(
     "PASS browser numbered safe drop with independent admin signature",
   );

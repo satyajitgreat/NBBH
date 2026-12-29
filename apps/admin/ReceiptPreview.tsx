@@ -170,10 +170,15 @@ function Preview({ href, dismiss }: { href: string; dismiss: () => void }) {
       const document = await task.promise;
       if (!signal.aborted) setPdf(document);
     }
+    const timeout = setTimeout(() => {
+      controller.abort();
+      setFailed(true);
+    }, 30000);
     load().catch(() => {
       if (!signal.aborted) setFailed(true);
-    });
+    }).finally(() => clearTimeout(timeout));
     return () => {
+      clearTimeout(timeout);
       controller.abort();
       void task?.destroy();
     };

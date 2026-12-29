@@ -196,9 +196,9 @@ A13,decidePayee,post,admin/payees/{id}/decision,ADMIN,9.38.0,Physical QR verific
 A13,clearPayeeHold,post,admin/payees/{id}/investigate,ADMIN,9.38.0,Physical QR verification,API-tested,admin only,recheck after changes,guest-service.mjs
 A07,payeeStatus,get,counter/payee,CASHIER,9.38.0,Physical QR verification,API-tested,cashier only,recheck after changes,guest-service.mjs
 A07,verifyPayee,post,counter/payee/check,CASHIER,9.38.0,Physical QR verification,API-tested,cashier only,recheck after changes,guest-service.mjs
-A13,guestAccessDesk,get,admin/guest-access,ADMIN,9.38.0,Guest access recovery,API-tested,two independent administrators,verify customer evidence,guest-service.mjs
-A13,holdGuestAccess,post,admin/guest-access/hold,ADMIN,9.38.0,Guest access recovery,API-tested,two independent administrators,verify customer evidence,guest-service.mjs
-A13,reviewGuestAccess,post,admin/guest-access/{id}/review,ADMIN,9.38.0,Guest access recovery,API-tested,two independent administrators,verify customer evidence,guest-service.mjs
+A13,guestAccessDesk,get,admin/guest-access,ADMIN,9.38.0,Guest access recovery,browser-exercised,two independent administrators,refresh and verify the original case,guest-access-ui.mjs
+A13,holdGuestAccess,post,admin/guest-access/hold,ADMIN,9.38.0,Guest access recovery,browser-exercised,two independent administrators,refresh and verify the original case,guest-access-ui.mjs
+A13,reviewGuestAccess,post,admin/guest-access/{id}/review,ADMIN,9.38.0,Guest access recovery,browser-exercised,two independent administrators,refresh and verify the original case,guest-access-ui.mjs
 A08,recordClaim,post,offline/grants/{id}/claims,CASHIER,9.38.0,Unverified UPI reports,API-tested,paired device or independent administrator,no handover or tender,identity-offline.mjs
 A13,claimDesk,get,admin/counter-claims,ADMIN,9.38.0,Unverified UPI reports,API-tested,paired device or independent administrator,no handover or tender,identity-offline.mjs
 A13,proposeClaim,post,admin/counter-claims/{id}/finding,ADMIN,9.38.0,Unverified UPI reports,API-tested,paired device or independent administrator,no handover or tender,identity-offline.mjs

@@ -1,0 +1,160 @@
+{
+  "shadow": [
+    [
+      "What makes a shadow when something blocks light?",
+      "परछाई कैसे बनती है?",
+      "How is my shadow made?",
+      "What is a shadow?",
+      "परछाई क्या होती है?"
+    ],
+    [
+      "Why do shadows get bigger near a lamp?",
+      "रोशनी के पास जाने पर परछाई बड़ी क्यों होती है?",
+      "How can I make it bigger?",
+      "छाया को बड़ा कैसे करें?"
+    ],
+    [
+      "Why does a shadow follow me as I move?",
+      "मेरे चलने से मेरी परछाई भी क्यों चलती है?",
+      "Why does it move when I walk?",
+      "चलने पर यह भी साथ क्यों चलती है?"
+    ],
+    [
+      "Why are shadows shorter at noon than at sunset?",
+      "दोपहर में छाया छोटी क्यों होती है?",
+      "What happens at midday?",
+      "दोपहर में क्या होगा?"
+    ]
+  ],
+  "echo": [
+    [
+      "What is an echo and why do sounds come back?",
+      "आवाज़ की गूँज कैसे बनती है?",
+      "What is an echo?",
+      "प्रतिध्वनि किसे कहते हैं?"
+    ],
+    [
+      "Why is there more echo in an empty hall or room?",
+      "खाली कमरे में ज़्यादा गूँज क्यों सुनाई देती है?",
+      "What about inside a bare room?",
+      "खाली हॉल में क्या होता है?"
+    ],
+    [
+      "Can curtains or carpets reduce echoes?",
+      "मोटे पर्दे और कालीन लगाने से गूँज कैसे कम होगी?",
+      "What difference do soft furnishings make?",
+      "पर्दे लगाने से क्या होगा?"
+    ],
+    [
+      "How can I calculate distance from echo time?",
+      "प्रतिध्वनि के समय से दूरी कैसे निकालें?",
+      "How far away is the wall if I know the delay?",
+      "गूँज से दूरी कैसे नापें?"
+    ]
+  ],
+  "rainbow": [
+    [
+      "How does a rainbow form when it rains?",
+      "बारिश में इंद्रधनुष कैसे बनता है?",
+      "What creates a rainbow?",
+      "इन्द्रधनुष क्या है?"
+    ],
+    [
+      "Why are the colours of the rainbow separated?",
+      "इंद्रधनुष के रंग अलग-अलग क्यों दिखाई देते हैं?",
+      "What causes the different colours?",
+      "इतने अलग रंग क्यों नजर आते हैं?"
+    ],
+    [
+      "Where should the Sun be to see a rainbow?",
+      "इंद्रधनुष कब और किस दिशा में दिखाई देता है?",
+      "Which way should I face?",
+      "सूरज किस तरफ होना चाहिए?"
+    ],
+    [
+      "Why is there sometimes a second rainbow?",
+      "कभी-कभी दो इंद्रधनुष क्यों दिखते हैं?",
+      "What causes double rainbows?",
+      "दूसरा कैसे बनता है?"
+    ]
+  ],
+  "ohm": [
+    [
+      "Explain Ohm's law and the relation between voltage, current and resistance",
+      "ओम का नियम क्या है और धारा कैसे निकालते हैं?",
+      "What does Ohm's law mean?",
+      "ओम का नियम क्या है?"
+    ],
+    [
+      "What happens to the current if resistance doubles at constant voltage?",
+      "वोल्टेज समान रहे और प्रतिरोध दोगुना हो जाए तो धारा पर क्या असर होगा?",
+      "What if the resistance is doubled?",
+      "प्रतिरोध दुगना करने का असर क्या है?"
+    ],
+    [
+      "What happens if I double the voltage at constant resistance?",
+      "प्रतिरोध स्थिर हो और वोल्टेज दोगुना हो तो धारा कितनी होगी?",
+      "What if voltage is doubled?",
+      "वोल्टेज दोगुना करने पर क्या होगा?"
+    ],
+    [
+      "How do resistors in series and parallel affect current?",
+      "श्रेणी और समानांतर क्रम में प्रतिरोध कैसे बदलता है?",
+      "What happens with a parallel circuit?",
+      "समानांतर परिपथ में क्या होता है?"
+    ]
+  ],
+  "gravity": [
+    [
+      "Why do things fall towards Earth? What is gravity?",
+      "चीजें ज़मीन पर क्यों गिरती हैं? गुरुत्वाकर्षण क्या है?"
+    ]
+  ],
+  "rotation": [
+    ["Why does the Earth have day and night?", "दिन और रात कैसे होते हैं?"]
+  ],
+  "algorithm": [
+    ["What is an algorithm in computer science?", "एल्गोरिदम क्या है?"]
+  ],
+  "sky": [["What makes the sky look blue?", "आसमान का रंग नीला क्यों है?"]],
+  "plants": [
+    [
+      "How do green plants make food through photosynthesis?",
+      "पौधे प्रकाश संश्लेषण से भोजन कैसे बनाते हैं?"
+    ]
+  ],
+  "moon": [["Why does the Moon change shape?", "चाँद का आकार क्यों बदलता है?"]],
+  "thunder": [
+    [
+      "Why do I see lightning before I hear thunder?",
+      "आसमान में बिजली चमकने के बाद गरज क्यों सुनाई देती है?"
+    ]
+  ],
+  "seasons": [
+    ["Why do seasons change from summer to winter?", "ऋतुएँ क्यों बदलती हैं?"]
+  ],
+  "noun": [
+    ["What is a noun? Show examples of naming words.", "संज्ञा क्या है? उदाहरण दो।"]
+  ],
+  "solar": [
+    ["How do solar panels make electricity?", "सौर सेल बिजली कैसे बनाते हैं?"]
+  ],
+  "derivative": [
+    ["What is the meaning of a derivative in calculus?", "अवकलज का क्या अर्थ है?"]
+  ],
+  "inflation": [
+    ["Why do prices rise? Explain inflation.", "महँगाई से चीजें महँगी क्यों होती हैं?"]
+  ],
+  "fraction": [
+    [
+      "What is a fraction? What do the numerator and denominator mean?",
+      "भिन्न में अंश और हर क्या हैं?"
+    ]
+  ],
+  "water": [
+    [
+      "How do clouds and rain form in the water cycle?",
+      "बादल और बारिश कैसे बनते हैं? जल चक्र क्या है?"
+    ]
+  ]
+}

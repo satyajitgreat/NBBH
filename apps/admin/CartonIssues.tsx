@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { stamp } from "../../packages/ui/shared";
-import type { Submit } from "./Dock";
+import type { Submit } from "./dockSubmission";
 const labels = {
   CARRIER_RETURN: "Returned to the carrier",
   PUBLISHER_RETURN: "Returned to the publisher",

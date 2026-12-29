@@ -84,6 +84,10 @@ export function allocate(
     }
   >();
   const arrivals = new Map<string, { quantity: number; eta: string }[]>();
+  // Track consumption for this run only. Keep skipped lots in arrivals so
+  // their quantities still appear in the purchasing review at the end.
+  const nextStack = new Map<string, number>();
+  const nextLot = new Map<string, number>();
   for (const b of ordered) {
     const { id, label, school, variant, due, sets } = b;
     // Counts describe component coverage for a target. They are never evidence
@@ -130,9 +134,12 @@ export function allocate(
       const dockBefore = n.dock,
         timelyBefore = n.timely;
       n.required += need;
-      for (const s of balance.get(skuId) ?? []) {
-        if (!need) break;
+      const cartons = balance.get(skuId) ?? [];
+      let stackIndex = nextStack.get(skuId) ?? 0;
+      while (need && stackIndex < cartons.length) {
+        const s = cartons[stackIndex];
         const units = Math.min(s.units, need);
+        if (units === s.units) stackIndex++;
         if (!units) continue;
         routes.push({
           ...s,
@@ -149,6 +156,7 @@ export function allocate(
         s.units -= units;
         need -= units;
       }
+      nextStack.set(skuId, stackIndex);
       const loose = Math.min(need, (source?.free ?? 0) - n.loose);
       if (loose)
         routes.push({
@@ -165,13 +173,24 @@ export function allocate(
         });
       n.loose += loose;
       need -= loose;
-      for (const lot of arrivals.get(skuId)!) {
-        if (lot.eta < today || lot.eta > b.due) continue;
+      const lots = arrivals.get(skuId)!;
+      let lotIndex = nextLot.get(skuId) ?? 0;
+      while (need && lotIndex < lots.length) {
+        const lot = lots[lotIndex];
+        if (lot.eta < today) {
+          lotIndex++;
+          continue;
+        }
+        // Bins and arrivals are ordered by date. Leave a later lot intact
+        // for a school whose deadline can accommodate it.
+        if (lot.eta > b.due) break;
         const used = Math.min(need, lot.quantity);
+        if (used === lot.quantity) lotIndex++;
         lot.quantity -= used;
         need -= used;
         n.timely += used;
       }
+      nextLot.set(skuId, lotIndex);
       n.gap += need;
       const dock = n.dock - dockBefore,
         timely = n.timely - timelyBefore;

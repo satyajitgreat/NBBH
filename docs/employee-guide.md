@@ -4,8 +4,16 @@
 
 1. Open **Hand over** and scan or enter the customer's code. Select **Check pickup**. This step does not release stock.
 2. A school packer can check a 10-character family code at the assigned school. If packing is incomplete, check the contents and confirm packing in **Orders** first. A 16-character counter code opens the paid invoice and its remaining quantities.
-3. For a family order, match the reference, class, language and editions. Select only the items leaving now, or release one child's complete set. Scan any required bag labels. Confirm the release once and check the invoice number. Never collect payment again.
+3. For a family order, match the reference, class, language and editions. For a single child, select the titles leaving now. For siblings, select one child and release their complete approved set. Ask for a new pickup code before releasing another child's set. Scan any required bag labels. Confirm the release once and check the invoice number. Never collect payment again.
 4. For a partial family pickup, ask the family to generate a new code for the next collection. If a code fails or the connection drops, check the order and collection history before giving out books. Refer paused orders to the reviewer.
+
+## When a confirmation is missing
+
+**Opening or closing the drawer.** Use **Retry shift action** to check the original submission. Keep the amount and count unchanged. If another tab changed the shift, confirm the shift ID and count that drawer again. Resolve any pending checkout before closing.
+
+**Family cash.** In **Orders**, select **Check family payment status**. Match the order, school, receipt and change. For a refund, compare the posted amount and reference with the signed disbursement slip. A recorded entry alone cannot tell you whether cash physically changed hands. Never collect or pay twice.
+
+If the entry has not appeared, check again. If the browser was closed, use **Guest cash history** with the exact order or receipt ID. Ask a supervisor to compare the register, drawer and signed evidence before resuming. Do not copy a family code into a slip reference.
 
 ## Counter checks before a new sale or return
 
@@ -98,6 +106,19 @@ Follow the [purchasing and inventory procedure](ops/purchasing-and-counts.md) fo
 In **Import old records**, paste the catalogue CSV or select **Choose a CSV file**. Use the exact header `skuId,title,pricePaise,publisher` with an existing publisher. Stage and retain the returned reference. Another authorized administrator reviews and publishes eligible titles. Do not upload photos, financial documents or private originals.
 
 For a shop return, match the original invoice ID, SKU and quantity. Inspect and segregate the item, record a reason in Return and request independent review at the original location. The original cashier may use a later open shift with enough cash. Keep the drawer open until approval or the 15-minute request expiry. Do not pay before authorized approval. For a cash payout on a card or split sale, the reviewer must verify that no card refund occurred and record the exception. Check **Return payments and vouchers** before paying. Record proof of the physical payment once. If interrupted, compare the existing record with the signed evidence before proceeding. For an exchange, complete handover after independent approval and before the quote expires five minutes from creation. If the quote expires, recheck the request before exchanging any goods.
+
+### Check the physical UPI sign
+
+Verify the approved sign at shift opening and staff changes. If the sign check becomes unavailable, keep the sign out of use, refresh the status and check the address again. A blocked sign needs an administrator’s investigation. Every till must check the corrected sign. A successful sign check never enables digital collection or proves a payment.
+
+### Finish a return or exchange
+
+- On the phone, **Recover return or exchange** checks a saved request, withdrawal, payout record or exchange after an interruption. Use the original phone and cashier account. Read the confirmation and match the receipt or signed payout reference before selecting **Back to counter**. Never repeat the physical handover while checking. If the shift changed or the record is unreadable, keep the phone and ask a supervisor to reconcile the original till.
+
+- In **Return → Return payments and vouchers**, refresh and check the exact return. Use **Find historical return** with the original or replacement invoice or receipt ID. When a replacement was later exchanged, the same document can match two returns. Compare request IDs and the item on each voucher. After handing over an approved cash refund, record the unique payout slip once and print the voucher. Keep the signed slip for review.
+- In **Exchange handover**, refresh and check the original invoice, replacement and difference. If the quote expires or the refresh fails, stop before collecting money or handing over books. Refresh and check the return status. For an increase, enter the actual rupees received and count back the displayed change. For a decrease, record the separate payout slip. Confirm only the customer in front of you.
+- If confirmation is interrupted, use the retry button on that screen. Do not exchange goods or pay cash again. If the action was saved, refresh and check the receipt. If you left the screen, look up the return before taking another action.
+- Withdraw a request only when no money or goods changed hands. Ask an administrator to investigate conflicting evidence.
 
 ## Printable close sheet
 

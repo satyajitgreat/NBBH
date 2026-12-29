@@ -405,7 +405,7 @@ const invoice={...original,cardPaise:0,postedAt:expectedAt,pendingPaise:0,refund
 Object.assign(replies,{
   staffGuide:{intent:"stockDesk",target:"Stock control",confirmed:false},guestGuide:{intent:"TRACK_OWN_ORDER",target:"Select your order on this device.",confirmed:false},
   payeeDesk:{items:[],incidents:[]},proposePayee:{id:"X",version:1},decidePayee:{id:"X",version:2},clearPayeeHold:{id:"X",version:2},payeeStatus:{status:"UNCONFIGURED",proposal:null,label:null},verifyPayee:{status:"VERIFIED",proposal:"X",label:"School"},
-  guestAccessDesk:{items:[]},holdGuestAccess:{id:"X",version:1},reviewGuestAccess:{id:"X",version:2,validUntil:null},
+  guestAccessDesk:{items:[],hasMore:false},holdGuestAccess:{id:"X",version:1},reviewGuestAccess:{id:"X",version:2,validUntil:null},
   claimDesk:{items:[]},recordClaim:{id:"C",state:"UNVERIFIED"},proposeClaim:{id:"C",version:2},decideClaim:{id:"C",version:3},
   paymentDesk:{items:[]},openPaymentCase:{id:"CASE",version:1},decidePaymentCase:{id:"CASE",version:2},
   seasonalReport:{location:"shop",cutoff:"2026-01-01",items:[],nextCursor:null},
@@ -417,7 +417,7 @@ Object.assign(replies,{
     activeShiftId:null,permissions:["draft","track"]},
   offerCash:{id:"EXAMPLE-1",version:1,number:"10"},
   finishPayout:{id:"EXAMPLE-1",version:3},signShift:{id:shiftId,version:3},
-  closeShift:{version:2,state:"COUNTED"},tradeList:{items:[],pending:[]},
+  closeShift:{version:2,state:"COUNTED"},tradeList:{items:[],pending:[],accounts:[],hasMore:false,pendingMore:false},
   receive:{skuId,quantity,reference},restock:{items:[],nextCursor:null},
   seal:{bagId:"B1",recipeId},bag:{id:"B1",recipeId,items:schoolSet.items,used:false},
   command:{state:"SUCCEEDED",result:replies.checkout},invoice,recovery:invoice,
