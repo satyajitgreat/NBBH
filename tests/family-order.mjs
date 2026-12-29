@@ -250,7 +250,7 @@ test("A transferred order retires only its own references and expiry clears the 
   const left = "00000000-0000-4000-8000-000000000001";
   const right = "00000000-0000-4000-8000-000000000002";
   const cache = new Map([
-    [familyKey, JSON.stringify([left, right])], [ref, left],
+    [familyKey, JSON.stringify(["-".repeat(36), null, 5, left, left, right])], [ref, left],
     [basketKey, "private"], ["language", "bn"],
   ]);
   const previous = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");

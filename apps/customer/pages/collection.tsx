@@ -1,6 +1,6 @@
 import { ChildSets, RemovedBooks } from "../ChildSets";
 import {LanguageSelect,useText,usePrintQuery} from "../Language";
-import {PrivateSlip,savedOrderId,slipFields} from "../PrivateSlip";
+import {PrivateSlip,slipFields} from "../PrivateSlip";
 import {SetChange} from "../SetChange";
 import {TaskGuide} from "../../../packages/ui/TaskGuide";
 import React, { useState, useEffect, useRef } from "react";
@@ -25,7 +25,7 @@ import {
 } from "../selection";
 import {
   basketKey, familyKey, leaveFamily, ref, restoreOrder, signOutFamily,
-  storedOrders, lostAccess, finishedOrder, watchOrder,
+  savedOrderId, storedOrders, lostAccess, finishedOrder, watchOrder,
 } from "../familySession";
 const next: Record<string, string> = {
   DRAFT: "Check your selection and review the total. No stock has been reserved.",

@@ -887,8 +887,10 @@ try {
   await counter.getByLabel("Disbursement reference").fill("PAID-UI-02");
   assert.equal(await counter.getByLabel("Receipt and recipient verified").isChecked(), false);
   await counter.getByLabel("Disbursement reference").fill("PAID-UI-01");
-  await counter.getByLabel("Receipt and recipient verified").check();
+  // Keyboard submission must also require renewed confirmation after editing the reference.
   await counter.getByLabel("Disbursement reference").press("Enter");
+  assert.equal(await counter.getByLabel("Receipt and recipient verified").evaluate(box => box.validity.valueMissing), true);
+  await counter.getByLabel("Receipt and recipient verified").check();
   const payoutResponse = counter.waitForResponse((r) =>
     r.url().endsWith("/refund-payment"),
   );

@@ -4,13 +4,16 @@ export const ref = "nbbh:order";
 export const familyKey = "nbbh:familyOrders";
 export const basketKey = "nbbh:selection";
 
+export function savedOrderId(value: unknown): string | null {
+  return typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
+    ? value.toLowerCase() : null;
+}
+
 export function storedOrders(): string[] {
   try {
     const ids = JSON.parse(sessionStorage.getItem(familyKey) ?? "[]");
     if (Array.isArray(ids))
-      return ids.filter(
-        (id) => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id),
-      );
+      return Array.from(new Set(ids.map(savedOrderId).filter((id): id is string => id !== null)));
   } catch {}
   return [];
 }

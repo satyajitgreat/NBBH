@@ -1,4 +1,4 @@
-import { savedOrderId, slipFields } from "../PrivateSlip";
+import { slipFields } from "../PrivateSlip";
 import { ChildSets, RemovedBooks } from "../ChildSets";
 import { SchoolNotice } from "../../../packages/ui/shared";
 import { useLanguage, useText, usePrintQuery } from "../Language";
@@ -27,7 +27,7 @@ import {
 } from "../selection";
 import {
   basketKey, leaveFamily, ref, restoreOrder, signOutFamily, startFreshOrder,
-  lostAccess, watchOrder, finishedOrder,
+  savedOrderId, lostAccess, watchOrder, finishedOrder,
 } from "../familySession";
 type FamilyOrder = {
   id: string;
