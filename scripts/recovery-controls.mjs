@@ -285,6 +285,9 @@ const tables = {
   refund_results: "action_id",
   exchange_postings: "action_id",
 };
+// Expose an immutable view for the migration regression. The test checks the
+// full table set and ordering keys against PostgreSQL, independently of counts.
+export const recoveryOrdering = Object.freeze(tables);
 export const recoveryTableCount = Object.keys(tables).length;
 // Never substitute a digest from the restored copy for missing source evidence.
 export function sourceRecoveryDigest(report) {

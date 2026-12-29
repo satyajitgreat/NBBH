@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import pg from "pg";
-import { recoveryDigest } from "../scripts/recovery-controls.mjs";
+import { recoveryDigest, recoveryOrdering } from "../scripts/recovery-controls.mjs";
 import { target } from "../database/target.mjs";
 assert.equal(process.env.APP_ENV, "test");
 assert.equal(process.env.NBBH_DRILL, "disposable");
@@ -15,8 +15,32 @@ function check(strict, status) {
   assert.equal(r.status, status, r.stderr || r.stdout);
   return JSON.parse(r.stdout);
 }
+async function verifyRecoveryCoverage() {
+  // Check the owner-visible schema in this empty, disposable database.
+  // Credential and session tables stay outside the restricted report role.
+  const privateTables = ["sessions", "staff_identity", "staff_invites", "staff_sessions"];
+  const {rows} = await db.query(`
+    select t.relname as name,
+           array(select a.attname::text from pg_attribute a
+                 where a.attrelid = t.oid and a.attnum = any(k.conkey)) as pk
+    from pg_class t left join pg_constraint k on k.conrelid=t.oid and k.contype='p'
+    where t.relnamespace='public'::regnamespace and t.relkind in ('r','p')
+  `);
+  assert.deepEqual(rows.map(r=>r.name).sort(),
+    [...Object.keys(recoveryOrdering), ...privateTables].sort(),
+    "Every migrated table needs an explicit recovery decision");
+  const missing = [];
+  for (const {name,pk} of rows) {
+    if (privateTables.includes(name)) continue;
+    const keys = recoveryOrdering[name].split(",").map(item =>
+      item.trim().replace(/ collate "C"$/i, "").replaceAll('"', ""));
+    if (!pk.length || pk.some(key=>!keys.includes(key))) missing.push({name,pk,keys});
+  }
+  assert.deepEqual(missing, [], "Recovery needs deterministic row ordering");
+}
 await db.connect();
 try {
+  await verifyRecoveryCoverage();
   await db.query("begin");
   const initial = await recoveryDigest(db,{overdue_cartons:"0",unchecked_cartons:"1"});
   assert.equal(await recoveryDigest(db,{overdue_cartons:"1",unchecked_cartons:"1"}),initial);
