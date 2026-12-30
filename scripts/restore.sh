@@ -18,7 +18,8 @@ trap 'if [ -e "$d/data/postmaster.pid" ]; then pg_ctl -D "$d/data" stop -m fast 
 tar -C .local/test -cf "$d/snapshot.tar" data
 tar -C "$d" -xf "$d/snapshot.tar"
 pg_ctl -D "$d/data" -l "$d/recovery.log" -o "-h 127.0.0.1 -p 55433 -c unix_socket_directories=''" start
-export DATABASE_URL="postgresql://nbbh:$(cat .local/test/pass)@127.0.0.1:55433/nbbh_test"
+DATABASE_URL="postgresql://nbbh:$(cat .local/test/pass)@127.0.0.1:55433/nbbh_test"
+export DATABASE_URL
 APP_ENV=test NBBH_SOURCE_CONTROL_SHA256="$expected" node scripts/reconcile.mjs --verify-sequences > "$d/results"
 diff -u .local/test/control "$d/results"
 cat "$d/results"

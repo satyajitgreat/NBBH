@@ -1,4 +1,5 @@
 import { chromium } from "playwright-core";
+import { checkExplicitSubmit } from "./explicit-decision.mjs";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -83,6 +84,7 @@ try {
   await worker.getByLabel("Copies checked").fill("1");
   assert.equal(await checked.isChecked(),false);
   await checked.check();
+  await checkExplicitSubmit(proof);
   await click(worker,"Send for independent review");
   await worker.getByText("Awaiting review",{exact:true}).waitFor();
   const controller = await open("controller");

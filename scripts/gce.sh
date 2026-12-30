@@ -15,7 +15,7 @@ exec 9>/run/nbbh/release.lock
 flock -n 9 || { echo "Another release operation is active." >&2; exit 1; }
 install -d -o 1000 -g 1000 -m 0700 "$HANDOFF_DIR"
 dc() { docker compose --env-file /dev/null -f compose.gce.yml "$@"; }
-db() { dc exec -T postgres sh -ec 'export PGPASSWORD=$(cat /run/secrets/pg_super); exec "$@"' -- "$@"; }
+db() { dc exec -T postgres sh -ec 'PGPASSWORD=$(cat /run/secrets/pg_super); export PGPASSWORD; exec "$@"' -- "$@"; }
 psql_admin() { db psql -X -U postgres -v ON_ERROR_STOP=1 -d "$1"; }
 require_release() {
   [[ "$(cat "$SECRET_DIR/approved")" = "nbbh.shop $NBBH_RELEASE" ]]

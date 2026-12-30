@@ -1,4 +1,5 @@
 import { mockApiReply } from "./mock-api-reply.mjs";
+import { checkExplicitSubmit } from "./explicit-decision.mjs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -10,14 +11,18 @@ const browser = await chromium.launch({
 });
 try {
   for (const kind of [
+    "withdrawal",
     "collection",
     "collectionMoved",
     "shop",
+    "shopMoved",
+    "closedMoved",
     "closed",
     "shopHold",
     "collectionHold",
   ]) {
     const held = kind.endsWith("Hold");
+    const closed = kind.startsWith("closed");
     const page = await browser.newPage({
       viewport: { width: 360, height: 780 },
     });
@@ -28,7 +33,7 @@ try {
       id,
       eventId: "A",
       version: 3,
-      state: held ? "PART_RELEASED" : kind === "closed" ? "CLOSED" : "FUNDED",
+      state: kind === "withdrawal" ? "SUBMITTED" : held ? "PART_RELEASED" : closed ? "CLOSED" : "FUNDED",
       ...(held
         ? {
             invoiceId: randomUUID(),
@@ -51,7 +56,7 @@ try {
           title: "Private class reader",
           pricePaise: 20000,
           quantity: 1,
-          released: kind === "closed",
+          released: closed,
         },
       ],
       createdAt: new Date().toISOString(),
@@ -71,9 +76,12 @@ try {
         return ok({ items: [{ id: "A", name: "Practice School" }] });
       if (path === "public/events/A/catalogue") return ok({ items: [] });
       if (path === "guest/orders") return ok({ items: [] });
+      if (path === "guest/orders/" + id + "/withdraw") return fail(403, "FORBIDDEN");
       if (path === "guest/restore") return ok({ ...order, secret });
+      if (path === "guest/orders/" + id + "/restore-secret")
+        return fail(403, "FORBIDDEN");
       if (path === "guest/orders/" + id + "/proof") {
-        if (kind === "collectionMoved") return fail(403, "FORBIDDEN");
+        if (kind.endsWith("Moved")) return fail(403, "FORBIDDEN");
         order.version++;
         return ok({ ...order, proof });
       }
@@ -115,13 +123,31 @@ try {
       }, id);
       await page.reload();
     }
+    if (kind === "withdrawal") {
+      await page.getByRole("button", { name: "Withdraw", exact: true }).click();
+      const reason = page.getByLabel("Reason for withdrawing");
+      await reason.fill("Changing school");
+      await checkExplicitSubmit(reason);
+      assert.deepEqual(writes, []);
+      await page.getByRole("button", { name: "Confirm withdrawal", exact: true }).press("Enter");
+      await page.getByText(/This order is no longer available here/).waitFor();
+      assert.deepEqual(writes, ["guest/orders/" + id + "/withdraw"]);
+      assert.equal(await page.evaluate(() => sessionStorage.getItem("nbbh:order")), null);
+      assert.deepEqual(errors, []);
+      await page.close();
+      continue;
+    }
     const receipt = page.locator('a[href*="/' + id + '/receipt"]');
     await receipt.waitFor();
-    if (kind !== "closed") {
+    if (kind === "closedMoved") {
+      await page.getByText("Need a new restore secret?", { exact: true }).click();
+      await page.getByRole("button", { name: "Replace restore secret" }).click();
+      await page.getByText(/This order is no longer available here/).waitFor();
+    } else if (!closed) {
       await page
         .getByRole("button", { name: "Generate pickup code", exact: true })
         .click();
-      if (kind === "collectionMoved") {
+      if (kind.endsWith("Moved")) {
         // The update feed still shows the old order. The denied write alone
         // must retire the receipt, restore secret and saved reference.
         await page.getByText(/This order is no longer available here/).waitFor();
@@ -181,7 +207,7 @@ try {
         .first()
         .waitFor({ state: "hidden" });
     }
-    if (kind !== "collectionMoved") {
+    if (!kind.endsWith("Moved")) {
       state = kind === "collection" ? "expired" : "moved";
       await page.evaluate(() =>
         document.dispatchEvent(new Event("visibilitychange")),
@@ -211,7 +237,9 @@ try {
       writes,
       kind.startsWith("collection")
         ? ["guest/restore", "guest/orders/" + id + "/proof"]
-        : kind === "shop"
+        : kind === "closedMoved"
+          ? ["guest/orders/" + id + "/restore-secret"]
+        : kind === "shop" || kind === "shopMoved"
           ? ["guest/orders/" + id + "/proof"]
           : [],
     );

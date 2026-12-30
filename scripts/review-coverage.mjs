@@ -43,6 +43,10 @@ function checkModule(file, source, paths) {
       const name = node.moduleSpecifier?.text;
       if (name?.startsWith(".")) references.add(name);
     }
+    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      const name = node.arguments[0];
+      if (name && ts.isStringLiteralLike(name) && name.text.startsWith(".")) references.add(name.text);
+    }
     ts.forEachChild(node, inspect);
   }
   inspect(parsed);
@@ -88,11 +92,35 @@ export function inspectFile(file, raw, prior, paths) {
   }
   if (file.endsWith(".csv")) {
     const rows = parse(source, {bom:true});
-    if (!rows.length || new Set(rows[0]).size !== rows[0].length)
+    const labels = rows[0]?.map(name => name.trim());
+    if (!labels?.length || labels.includes("") || new Set(labels).size !== labels.length)
       throw Error("Missing or duplicate CSV header");
     check = "csv+width";
   }
   return {file, match, hash, check, lines:lines.length};
+}
+
+// The queue excludes unchanged files from the original source review. Track
+// related fixes separately so they cannot replace an item in the queue.
+export function verifySnapshot(raw, files, expected) {
+  const [header, ...rows] = parse(raw, {delimiter:"\t", bom:true});
+  if (header?.join("\t") !== "path\tscope\tcategory\tbase_lines\ttext_lines\tbinary_bytes\tchecks\tsha256")
+    throw Error("Invalid review snapshot header");
+  const remaining = new Map(files.map(f => [f.file, f]));
+  let count = 0;
+  for (const [path, scope, category, base, lines, bytes, checks, hash] of rows) {
+    const current = remaining.get(path);
+    if (!current) throw Error("Review snapshot contains duplicate or unknown path " + path);
+    remaining.delete(path);
+    if (!["queue", "related"].includes(scope) || !category.trim() ||
+        (current.lines === undefined ? base !== "" : !/^\d+$/.test(base)) ||
+        lines !== String(current.lines ?? "") || bytes !== String(current.bytes ?? "") ||
+        hash !== current.hash || checks.split(";")[0] !== current.check)
+      throw Error("Mismatch in review snapshot for " + path);
+    if (scope === "queue") ++count;
+  }
+  if (remaining.size) throw Error("Missing review snapshot entry for " + remaining.keys().next().value);
+  if (count !== expected) throw Error("Wrong review queue count " + count);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
@@ -110,6 +138,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     }
   }
   const removed = [...prior.keys()].filter(file => !paths.has(file));
+  if (process.argv.includes("--verify-748")) {
+    const inventory = "evidence/v9.38-748-review.tsv";
+    const report = "docs/quality/V9.38-748-REVIEW.md";
+    const scope = files.filter(f => f.match !== "source-match" &&
+      f.file !== inventory && f.file !== report);
+    verifySnapshot(text(readFileSync(inventory)), scope, 748);
+    if (removed.length) throw Error("Historical review path removed: " + removed[0]);
+  }
   const count = key => Object.fromEntries(Object.entries(Object.groupBy(files, f => f[key]))
     .map(([k, items]) => [k, items.length]));
   const summary = {

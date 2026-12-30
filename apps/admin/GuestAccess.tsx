@@ -1,3 +1,4 @@
+import { requireExplicitAction } from "./explicitAction";
 import React, { useEffect, useRef, useState } from "react";
 import { call } from "../../packages/api-client/browser";
 import { useDeskPosting } from "./useDeskPosting";
@@ -124,7 +125,7 @@ function RecoveryForm({
       send({ orderId, receiptId, eventId, amountPaise, evidence, reason });
   }
   return (
-    <form
+    <form onKeyDown={requireExplicitAction}
       className="stack"
       autoComplete="off"
       ref={holdRef}

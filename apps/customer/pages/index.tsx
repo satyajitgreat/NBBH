@@ -140,7 +140,8 @@ export default function Guest() {
       const x = await call("replaceRestoreSecret", {
         id: order.id,
         version: order.version,
-      });
+      }).catch((error) => reconcileChange(error, order.id));
+      if (!x) return;
       accept({ ...order, version: x.version, secret: x.secret });
       show("");
       notifyTabs({ replaced: order.id });
@@ -392,6 +393,10 @@ export default function Guest() {
     omit(null);
   }
   async function reconcileChange(e: any, id: string) {
+    // A definitive denial for this order supersedes any cached status.
+    // Finished orders only recheck ownership when the page resumes.
+    if ((e.status === 401 || (e.status === 403 && e.code === "FORBIDDEN")) &&
+        retireOrder(e, id)) return;
     if (
       e.status &&
       e.status < 500 &&
@@ -1166,6 +1171,9 @@ export default function Guest() {
                   {t("Reason for withdrawing")}{" "}
                   <input
                     name="reason"
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") event.preventDefault();
+                    }}
                     required
                     minLength={3}
                     maxLength={300}

@@ -1,3 +1,4 @@
+import { requireExplicitAction } from "./explicitAction";
 import React, { useState, useEffect } from "react";
 import { call } from "../../packages/api-client/browser";
 import {
@@ -111,7 +112,7 @@ export function Curriculum({ user }: { user: string }) {
       <fieldset className="stack" disabled={locked}>
         {message && <p role="status">{message}</p>}
         {editing ? (
-          <form
+          <form onKeyDown={requireExplicitAction}
             key={editing.id ?? "new"}
             className="box stack"
             onSubmit={(e) => {
@@ -346,7 +347,7 @@ export function Curriculum({ user }: { user: string }) {
                       )}
                       <Contents list={x.detail} />
                       {x.proposer !== user && (
-                        <form
+                        <form onKeyDown={requireExplicitAction}
                           className="stack"
                           onSubmit={(e) => {
                             e.preventDefault();

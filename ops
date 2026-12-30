@@ -53,7 +53,8 @@ up|verify)
  node --test scripts/release.test.mjs scripts/desktop-check.test.mjs tests/unit.mjs tests/archive-delta.mjs tests/family-order.mjs tests/bookshop-simulation.mjs tests/migration-files.mjs tests/opening-review.mjs
  if [ -d .local/test ];then
  test ! -e .local/test/data/postmaster.pid || { echo 'Check running test server before moving previous data';exit 1; }
- mv .local/test "$(mktemp -d .local/prior-XXXXXX)/test"
+ prior=$(mktemp -d .local/prior-XXXXXX)
+ mv .local/test "$prior/test"
  fi
  fi
  source scripts/db.sh
@@ -69,7 +70,7 @@ up|verify)
  NBBH_STUDY_MONITOR_KEY="$study_monitor_key" PORT=4100 node dist/apps/api/main.js & pids[0]=$!
  status=$(curl -q --noproxy '*' --max-time 5 --retry-max-time 40 --retry 12 --retry-connrefused --retry-delay 1 -sf -o /dev/null -w '%{http_code}' http://127.0.0.1:4100/readyz)
  [[ $status == 200 ]]
- kill -0 "${pids[@]}"
+ for pid in "${pids[@]}"; do kill -0 "$pid"; done
  # The restarted API must still reach the original customer monitor.
  node tests/study-sources-ui.mjs
  node --test tests/erp.mjs

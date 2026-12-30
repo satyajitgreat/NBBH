@@ -1,4 +1,5 @@
 set -eu
+: "${d:?Load the local database before starting the servers}"
 pids=()
 finish(){
  for pid in "${pids[@]}";do kill "$pid" 2>/dev/null||true;done
@@ -17,6 +18,6 @@ for port in 4101 4102 4100;do
 path=; if [ "$port" = 4100 ];then path=readyz;fi
 status=$(curl -q --noproxy '*' --max-time 5 --retry-max-time 45 --retry 15 --retry-connrefused --retry-delay 1 -sf -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/$path")
 [[ $status == 200 ]]
-kill -0 "${pids[@]}"
+for pid in "${pids[@]}"; do kill -0 "$pid"; done
 done
 echo "Staff http://127.0.0.1:4101 • Guest http://127.0.0.1:4102 • API http://127.0.0.1:4100/readyz"

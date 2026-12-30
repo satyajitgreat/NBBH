@@ -1,3 +1,4 @@
+import { requireExplicitAction } from "./explicitAction";
 import { SubmitRequest } from "./Requisitions";
 import React, { useEffect, useState } from "react";
 import { call } from "../../packages/api-client/browser";
@@ -95,7 +96,7 @@ type PlanProps = {
   id: string;
   revision: number;
   admin: boolean;
-  reload: () => Promise<void>;
+  reload: () => Promise<{ items: { id: string; revision: number }[] } | undefined>;
 };
 export function Planning(props: PlanProps) {
   const [open, show] = useState(false);
@@ -117,9 +118,14 @@ function OpenPlan({ id, revision, admin, reload }: PlanProps) {
     useDeskPosting("plan");
   const load = async () => {
     ready(false);
-    const plan = await call("supplyPlan", { id });
+    let plan = await call("supplyPlan", { id });
+    const overview = await reload();
+    // The worker can finish a recalculation between the two reads. Catch
+    // up once, keeping the stale-draft guard if the revision changes again.
+    const latest = overview?.items.find((row) => row.id === id);
+    if (latest && latest.revision !== plan.history[0]?.revision)
+      plan = await call("supplyPlan", { id });
     set(plan);
-    await reload();
     ready(true);
   };
   useEffect(() => {
@@ -218,7 +224,7 @@ function OpenPlan({ id, revision, admin, reload }: PlanProps) {
               />
             )}
             {admin && !data.seasonal && (
-              <form
+              <form onKeyDown={requireExplicitAction}
                 className="stack"
                 key={data.version}
                 onSubmit={(event) => {

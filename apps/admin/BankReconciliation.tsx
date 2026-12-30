@@ -1,3 +1,4 @@
+import { requireExplicitAction } from "./explicitAction";
 import {
   previewSupplierDebits,
   supplierHeader as heading,
@@ -228,7 +229,7 @@ export function BankReconciliation({ user }: { user: string }) {
           </section>
           <details className="box">
             <summary>Import statement debits</summary>
-            <form
+            <form onKeyDown={requireExplicitAction}
               onChange={(event) => {
                 if (!(
                   event.target instanceof HTMLInputElement &&
@@ -492,7 +493,7 @@ export function BankReconciliation({ user }: { user: string }) {
                     A different administrator must review your import.
                   </p>
                 ) : (
-                  <form
+                  <form onKeyDown={requireExplicitAction}
                     onChange={resetVerification}
                     onSubmit={(e) => {
                       e.preventDefault();

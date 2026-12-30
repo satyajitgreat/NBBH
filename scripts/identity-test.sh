@@ -8,7 +8,8 @@ flock -n 9 || exit 1
 [[ ! -e .local/test && ! -L .local/test ]]
 export PORT=4100
 export NBBH_DRILL=disposable
-export NBBH_TEST_MFA_KEY=$(openssl rand -hex 32)
+NBBH_TEST_MFA_KEY=$(openssl rand -hex 32)
+export NBBH_TEST_MFA_KEY
 export PATH="$PWD/node_modules/.bin:$PATH"
 tsc
 trap 'if [[ -f .local/test/data/postmaster.pid ]]; then pg_ctl -D .local/test/data stop -m fast -t 120; fi' EXIT
@@ -19,12 +20,14 @@ node database/run.mjs
 node dist/apps/api/main.js & api=$!
 node dist/apps/worker/main.js & worker=$!
 trap 'kill "$api" "$worker" 2>/dev/null || true; wait || true; pg_ctl -D "$d/data" stop -m fast -t 120' EXIT
-for attempt in {1..60}; do
+for _ in {1..60}; do
   if curl -q --noproxy '*' --max-time 3 -sf http://127.0.0.1:4100/readyz >/dev/null; then break; fi
-  kill -0 "$api" "$worker"
+  kill -0 "$api"
+  kill -0 "$worker"
   sleep 1
 done
-kill -0 "$api" "$worker"
+kill -0 "$api"
+kill -0 "$worker"
 curl -q --noproxy '*' --max-time 5 -fsS http://127.0.0.1:4100/readyz
 # Each invocation requires an untouched seed. The custody test moves a bag
 # away from the exact opening quantity required by the seal-close rehearsal.

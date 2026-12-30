@@ -425,7 +425,7 @@ export function StaffAccess({ userId }: { userId: string }) {
           className="stack"
           disabled={busy || assignments.locked || offline.locked}
         >
-          <form
+          <form onKeyDown={requireExplicitAction}
             className="box"
             autoComplete="off"
             onSubmit={(event) => {
@@ -727,7 +727,7 @@ export function StaffAccess({ userId }: { userId: string }) {
               ) : (
                 !c.resolved &&
                 c.userId !== userId && (
-                  <form
+                  <form onKeyDown={requireExplicitAction}
                     onSubmit={(e) => {
                       e.preventDefault();
                       offline.submit(() => ({
@@ -775,7 +775,7 @@ export function StaffAccess({ userId }: { userId: string }) {
                 c.escalation?.maker === userId || c.userId === userId ? (
                   <p>Awaiting reconciliation by another administrator.</p>
                 ) : (
-                  <form
+                  <form onKeyDown={requireExplicitAction}
                     onSubmit={(event) => {
                       event.preventDefault();
                       const reason = new FormData(event.currentTarget).get(

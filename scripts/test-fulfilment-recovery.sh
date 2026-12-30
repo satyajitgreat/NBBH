@@ -18,7 +18,8 @@ copy=$(mktemp -d "$PWD/.local/fulfilment-recovery-XXXXXX")
 trap 'if [ -e "$copy/data/postmaster.pid" ]; then pg_ctl -D "$copy/data" stop -m fast -t 120; fi' EXIT
 tar -C .local/test -cf - data | tar -C "$copy" -xf -
 pg_ctl -D "$copy/data" -l "$copy/recovery.log" -o "-h 127.0.0.1 -p 55433 -c unix_socket_directories=''" start
-export DATABASE_URL="postgresql://nbbh:$(cat .local/test/pass)@127.0.0.1:55433/nbbh_test"
+DATABASE_URL="postgresql://nbbh:$(cat .local/test/pass)@127.0.0.1:55433/nbbh_test"
+export DATABASE_URL
 if [[ "$suite" == routing ]]; then
   mkdir -m 700 "$copy/documents"
   tar -C .local/test/route-files -cf - . | tar -C "$copy/documents" -xf -

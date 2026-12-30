@@ -413,7 +413,7 @@ export function SchoolSetup({
                       </p>
                     )}
                     {(ready(s) || s.active) && (
-                      <form
+                      <form onKeyDown={requireExplicitAction}
                         key={s.version}
                         onSubmit={(e) => {
                           e.preventDefault();

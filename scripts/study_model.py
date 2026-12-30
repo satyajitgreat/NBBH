@@ -96,7 +96,7 @@ class Teacher:
         name, index = self.ids[best]
         # Even unrelated questions can have high cosine similarity in E5.
         # Abstain without supporting vocabulary unless similarity is very high.
-        evidence = any(words & other for other, key in zip(self.terms, self.ids)
+        evidence = any(words & other for other, key in zip(self.terms, self.ids, strict=True)
                        if key == (name, index))
         score = float(base[best])
         if not words or (not evidence and score < 0.94):

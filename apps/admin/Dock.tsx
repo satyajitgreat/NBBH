@@ -535,7 +535,7 @@ export function Dock({
                   first.
                 </p>
               ) : (
-                <form
+                <form onKeyDown={requireExplicitAction}
                   onSubmit={(e) => {
                     e.preventDefault();
                     const form = e.currentTarget,
@@ -669,7 +669,7 @@ export function Dock({
                 {left > 0 && (admin || worker) && (
                   <details key={h.etaVersion}>
                     <summary>Update carrier arrival</summary>
-                    <form
+                    <form onKeyDown={requireExplicitAction}
                       className="stack"
                       onSubmit={(e) => {
                         e.preventDefault();
@@ -905,7 +905,7 @@ export function Dock({
                 existing packed stock and commitments. One bin per published
                 booklist at this site.
               </p>
-              <form
+              <form onKeyDown={requireExplicitAction}
                 onSubmit={(e) => {
                   e.preventDefault();
                   const form = e.currentTarget,

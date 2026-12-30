@@ -25,7 +25,8 @@ node database/run.mjs --seed
 node dist/apps/api/main.js & api=$!
 node dist/apps/worker/main.js & worker=$!
 wait_ready() {
-kill -0 "$api" "$worker"
+kill -0 "$api"
+kill -0 "$worker"
 node --input-type=module <<'JS'
 import { setTimeout as wait } from 'node:timers/promises';
 for(let i=0;i<60;i++) {
@@ -34,7 +35,8 @@ for(let i=0;i<60;i++) {
 }
 process.exit(1);
 JS
-kill -0 "$api" "$worker"
+kill -0 "$api"
+kill -0 "$worker"
 }
 wait_ready
 if [[ ${1:-} == --staff ]]; then

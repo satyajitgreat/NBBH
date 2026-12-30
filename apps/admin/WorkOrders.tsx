@@ -706,7 +706,7 @@ export function WorkOrders({
                             ? "Add reserved copies"
                             : "Reserve selected copies"}
                         </summary>
-                        <form
+                        <form onKeyDown={requireExplicitAction}
                           className="stack"
                           onInput={(e) => clearCopyError(e.currentTarget)}
                           onSubmit={(e) => {
@@ -823,7 +823,7 @@ export function WorkOrders({
                     "RESERVED",
                     "PARTIAL",
                   ].includes(x.state) && (
-                    <form
+                    <form onKeyDown={requireExplicitAction}
                       key={x.version}
                       className="stack"
                       onInput={(e) => clearCopyError(e.currentTarget)}

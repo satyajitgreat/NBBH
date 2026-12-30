@@ -6,6 +6,10 @@ import {
   refreshAllocation,
   restartLedger,
   acknowledge,
+  confirmOfflineReceipt,
+  confirmOfflineReturn,
+  startReturn,
+  basket,
 } from "../packages/offline.ts";
 
 const time = Date.parse("2030-02-01T01:00:00Z");
@@ -46,6 +50,31 @@ function restart(book) {
 }
 const first = prepareCash({ grant, pending: [] }, 1, 15000, time, "sale-1");
 const second = prepareCash(first, 2, 50000, time + 20, "sale-2");
+test("phone confirms the invoice, original copies and change before removing a sale", () => {
+  const receipt = {
+    commandId: "sale-1", receiptId: "r1", invoiceId: "i1", invoiceNumber: "BILL-1",
+    totalPaise: 10000, changePaise: 5000, paymentStatus: "PAID", fulfilmentStatus: "FULFILLED",
+    offlineNumber: "G-1", groups: basket([grant], [1]).groups,
+  };
+  for (const patch of [
+    { changePaise: 4999 }, { invoiceNumber: "" }, { receiptId: null },
+    { fulfilmentStatus: "RESERVED" }, { groups: [] }, { commandId: "sale-2" },
+    { groups: basket([{ ...grant, skuId: "Other" }], [1]).groups },
+  ]) assert.throws(() => confirmOfflineReceipt(second, { ...receipt, ...patch }), /mismatch/);
+  assert.equal(second.pending.length, 2);
+  assert.deepEqual(confirmOfflineReceipt(second, receipt).pending, [second.pending[1]]);
+});
+test("wrong or incomplete return responses preserve the original stock return", () => {
+  const book = { grant, pending: [] };
+  const returning = startReturn(book, 6, "original");
+  const closed = { id: "G", status: "CLOSED" };
+  for (const reply of [undefined, {}, { id: "G", status: "OPEN" }, { ...closed, id: "other" }])
+    assert.throws(() => confirmOfflineReturn(returning, reply), /not confirmed/);
+  assert.equal(startReturn(returning, 6, "next").closing, "original");
+  assert.throws(() => confirmOfflineReturn(book, closed));
+  assert.equal(confirmOfflineReturn(returning, closed).grant.remaining, 0);
+  assert.equal(book.grant.remaining, 6);
+});
 function paused(book, snapshot) {
   const before = structuredClone(book);
   const result = refreshAllocation(book, snapshot);
@@ -209,6 +238,7 @@ test("Unverified reports check the original shift, time, ID and no-handover flag
   for (const change of [
     { claimId: "" },
     { claimId: "claim-2" },
+    { claimId: "CLAIM-2" },
     { shiftId: "other" },
     { noHandover: false },
     { amountPaise: 0 },

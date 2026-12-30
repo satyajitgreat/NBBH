@@ -27,7 +27,7 @@ node dist/apps/worker/main.js & worker=$!
 next start apps/admin -p 4101 -H 127.0.0.1 & site=$!
 curl --retry 12 --retry-connrefused --retry-delay 1 -sf http://127.0.0.1:4100/readyz >/dev/null
 curl --retry 12 --retry-connrefused --retry-delay 1 -sf http://127.0.0.1:4101/ >/dev/null
-kill -0 "$api" "$site" "$worker"
+for pid in "$api" "$site" "$worker"; do kill -0 "$pid"; done
 node --test --test-concurrency=1 tests/staff-queue.mjs tests/staff-changes.mjs
 node tests/recovery-ui.mjs
 node scripts/wait-test-outbox.mjs

@@ -1,3 +1,4 @@
+import { requireExplicitAction } from "./explicitAction";
 import { WorkOrders } from "./WorkOrders";
 import { Scanner } from "./Scanner";
 import { PrintLanguage } from "./PrintLanguage";
@@ -394,7 +395,7 @@ export function Packing({ location, user }: { location: string; user: any }) {
                     staffing. Cancel outdated checks in Stock control.
                   </p>
                 ) : (
-                  <form
+                  <form onKeyDown={requireExplicitAction}
                     className="stack"
                     key={dispatch?.id ?? "request"}
                     onChange={resetPackingChecks} onSubmit={(e) => transfer(e)}
@@ -455,7 +456,7 @@ export function Packing({ location, user }: { location: string; user: any }) {
               </details>
             )}
             {!bag.used && !awaiting && !dispatch && (
-              <form className="stack" onChange={resetPackingChecks} onSubmit={(e) => submit(e, bag)}>
+              <form onKeyDown={requireExplicitAction} className="stack" onChange={resetPackingChecks} onSubmit={(e) => submit(e, bag)}>
                 <label>
                   After opening
                   <select name="recipeId">
@@ -513,7 +514,7 @@ export function Packing({ location, user }: { location: string; user: any }) {
                       {stamp(x.expectedAt)}
                     </strong>
                     {x.destination === location && (
-                      <form className="stack" onChange={resetPackingChecks} onSubmit={(e) => transfer(e, x)}>
+                      <form onKeyDown={requireExplicitAction} className="stack" onChange={resetPackingChecks} onSubmit={(e) => transfer(e, x)}>
                         <Scanner
                           label="Scan delivery label"
                           onStart={() =>
@@ -565,7 +566,7 @@ export function Packing({ location, user }: { location: string; user: any }) {
           </details>
         )}
         {desk && (
-          <form className="box stack" onChange={resetPackingChecks} onSubmit={(e) => submit(e)}>
+          <form onKeyDown={requireExplicitAction} className="box stack" onChange={resetPackingChecks} onSubmit={(e) => submit(e)}>
             <p>
               Buildable quantities are alternatives. The combined plan checks
               shared items across all selected sets.

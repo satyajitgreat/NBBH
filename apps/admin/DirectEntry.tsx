@@ -1,3 +1,4 @@
+import { requireExplicitAction } from "./explicitAction";
 import React, { useState } from "react";
 import { call } from "../../packages/api-client/browser";
 import { money, stamp } from "../../packages/ui/shared";
@@ -71,7 +72,7 @@ export function DirectEntry({ view }: { view: keyof typeof entries }) {
       <section className="box stack">
         <h2>{view}</h2>
         {feedback}
-        <form
+        <form onKeyDown={requireExplicitAction}
           autoComplete="off"
           onChange={() => record("")}
           onSubmit={(event) => {

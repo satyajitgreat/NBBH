@@ -23,7 +23,7 @@ import * as Crypto from "expo-crypto";
 import type { Operation, Options } from "../../packages/api-client";
 import { call } from "../../packages/api-client/browser";
 import {counterKeys,counterSchema,removeRefusal,recordReturn,writeLedger,saveReceipt,checkpoint,rememberCounter,forgetCounter,unlockCounter} from "../../packages/counter-store";
-import { queueClaim, acknowledgeClaim, basket, AllocationLine, prepareCash, acknowledge, Ledger, startReturn, refreshAllocation, reconnectLedger, validCashLedger, validPaymentReports } from "../../packages/offline";
+import { queueClaim, acknowledgeClaim, basket, AllocationLine, prepareCash, confirmOfflineReceipt, confirmOfflineReturn, Ledger, startReturn, refreshAllocation, reconnectLedger, validCashLedger, validPaymentReports } from "../../packages/offline";
 // Only a running development server may default to the Android emulator.
 const base = process.env.EXPO_PUBLIC_API || (__DEV__ ? "http://10.0.2.2:4100" : "");
 import { checkoutRejected, readMobilePayment, matchesCashQuote, matchesCashReceipt, type MobilePayment } from "../../packages/checkout";
@@ -446,7 +446,7 @@ function Counter() {
           handoverConfirmed: true,
         },
       });
-      current = acknowledge(current, result);
+      current = confirmOfflineReceipt(current, result);
       // Commit the authoritative receipt and dequeue together, including after an API retry.
       await store.current!.withTransactionAsync(async()=>{
         await store.current!.runAsync(
@@ -1109,8 +1109,9 @@ function Counter() {
                               const returning=startReturn(book,counted,Crypto.randomUUID(),observations);
                               await saveBook(who,returning);
                               ledger(returning);
+                              let next: Ledger;
                               try {
-                                await api("returnOffline", {
+                                const reply = await api("returnOffline", {
                                 key:returning.closing,
                                 id: book.grant.id,
                                 body: {
@@ -1121,6 +1122,7 @@ function Counter() {
                                   countConfirmed: true,
                                 },
                                 });
+                                next = confirmOfflineReturn(returning, reply);
                               } catch(e:any) {
                                 // A lost reply must retry the exact original request. Only a
                                 // definite refusal permits a fresh observation on the handset.
@@ -1134,16 +1136,6 @@ function Counter() {
                                 }
                                 throw e;
                               }
-                              const next: Ledger = {
-                                ...book,
-                                returnedBags:undefined,
-                                grant: {
-                                  ...book.grant,
-                                  state: "CLOSED",
-                                  remaining: 0,
-                                },
-                                closing: "CLOSED",
-                              };
                               await saveBook(who, next);
                               ledger(next);
                               countStock("");setCounts({});setSeals({});

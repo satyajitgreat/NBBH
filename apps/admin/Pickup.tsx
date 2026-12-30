@@ -434,7 +434,7 @@ export function PickupWatch() {
         </strong>
       )}
       {items?.map((i) => (
-        <form
+        <form onKeyDown={requireExplicitAction}
           className="box stack"
           key={i.id + "-" + i.version + "-" + i.pickupVersion}
           onSubmit={(e) => {

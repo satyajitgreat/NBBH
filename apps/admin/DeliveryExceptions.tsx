@@ -1,4 +1,4 @@
-import { resetVerification } from "./explicitAction";
+import { requireExplicitAction, resetVerification } from "./explicitAction";
 import {PrintLanguage} from "./PrintLanguage";
 import {schoolPrint} from "./schoolPrint";
 import React, { useEffect, useRef, useState } from "react";
@@ -98,7 +98,7 @@ function Reject({
     ? choices.find((x) => x.id === listId)
     : undefined;
   return (
-    <form
+    <form onKeyDown={requireExplicitAction}
       className="sf-panel stack"
       onChange={resetVerification}
       onSubmit={(e) => {
@@ -233,7 +233,7 @@ function ReturnBag({
 }) {
   const [bag, scan] = useState("");
   return (
-    <form
+    <form onKeyDown={requireExplicitAction}
       className="sf-panel stack"
       onChange={resetVerification}
       onSubmit={(e) => {
@@ -599,7 +599,7 @@ function CasePanel({
         </p>
       )}
       {c.returned && !c.newBag && warehouse && (
-        <form
+        <form onKeyDown={requireExplicitAction}
           key={String(plan?.active)}
           onSubmit={(e) => {
             e.preventDefault();

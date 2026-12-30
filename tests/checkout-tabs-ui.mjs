@@ -20,6 +20,9 @@ const storedKey = (page) => page.evaluate(() => {
 async function ready(page) {
   await page.getByLabel("Find a product").fill("BK6");
   await button(page, "Add BK6").click();
+  // Scan in reverse stock order. The server locks and posts titles by SKU.
+  await page.getByLabel("Find a product").fill("BK2");
+  await button(page, "Add BK2").click();
   const [response] = await Promise.all([
     page.waitForResponse("**/api/v1/sales/quotes"),
     button(page, "Review sale").click(),
@@ -78,6 +81,23 @@ try {
   await other.getByText(/Another checkout|Verify checkout/).first().waitFor();
   assert.equal(secondWrites, 0, "another tab posted a checkout while a receipt was unresolved");
   assert.equal(await storedKey(other), original);
+  // A status response may be incomplete or contain a different ticket. Neither
+  // permits a replay or releasing the original payment from browser storage.
+  for (const state of ["UNKNOWN", "SUCCEEDED"]) {
+    await page.route(status, async route => {
+      const response = await route.fetch();
+      const command = await response.json();
+      assert.equal(command.result.commandId, original);
+      await route.fulfill({ response, json: {
+        ...command, state, result: state === "UNKNOWN" ? undefined :
+          { ...command.result, changePaise: command.result.changePaise + 1 },
+      } });
+    }, { times: 1 });
+    await button(page, "Recover receipt").click();
+    await page.getByText(state === "UNKNOWN" ? /Checkout status unclear/ : /Receipt does not match/).waitFor();
+    assert.equal(await storedKey(page), original);
+    assert.deepEqual(submitted, [original]);
+  }
   const [result] = await Promise.all([
     page.waitForResponse(status),
     button(page, "Recover receipt").click(),

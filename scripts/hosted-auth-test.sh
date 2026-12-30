@@ -12,7 +12,8 @@ if [[ ${TEST_LIGHTSAIL_PRODUCTION:-} == yes || ${TEST_ECS:-} == yes ]]; then
   unset NBBH_DRILL
   export FIXTURE_STAGE=production DB_PROVIDER=lightsail CONTAINER=yes
   export STAFF_HOST=staff.nbbh.shop GUEST_HOST=nbbh.shop
-  export NBBH_RELEASE_ID=local-fixture NBBH_RELEASE=$(openssl rand -hex 20)
+  NBBH_RELEASE=$(openssl rand -hex 20)
+  export NBBH_RELEASE_ID=local-fixture NBBH_RELEASE
 fi
 export PATH="$PWD/node_modules/@embedded-postgres/linux-x64/native/bin:$PWD/node_modules/.bin:$PATH"
 umask 077

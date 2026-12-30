@@ -1,3 +1,4 @@
+import { requireExplicitAction } from "./explicitAction";
 import React, { useState } from "react";
 import { stamp } from "../../packages/ui/shared";
 import type { Submit } from "./dockSubmission";
@@ -56,7 +57,7 @@ function Proposal({ item, submit }: { item: CartonIssue; submit: Submit }) {
   return (
     <details>
       <summary>Record a physical check</summary>
-      <form
+      <form onKeyDown={requireExplicitAction}
         onChange={resetVerification}
         onSubmit={(e) => {
           e.preventDefault();
@@ -174,7 +175,7 @@ function Review({
 }) {
   const action = proposal.action === "RECOUNT";
   return (
-    <form
+    <form onKeyDown={requireExplicitAction}
       onChange={resetVerification}
       onSubmit={(e) => {
         e.preventDefault();

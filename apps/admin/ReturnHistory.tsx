@@ -277,7 +277,7 @@ export function ReturnHistory({ administrator }: { administrator?: string }) {
                   ) : (
                     <details>
                       <summary>Original cashier unavailable</summary>
-                      <form
+                      <form onKeyDown={requireExplicitAction}
                         autoComplete="off"
                         key={x.attestationId ?? x.id}
                         onChange={(event) => {

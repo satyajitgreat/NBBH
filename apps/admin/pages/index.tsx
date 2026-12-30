@@ -53,7 +53,7 @@ import { EasternCarrier } from "../EasternCarrier";
 import React, { useCallback, useEffect, useState, useRef } from "react";
 import type { Operation } from "../../../packages/api-client";
 import { call as browserCall } from "../../../packages/api-client/browser";
-import { checkTender, checkoutRejected, claimCheckout, clearCheckout, readPending, type PendingCheckout } from "../pendingCheckout";
+import { checkTender, checkoutLookup, checkoutRejected, claimCheckout, clearCheckout, matchesCheckoutReceipt, matchesCounterQuote, readPending, type PendingCheckout } from "../pendingCheckout";
 import {
   Header,
   Amount,
@@ -281,7 +281,7 @@ function ShiftDesk({ u, refresh, closed, onClosed }: DeskProps & {
     return (
       <>{status}
       <fieldset disabled={blocked} style={{display:"contents"}}>
-      <form
+      <form onKeyDown={requireExplicitAction}
         className="box narrow"
         onSubmit={(e) => {
           e.preventDefault();
@@ -369,7 +369,7 @@ function ShiftDesk({ u, refresh, closed, onClosed }: DeskProps & {
       )}
       {view==="Cash custody"&&<Custody u={u}/>}
       {view === "Close shift" && cashier && (familyCash.panel ??
-        <form
+        <form onKeyDown={requireExplicitAction}
           className="box"
           onSubmit={(e) => {
             e.preventDefault();
@@ -639,6 +639,8 @@ function Counter({ u, active }: { u: User; active: boolean }) {
     let result;
     try {
       result = await browserCall(op, request);
+      if (op === "quote" && !matchesCounterQuote(request.body, result))
+        throw Error("Check the original cart before taking payment.");
     } catch (e: any) {
       if (!e.status || e.status >= 500 || e.status === 408 || e.status === 429) {
         setRetryDraft(action);
@@ -687,8 +689,11 @@ function Counter({ u, active }: { u: User; active: boolean }) {
     renew(d.id);rev.current=d.version;mode(d.fulfilmentMode==="SEPARATE");
     price(null);clearPay();scan("");search("");
   }
-  async function finish(r: any, key: string) {
-    await clearCheckout(pendingKey(u), key);
+  async function finish(r: any, req: PendingCheckout) {
+    if (!matchesCheckoutReceipt(req, r))
+      throw Error("Receipt does not match this payment. Do not collect again. Check with a supervisor.");
+    if (!(await clearCheckout(pendingKey(u), req.key)))
+      throw Error("Checkout changed in another tab. Reload and verify the latest receipt.");
     setBags([]);
     mode(false);
     issue(r);
@@ -701,7 +706,7 @@ function Counter({ u, active }: { u: User; active: boolean }) {
   }
   async function post(req: PendingCheckout) {
     try {
-      await finish(await browserCall("checkout", req), req.key);
+      await finish(await browserCall("checkout", req), req);
     } catch (e: any) {
       if (checkoutRejected(e)) {
         if (!(await clearCheckout(pendingKey(u), req.key))) {
@@ -728,7 +733,8 @@ function Counter({ u, active }: { u: User; active: boolean }) {
     if (!pending || busy) return;
     browserCall("command", { id: pending.key })
       .then((c) => {
-        if (c.result && getPending(u)?.key === pending.key) return finish(c.result, pending.key);
+        const receipt = checkoutLookup(c);
+        if (receipt && getPending(u)?.key === pending.key) return finish(receipt, pending);
       })
       .catch((e) => setError(explain(e)));
   }, [pending]);
@@ -818,7 +824,8 @@ function Counter({ u, active }: { u: User; active: boolean }) {
           onClick={() =>
             run(async () => {
               const c = await browserCall("command", { id: pending.key });
-              if (c.result) await finish(c.result, pending.key);
+              const receipt = checkoutLookup(c);
+              if (receipt) await finish(receipt, pending);
               else if (getPending(u)?.key === pending.key) await post(pending);
               else throw Error("Checkout changed in another tab. Reload and verify the latest receipt.");
             })
@@ -1162,6 +1169,7 @@ function Counter({ u, active }: { u: User; active: boolean }) {
                       for (const payment of tenders) checkTender(payment.amountPaise, payment.reference);
                       const req = {
                         version: quote.version,
+                        totalPaise: total,
                         key: uid(),
                         body: {
                           shiftId: u.activeShiftId,
@@ -1491,14 +1499,14 @@ function Queue({ u, submit, pay }: { u: User; submit: ReleaseAction; pay: Family
                         <div className="actions">
                           {o.childGroups?.map((child:any,k:number)=><details key={k}>
                             <summary>Revise child {k+1}</summary>
-                            <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);act("revise",{childNumber:k+1,remove:f.getAll("remove"),reason:f.get("reason")})}}>
+                            <form onKeyDown={requireExplicitAction} onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);act("revise",{childNumber:k+1,remove:f.getAll("remove"),reason:f.get("reason")})}}>
                               {child.items.map((i:any)=><label key={i.skuId}><input type="checkbox" name="remove" value={i.skuId}/>Remove {i.title}</label>)}
                               <label>Reason visible to family<input name="reason" required minLength={3}/></label>
                               <button>Send revised family quote</button>
                             </form></details>)}
                           {!o.childGroups && <details>
                             <summary>Propose changes</summary>
-                            <form
+                            <form onKeyDown={requireExplicitAction}
                               onSubmit={(e) => {
                                 e.preventDefault();
                                 const f = new FormData(e.currentTarget);
@@ -1532,7 +1540,7 @@ function Queue({ u, submit, pay }: { u: User; submit: ReleaseAction; pay: Family
                           </details>}
                           {o.childGroups&&<details>
                             <summary>Combine sealed and loose sets</summary>
-                            <form onSubmit={e=>{e.preventDefault();const childBags=new FormData(e.currentTarget).getAll("childBag").map(x=>String(x).trim()||null);act("approve",childBags.some(Boolean)?{childBags}:{})}}>
+                            <form onKeyDown={requireExplicitAction} onSubmit={e=>{e.preventDefault();const childBags=new FormData(e.currentTarget).getAll("childBag").map(x=>String(x).trim()||null);act("approve",childBags.some(Boolean)?{childBags}:{})}}>
                               {o.childGroups.map((_:any,k:number)=><label key={k}>Child {k+1} · bag ID or blank for loose<input name="childBag" autoComplete="off"/></label>)}
                               <button>Approve family allocation</button>
                             </form></details>}
@@ -1559,7 +1567,7 @@ function Queue({ u, submit, pay }: { u: User; submit: ReleaseAction; pay: Family
                     o.state === "APPROVED" && !o.paymentReview && !o.accessHold && !o.dispute &&
                     !o.exception && !error && o.remainingSeconds>0 &&
                     (o.cashDue && o.action === "CASH" ? (
-                      <form
+                      <form onKeyDown={requireExplicitAction}
                         onSubmit={(e) => {
                           e.preventDefault();
                           try {
@@ -1603,7 +1611,7 @@ function Queue({ u, submit, pay }: { u: User; submit: ReleaseAction; pay: Family
                   {!o.dispute && !o.accessHold && !o.exception && u.role === "PACKER" &&
                     ["FUNDED", "PART_RELEASED"].includes(o.state) &&
                     (!o.packed ? (
-                      <form
+                      <form onKeyDown={requireExplicitAction}
                         onSubmit={(e) => {
                           e.preventDefault();
                           act("pack", {
@@ -1693,6 +1701,7 @@ function Tools({ view,u,navigate }: { view: string;u:User;navigate:(name:string)
       if (signal.aborted) return;
       set({ data: report, desk: allocation });
       change("ready");
+      return report;
     } catch {
       if (signal.aborted) return;
       request.abort();
@@ -1932,7 +1941,7 @@ function Trade({ user }: { user: string }) {
                 {money(Number(x.custody))} · Remitted{" "}
                 {money(Number(x.remitted))} · Publisher set-off {money(Number(x.offset_amount))}
               </p>
-              {x.channel==="ROUTED"&&!x.dispute&&<details><summary>Open settlement dispute</summary><form className="row" onSubmit={e=>{e.preventDefault();const body=Object.fromEntries(new FormData(e.currentTarget));submit(()=>({
+              {x.channel==="ROUTED"&&!x.dispute&&<details><summary>Open settlement dispute</summary><form onKeyDown={requireExplicitAction} className="row" onSubmit={e=>{e.preventDefault();const body=Object.fromEntries(new FormData(e.currentTarget));submit(()=>({
                 op:"disputeRoute",body,id:x.id,version:x.version,saved:()=>{},read:load,
                 async rejected(code){if(code==="STALE_VERSION")await load();}
               }));}}><label>Case reference<input required name="reference"/></label><label>Dispute reason<input required minLength={3} name="reason"/></label><label>Dispute proof<input required name="proof"/></label><button>Hold settlements</button></form></details>}

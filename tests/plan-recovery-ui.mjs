@@ -38,7 +38,8 @@ try {
     let revision = 6,
       purchase = 8,
       reads = 0,
-      skip = false;
+      skip = false,
+      finishing = false;
     await page.route("**/api/v1/**", (route) => {
       const req = route.request();
       const path = new URL(req.url()).pathname.split("/api/v1/")[1];
@@ -58,6 +59,7 @@ try {
           revision = 8;
           purchase = 12;
           skip = true;
+          finishing = true;
           return ok({ id, version: 4 });
         }
         if (path === "shortages/101/submit")
@@ -83,14 +85,19 @@ try {
           skip = false;
           return fail();
         }
+        // A worker updates the shortage after we read the detail but
+        // before the corresponding overview request reaches the server.
+        const pending = finishing;
+        finishing = false;
         return ok({
           ...detail,
+          pending,
           history: [
             {
-              revision,
+              revision: pending ? revision - 1 : revision,
               updated: new Date().toISOString(),
               transfer: 0,
-              purchase,
+              purchase: pending ? 6 : purchase,
               need: purchase,
               timely: 0,
               uncertain: 0,
@@ -152,6 +159,8 @@ try {
     assert.equal(await save.isVisible(), false);
     await refresh.click();
     await page.getByText(/TERMBOOK · shop · plan 4/).waitFor();
+    await page.getByText(/Request supply · draft 8/).waitFor();
+    assert.equal(reads, 7, "One additional detail read after recalculation");
     assert.equal(await target.inputValue(), "12");
     assert.equal(commands.length, 2);
     assert.ok(commands[0].key);

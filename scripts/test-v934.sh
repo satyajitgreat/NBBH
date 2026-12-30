@@ -27,7 +27,8 @@ for suite in "${cases[@]}"; do
   # Run each case in its own shell so an error stops that case and still
   # releases the server, while later cases get independent results.
   if ! (cd "$work" && bash -eu -o pipefail -s "$suite" "$1" <<'RUN'
-export NBBH_TEST_MFA_KEY=$(openssl rand -hex 32)
+NBBH_TEST_MFA_KEY=$(openssl rand -hex 32)
+export NBBH_TEST_MFA_KEY
 source scripts/db.sh
 pids=()
 finish(){
@@ -47,11 +48,13 @@ curl --retry 25 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:4100/r
 if [[ $2 == portal ]]; then
   next start apps/admin -p 4101 -H 127.0.0.1 & pids+=($!)
   curl --retry 25 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:4101/ >/dev/null
+  for pid in "${pids[@]}"; do kill -0 "$pid"; done
   node "tests/$1.mjs"
   if [[ $1 == family-report ]]; then node tests/family-report-ui.mjs; fi
   if [[ $1 == guest-access-ui ]]; then node tests/guest-access-journey.mjs; fi
   if [[ $1 == quotation-ui ]]; then node tests/quotation-recovery-ui.mjs; fi
 else
+  for pid in "${pids[@]}"; do kill -0 "$pid"; done
   node --test "tests/$1.mjs"
 fi
 if [[ "$1" == routing ]]; then

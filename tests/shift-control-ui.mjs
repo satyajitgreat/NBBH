@@ -1,4 +1,4 @@
-import { checkExplicitDecision } from "./explicit-decision.mjs";
+import { checkExplicitDecision, checkExplicitSubmit } from "./explicit-decision.mjs";
 import { chromium } from "playwright-core";
 import fs from "node:fs";
 import assert from "node:assert/strict";
@@ -67,6 +67,7 @@ try {
   console.log("PASS browser independently authorized payout with receipt");
   await click(s, "Close shift");
   await s.getByLabel(/₹100\.00 pieces/).fill("3");
+  await checkExplicitSubmit(s.getByLabel(/₹100\.00 pieces/));
   await click(s, "Submit count and close");
   await s.getByText(/Blind count submitted/).waitFor();
   await click(a, "Refresh custody");

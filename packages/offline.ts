@@ -87,6 +87,46 @@ export function acknowledge(book:Ledger, result:{commandId:string;offlineNumber:
   return {...book,pending:book.pending.slice(1)};
 }
 
+// A network acknowledgement also needs the final invoice and the actual
+// contents of the sale. The current grant already reflects later offline sales.
+export function confirmOfflineReceipt(book:Ledger, result:any):Ledger {
+  const entry=book.pending[0], g=book.grant;
+  const mismatch=()=>Error("Receipt mismatch. Keep the queue for review.");
+  if(!entry || result?.fulfilmentStatus!=="FULFILLED" ||
+      ![result.invoiceId,result.invoiceNumber,result.receiptId].every(x=>typeof x==="string" && x.trim()) ||
+      result.changePaise!==entry.tenderPaise-entry.totalPaise || !Array.isArray(result.groups) ||
+      !validQueue(book)) throw mismatch();
+  // Restore the opening balance at the head of the pending suffix, including
+  // sealed sets which may have been broken by this very sale.
+  const lines:AllocationLine[]=g.lines?.map((x,i)=>({...x,
+    remaining:book.pending.reduce((n,e)=>n+e.quantities![i],x.remaining)})) ??
+    [{skuId:g.skuId,title:g.title,pricePaise:g.pricePaise,quantity:g.quantity,
+      remaining:book.pending.reduce((n,e)=>n+e.quantity,g.remaining)}];
+  const broken=new Set(lines.filter(x=>x.bagId && x.remaining<x.quantity).map(x=>x.bagId));
+  for(const line of lines) if(line.bagId) line.opened=broken.has(line.bagId);
+  const sale=basket(lines,entry.quantities??[entry.quantity]);
+  if(sale.groups.length!==result.groups.length || sale.totalPaise!==entry.totalPaise) throw mismatch();
+  for(const [i,expected] of sale.groups.entries()) {
+    const actual=result.groups[i];
+    if(actual?.groupId!==expected.groupId || actual.bagId!==expected.bagId ||
+        actual.recipeId!==expected.recipeId || !Array.isArray(actual.items) ||
+        actual.items.length!==expected.items.length) throw mismatch();
+    for(const [j,item] of expected.items.entries()) {
+      const row=actual.items[j];
+      if(["skuId","title","edition","recipeVersion","quantity","disposition","pricePaise",
+          "discountPaise","netPaise"].some(key=>item[key]!==row?.[key])) throw mismatch();
+    }
+  }
+  return acknowledge(book,result);
+}
+
+export function confirmOfflineReturn(book:Ledger, reply:{id:string;status:string}):Ledger {
+  if(!book.closing || book.closing==="CLOSED" || book.pending.length || book.claims?.length ||
+      reply?.id!==book.grant.id || reply.status!=="CLOSED")
+    throw Error("Stock return not confirmed. Keep the original counts and retry the same return.");
+  return {...book,returnedBags:undefined,grant:{...book.grant,state:"CLOSED",remaining:0},closing:"CLOSED"};
+}
+
 export function startReturn(book:Ledger,count:number|number[],key:string,observations:Ledger["returnedBags"]=[]):Ledger {
   if(book.claims?.length)throw Error("Upload the payment reports before returning stock.");
   if(book.pending.length || book.grant.state!=="OPEN" || book.closing==="CLOSED")
@@ -270,7 +310,8 @@ export function queueClaim(book:Ledger,reference:string,amountPaise:number,now:n
  const g=book.grant,claims=book.claims??[];
  if(book.closing||g.state!=="OPEN"||!(now>=Date.parse(g.issuedAt)&&now<Date.parse(g.expiresAt)))throw Error("Active allocation required.");
  if(!/^\d{12}$/.test(reference)||!Number.isSafeInteger(amountPaise)||amountPaise<=0||amountPaise>1e12)throw Error("Enter the 12-digit transaction number and claimed amount.");
- if(claims.some(c=>c.claimId===claimId||c.reference===reference))throw Error("Payment already queued.");
+ if(typeof claimId!=="string" || !claimId.trim())throw Error("Payment reference required.");
+ if(claims.some(c=>c.claimId.toLowerCase()===claimId.toLowerCase()||c.reference===reference))throw Error("Payment already queued.");
  if(claims.length>=50)throw Error("Upload pending payment reports first.");
  return {...book,claims:[...claims,{reference,claimId,observed:new Date(now).toISOString(),amountPaise,shiftId:g.shiftId,noHandover:true}]};
 }

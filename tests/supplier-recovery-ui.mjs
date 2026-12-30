@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { checkExplicitSubmit } from "./explicit-decision.mjs";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
@@ -88,6 +89,7 @@ async function review(section, choice) {
   await section.getByLabel("Bank decision").selectOption(choice);
   await section.getByLabel("Bank review note").fill(reason);
   await section.getByLabel(/I verified the source/).check();
+  await checkExplicitSubmit(section.getByLabel("Bank review note"));
   return button(section, "Record bank review");
 }
 try {

@@ -23,7 +23,7 @@ caddy run --config "$d/Caddyfile" --adapter caddyfile >"$d/caddy.log" 2>&1 & edg
 for port in 4101 4102; do curl --retry 15 --retry-connrefused --retry-delay 1 -sf "http://127.0.0.1:$port/" >/dev/null; done
 # The upstream ports can be ready before Caddy binds the TLS listener.
 curl --noproxy '*' --retry 15 --retry-connrefused --retry-delay 1 --max-time 5 --cacert "$d/edge-cert" -fsS "https://$STAFF_HOST/" >/dev/null || { cat "$d/caddy.log" >&2; exit 1; }
-kill -0 "$edgepid" "$adminpid" "$guestpid" "$api"
+for pid in "$edgepid" "$adminpid" "$guestpid" "$api"; do kill -0 "$pid"; done
 export NODE_EXTRA_CA_CERTS="$d/edge-cert"
 node --input-type=module <<'JS'
 import {checkIngress,certificateSignals} from "./scripts/check-ingress.mjs";

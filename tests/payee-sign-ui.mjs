@@ -1,4 +1,5 @@
 import { mockApiReply } from "./mock-api-reply.mjs";
+import { checkExplicitSubmit } from "./explicit-decision.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { chromium } from "playwright-core";
@@ -72,6 +73,7 @@ try {
   await status("VERIFIED");
   await title.click();
   await field.fill("previous@test");
+  await checkExplicitSubmit(field);
   failRead = true;
   await refresh.click();
   await page

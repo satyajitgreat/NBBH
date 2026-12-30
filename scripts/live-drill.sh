@@ -6,7 +6,8 @@ unset PGHOSTADDR PGOPTIONS PGSERVICE PGSERVICEFILE PGDATABASE
 [[ "$APP_ENV" = test && "$NBBH_DRILL" = disposable && ! -e .local/test && ! -L .local/test && ! -e .local/recovery && ! -L .local/recovery ]]
 for tool in pg_dump pg_restore; do command -v "$tool" >/dev/null; done
 export NBBH_RECOVERY_CONTROLS=1
-export NBBH_TEST_MFA_KEY=$(openssl rand -hex 32)
+NBBH_TEST_MFA_KEY=$(openssl rand -hex 32)
+export NBBH_TEST_MFA_KEY
 node_modules/.bin/tsc
 source scripts/db.sh
 cleanup(){
@@ -31,15 +32,18 @@ CONF
 source scripts/db.sh
 node dist/apps/api/main.js & api=$!
 node dist/apps/worker/main.js & worker=$!
-for attempt in {1..60};do
-  if curl -sf http://127.0.0.1:4100/readyz >/dev/null;then break;fi
+for _ in {1..60};do
+  if curl -q --noproxy '*' --max-time 3 -sf http://127.0.0.1:4100/readyz >/dev/null;then break;fi
   kill -0 "$api"
+  kill -0 "$worker"
   sleep 1
 done
 kill -0 "$api"
-curl -fsS http://127.0.0.1:4100/readyz >/dev/null
+kill -0 "$worker"
+curl -q --noproxy '*' --max-time 5 -fsS http://127.0.0.1:4100/readyz >/dev/null
 export PGHOST=127.0.0.1 PGPORT=55432 PGUSER=nbbh
-export PGPASSWORD=$(cat "$d/pass")
+PGPASSWORD=$(cat "$d/pass")
+export PGPASSWORD
 node tests/live-drill.mjs
 kill "$worker"
 wait "$worker"
@@ -72,7 +76,8 @@ pg_ctl -D "$pitr/data" stop -m fast -t 120
 export APP_ENV=recovery
 source scripts/db.sh
 export PGPORT=55433
-export PGPASSWORD=$(cat "$d/pass")
+PGPASSWORD=$(cat "$d/pass")
+export PGPASSWORD
 pg_restore -e --single-transaction -d nbbh_recovery .local/test/live.dump
 expected=$(node -p 'JSON.parse(require("fs").readFileSync(".local/test/snapshot-control")).controlDigest')
 NBBH_SOURCE_CONTROL_SHA256="$expected" node scripts/reconcile.mjs >.local/test/restored-control

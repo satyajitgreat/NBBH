@@ -1,4 +1,4 @@
-import { checkExplicitDecision } from "./explicit-decision.mjs";
+import { checkExplicitDecision, checkExplicitSubmit } from "./explicit-decision.mjs";
 import JSZip from "jszip";
 import pg from "pg";
 import { officeFixtures } from "./office-fixtures.mjs";
@@ -723,6 +723,7 @@ try {
   await verifiedSign.waitFor();
   await click(counter, "Orders");
   await counter.getByLabel(/Cash received/).fill("1000");
+  await checkExplicitSubmit(counter.getByLabel(/Cash received/));
   const paid = await action(counter, "Confirm cash", "/cash");
   await a.getByText("Lost guest access", { exact: true }).click();
   const hold = a

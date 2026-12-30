@@ -1,3 +1,4 @@
+import { requireExplicitAction } from "./explicitAction";
 import React, { useRef, useState, useEffect } from "react";
 import { call } from "../../packages/api-client/browser";
 import {
@@ -56,6 +57,7 @@ export function CheckPayee() {
         data?.proposal && (
           <form
             key={data.proposal}
+            onKeyDown={requireExplicitAction}
             autoComplete="off"
             onSubmit={(e) => {
               e.preventDefault();
@@ -171,7 +173,7 @@ export function Payees({ user }: { user: string }) {
                   Investigated by {x.reviewer} · {x.reference} · {x.reason}
                 </p>
               ) : (
-                <form
+                <form onKeyDown={requireExplicitAction}
                   autoComplete="off"
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -206,7 +208,7 @@ export function Payees({ user }: { user: string }) {
               )}
             </section>
           ))}
-          <form
+          <form onKeyDown={requireExplicitAction}
             className="stack"
             autoComplete="off"
             onSubmit={(e) => {
