@@ -52,6 +52,20 @@ assert.equal(current.baseline, "evidence/v9-local-summary-" + baselineVersion + 
 const baseline = reportJson(current.baseline);
 const baselineEvidence = read("evidence/v9-verification-" + baselineVersion + ".txt");
 const prior = structuredClone(contract);
+// The saved captures have a separate read contract, independent of the live report.
+const walkthrough = "/admin/study-sources/walkthrough";
+assert.deepEqual(Object.keys(prior.paths[walkthrough]), ["get"]);
+const saved = prior.paths[walkthrough].get;
+assert.equal(saved.operationId, "studyWalkthrough");
+assert.equal(saved.description, "ADMIN");
+assert.deepEqual(saved.security, [{session: []}, {bearer: []}]);
+const captures = saved.responses[200].content["application/json"].schema;
+assert.deepEqual(captures.required, ["screens", "requestId", "serverTime"]);
+assert.equal(captures.properties.screens.minItems, 12);
+assert.equal(captures.properties.screens.maxItems, 12);
+delete prior.paths[walkthrough];
+assert.equal(createHash("sha256").update(JSON.stringify(prior,null,2)).digest("hex"),current.beforeStudyWalkthroughSha256);
+assert.ok(read(evidence).includes("beforeStudyWalkthroughSha256 " + current.beforeStudyWalkthroughSha256));
 // Validate both new admin operations before recovering the exact preceding
 // contract. Historical checks must still match the build that ran them.
 const studyRoutes = [
@@ -62,7 +76,7 @@ const reportSchema = prior.paths[studyRoutes[0][0]].get.responses[200].content["
 assert.deepEqual(reportSchema.required, ["state", "recent", "drills", "cooldown", "requestId", "serverTime"]);
 assert.equal(reportSchema.properties.recent.maxItems, 12);
 // Reconstruct the prior two-drill report without changing historical evidence.
-const beforeRecovery = structuredClone(contract);
+const beforeRecovery = structuredClone(prior);
 for (const [path, method] of studyRoutes) {
   const schema = beforeRecovery.paths[path][method].responses[200].content["application/json"].schema;
   const checks = schema.properties.drills.anyOf[0];
@@ -440,8 +454,9 @@ assert.equal(local.api,baselineVersion);
 assert.equal(version, local.milestone + ".0");
 assert.equal(local.migration,baseline.migration);
 assert.equal(local.integration.contractDigest,previousHash);
-assert.equal(local.integration.operations,operations.length - additions.length - studyRoutes.length);
-assert.equal(local.integration.paths,paths - additions.length - studyRoutes.length);
+const newStudyRoutes = studyRoutes.length + 1; // two monitor operations and one walkthrough
+assert.equal(local.integration.operations,operations.length - additions.length - newStudyRoutes);
+assert.equal(local.integration.paths,paths - additions.length - newStudyRoutes);
 assert.match(local.contractDigest, /^[a-f0-9]{64}$/);
 const originalSQL = migrationPlan([]).slice(0,baseline.migration).map(({name,hash}) => [name,hash]);
 assert.equal(local.migrationDigest,createHash("sha256").update(JSON.stringify(originalSQL)).digest("hex"));

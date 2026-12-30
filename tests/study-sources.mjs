@@ -288,6 +288,7 @@ test("no fake success on invalid HTTP 200, hard failure or live mode off", async
 });
 test("staff operations require ADMIN and the server bridge fails closed", async (t) => {
   assert.equal(routes.studySources[2], "ADMIN");
+  assert.equal(routes.studyWalkthrough[2], "ADMIN");
   assert.equal(routes.runStudyChecks[2], "ADMIN");
   assert.throws(() =>
     routes.runStudyChecks[3].parse({ url: "https://example.org/" }),

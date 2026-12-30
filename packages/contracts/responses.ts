@@ -315,6 +315,9 @@ export const responses: Record<string, z.ZodType> = {
   schoolQuotations:z.strictObject({items:z.array(savedOffer),hasMore:z.boolean()}),
   simulateQuotation: quotationPreview,
   studySources,
+  studyWalkthrough: z.object({
+    screens: z.array(z.string().min(64).max(160000).regex(/^iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/)).length(12),
+  }),
   runStudyChecks: studySources,
   publishNotice: z.object({id, version}),
   catalogue: publicCatalogue,

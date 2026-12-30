@@ -20,6 +20,7 @@ import { sendSchoolCopy } from "./printQuotation.js";
 import { saveSchoolCopy, savedSchoolCopies, readSchoolCopy } from "./schoolCopy.js";
 import { simulateQuotation } from "./quotation.js";
 import { sourceReport } from "./studySources.js";
+import { studyWalkthrough } from "./studyWalkthrough.js";
 import {shiftControl} from "./shiftControl.js";
 import {custody} from "./custody.js";
 import {costOps,costing} from "./costing.js";
@@ -375,6 +376,9 @@ async function handler(req: Request, res: Response) {
         if(res.destroyed) return;
         const report=await sourceReport(op==="runStudyChecks");
         return res.json({...report,requestId:rid,serverTime:new Date()});
+      }else if(op==="studyWalkthrough"){
+        ref="study-walkthrough";
+        result=await studyWalkthrough();
       }else if(op==="simulateQuotation"){
         // An authenticated calculation, not an ERP command. Audit the access
         // without persisting the proposed terms, result or an outbox event.
