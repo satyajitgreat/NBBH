@@ -1,19 +1,8 @@
-// One player for the sandboxed staff dialog and its offline HTML download.
-// Every script and caption is fixed. Only bounded, base64 PNGs enter the file.
-export function walkthroughHtml(screens: unknown) {
-  if (
-    !Array.isArray(screens) ||
-    screens.length !== 12 ||
-    !screens.every(
-      (s) =>
-        typeof s === "string" &&
-        s.length >= 64 &&
-        s.length <= 160000 &&
-        s.length % 4 === 0 &&
-        /^iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(s),
-    )
-  )
-    throw new Error("Invalid walkthrough captures");
+import { walkthroughScreens } from "../../packages/contracts/studySources.ts";
+
+// The staff dialog and offline file share one sandbox-compatible player.
+export function walkthroughHtml(input: unknown) {
+  const screens = walkthroughScreens.parse(input);
 
   return `<!doctype html>
 <html lang="en">

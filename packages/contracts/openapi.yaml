@@ -52822,7 +52822,7 @@
                       "items": {
                         "type": "string",
                         "minLength": 64,
-                        "maxLength": 160000,
+                        "maxLength": 262144,
                         "pattern": "^iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$"
                       }
                     },

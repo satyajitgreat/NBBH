@@ -1,5 +1,5 @@
 NBBH 9.38.0 | Integrated contract | HOLD
-Contract SHA-256 51c426ff65e2ab681681543a7f031177def2494c011611c04ec80489b928a5df
+Contract SHA-256 25743eb4fa1740c7ac908b6a69783b78856b04cc59a73554094ceeda0ed371d2
 377 operations on 355 paths through migration 126. See evidence/v9-local-summary-9.38.0.json.
 Study Room adds an administrator-only GET for 12 saved screens, separate from the two monitoring operations.
 beforeStudyWalkthroughSha256 398d3b4a815472ef201c2f4b245318b5323bfc0ec64a2cbd3a7e57e404cbe658

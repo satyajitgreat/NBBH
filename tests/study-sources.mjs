@@ -20,6 +20,28 @@ import {
 import { routes } from "../packages/contracts/index.ts";
 import { sourceReport } from "../apps/api/studySources.ts";
 import { recoveryRuns } from "../apps/admin/recoveryRuns.ts";
+import { studyWalkthrough } from "../apps/api/studyWalkthrough.ts";
+import { walkthroughHtml } from "../apps/admin/walkthroughHtml.ts";
+import { responses } from "../packages/contracts/responses.ts";
+
+test("all saved staff PNGs fit the API and offline player without accepting markup", async () => {
+  const { screens } = responses.studyWalkthrough.parse(
+    await studyWalkthrough(),
+  );
+  const html = walkthroughHtml(screens);
+  assert.equal(new Set(screens).size, 12);
+  for (const screen of screens) {
+    const png = Buffer.from(screen, "base64");
+    assert.equal(png.readUInt32BE(16), 1366);
+    assert.equal(png.readUInt32BE(20), 641);
+    assert.ok(html.includes(screen));
+  }
+  assert.throws(() => walkthroughHtml(screens.slice(1)));
+  for (const extra of ["</script>", "A".repeat(262144)]) {
+    const invalid = [screens[0] + extra, ...screens.slice(1)];
+    assert.throws(() => walkthroughHtml(invalid));
+  }
+});
 
 function table(url) {
   if (url === periodic)

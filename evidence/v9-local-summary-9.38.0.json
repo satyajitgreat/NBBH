@@ -8,7 +8,7 @@
   "baseline": "evidence/v9-local-summary-9.37.0.json",
   "priorContractSha256": "20ff99de301db799b162fe8836a11f201b9fc0155bab7cb91425bd3212f3c4af",
   "migrationDigest": "7cdc2b9b0cf0ef504646697969f7b9579d37e831b222af622dd1f47d68558014",
-  "contractSha256": "51c426ff65e2ab681681543a7f031177def2494c011611c04ec80489b928a5df",
+  "contractSha256": "25743eb4fa1740c7ac908b6a69783b78856b04cc59a73554094ceeda0ed371d2",
   "beforeStudyWalkthroughSha256": "398d3b4a815472ef201c2f4b245318b5323bfc0ec64a2cbd3a7e57e404cbe658",
   "beforeStudyRecoverySha256": "d0d1c4dd8b45a83f1140cdedc8fe10d29d22f2d33a45c04a997cdafc2f8f7446",
   "beforeStudySourcesSha256": "4ab8c0c925d276a4e7d60255356b2ac1db92d3a4bffc0d8930e661830743828d",
