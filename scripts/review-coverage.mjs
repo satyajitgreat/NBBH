@@ -65,7 +65,7 @@ function checkModule(file, source, paths) {
 }
 
 export function inspectFile(file, raw, prior, paths) {
-  const binary = /\.(?:ttf|webp|xlsx)$/i.test(file);
+  const binary = /\.(?:png|ttf|webp|xlsx)$/i.test(file);
   const source = binary ? null : text(raw).replaceAll("\r\n", "\n");
   const hash = sha(source ?? raw);
   let match = "new";

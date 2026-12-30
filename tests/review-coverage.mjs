@@ -14,6 +14,11 @@ test("checkpoints use the latest source hash with LF normalization and verify it
   assert.equal(file("a.txt", "a\nc\n", prior).match, "source-changed");
   assert.equal(file("a.txt", "a\nb\n", {...prior, lines:1}).match, "source-changed");
   assert.equal(file("x.webp", [0,255,0]).check, "binary digest");
+  const png = Buffer.from([137,80,78,71,13,10,26,10]);
+  const capture = file("apps/api/walkthrough/CIAAW-1.png", png);
+  assert.equal(capture.check, "binary digest");
+  assert.equal(capture.bytes, png.length);
+  assert.equal(capture.hash, createHash("sha256").update(png).digest("hex"));
   assert.equal(file("x.txt", "ab").match, "new");
 });
 
