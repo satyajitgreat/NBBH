@@ -178,10 +178,17 @@ jobs:
           fi
   infrastructure:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Validate isolated Lightsail plans for staging and production
+        run: node --test tests/lightsail-compose.mjs
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
         with:
           terraform_version: 1.12.2
@@ -191,9 +198,6 @@ jobs:
           terraform -chdir=infra init -input=false -backend=false -lockfile=readonly
           terraform -chdir=infra validate
           docker compose config --quiet
-          for stage in staging production; do
-            docker compose --env-file .env.example -f "compose.$stage.yml" --profile ops config --quiet
-          done
   gce-rehearsal:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

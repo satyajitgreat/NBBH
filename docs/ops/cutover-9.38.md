@@ -22,6 +22,21 @@ Check all cartons and resolve open discrepancies before closing a purchase line 
 
 For older payment findings, decline any settlement whose statement reference duplicates a payment ID in the batch. Submit a fresh finding using an independent statement reference.
 
+## Offline Lightsail readiness
+
+From the repository root, use Node 24 and Docker Compose v2 or newer.
+
+```sh
+node scripts/check-lightsail-compose.mjs
+node --test tests/lightsail-compose.mjs
+```
+
+The first command renders staging and production one at a time. It uses the sample image references, a nonexistent database hostname and isolated local paths. It starts no containers and needs no cloud credentials. Each render must exit successfully within five minutes and return complete JSON. On Windows the checker prefers Docker Desktop's standalone Compose executable and limits Go scheduling to that child process. If it times out, check machine load, available memory and disk space before rerunning. A partial list of services cannot pass.
+
+The second command runs both renders with regression tests. The infrastructure CI job runs this suite. It checks the seven services, separate family and staff routes, edge ports, migration profile, role-specific secrets and production approval mount. Staging uses staging.nbbh.shop and staff.staging.nbbh.shop. Production uses nbbh.shop and staff.nbbh.shop.
+
+Keep the release on hold until the actual Lightsail target has passed the host-side plan and approval checks. Confirm AWS account access, budget, a private encrypted database, control runner, backups and restoration, DNS, HTTPS and both application routes. The offline fixtures cannot supply an approved plan digest or hosted evidence.
+
 ## Release preparation
 
 1. Use a clean reviewed revision. Build all six services from it. The build passes the full Git revision to backend images as NBBH_RELEASE. The host must have the matching checkout, contract and ordered SQL files. Validate the release manifest against this checkout. Old images without a matching embedded revision cannot start against the Lightsail production profile.

@@ -307,7 +307,7 @@ tests/warehouse-ui.mjs	queue	Tests	578	578		syntax+imports;syntax-tree;lint	3d51
 tests/work-queue-ui.mjs	queue	Tests	146	146		syntax+imports;syntax-tree;lint	31d5c4648f7a6da6a8270d05c0219f9229982b738d942a056854c6c592de5a24
 tests/work-queue.mjs	queue	Tests	207	207		syntax+imports;syntax-tree;lint	3373a439d34e37bb81d4ffa78f0ee612120dfd67833398c45db8e71c8815d92a
 tests/work-ui.mjs	queue	Tests	280	280		syntax+imports;syntax-tree;lint	a21c9ec7f2648fc43599bcdd70ea9bdfc2375800fc76a8e6cc7101de0f6ce3b0
-.github/workflows/checks.yml	queue	Configuration, contracts and data	264	264		text;yaml	0326845464bf0ad7c2592b71134c08d91f0c13774f1771b8895dd9e7f0a753b1
+.github/workflows/checks.yml	queue	Configuration, contracts and data	264	268		text;yaml	081b75a0ec1690b6dc214d0bb6fb3212b9693b7905d3545050e9c7d7135e2eae
 apps/admin/qr/package.json	queue	Configuration, contracts and data	1	1		json+unique-keys	484fa5d48e1d071fcd8b7ec1a6b2ea2aaa39d7189f5a0f6f5857aa204163989b
 apps/customer/public/books.webp	queue	Binary asset			336874	binary digest;decode-webp	8bb5cab1d4981d51162cd21cb6f71e97a61edb898d3a8a83c56e8ba34780d627
 apps/customer/study/questions.json	queue	Configuration, contracts and data	160	160		json+unique-keys	9342270d826e996ad5e375fce048e63e79eeca92ae570d02877ccd6b74d62b13
@@ -345,7 +345,7 @@ docs/ops/booklists-and-packing.md	queue	Documentation	72	72		text;headings;links
 docs/ops/carton-sorting.md	queue	Documentation	66	66		text;headings;links	77d6f0628e8c87f49f30c88e09ad96129033693abd919c6f5879ec264ff62bec
 docs/ops/cloud-release.md	queue	Documentation	46	46		text;headings;links	ef57b3bdce6c277c090b938cc08d04f33bc5687c02f105093dbaa7f128c3f412
 docs/ops/controls-9.36.md	queue	Documentation	59	59		text;headings;links	b9a45e0950b7ee4b6c193ae65790ed84494dfd43f66d5f73e2eddeb5c08bc959
-docs/ops/cutover-9.38.md	queue	Documentation	79	79		text;headings;links	e0499dad1b16a2744ea943fb39876203dc33e0141be9eb23f02f7e7fb67939e0
+docs/ops/cutover-9.38.md	queue	Documentation	79	94		text;headings;links	c1e5871aae45944aa445d66df61925daed77eac2b47e64a18c3f9105bf939a3c
 docs/ops/evidence-review.md	queue	Documentation	27	27		text;headings;links	652e93cb2381fb6879a8d6d0ee8c7592bc5ced7e47d125b3029297e6b8990932
 docs/ops/evidence/release.txt	queue	Configuration, contracts and data	49	49		text;log-scan	53ae66a9db7a7683ac227c07c0e1a94ee1c8fce9a99fe1192d255f9566b59cbf
 docs/ops/external-validation.md	queue	Documentation	68	68		text;headings;links	406d617a8df7e57d073ae09eb741bfb836de3728cde4b04e9a660998800f5714
@@ -771,3 +771,5 @@ apps/api/walkthrough/PubChem-5.png	related	Binary asset			72695	binary digest;de
 apps/api/walkthrough/both-entry.png	related	Binary asset			125601	binary digest;decode-png	21b48f575cb7c86385613373f2e56df158593c89d619dc83b28b2fe0575c8d14
 apps/api/walkthrough/guided-entry.png	related	Binary asset			116795	binary digest;decode-png	e033e2e9c370a892159daaf169444509429b940582204126b332cda6708ac380
 tests/study-walkthrough-ui.mjs	related	Tests	0	113		syntax+imports	a44eaa8ab7187ba5115ec73e4d02e4f013d2a6f819f717d25188e7295244c41c
+scripts/check-lightsail-compose.mjs	related	AWS deployment checks	0	138		syntax+imports	ff842bdf04bcff0a952a3231c76ba58eeb15859e4e9a8751cf83272caad0c1e0
+tests/lightsail-compose.mjs	related	AWS deployment checks	0	55		syntax+imports	65dddd11ec12b5a24ca5bb2bb453d9047e804a3ba640d0b59b62a0f5f4b70401
