@@ -37,8 +37,9 @@ const rejectionStatus = new Map<string, number>([
 
 export function checkoutRejected(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
-  const { status, code } = error as { status?: unknown; code?: unknown };
+  const { status, code, retryable } = error as { status?: unknown; code?: unknown; retryable?: unknown };
   return (
+    (retryable === undefined || retryable === false) &&
     typeof status === "number" &&
     typeof code === "string" &&
     rejectionStatus.get(code) === status
@@ -46,6 +47,28 @@ export function checkoutRejected(error: unknown): boolean {
 }
 
 type MobileLine = { skuId: string; title: string; quantity: number };
+type QuotedItem = MobileLine & {
+  disposition: string;
+  pricePaise: number;
+  discountPaise?: number;
+  netPaise?: number;
+};
+export type QuotedGroup = { groupId: string; bagId?: string; items: QuotedItem[] };
+
+// Freeze the reviewed prices, which can differ from the initial scan. Keep
+// availability and other transient information out of the recovery record.
+export function checkoutPrices(groups: QuotedGroup[]): QuotedGroup[] {
+  return groups.map(({ groupId, bagId, items }) => ({
+    groupId, bagId,
+    items: items.map(({ skuId, title, quantity, disposition, pricePaise, discountPaise, netPaise }) =>
+      ({ skuId, title, quantity, disposition, pricePaise, discountPaise, netPaise })),
+  }));
+}
+
+export function samePrice(a: QuotedItem, b: QuotedItem) {
+  return a.pricePaise === b.pricePaise && (a.discountPaise ?? 0) === (b.discountPaise ?? 0);
+}
+
 export type CashCheckout = {
   version: number;
   key: string;
@@ -58,6 +81,7 @@ export type CashCheckout = {
   };
   totalPaise?: number;
   lines?: MobileLine[];
+  quotedGroups?: QuotedGroup[];
 };
 export type MobilePayment = { raw: string; request: CashCheckout | null; refusal?: string };
 
@@ -68,6 +92,9 @@ export function cashRefusalCode(code: unknown): code is string {
 
 function validId(x: unknown) {
   return typeof x === "string" && /^[\w.-]{1,100}$/.test(x);
+}
+function pathId(x: unknown) {
+  return validId(x) && x !== "." && x !== "..";
 }
 function validLine(x: MobileLine) {
   return (
@@ -84,13 +111,13 @@ function validLine(x: MobileLine) {
 export function readMobilePayment(raw: string): MobilePayment {
   const invalid = { raw, request: null };
   try {
-    const { key, version, body, totalPaise, lines, refusal } = JSON.parse(raw);
+    const { key, version, body, totalPaise, lines, quotedGroups, refusal } = JSON.parse(raw);
     if (refusal !== undefined && !cashRefusalCode(refusal)) return invalid;
     if (
-      !validId(key) ||
+      !pathId(key) ||
       !Number.isSafeInteger(version) ||
       version < 1 ||
-      !validId(body?.saleIntentId) ||
+      !pathId(body?.saleIntentId) ||
       !validId(body.shiftId) ||
       !validId(body.quoteId) ||
       body.handoverConfirmed !== true ||
@@ -124,6 +151,11 @@ export function readMobilePayment(raw: string): MobilePayment {
         quantity,
       }));
     }
+    if (quotedGroups !== undefined) {
+      if (!request.lines || !matchesCashItems(request.lines, { groups: quotedGroups, totalPaise }))
+        return invalid;
+      request.quotedGroups = checkoutPrices(quotedGroups);
+    }
     return { raw, request, refusal };
   } catch {
     return invalid;
@@ -152,7 +184,13 @@ export function matchesCashReceipt(req: CashCheckout, result: any): boolean {
     result.tenders[0].amountPaise !== tender
   )
     return false;
-  return matchesCashItems(req.lines, result);
+  if (!matchesCashItems(req.lines, result)) return false;
+  if (!req.quotedGroups) return true;
+  const quoted = new Map(req.quotedGroups[0].items.map(item => [item.skuId, item]));
+  return result.groups[0].items.every((item: QuotedItem) => {
+    const original = quoted.get(item.skuId);
+    return original && samePrice(original, item);
+  });
 }
 
 export function matchesCashQuote(
@@ -179,7 +217,8 @@ function matchesCashItems(
   if (
     !Array.isArray(result.groups) ||
     result.groups.length !== 1 ||
-    result.groups[0]?.bagId
+    result.groups[0]?.groupId !== "G1" ||
+    result.groups[0].bagId !== undefined
   )
     return false;
   const items = result.groups[0]?.items;

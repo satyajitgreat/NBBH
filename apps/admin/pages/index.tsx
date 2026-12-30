@@ -53,7 +53,7 @@ import { EasternCarrier } from "../EasternCarrier";
 import React, { useCallback, useEffect, useState, useRef } from "react";
 import type { Operation } from "../../../packages/api-client";
 import { call as browserCall } from "../../../packages/api-client/browser";
-import { checkTender, checkoutLookup, checkoutRejected, claimCheckout, clearCheckout, matchesCheckoutReceipt, matchesCounterQuote, readPending, type PendingCheckout } from "../pendingCheckout";
+import { checkTender, checkoutLookup, checkoutPrices, checkoutRejected, claimCheckout, clearCheckout, matchesCheckoutReceipt, matchesCounterQuote, readPending, stillPending, type PendingCheckout } from "../pendingCheckout";
 import {
   Header,
   Amount,
@@ -692,7 +692,7 @@ function Counter({ u, active }: { u: User; active: boolean }) {
   async function finish(r: any, req: PendingCheckout) {
     if (!matchesCheckoutReceipt(req, r))
       throw Error("Receipt does not match this payment. Do not collect again. Check with a supervisor.");
-    if (!(await clearCheckout(pendingKey(u), req.key)))
+    if (!(await clearCheckout(pendingKey(u), req)))
       throw Error("Checkout changed in another tab. Reload and verify the latest receipt.");
     setBags([]);
     mode(false);
@@ -709,7 +709,7 @@ function Counter({ u, active }: { u: User; active: boolean }) {
       await finish(await browserCall("checkout", req), req);
     } catch (e: any) {
       if (checkoutRejected(e)) {
-        if (!(await clearCheckout(pendingKey(u), req.key))) {
+        if (!(await clearCheckout(pendingKey(u), req))) {
           throw Error("Checkout changed in another tab. Reload and verify the latest receipt.");
         }
         // After a reload the editor starts empty, even for a held cart.
@@ -734,7 +734,7 @@ function Counter({ u, active }: { u: User; active: boolean }) {
     browserCall("command", { id: pending.key })
       .then((c) => {
         const receipt = checkoutLookup(c);
-        if (receipt && getPending(u)?.key === pending.key) return finish(receipt, pending);
+        if (receipt && stillPending(pendingKey(u), pending)) return finish(receipt, pending);
       })
       .catch((e) => setError(explain(e)));
   }, [pending]);
@@ -826,7 +826,7 @@ function Counter({ u, active }: { u: User; active: boolean }) {
               const c = await browserCall("command", { id: pending.key });
               const receipt = checkoutLookup(c);
               if (receipt) await finish(receipt, pending);
-              else if (getPending(u)?.key === pending.key) await post(pending);
+              else if (stillPending(pendingKey(u), pending)) await post(pending);
               else throw Error("Checkout changed in another tab. Reload and verify the latest receipt.");
             })
           }
@@ -1170,6 +1170,7 @@ function Counter({ u, active }: { u: User; active: boolean }) {
                       const req = {
                         version: quote.version,
                         totalPaise: total,
+                        quotedGroups: checkoutPrices(quote.groups),
                         key: uid(),
                         body: {
                           shiftId: u.activeShiftId,

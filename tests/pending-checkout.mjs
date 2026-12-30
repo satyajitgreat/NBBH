@@ -44,7 +44,7 @@ test("simultaneous claims preserve one pending entry and stale cleanup leaves a 
     ["left", "right"].map((key) => claimCheckout(slot, request(key), storage)),
   );
   assert.equal(outcomes.filter(Boolean).length, 1);
-  const first = readPending(slot, storage).key;
+  const first = readPending(slot, storage);
   assert.equal(await clearCheckout(slot, first, storage), true);
   assert.equal(await claimCheckout(slot, request("later"), storage), true);
   assert.equal(await clearCheckout(slot, first, storage), false);
@@ -56,7 +56,7 @@ test("unreadable recovery records stay in place, blocked storage cannot authoriz
     const storage = store(raw);
     assert.equal(readPending(slot, storage), undefined);
     assert.equal(await claimCheckout(slot, request("new"), storage), false);
-    assert.equal(await clearCheckout(slot, "old", storage), false);
+    assert.equal(await clearCheckout(slot, request("old"), storage), false);
     assert.equal(storage.getItem(), raw);
   }
   const blocked = {
@@ -90,13 +90,58 @@ test("damaged or contradictory payments never become replay instructions", async
     const raw = JSON.stringify({ ...original, body: { ...original.body, ...patch } });
     const storage = store(raw);
     assert.equal(readPending(slot, storage), undefined);
-    assert.equal(await clearCheckout(slot, original.key, storage), false);
+    assert.equal(await clearCheckout(slot, original, storage), false);
     assert.equal(storage.getItem(), raw);
   }
   const damaged = store();
   const save = damaged.setItem;
   damaged.setItem = (k, v) => save(k, v.replace("120000", "110000"));
   assert.equal(await claimCheckout(slot, original, damaged), false);
+});
+
+test("cleanup preserves a changed checkout even when the command key did not change", async () => {
+  const original = request("same");
+  for (const patch of [
+    { version: 2 }, { body: { ...original.body, quoteId: "new" } },
+    { totalPaise: 10000 }, { body: { ...original.body, tenders: [{ kind: "CASH", amountPaise: 1 }] } },
+  ]) {
+    const storage = store(JSON.stringify(original));
+    const first = readPending(slot, storage);
+    const updated = JSON.stringify({ ...original, ...patch });
+    storage.setItem(slot, updated);
+    assert.equal(await clearCheckout(slot, first, storage), false);
+    assert.equal(storage.getItem(slot), updated);
+  }
+});
+
+test("receipt recovery keeps each quoted price and discount with its original book", async () => {
+  const items = ["B", "A"].map((skuId, i) => ({
+    skuId, quantity: 1, title: skuId, pricePaise: 500 + 100 * i, discountPaise: i * 10,
+    netPaise: 500 + 90 * i, disposition: "HAND_OVER",
+  }));
+  const groups = [{ groupId: "G1", items }];
+  const req = { ...request("ticket"), totalPaise: 1090, quotedGroups: groups,
+    lines: items.map(item => ({ ...item, pricePaise: 450 })) };
+  const receipt = { commandId: "ticket", invoiceNumber: "I/1", invoiceId: "i", receiptId: "r",
+    paymentStatus: "PAID", fulfilmentStatus: "FULFILLED", changePaise: 118910,
+    tenders: req.body.tenders, totalPaise: 1090, groups: [{ groupId: "G1", items: items.toReversed() }] };
+  const storage = store();
+  assert.equal(await claimCheckout(slot, req, storage), true);
+  const saved = readPending(slot, storage);
+  assert.equal(matchesCheckoutReceipt(saved, receipt), true);
+  for (const swapped of [
+    items.map((x, i) => ({ ...x, pricePaise: items[1-i].pricePaise, netPaise: items[1-i].pricePaise - x.discountPaise })),
+    items.map((x, i) => ({ ...x, discountPaise: items[1-i].discountPaise, netPaise: x.pricePaise - items[1-i].discountPaise })),
+  ]) {
+    assert.equal(matchesCheckoutReceipt(saved, { ...receipt, groups: [{ groupId: "G1", items: swapped }] }), false);
+  }
+  for (const quotedGroups of [null, [], [{ groupId: "G1", items: [items[0]] }]]) {
+    const invalid = { ...req, quotedGroups };
+    assert.equal(readPending(slot, store(JSON.stringify(invalid))), undefined);
+    const empty = store();
+    assert.equal(await claimCheckout(slot, invalid, empty), false);
+    assert.equal(empty.getItem(slot), null);
+  }
 });
 
 test("a paid receipt must reconcile with the saved split, reservation and quote", () => {
@@ -204,6 +249,7 @@ test("only explicit checkout rejections return the draft to the cashier", () => 
     { status: 500, code: "OUTCOME_UNKNOWN" },
     { status: 409, code: "KEY_REUSED" },
     { status: 409, code: "ALREADY_POSTED" },
+    { status: 409, code: "QUOTE_EXPIRED", retryable: true },
     { status: 422, code: "INVALID_INPUT" },
     { status: 409, code: "DUPLICATE" },
     { status: 401, code: "UNAUTHENTICATED" },

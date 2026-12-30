@@ -102,12 +102,14 @@ export function inspectFile(file, raw, prior, paths) {
 
 // The queue excludes unchanged files from the original source review. Track
 // related fixes separately so they cannot replace an item in the queue.
-export function verifySnapshot(raw, files, expected) {
+// Sorted [path, category, base_lines] tuples from the original eb2be21 review.
+const queueBaseline = "18106b37c99a3f8ed2c7420bf97bf03294af66ef272ebfb533c339ed915c8082";
+export function verifySnapshot(raw, files, expected, baseline) {
   const [header, ...rows] = parse(raw, {delimiter:"\t", bom:true});
   if (header?.join("\t") !== "path\tscope\tcategory\tbase_lines\ttext_lines\tbinary_bytes\tchecks\tsha256")
     throw Error("Invalid review snapshot header");
   const remaining = new Map(files.map(f => [f.file, f]));
-  let count = 0;
+  const queue = [];
   for (const [path, scope, category, base, lines, bytes, checks, hash] of rows) {
     const current = remaining.get(path);
     if (!current) throw Error("Review snapshot contains duplicate or unknown path " + path);
@@ -117,10 +119,19 @@ export function verifySnapshot(raw, files, expected) {
         lines !== String(current.lines ?? "") || bytes !== String(current.bytes ?? "") ||
         hash !== current.hash || checks.split(";")[0] !== current.check)
       throw Error("Mismatch in review snapshot for " + path);
-    if (scope === "queue") ++count;
+    if (scope === "queue") queue.push([path, category, base]);
   }
   if (remaining.size) throw Error("Missing review snapshot entry for " + remaining.keys().next().value);
-  if (count !== expected) throw Error("Wrong review queue count " + count);
+  if (queue.length !== expected) throw Error("Wrong review queue count " + queue.length);
+  queue.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  if (baseline && sha(JSON.stringify(queue)) !== baseline)
+    throw Error("The review queue differs from its historical baseline");
+}
+
+export function verifyReportDigest(raw, report) {
+  const pins = [...report.matchAll(/^Current inventory SHA-256 `([0-9a-f]{64})`\.?\r?$/gm)];
+  if (pins.length !== 1 || pins[0][1] !== sha(raw.replaceAll("\r\n", "\n")))
+    throw Error("Review inventory digest does not match the report");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
@@ -143,7 +154,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const report = "docs/quality/V9.38-748-REVIEW.md";
     const scope = files.filter(f => f.match !== "source-match" &&
       f.file !== inventory && f.file !== report);
-    verifySnapshot(text(readFileSync(inventory)), scope, 748);
+    const raw = text(readFileSync(inventory));
+    verifySnapshot(raw, scope, 748, queueBaseline);
+    verifyReportDigest(raw, text(readFileSync(report)));
     if (removed.length) throw Error("Historical review path removed: " + removed[0]);
   }
   const count = key => Object.fromEntries(Object.entries(Object.groupBy(files, f => f[key]))

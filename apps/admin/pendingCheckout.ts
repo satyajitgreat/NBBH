@@ -1,6 +1,6 @@
 // Keep the original per-device storage format so an interrupted sale survives
 // an upgrade. Never pass stored networking options through to the API client.
-import { checkTender } from "../../packages/checkout.ts";
+import { checkTender, samePrice, type QuotedGroup } from "../../packages/checkout.ts";
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 export type PendingCheckout = {
   key: string;
@@ -9,6 +9,7 @@ export type PendingCheckout = {
   body: Record<string, unknown> & { saleIntentId: string };
   lines?: any[];
   bags?: any[];
+  quotedGroups?: QuotedGroup[];
 };
 
 const identifier = (s: unknown) => typeof s === "string" && /^[\w.-]{1,100}$/.test(s);
@@ -49,21 +50,31 @@ export function readPending(slot: string, storage?: Store): PendingCheckout | nu
   try {
     const raw = (storage ?? localStorage).getItem(slot);
     if (raw === null) return null;
-    const { key, version, body, lines, bags, totalPaise } = JSON.parse(raw);
-    if (
-      !pathId(key) || !Number.isSafeInteger(version) || version < 1 ||
-      !validPayment(body, totalPaise) ||
-      (lines !== undefined && (!Array.isArray(lines) || lines.length > 100 ||
-        !lines.every(x => validBasketLine(x) && (x.later === undefined || typeof x.later === "boolean")))) ||
-      (bags !== undefined && (!Array.isArray(bags) || bags.length > 10 ||
-        !bags.every(b => identifier(b?.id) && Array.isArray(b.items) && b.items.length > 0 &&
-          b.items.length <= 100 && b.items.every((x:any) => validBasketLine(x) &&
-            ["HAND_OVER", "EXCLUDE"].includes(x.disposition)))))
-    ) return undefined;
-    return { key, version, body, lines, bags, ...(totalPaise === undefined ? {} : { totalPaise }) };
+    return parsePending(raw);
   } catch {
     return undefined;
   }
+}
+
+function parsePending(raw: string): PendingCheckout | undefined {
+  const { key, version, body, lines, bags, totalPaise, quotedGroups } = JSON.parse(raw);
+  if (
+    !pathId(key) || !Number.isSafeInteger(version) || version < 1 ||
+    !validPayment(body, totalPaise) ||
+    (lines !== undefined && (!Array.isArray(lines) || lines.length > 100 ||
+      !lines.every(x => validBasketLine(x) && (x.later === undefined || typeof x.later === "boolean")))) ||
+    (bags !== undefined && (!Array.isArray(bags) || bags.length > 10 ||
+      !bags.every(b => identifier(b?.id) && Array.isArray(b.items) && b.items.length > 0 &&
+        b.items.length <= 100 && b.items.every((x:any) => validBasketLine(x) &&
+          ["HAND_OVER", "EXCLUDE"].includes(x.disposition)))))
+  ) return undefined;
+  const request: PendingCheckout = { key, version, body, lines, bags, ...(totalPaise === undefined ? {} : { totalPaise }) };
+  if (quotedGroups !== undefined) {
+    if (!pricedSelection({ groups: quotedGroups, totalPaise }, !!body.reservationConfirmed) ||
+        !sameSelection(selection(request), quotedGroups)) return undefined;
+    request.quotedGroups = quotedGroups;
+  }
+  return request;
 }
 
 // An incomplete status reply cannot authorize another submission.
@@ -76,7 +87,7 @@ export function checkoutLookup(reply: any) {
 // The server returns one ordered group per bag, followed by any loose books.
 // Quotes preserve scan order. A posted receipt may instead be in stock-lock
 // order. Match each line exactly once, always inside its own group.
-function sameSelection(expected: any[], groups: any[], posted = false) {
+function sameSelection(expected: any[], groups: any[], mode: "quote" | "legacy" | "priced" = "quote") {
   if (groups.length !== expected.length) return false;
   return expected.every((group, i) => {
     const current = groups[i];
@@ -85,8 +96,9 @@ function sameSelection(expected: any[], groups: any[], posted = false) {
     const remaining = [...current.items];
     for (const item of group.items) {
       const match = remaining.findIndex(actual => actual?.skuId === item.skuId &&
-        actual.quantity === item.quantity && actual.disposition === item.disposition);
-      if (match < 0 || (!posted && match !== 0)) return false;
+        actual.quantity === item.quantity && actual.disposition === item.disposition &&
+        (mode !== "priced" || samePrice(actual, item)));
+      if (match < 0 || (mode === "quote" && match !== 0)) return false;
       remaining.splice(match, 1);
     }
     return true;
@@ -102,7 +114,7 @@ function pricedSelection(result: any, reserved: boolean) {
     for (const item of group.items) {
       if (!validBasketLine(item)) return false;
       if (item.disposition === "EXCLUDE") {
-        if (!group.bagId || (item.netPaise ?? 0) !== 0) return false;
+        if (!group.bagId || (item.netPaise ?? 0) !== 0 || (item.discountPaise ?? 0) !== 0) return false;
         continue;
       }
       if (item.disposition !== "HAND_OVER" &&
@@ -147,6 +159,12 @@ export function matchesCheckoutReceipt(req: PendingCheckout, result: any): boole
   }
   if (result.changePaise !== paid - result.totalPaise ||
       result.changePaise < 0 || (cash ? result.changePaise >= cash : result.changePaise !== 0)) return false;
+  if (req.quotedGroups) return sameSelection(req.quotedGroups, result.groups, "priced");
+  const expected = selection(req);
+  return !expected.length || sameSelection(expected, result.groups, "legacy");
+}
+
+function selection(req: PendingCheckout) {
   const expected = (req.bags ?? []).map((bag, i) => ({
     groupId: "C" + i, bagId: bag.id, items: bag.items,
   }));
@@ -154,7 +172,7 @@ export function matchesCheckoutReceipt(req: PendingCheckout, result: any): boole
     groupId: "G1", bagId: undefined,
     items: req.lines.map(item => ({ ...item, disposition: item.later ? "LATER" : "HAND_OVER" })),
   });
-  return !expected.length || sameSelection(expected, result.groups, true);
+  return expected;
 }
 
 // Serialize only local comparisons and mutations. Older browsers retain the
@@ -177,21 +195,32 @@ export async function claimCheckout(slot: string, request: PendingCheckout, stor
       const store = storage ?? localStorage;
       if (store.getItem(slot) !== null) return false;
       const value = JSON.stringify(request);
+      if (!parsePending(value)) return false;
       store.setItem(slot, value);
-      return store.getItem(slot) === value && readPending(slot, store)?.key === request.key;
+      return store.getItem(slot) === value;
     });
   } catch {
     throw Error("Unable to save checkout recovery details. No request was sent. Check this device before taking payment.");
   }
 }
 
-export async function clearCheckout(slot: string, key: string, storage?: Store) {
+// Compare all persisted sale fields independently of the outer property order.
+function paymentDetails({ key, version, body, lines, bags, totalPaise, quotedGroups }: PendingCheckout) {
+  return JSON.stringify([key, version, body, lines, bags, totalPaise, quotedGroups]);
+}
+
+export function stillPending(slot: string, request: PendingCheckout, storage?: Store) {
+  const current = readPending(slot, storage);
+  return !!current && paymentDetails(current) === paymentDetails(request);
+}
+
+export async function clearCheckout(slot: string, request: PendingCheckout, storage?: Store) {
   return change(slot, () => {
     const store = storage ?? localStorage;
-    if (readPending(slot, store)?.key !== key) return false;
+    if (!stillPending(slot, request, store)) return false;
     store.removeItem(slot);
     return store.getItem(slot) === null;
   });
 }
 
-export { checkTender, checkoutRejected } from "../../packages/checkout.ts";
+export { checkTender, checkoutPrices, checkoutRejected } from "../../packages/checkout.ts";

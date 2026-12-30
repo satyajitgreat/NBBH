@@ -36,10 +36,12 @@ function validateBundle(archive) {
       }
     }
   }
-  for (const folder of ["dist", "database", "packages/print/fonts"])
+  for (const folder of ["dist", "database", "packages/print/fonts", "apps/api/walkthrough"])
     walk(folder);
   for (const file of [
     "dist/apps/api/main.js",
+    "dist/apps/api/studyWalkthrough.js",
+    "dist/packages/contracts/studySources.js",
     "dist/apps/worker/main.js",
     "dist/packages/familyEvidence.js",
     "dist/packages/shiftEvidence.js",
@@ -70,6 +72,15 @@ function validateBundle(archive) {
   run("-dzf");
 }
 validateBundle(resolve(process.argv[2]));
+// Run the compiled handler against the clean, byte-compared release tree.
+// A source checkout or an unrelated PNG must never fill a missing frame.
+const { studyWalkthrough } = await import(
+  pathToFileURL(resolve("dist/apps/api/studyWalkthrough.js")).href
+);
+const { screens } = await studyWalkthrough();
+assert.equal(screens.length, 12);
+assert.equal(readdirSync("apps/api/walkthrough").length, screens.length);
+console.log("PASS packaged administrator walkthrough with 12 verified captures");
 const original = process.cwd();
 const dir = mkdtempSync(resolve(".archive-check-"));
 try {

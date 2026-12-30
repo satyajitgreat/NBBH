@@ -83,17 +83,27 @@ try {
   assert.equal(await storedKey(other), original);
   // A status response may be incomplete or contain a different ticket. Neither
   // permits a replay or releasing the original payment from browser storage.
-  for (const state of ["UNKNOWN", "SUCCEEDED"]) {
+  for (const state of ["UNKNOWN", "SUCCEEDED", "REPRICED"]) {
     await page.route(status, async route => {
       const response = await route.fetch();
       const command = await response.json();
       assert.equal(command.result.commandId, original);
+      if (state === "REPRICED") {
+        const [first, second] = command.result.groups[0].items;
+        first.pricePaise++;
+        second.pricePaise--;
+        first.netPaise = first.pricePaise - (first.discountPaise ?? 0);
+        second.netPaise = second.pricePaise - (second.discountPaise ?? 0);
+        await route.fulfill({ response, json: command });
+        return;
+      }
       await route.fulfill({ response, json: {
         ...command, state, result: state === "UNKNOWN" ? undefined :
           { ...command.result, changePaise: command.result.changePaise + 1 },
       } });
     }, { times: 1 });
-    await button(page, "Recover receipt").click();
+    await Promise.all([page.waitForResponse(status), button(page, "Recover receipt").click()]);
+    await button(page, "Recover receipt").and(page.locator("button:enabled")).waitFor();
     await page.getByText(state === "UNKNOWN" ? /Checkout status unclear/ : /Receipt does not match/).waitFor();
     assert.equal(await storedKey(page), original);
     assert.deepEqual(submitted, [original]);

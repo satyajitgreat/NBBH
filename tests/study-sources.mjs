@@ -28,7 +28,7 @@ test("all saved staff PNGs fit the API and offline player without accepting mark
   const { screens } = responses.studyWalkthrough.parse(
     await studyWalkthrough(),
   );
-  const html = walkthroughHtml(screens);
+  const html = await walkthroughHtml(screens);
   assert.equal(new Set(screens).size, 12);
   for (const screen of screens) {
     const png = Buffer.from(screen, "base64");
@@ -36,10 +36,26 @@ test("all saved staff PNGs fit the API and offline player without accepting mark
     assert.equal(png.readUInt32BE(20), 641);
     assert.ok(html.includes(screen));
   }
-  assert.throws(() => walkthroughHtml(screens.slice(1)));
+  await assert.rejects(walkthroughHtml(screens.slice(1)));
   for (const extra of ["</script>", "A".repeat(262144)]) {
     const invalid = [screens[0] + extra, ...screens.slice(1)];
-    assert.throws(() => walkthroughHtml(invalid));
+    await assert.rejects(walkthroughHtml(invalid));
+  }
+});
+
+test("rejects damaged, duplicated and out-of-order walkthrough frames", async () => {
+  const { screens } = await studyWalkthrough();
+  const changed = screens[0].replace(/^(.{100})(.)/, (_, start, char) =>
+    start + (char === "A" ? "B" : "A"),
+  );
+  for (const invalid of [
+    screens.with(0, changed),
+    screens.with(0, screens[0].slice(0, -4)),
+    screens.with(7, screens[2]),
+    screens.with(7, screens[2]).with(2, screens[7]),
+  ]) {
+    responses.studyWalkthrough.parse({ screens: invalid });
+    await assert.rejects(async () => walkthroughHtml(invalid), /capture/i);
   }
 });
 
@@ -308,6 +324,50 @@ test("no fake success on invalid HTTP 200, hard failure or live mode off", async
   assert.equal(recent[0].attempts[0].validated, false);
   assert.doesNotMatch(JSON.stringify(recent), /sensitive/);
 });
+test("a successful drill needs evidence of its accepted publisher and follow-up", () => {
+  const report = test => ({ enabled: true, test, cooldown: 0 });
+  const run = structuredClone(recordedStaffCheck);
+  assert.equal(classroomDemo.safeParse(report(run)).success, true);
+  for (const patch of [
+    { accepted: "NIST" }, { retrieved: null },
+    { attempts: [] },
+    { attempts: run.retry.lookup.attempts.map(x => ({ ...x, status: 503 })) },
+  ]) {
+    const invalid = structuredClone(run);
+    Object.assign(invalid.retry.lookup, patch);
+    assert.equal(classroomDemo.safeParse(report(invalid)).success, false);
+  }
+  for (const patch of [{ symbol: false }, { lookup: { ...run.retry.lookup, cacheHits: 0 } }])
+    assert.equal(classroomDemo.safeParse(report({ ...run, retry: { ...run.retry, ...patch } })).success, false);
+  assert.equal(classroomDemo.safeParse(report({ ...run, withheld: false })).success, false);
+});
+
+test("monitor replies require bounded, correctly labelled UTF-8 JSON", async t => {
+  const saved = process.env.NBBH_STUDY_MONITOR_KEY;
+  t.after(() => {
+    if (saved === undefined) delete process.env.NBBH_STUDY_MONITOR_KEY;
+    else process.env.NBBH_STUDY_MONITOR_KEY = saved;
+  });
+  process.env.NBBH_STUDY_MONITOR_KEY = "a".repeat(64);
+  const report = { state: "ready", recent: [], drills: null, cooldown: 0 };
+  const body = JSON.stringify(report);
+  const headers = { "content-type": "application/json; charset=utf-8", "content-length": String(body.length) };
+  let reply;
+  t.mock.method(globalThis, "fetch", async () => reply);
+  reply = new Response(body, { headers });
+  assert.deepEqual(await sourceReport(false), report);
+  for (const [data, changes] of [
+    [body, { "content-type": "application/json-patch+json" }],
+    [body, { "content-length": "1" }],
+    [body, { "content-length": "-1" }],
+    [body + " ".repeat(32768), {}],
+    [body, { "content-encoding": "gzip" }],
+  ]) {
+    reply = new Response(data, { headers: { ...headers, ...changes } });
+    assert.equal((await sourceReport(false)).state, "disconnected");
+  }
+});
+
 test("staff operations require ADMIN and the server bridge fails closed", async (t) => {
   assert.equal(routes.studySources[2], "ADMIN");
   assert.equal(routes.studyWalkthrough[2], "ADMIN");

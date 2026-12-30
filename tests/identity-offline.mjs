@@ -8,7 +8,7 @@ import {randomUUID,randomBytes,createHash} from "node:crypto";
 import {readFileSync} from "node:fs";
 import pg from "pg";
 import {call} from "../packages/api-client/index.ts";
-import {prepareCash,reconnectLedger,refreshAllocation,startReturn,confirmOfflineReceipt,confirmOfflineReturn} from "../packages/offline.ts";
+import {allocationStatus,matchesReservation,prepareCash,reconnectLedger,refreshAllocation,startReturn,confirmOfflineReceipt,confirmOfflineReturn} from "../packages/offline.ts";
 import {otp} from "../dist/apps/api/identity.js";
 import {target} from "../database/target.mjs";
 assert.equal(process.env.APP_ENV,"test");
@@ -225,6 +225,7 @@ test("mixed allocation, bag break, frozen prices, exact counts and retry",async(
   await verifyPacked((op,body,row)=>call(op,{base,token:admin,body,id:row?.id,version:row?.version,key:randomUUID()}),...bagIds);
   await assert.rejects(post(token,"allocateOffline",{shiftId,loose,bagIds:["OF-01","OF-01"]}),{status:422});
   const g=await post(token,"allocateOffline",{shiftId,loose,bagIds});
+  assert.ok(matchesReservation({shiftId,loose,bagIds},g,allocationStatus(await call("offlineStatus",{base,token}))));
   assert.equal((await post(null,"deviceCheck",{grantId:g.id,deviceSecret})).active,true);
   assert.equal((await post(null,"deviceCheck",{grantId:g.id,deviceSecret:"b".repeat(64)})).active,false);
   assert.equal(g.lines.length,11);
@@ -283,6 +284,7 @@ test("mixed allocation, bag break, frozen prices, exact counts and retry",async(
   assert.deepEqual(synced.pending,[]);
   const counts=second.grant.lines.map(x=>x.remaining);
   const reconciled=refreshAllocation(synced,(await call("offlineStatus",{base,token})).grant);
+  assert.ok(matchesReservation({shiftId,loose,bagIds},g,allocationStatus({grant:reconciled.grant})));
   assert.equal(reconciled.grant.state,"OPEN");
   assert.throws(()=>startReturn(reconciled,5,"ret"));
   const seal=(await q("select seal from sample_status where selected='OF-03' and state='PASSED'")).seal;

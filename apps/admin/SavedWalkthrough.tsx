@@ -33,9 +33,10 @@ function Player({ onClose }: { onClose: () => void }) {
     let url: string | undefined;
     setFailed(false);
     call("studyWalkthrough", { signal })
-      .then(({ screens }) => {
+      .then(async ({ screens }) => {
         if (signal.aborted) return;
-        const html = walkthroughHtml(screens);
+        const html = await walkthroughHtml(screens);
+        if (signal.aborted) return;
         url = URL.createObjectURL(
           new Blob([html], { type: "text/html;charset=utf-8" }),
         );

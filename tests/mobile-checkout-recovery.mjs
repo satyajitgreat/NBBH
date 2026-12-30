@@ -54,6 +54,8 @@ test("only terminal refusals with a second command check allow cash return", asy
     assert.equal(reads, 2);
   }
   for (const replay of [
+    async () => { throw { code: "SHIFT_REQUIRED", status: 403, retryable: true }; },
+    async () => { throw { code: "QUOTE_CHANGED", status: 409, retryable: true }; },
     reject("ALREADY_POSTED", 409),
     reject("NETWORK"),
     reject("QUOTE_CHANGED", 503),

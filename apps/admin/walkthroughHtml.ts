@@ -1,8 +1,8 @@
-import { walkthroughScreens } from "../../packages/contracts/studySources.ts";
+import { verifiedWalkthrough } from "../../packages/contracts/studySources.ts";
 
 // The staff dialog and offline file share one sandbox-compatible player.
-export function walkthroughHtml(input: unknown) {
-  const screens = walkthroughScreens.parse(input);
+export async function walkthroughHtml(input: unknown) {
+  const screens = await verifiedWalkthrough(input);
 
   return `<!doctype html>
 <html lang="en">

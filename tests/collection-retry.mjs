@@ -238,9 +238,7 @@ try{
   for (const screen of ["/", "/collection"]) {
     await p.goto("http://127.0.0.1:4102" + screen);
     await p.getByText("SUBMITTED", { exact: true }).first().waitFor();
-    await p.route(path, route => route.fulfill({ status: 403, json: {
-      requestId: route.request().headers()["x-request-id"], code: "FORBIDDEN",
-    }}));
+    await p.route(path, route => route.fulfill({ status: 403, json: mockApiReply(route, { code: "FORBIDDEN" }) }));
     await p.evaluate(() => window.dispatchEvent(new Event("online")));
     await p.getByText(/This order is no longer available here/).first().waitFor();
     assert.equal(await p.getByText("SUBMITTED", { exact: true }).count(), 0);
@@ -262,9 +260,7 @@ try{
     }, { times: 1 });
     await p.goto("http://127.0.0.1:4102" + screen);
     await p.getByText("CLOSED", { exact: true }).first().waitFor();
-    await p.route(path, (route) => route.fulfill({ status: 401, json: {
-      requestId: route.request().headers()["x-request-id"], code: "UNAUTHENTICATED",
-    }}));
+    await p.route(path, (route) => route.fulfill({ status: 401, json: mockApiReply(route, { code: "UNAUTHENTICATED" }) }));
     await p.evaluate(() => window.dispatchEvent(new Event("online")));
     await p.getByText(/Your family session ended/).first().waitFor();
     assert.equal(await p.getByText("CLOSED", { exact: true }).count(), 0);

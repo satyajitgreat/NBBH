@@ -767,6 +767,23 @@ test("generated client refuses ambiguous paths, redirects and invalid document r
   await assert.rejects(call("pdf",{id:"R",newId}),/document response/);
   reply=new Response("report",{headers:{"Content-Type":"application/pdf; charset=binary","X-Request-ID":"req"}});
   assert.equal(await (await call("pdf",{id:"R",newId})).text(),"report");
-  reply=new Response(JSON.stringify({code:"FORBIDDEN",requestId:"req"}),{status:403});
+  reply=Response.json({code:"FORBIDDEN",message:"Forbidden",retryable:false,requestId:"req"},{status:403});
   await assert.rejects(call("pdf",{id:"R",newId}),{status:403,code:"FORBIDDEN"});
+});
+
+test("only a complete JSON error can identify a checkout refusal", async t => {
+  const newId = () => "request";
+  const refusal = {code:"QUOTE_EXPIRED", message:"Expired", retryable:false, requestId:newId()};
+  let reply;
+  t.mock.method(globalThis, "fetch", async () => reply);
+  for (const [patch, media = "application/json"] of [
+    [{}, "text/plain"], [{code:42}], [{message:undefined}],
+    [{retryable:undefined}], [{retryable:"false"}], [{fieldErrors:{}}],
+  ]) {
+    reply = new Response(JSON.stringify({...refusal,...patch}), {status:409, headers:{"Content-Type":media}});
+    await assert.rejects(call("checkout",{newId}), error =>
+      error.code === undefined && error.status === undefined && error.message === "Unexpected API response");
+  }
+  reply = Response.json({...refusal, status:200, name:"spoofed"}, {status:409});
+  await assert.rejects(call("checkout",{newId}), {...refusal, status:409, name:"Error"});
 });

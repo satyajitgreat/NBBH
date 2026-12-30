@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { inspectFile, previousReviews, verifySnapshot } from "../scripts/review-coverage.mjs";
+import { inspectFile, previousReviews, verifySnapshot, verifyReportDigest } from "../scripts/review-coverage.mjs";
 
 const file = (path, data, prior, others = []) =>
   inspectFile(path, Buffer.from(data), prior, new Set([path, ...others]));
@@ -58,4 +58,30 @@ test("a review snapshot detects stale content, wrong ranges, duplicate, new and 
   assert.throws(() => verify(snapshot, [a, b, file("extra.ts", "")]), /Missing/);
   assert.throws(() => verify(snapshot.replace("queue", "related")), /count/);
   assert.throws(() => verify("wrong" + snapshot), /header/);
+});
+
+test("the original review queue keeps its membership, baseline and categories", () => {
+  const a = file("a.ts", "const a = 1;");
+  const b = file("b.ts", "const b = 2;");
+  const header = "path\tscope\tcategory\tbase_lines\ttext_lines\tbinary_bytes\tchecks\tsha256\n";
+  const row = (entry, role) =>
+    [entry.file, role, "Tests", 4, 1, "", entry.check, entry.hash].join("\t") + "\n";
+  const original = header + row(a, "queue") + row(b, "related");
+  const baseline = createHash("sha256").update(JSON.stringify([["a.ts", "Tests", "4"]])).digest("hex");
+  const verify = input => verifySnapshot(input, [a, b], 1, baseline);
+  verify(original);
+  verify(header + row(b, "related") + row(a, "queue"));
+  assert.throws(() => verify(header + row(a, "related") + row(b, "queue")), /baseline/i);
+  assert.throws(() => verify(original.replace("Tests", "Other")), /baseline/i);
+  assert.throws(() => verify(original.replace("\t4\t", "\t5\t")), /baseline/i);
+});
+
+test("supplementary check labels and related rows are covered by the published digest", () => {
+  const raw = "file.ts\trelated\tsyntax+imports\n";
+  const hash = createHash("sha256").update(raw).digest("hex");
+  const line = "Current inventory SHA-256 `" + hash + "`.\r\n";
+  verifyReportDigest(raw.replaceAll("\n", "\r\n"), line);
+  assert.throws(() => verifyReportDigest(raw.replace("imports", "imports;lint"), line), /digest/);
+  assert.throws(() => verifyReportDigest(raw, ""), /digest/);
+  assert.throws(() => verifyReportDigest(raw, line + line), /digest/);
 });

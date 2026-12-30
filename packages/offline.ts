@@ -260,13 +260,57 @@ function consistent(book:Ledger,remote:Grant){
     remote.quantity===local.quantity && remote.pricePaise===local.pricePaise &&
     remote.skuId===local.skuId && validQueue(book) && validPaymentReports(book) && validCashLedger(book,Infinity,remote);
 }
+// Only an explicit null from the current-allocation endpoint means that
+// nothing is outstanding. A truncated response cannot close a local return.
+export function allocationStatus(reply: {grant:Grant|null}): Grant|null {
+  const g = reply?.grant;
+  if (g === null) return null;
+  const label = (s: unknown) => typeof s === "string" && !!s.trim();
+  if (!g || ![g.id, g.deviceId, g.shiftId, g.locationId, g.skuId, g.title].every(label) ||
+      g.id === "." || g.id === ".." || !["OPEN", "QUARANTINED"].includes(g.state) ||
+      (g.lines !== undefined && !Array.isArray(g.lines)) ||
+      typeof g.issuedAt !== "string" || typeof g.expiresAt !== "string" ||
+      !Number.isSafeInteger(g.pricePaise) || g.pricePaise < 0 ||
+      !validCashLedger({grant:g, pending:[]}) ||
+      g.lines?.some(x => !label(x.skuId) || !label(x.title) ||
+        (x.bagId !== undefined && (!label(x.bagId) || !label(x.recipeId))) ||
+        (x.rateBps !== undefined && (!Number.isInteger(x.rateBps) || x.rateBps < 0 || x.rateBps >= 10000))))
+    throw Object.assign(Error("Allocation status unconfirmed. Preserve the stock and retry."), {
+      code: "UNCONFIRMED_ALLOCATION",
+    });
+  return g;
+}
+
+export function matchesReservation(
+  request: {shiftId:string; loose:{skuId:string;quantity:number}[]; bagIds:string[]},
+  issued: Grant, current: Grant,
+) {
+  if (!issued.lines || !current.lines || issued.shiftId !== request.shiftId ||
+      issued.id !== current.id || issued.deviceId !== current.deviceId ||
+      issued.shiftId !== current.shiftId || issued.locationId !== current.locationId ||
+      issued.issuedAt !== current.issuedAt || issued.expiresAt !== current.expiresAt ||
+      issued.nextSequence !== 1 || issued.remaining !== issued.quantity) return false;
+  const loose = issued.lines.filter(x => !x.bagId);
+  const bags = new Set(issued.lines.flatMap(x => x.bagId ? [x.bagId] : []));
+  if (loose.length !== request.loose.length || bags.size !== request.bagIds.length ||
+      !request.bagIds.every(id => bags.has(id)) ||
+      !request.loose.every((x,i) => x.skuId === loose[i].skuId && x.quantity === loose[i].quantity))
+    return false;
+  // A replay can have a newer balance and opened bags. Freeze identity,
+  // contents, editions and prices in the original allocation order.
+  const contents = (lines: AllocationLine[]) => lineSnapshot(lines.map(x => ({
+    ...x, remaining: x.quantity, opened: undefined,
+  })));
+  return contents(issued.lines) === contents(current.lines);
+}
+
 // Events invalidate the snapshot. Never apply a delta to local balances:
 // replayed events and lost sale acknowledgements can describe the same sale.
 export async function reconnectLedger(book:Ledger|null,
   readPage:(cursor?:string)=>Promise<{nextCursor:string|null;resetRequired:boolean;items:unknown[]}>,
   snapshot:()=>Promise<{grant:Grant|null}>):Promise<Ledger|null>{
   const page=await readPage(book?.eventCursor);
-  const next=refreshAllocation(book,(await snapshot()).grant);
+  const next=refreshAllocation(book,allocationStatus(await snapshot()));
   return next ? {...next,eventCursor:page.nextCursor??undefined} : null;
 }
 export function refreshAllocation(book:Ledger|null, remote:Grant|null): Ledger|null {

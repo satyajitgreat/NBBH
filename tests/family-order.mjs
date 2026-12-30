@@ -192,7 +192,7 @@ test("A lost draft response is retried deliberately with the same guest and key"
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
     calls.push({ url, key: init.headers["Idempotency-Key"], body: JSON.parse(init.body) });
-    if (calls.length === 1) return Response.json({ requestId: init.headers["X-Request-ID"], code: "AUTH" }, { status: 401 });
+    if (calls.length === 1) return Response.json({ requestId: init.headers["X-Request-ID"], code: "AUTH", message: "AUTH", retryable: false }, { status: 401 });
     if (calls.length === 2) return Response.json({ requestId: init.headers["X-Request-ID"] });
     if (calls.length === 3) throw new TypeError("connection interrupted");
     return Response.json({ requestId: init.headers["X-Request-ID"], id: "same-order" });
@@ -214,7 +214,7 @@ test("A failed draft cannot replace a known family's session or retry on a serve
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
     calls.push([url, init.headers["Idempotency-Key"]]);
-    return Response.json({ requestId: init.headers["X-Request-ID"], code: "UNAVAILABLE" }, { status: calls.length === 1 ? 401 : 503 });
+    return Response.json({ requestId: init.headers["X-Request-ID"], code: "UNAVAILABLE", message: "UNAVAILABLE", retryable: calls.length !== 1 }, { status: calls.length === 1 ? 401 : 503 });
   });
   await assert.rejects(() => requests.requestDraft(draft, "A", true), { status: 401 });
   await assert.rejects(() => requests.requestDraft(draft, "B"), { status: 503 });

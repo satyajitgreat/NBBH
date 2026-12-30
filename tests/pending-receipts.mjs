@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   prepareCash,
   queueClaim,
+  reconnectLedger,
   refreshAllocation,
   restartLedger,
   acknowledge,
@@ -64,6 +65,19 @@ test("phone confirms the invoice, original copies and change before removing a s
   assert.equal(second.pending.length, 2);
   assert.deepEqual(confirmOfflineReceipt(second, receipt).pending, [second.pending[1]]);
 });
+test("reconnect requires an explicit allocation status before closing stock", async () => {
+  const book = startReturn({grant, pending: []}, 6, "original");
+  const page = async () => ({ nextCursor: "later", items: [], resetRequired: false });
+  for (const reply of [{}, {grant: false}, {grant: {}}, {grant: {...grant, id: ""}},
+    {grant: {...grant, lines: null}}, {grant: {...grant, expiresAt: 0}},
+    {grant: {...grant, id: "new", remaining: -1}}]) {
+    await assert.rejects(reconnectLedger(book, page, async () => reply), /allocation status/i);
+    assert.equal(book.closing, "original");
+    assert.equal(book.grant.remaining, 6);
+  }
+  assert.equal((await reconnectLedger(book, page, async () => ({grant: null}))).closing, "CLOSED");
+});
+
 test("wrong or incomplete return responses preserve the original stock return", () => {
   const book = { grant, pending: [] };
   const returning = startReturn(book, 6, "original");

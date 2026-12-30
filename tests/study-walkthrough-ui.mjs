@@ -29,10 +29,24 @@ export async function testWalkthrough(page) {
   page.on("request", watch);
   let offline;
   try {
+    // Even a well-formed response must not put a different run under a caption.
+    await page.route(
+      "**" + savedPath,
+      async (route) => {
+        const response = await route.fetch();
+        const { screens } = await response.json();
+        [screens[2], screens[7]] = [screens[7], screens[2]];
+        await route.fulfill({ response, json: { screens } });
+      },
+      { times: 1 },
+    );
+    await button(page, "Saved walkthrough").click();
+    await dialog.getByRole("alert").waitFor();
+    assert.equal(await dialog.locator("iframe, a[download]").count(), 0);
     const loaded = page.waitForResponse(
       (r) => new URL(r.url()).pathname === savedPath,
     );
-    await button(page, "Saved walkthrough").click();
+    await button(dialog, "Retry").click();
     const response = await loaded;
     assert.equal(response.status(), 200);
     assert.match(response.headers()["cache-control"], /no-store/);
@@ -71,7 +85,7 @@ export async function testWalkthrough(page) {
     await file.saveAs(path);
     await button(dialog, "Close walkthrough").click();
     await dialog.waitFor({ state: "detached" });
-    assert.deepEqual(requests, [["GET", savedPath]]);
+    assert.deepEqual(requests, [["GET", savedPath], ["GET", savedPath]]);
 
     // A separate offline context has no ERP session and no access to the API.
     offline = await page

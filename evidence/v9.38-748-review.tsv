@@ -1,10 +1,10 @@
 path	scope	category	base_lines	text_lines	binary_bytes	checks	sha256
-apps/admin/pages/index.tsx	queue	Application code and styles	1951	1960		syntax+imports;syntax-tree;lint;type-analysis	02789e9d666054f6f73a680ed67c2c69b9d787d40b143b706d1f4928966a2de2
-apps/admin/StudySources.tsx	queue	Application code and styles	499	501		syntax+imports	34f62541ecc88eec77c2a667af544ce97db428fb19548bb9e1da4cffec797098
+apps/admin/pages/index.tsx	queue	Application code and styles	1951	1961		syntax+imports;type-analysis	dce9b607c1f3f3397f8dc6788deec2147b65bb89bd8fafab321466072e48348e
+apps/admin/StudySources.tsx	queue	Application code and styles	499	505		syntax+imports;type-analysis	2dc433bcfcf19bac658e6d0312218168390dca28b11d26ac7e1e47a8269124e8
 packages/ui/recoveryTour.module.css	queue	Shared code	328	328		text;postcss	90ef726b0c51761f65b0525280e28aa901ef08f8ac3de497afd8722ed57d3468
 packages/ui/RecoveryTour.tsx	queue	Shared code	563	563		syntax+imports;syntax-tree;lint;type-analysis	1d8eec263a817240504d6002ac5f3ce67b357ef9b95bde2a26c1ee73277d5b3a
 tests/study-saved-runs-ui.mjs	queue	Tests	134	134		syntax+imports;syntax-tree;lint	9c3013252cb8fdb5206ae64451ad76284c1e2ab3d1a96a1093590adce1a1c329
-tests/study-sources-ui.mjs	queue	Tests	240	248		syntax+imports	ac6f5d36c3249c2f17924006d038ad917c84593483903abfc7be66cc8369cdec
+tests/study-sources-ui.mjs	queue	Tests	240	259		syntax+imports	8c7d10730413ee93ad690d1f2da687bbf55b5e4b6f6de7ff6aadf837ec71314c
 docs/ops/study-room.md	queue	Documentation	192	196		text;links	2ce2be9d422d417b77946da06f91a07be90d715f7a559b434f393a3559d983d2
 apps/admin/Access.tsx	queue	Application code and styles	862	862		syntax+imports;syntax-tree;lint;type-analysis	14f780fb17d905ab7de44538e5b240463d5d5c908d73db632b3803c7ca1dee12
 apps/admin/Accounting.tsx	queue	Application code and styles	533	533		syntax+imports;syntax-tree;lint;type-analysis	c0abadbe396fd59383cb84be6fc5b2b6b7acc20f8b70a416047cbc2c2459312b
@@ -39,7 +39,7 @@ apps/admin/MobileHandover.tsx	queue	Application code and styles	294	294		syntax+
 apps/admin/Packing.tsx	queue	Application code and styles	660	661		syntax+imports;syntax-tree;lint;type-analysis	79b29dcf40f84ce214de7ca58d243fe66cc0fdc401dc1ad38b67a1e24a360d38
 apps/admin/PartyStatement.tsx	queue	Application code and styles	226	226		syntax+imports;syntax-tree;lint;type-analysis	94f2c9c6bb38b2f6d541674823a287e58019b31a43f499ef7def6765433f0f73
 apps/admin/Payee.tsx	queue	Application code and styles	316	318		syntax+imports;syntax-tree;lint;type-analysis	4aef3670a25be10a28b2fd22f86a33dfc63b48fb022f1769628306e1f158ec2a
-apps/admin/pendingCheckout.ts	queue	Application code and styles	69	197		syntax+imports;syntax-tree;lint;type-analysis	57f5345aa72a1b943b2eb6119665cf8b6212ade51d3cf7da9c4a6b75900e4dd6
+apps/admin/pendingCheckout.ts	queue	Application code and styles	69	226		syntax+imports;type-analysis	10bf5f9dba53b3b8959a66d4442d6234a34e27845ce10a9f6f7a969a31fb2c40
 apps/admin/Pickup.tsx	queue	Application code and styles	501	501		syntax+imports;syntax-tree;lint;type-analysis	edded5065442177839b8219d8843fc05acc650042d52bc1a71e22034ec402e20
 apps/admin/Planning.tsx	queue	Application code and styles	318	324		syntax+imports;syntax-tree;lint;type-analysis	1f389892ab7f2ca6db9c10d690918239c727a7dacd3620ab5381b0469b40dd04
 apps/admin/quotation.css	queue	Application code and styles	270	270		text;postcss	9ddcc19da7352e6c587cf5e7e3fbc615ecc3b5d06ccfec386477e09316021e35
@@ -97,7 +97,7 @@ apps/api/setPricing.ts	queue	Application code and styles	43	43		syntax+imports;s
 apps/api/settlements.ts	queue	Application code and styles	307	307		syntax+imports;syntax-tree;lint;type-analysis	3df76fec2324795c5a5377e96d90ca1b4e119d67921bbbdd9d2c21707ef588f2
 apps/api/stock.ts	queue	Application code and styles	306	306		syntax+imports;syntax-tree;lint;type-analysis	ba2e40fc7bf3f44807b6b768f2cf19cdc9d312d5944b2d6db1d56c76f2a264eb
 apps/api/stockFilters.ts	queue	Application code and styles	30	30		syntax+imports;syntax-tree;lint;type-analysis	b16ff22792bc8142c6b2d496bd3318fbbb6116f16f9eac556cd7428236d35f7b
-apps/api/studySources.ts	queue	Application code and styles	34	34		syntax+imports;syntax-tree;lint;type-analysis	9b039c5d3b55489748b31cf029f31846f52b9df3c2e7f01682c58f930c58cd95
+apps/api/studySources.ts	queue	Application code and styles	34	46		syntax+imports;type-analysis	d69741699e97b13a6c66e0945b5b062f590dd2cf6767fcf3ddb77945ecdb4f1c
 apps/api/supplierQuery.ts	queue	Application code and styles	11	11		syntax+imports;syntax-tree;lint;type-analysis	577c70338a775dbe39be9d3d599575505726e8f38d406c6c668d016df0870253
 apps/api/suppliers.ts	queue	Application code and styles	96	96		syntax+imports;syntax-tree;lint;type-analysis	523f324a06337bd44456be8686860da914f27cb434dc46e014f6c59b670e41f9
 apps/api/trade.ts	queue	Application code and styles	305	305		syntax+imports;syntax-tree;lint;type-analysis	13778638148df0353b9f13ac90d705942d6a38bb43ab5c395dc257ffef3578e4
@@ -140,14 +140,14 @@ apps/customer/study/teacher.ts	queue	Application code and styles	268	268		syntax
 apps/customer/study/Telescope.tsx	queue	Application code and styles	126	126		syntax+imports;syntax-tree;lint;type-analysis	f12c36a37bcb21a80d21f682fbd7460d000514a5492a7ef5b67853a20789cb28
 apps/customer/study/textbooks.ts	queue	Application code and styles	150	150		syntax+imports;syntax-tree;lint;type-analysis	44d4be07afbba97fd5fede5ada165bcc7eb258b20ca8acfd40176e3a805d24dd
 apps/customer/study/types.ts	queue	Application code and styles	163	163		syntax+imports;syntax-tree;lint;type-analysis	4185f78a943b62a689123c58fcf488f4a5b7c49f34e437c61551b0aac03cc730
-apps/mobile/App.tsx	queue	Application code and styles	1235	1227		syntax+imports;syntax-tree;lint;type-analysis	b205308c25fc86f97b66fa004f70208f54039c7a0c2a22ed584143e408474f36
+apps/mobile/App.tsx	queue	Application code and styles	1235	1233		syntax+imports;type-analysis	5539b2ece7e85e36057a108803d9b96b289fc60a5451b779332733b7305be725
 apps/mobile/CounterService.tsx	queue	Application code and styles	616	616		syntax+imports;syntax-tree;lint;type-analysis	69e4be2f3d0e6592e4e8bc1619dae505b18e67c24d02020703d203f848ffae6f
 ops	queue	Scripts	121	122		text;shellcheck	a9233acea7843dac837214e0754715f4e785d958a8db7675220a1d858e6d90cd
 packages/api-client/browser.ts	queue	Shared code	21	21		syntax+imports;syntax-tree;lint;type-analysis	d5720797f084d3413afc8c2bbbf23c68e356a8a6e25a73abf727f8ed44867ae8
-packages/api-client/index.ts	queue	Shared code	35	35		syntax+imports	32c64892c99a395fdd5a72652f8158e4af4fe10fe6d55d5a8099c46de61e7cc2
+packages/api-client/index.ts	queue	Shared code	35	42		syntax+imports;type-analysis	883758cf1c16b7a6bcfd28914049eee196832d42f4d78694ac0975d2710e8fff
 packages/booklistTotals.ts	queue	Shared code	31	31		syntax+imports;syntax-tree;lint;type-analysis	729344425a1e084f2e8a87d24d6e02a67c71db1df5396ccd829abca7dae40fbd
-packages/checkout-recovery.ts	queue	Shared code	37	37		syntax+imports;syntax-tree;lint;type-analysis	958f5ee1c24be0e61366f52acd993d1d4064435457251b0471b541d6673cebf8
-packages/checkout.ts	queue	Shared code	220	220		syntax+imports;syntax-tree;lint;type-analysis	c076328c537272d5b22924b39e674c2a7def13800608c2ee331444c389d9eaad
+packages/checkout-recovery.ts	queue	Shared code	37	38		syntax+imports;type-analysis	a15c911bf7618553ae30f0e76a20a5157c70e9e39ef161d4e3eefb65a015d69d
+packages/checkout.ts	queue	Shared code	220	259		syntax+imports;type-analysis	085ef86a5a8c58f25fbfcf1dc6d3972bc65d3758cf07e3cff404789719c7b6e7
 packages/contracts/catalogue.ts	queue	Shared code	14	14		syntax+imports;syntax-tree;lint;type-analysis	74c8d067e8e4f565e4eb4f2977182c08b99f3d16fa822bf212b4e9aca48431e6
 packages/contracts/guestAccessQuery.ts	queue	Shared code	10	10		syntax+imports;syntax-tree;lint;type-analysis	498123c70191185bb95e132af9ea7a383055d9e5d429da782d72b22b0c67deb7
 packages/contracts/index.ts	queue	Shared code	838	839		syntax+imports	daf766a90b96a9427ffa3271c41933dd7657270b4d1ae2938975ec15674d8fe6
@@ -155,12 +155,12 @@ packages/contracts/responses.ts	queue	Shared code	722	723		syntax+imports	cdd698
 packages/contracts/staffQuery.ts	queue	Shared code	11	11		syntax+imports;syntax-tree;lint;type-analysis	695ab9ac681a8a2d98e93e6c1e17be0a1f3fce935fc156d186e4fced59ed1e5e
 packages/contracts/stockQuery.ts	queue	Shared code	32	32		syntax+imports;syntax-tree;lint;type-analysis	fa379ffe93fd9a0e3bae46cf404f95ffad1c5ff66320394f849a4dc0fb6ab8e0
 packages/contracts/studyRecovery.ts	queue	Shared code	11	11		syntax+imports;syntax-tree;lint;type-analysis	ac0884ae5170411498b18043c32120628f85300e1e9b5f5b5ac6fd9bebc56428
-packages/contracts/studySources.ts	queue	Shared code	75	86		syntax+imports	60dd2db22988ebe429d07e02376dbe61117a3807089dc07c076ba5288014783d
+packages/contracts/studySources.ts	queue	Shared code	75	138		syntax+imports;type-analysis	f1b5f501e84f46936a37baa87a3bc7f897faa45f9ffb16e09c6dc03c5e48d7e8
 packages/contracts/tradeQuery.ts	queue	Shared code	30	30		syntax+imports;syntax-tree;lint;type-analysis	a1a26fecc150a1dcfa0d7f890dc1762f798629abe018e9c1637c0f3f5e5d9e21
 packages/contracts/workQuery.ts	queue	Shared code	20	20		syntax+imports;syntax-tree;lint;type-analysis	62c48a986e2d95c293ba59580766cbfd0edcc7e203887d4a888cf818a59f80a7
 packages/counter-return.ts	queue	Shared code	324	324		syntax+imports;syntax-tree;lint;type-analysis	78e3bc1e0b780cf3a2522c15a5a1754de0574cded18d7f2a31443ec843ed513e
 packages/exchange-cash.ts	queue	Shared code	82	82		syntax+imports;syntax-tree;lint;type-analysis	d1f39dd14d201980f85d9535c93854f1b359608a0725149c548be0469675b223
-packages/offline.ts	queue	Shared code	299	340		syntax+imports;syntax-tree;lint;type-analysis	3cd72984d0cc8dc5e4e824c362a09a16787fe793cb41bb813dc362adcb6fa620
+packages/offline.ts	queue	Shared code	299	384		syntax+imports;type-analysis	470973ccf7d1882f81fe6fa05ae2b5d5404fadd6d9b53f85fb9f882bd50fb0f6
 packages/payee-check.ts	queue	Shared code	47	47		syntax+imports;syntax-tree;lint;type-analysis	4a6ef0193cc1347ce70ee422cd5018f56ad3d2fa60ab4dbf78f2832f5252ef7e
 packages/sorting.ts	queue	Shared code	254	254		syntax+imports;syntax-tree;lint;type-analysis	4365b380b63a4c2926fb30e55a3291f88e02e41190f46b63f8492be1aea5b700
 packages/statement-import.ts	queue	Shared code	151	151		syntax+imports;syntax-tree;lint;type-analysis	120cbf7e13756ac24438aea849fb38a719389f970b646563964c9cc74f1f0731
@@ -179,7 +179,7 @@ scripts/reconcile.mjs	queue	Scripts	1451	1451		syntax+imports;syntax-tree;lint	6
 scripts/recovery-controls.mjs	queue	Scripts	380	380		syntax+imports;syntax-tree;lint	4211008751d7eae1e041997c9b30439537758034b65bc5ebbf010005c813658e
 scripts/recovery-ui-test.sh	queue	Scripts	34	34		text;shellcheck	d7fa60e8c779cd26b07f7920d8534b9ad4388926e05aef53f3769b148cc40ba1
 scripts/restore.sh	queue	Scripts	25	26		text;shellcheck	91bbbbbced68ebddd103fb65b5ae4b6de2a143f9ddd2309356c1eb28281e52b5
-scripts/review-coverage.mjs	queue	Scripts	121	157		syntax+imports	ddca266956aca8565475e5e16de8bab00c1b3f147e8c9d631396cdece7bbee42
+scripts/review-coverage.mjs	queue	Scripts	121	170		syntax+imports	4f917dbc74a4501ad2b3c65e6c25d55238c71e184c5589c56aa062a896b8c9ad
 scripts/start.sh	queue	Scripts	22	23		text;shellcheck	06c91d9146f5972705d64753a746294cfd451f8e1a446dbca31909a8dc7e9597
 scripts/study_model.py	queue	Scripts	162	162		text;python;ruff	61ce87838d3d00c2fede88a910bbac29fc6727b02cebed9ddc59febb810ce8ad
 scripts/study_setup.py	queue	Scripts	47	47		text;python;ruff	7628ac2d85aacf4db8d53d0457217f4b9aded26e3f634ac1ff8311645ce3bc37
@@ -200,8 +200,8 @@ tests/catalogue-order.mjs	queue	Tests	183	183		syntax+imports;syntax-tree;lint	a
 tests/catalogue-recovery-ui.mjs	queue	Tests	179	179		syntax+imports;syntax-tree;lint	d5fd728c14c57563a97467b9fa7e6393face7589ab7d11724a66ff41977a82bd
 tests/catalogue-summary.mjs	queue	Tests	141	141		syntax+imports;syntax-tree;lint	63be63929c2267cb92622e118a7aaff50a1399b15b8f13b4f3b74c8220d0225f
 tests/checkout-rejection-ui.mjs	queue	Tests	158	158		syntax+imports;syntax-tree;lint	903d079b13fb935a4a74ca7bf40aa9623b441902b4258abe6abefde1142b9a03
-tests/checkout-tabs-ui.mjs	queue	Tests	95	115		syntax+imports;syntax-tree;lint	e7d421d21862e7995e186868eccb85f7af88b3548e7f5f1ff544cfd142dc1f53
-tests/collection-retry.mjs	queue	Tests	325	325		syntax+imports;syntax-tree;lint	6115cdd9c0637d54c780ec611ba456898a0024939d96a40f0ec200c96fef3ee2
+tests/checkout-tabs-ui.mjs	queue	Tests	95	125		syntax+imports	2870843cce97b32258bafbadc7d2e7fe5d5ae02845b821091c2c233ad1a57086
+tests/collection-retry.mjs	queue	Tests	325	321		syntax+imports	a2d65f0ae9a2ea5c296902e2b88e5c7b7b0cb10288b0bf129204980d36191dff
 tests/controls.mjs	queue	Tests	1137	1137		syntax+imports;syntax-tree;lint	5d2d325ee36c5800169bf2cf64c297b92b10b8a23ce8253dafdf65160dcef555
 tests/counter-commands-ui.mjs	queue	Tests	246	246		syntax+imports;syntax-tree;lint	395406f88b8adf1c32e0ccd0f3c93748a06cc73f83068693f13280eeebf4dd72
 tests/counter-pricing.mjs	queue	Tests	361	361		syntax+imports;syntax-tree;lint	26f50a8673b57a26de417b62e17bf34f3a4d70bcd09109fe61e342be91992476
@@ -219,7 +219,7 @@ tests/exchange-recovery-ui.mjs	queue	Tests	275	275		syntax+imports;syntax-tree;l
 tests/exchange-stock.mjs	queue	Tests	465	465		syntax+imports;syntax-tree;lint	0503e5732d2d7b522bc19f0133220ee26b45b99d99077eede62357102a444560
 tests/explicit-decision.mjs	queue	Tests	16	16		syntax+imports;syntax-tree;lint	2f6ddcfd93a3ef8fa7b171e3f65622be61856f9ae7ed1504184a64bd0b6740f5
 tests/family-assisted.mjs	queue	Tests	395	395		syntax+imports;syntax-tree;lint	c6454b344bdc8e98475e01efd04ea267267790cb55fea5db38a9f36ea7c36f91
-tests/family-order.mjs	queue	Tests	278	278		syntax+imports;syntax-tree;lint	b36c2b8bc521e5a702fa84a97362111832fc7bcbddaaedf4dc96f0feceb36f11
+tests/family-order.mjs	queue	Tests	278	278		syntax+imports	561ba2ae83e23e2f33e4970aab5cb23b502653dd5f2587c345bfffbe9e64d183
 tests/family-payment-ui.mjs	queue	Tests	242	242		syntax+imports;syntax-tree;lint	2d79a9cbc14195f115093a57c0a331f68da7e606e47affee11df023b7883a5cc
 tests/family-privacy-ui.mjs	queue	Tests	225	253		syntax+imports;syntax-tree;lint	627ee32849d3e74cc489c1861d78ac4184ffeff02da267f1990f9a09764a3220
 tests/family-report.mjs	queue	Tests	318	318		syntax+imports;syntax-tree;lint	4e1ac774cf4378c88720933aac7db5f6d89522cc4fbba23743f00e19badf55f8
@@ -230,19 +230,19 @@ tests/guest-access-journey.mjs	queue	Tests	199	199		syntax+imports;syntax-tree;l
 tests/guest-access-ui.mjs	queue	Tests	307	307		syntax+imports;syntax-tree;lint	6118540170e55ba3cb561245b9ef2978286065d94e7fc92480d756c82110826e
 tests/guest-service.mjs	queue	Tests	2251	2251		syntax+imports;syntax-tree;lint	275f600f083f24b2bcccaaf62af963da9e3efb9b9ae6541d13a5d760ec26a6c8
 tests/handoff.mjs	queue	Tests	290	292		syntax+imports	d80189682689123b2784e9c424174886de06a232edd3f5c72d0f45994ef61b4a
-tests/identity-offline.mjs	queue	Tests	451	461		syntax+imports;syntax-tree;lint	e6d22586a7b0c40a82f2c6e39b9bf1a4e8ff2040ce000a9f2b9fa3a226ccb3f1
+tests/identity-offline.mjs	queue	Tests	451	463		syntax+imports	0682ea6319b2ab9bb028c8850525dbde3729d8d454a91810d90139b8af8a0bbc
 tests/identity-ui.mjs	queue	Tests	179	179		syntax+imports;syntax-tree;lint	8242f19a8587aa085b559b70617e46f7ec079ce583e15734dd48d555d8e537bf
 tests/intake.mjs	queue	Tests	387	387		syntax+imports;syntax-tree;lint	c4260cce61eb47123f43ea5f838cecb1cf1eacae62ee648757b2b4d4f8a6f6f2
 tests/interrupted-post.mjs	queue	Tests	48	48		syntax+imports;syntax-tree;lint	f7cfce44304103eaee927e9a00627bc69721f278352aafa902599f78a0bc05d1
-tests/mobile-counter.mjs	queue	Tests	2116	2116		syntax+imports;syntax-tree;lint	bf8a9ba51d960351a368c7b469dbaad9ccaf585a857f3affaeb8fa56026816cd
-tests/mock-api-reply.mjs	queue	Tests	6	6		syntax+imports;syntax-tree;lint	a0c6ac59bbc0d46ce3c179ba6765cc77f1ef4dec0b0ffd9d3ef6a8b3b8a1d9c9
+tests/mobile-counter.mjs	queue	Tests	2116	2158		syntax+imports	8bf72f31d2d2a678d273b524cf4da867c1b207f52f5fe72d4a6acae953b1f1bf
+tests/mock-api-reply.mjs	queue	Tests	6	8		syntax+imports	7f8d23ff9a7adeea3dc889928128b38be6e443781adf45af7b49b3abc2d7a80f
 tests/offline-assignment.mjs	queue	Tests	170	170		syntax+imports;syntax-tree;lint	aa5d1ef11f180d88341a91ad492ab2167df4adfb55221236cbae3a724ae7c106
 tests/overlap.mjs	queue	Tests	30	30		syntax+imports;syntax-tree;lint	312228c69314121a0f0838b6fb2106f885d7356c0f9acadf1ecb6363e20fae87
 tests/payee-admin-ui.mjs	queue	Tests	205	205		syntax+imports;syntax-tree;lint	a637943afcbfed1d6dfe6688d820a3fded3947b3bf7d56e89bdc94a28954b639
 tests/payee-sign-ui.mjs	queue	Tests	136	138		syntax+imports;syntax-tree;lint	1abe9d07ec32585b3b5c0c2597ac15dc164c423b3df33473288c3d379c31c7a3
 tests/payout-recovery-ui.mjs	queue	Tests	324	324		syntax+imports;syntax-tree;lint	c41682960afaf885b5306e3379484749550e15e2eeb9c5c55726338e2ee69ec1
-tests/pending-checkout.mjs	queue	Tests	135	242		syntax+imports;syntax-tree;lint	9db4256ddded5b3cb384420e83b89ba907e13ef471de08936189f6dff588deab
-tests/pending-receipts.mjs	queue	Tests	225	255		syntax+imports;syntax-tree;lint	e541e6c159cfd6ddbb7bf3cb1e5a0d8b5e4c1bb4875135649bba29e9593a7dfa
+tests/pending-checkout.mjs	queue	Tests	135	288		syntax+imports	04f46d8930888af83115d068d5f0996bdc1baa98ecf30f31bd3b43a332ec1668
+tests/pending-receipts.mjs	queue	Tests	225	269		syntax+imports	111d36d46d2280e5d8f4cf9d215d2f05f5bebb86fe245d3090ace12adc192dee
 tests/pickup-recovery-ui.mjs	queue	Tests	321	321		syntax+imports;syntax-tree;lint	4975af545eb8a47eaf635ac180bfa092f82e91bfc8f46e5c3bbb2b32508656cf
 tests/pilot-load.mjs	queue	Tests	398	398		syntax+imports;syntax-tree;lint	3617ec355dc32e98419126ceff76189edc2b1eb15ae10dac442340475589eed0
 tests/plan-recovery-ui.mjs	queue	Tests	194	203		syntax+imports;syntax-tree;lint	89766fc268248c62e8443e025e2e7f35e25bac97d796df694fa7c2ea1c42be24
@@ -258,7 +258,7 @@ tests/register-recovery-ui.mjs	queue	Tests	127	127		syntax+imports;syntax-tree;l
 tests/register.mjs	queue	Tests	275	275		syntax+imports;syntax-tree;lint	a72474bb4282307c68841014b6ce20e8944ea255c0a157eea902f21243d9bdf6
 tests/report-refresh-ui.mjs	queue	Tests	171	171		syntax+imports;syntax-tree;lint	f8f4f4126a681b41f9e49f2717e8793362d73653c765e57fa9a5208c05328861
 tests/requisition-recovery-ui.mjs	queue	Tests	185	185		syntax+imports;syntax-tree;lint	a6c2764aa4a7ccc85b824d61961e8771ab5b201f06f68d8e0f3af5c2bddd06ad
-tests/review-coverage.mjs	queue	Tests	33	61		syntax+imports	e093a68b05fea5aa8239755bedc29704b5c9ac7140f5932e9df539f4f874bea3
+tests/review-coverage.mjs	queue	Tests	33	87		syntax+imports	8a3383a5f86671fefc7407ee58799a543bc00bf99199bb8cf8c2c76b9dbf0a6d
 tests/route-evidence-ui.mjs	queue	Tests	160	160		syntax+imports;syntax-tree;lint	23ee9bac6bf8dc313d7b8e38575c18ff83cacbdf1191829e2f1249be8f9f8081
 tests/route-recovery-ui.mjs	queue	Tests	292	292		syntax+imports;syntax-tree;lint	e74079c1041a42d06b4175e5e79e95a7b83ef223e7c8902c7a5e9ffd9f58fd98
 tests/samples.mjs	queue	Tests	91	91		syntax+imports;syntax-tree;lint	0ac8cd8f7f6537390a97ce92c1b866eab484127db1ab9ec972dc9271724a7050
@@ -283,7 +283,7 @@ tests/stock-queue.mjs	queue	Tests	135	135		syntax+imports;syntax-tree;lint	04c11
 tests/stock-recovery-ui.mjs	queue	Tests	344	344		syntax+imports;syntax-tree;lint	10ad992ff942115d4bbfa1f8cfbbf454cb150c947a488e480196f675e8c430b0
 tests/storage-denied.mjs	queue	Tests	72	72		syntax+imports;syntax-tree;lint	385e675367ac8384d18ef8ab73a9567f6ea0d3972c867fd98266b41d07cf2f3d
 tests/study-recovery-ui.mjs	queue	Tests	106	106		syntax+imports;syntax-tree;lint	ed4c9bbf9d3da4ec7541353f7f805b0acecbe3a9fd5f6f694fa6e1289636afb8
-tests/study-sources.mjs	queue	Tests	323	346		syntax+imports	2d6255b422604ecea52a424066adb9f4b36332411e6fb9b175a3876080de8149
+tests/study-sources.mjs	queue	Tests	323	406		syntax+imports	f82519dad0bde725f08173369debb9fb4b72ddf5a485085e5b82c081fb9ed24c
 tests/study-tour-ui.mjs	queue	Tests	139	139		syntax+imports;syntax-tree;lint	6f9cb32ab2eca70997d879c13493d016d44cb4eed8263907c863173954d3a372
 tests/supplier-bank.mjs	queue	Tests	378	378		syntax+imports;syntax-tree;lint	9ac59ad5b3415cc082559d8230bd00a78f65a1c24c1543ed092c98154575d86a
 tests/supplier-entry-ui.mjs	queue	Tests	229	229		syntax+imports;syntax-tree;lint	a7d5b3f08b0da3e6693e9d971a2141fd7ec62e12b8fe29b41c4e4fa66e10a32c
@@ -302,7 +302,7 @@ tests/teacher.mjs	queue	Tests	299	299		syntax+imports;syntax-tree;lint	ce7b5e582
 tests/trade-queue-ui.mjs	queue	Tests	177	177		syntax+imports;syntax-tree;lint	23c6c69091d2aa89852a1602167833862091f5d4369cfd327e648905e936a396
 tests/trade-queue.mjs	queue	Tests	198	198		syntax+imports;syntax-tree;lint	8f10ef9c055450db77764316c051a695ea854210d3604dac71d25c2c1b045ba1
 tests/trade-recovery-ui.mjs	queue	Tests	135	135		syntax+imports;syntax-tree;lint	15d113a8bb9a38241e06e6a9f72d0a09124312a28331a09bde2f7fb63b1ac5e7
-tests/unit.mjs	queue	Tests	772	772		syntax+imports;syntax-tree;lint	c5d486639104249d5c3fba06b7858a971cb340d787b3b72d1e1eec55a7d276f0
+tests/unit.mjs	queue	Tests	772	789		syntax+imports	56599f8c73f5ca26500c1b4f0229d7f23d2d3513afb9f435638bf9ce7d52f6eb
 tests/warehouse-ui.mjs	queue	Tests	578	578		syntax+imports;syntax-tree;lint	3d510968ba7464ebb0c1f0a25a004c3f848e819f2dcaf25b25a05023a5517097
 tests/work-queue-ui.mjs	queue	Tests	146	146		syntax+imports;syntax-tree;lint	31d5c4648f7a6da6a8270d05c0219f9229982b738d942a056854c6c592de5a24
 tests/work-queue.mjs	queue	Tests	207	207		syntax+imports;syntax-tree;lint	3373a439d34e37bb81d4ffa78f0ee612120dfd67833398c45db8e71c8815d92a
@@ -755,9 +755,9 @@ scripts/test-edge.sh	related	Scripts	35	35		text;shellcheck	5e1449dd053c6f0681e7
 scripts/test-fulfilment-recovery.sh	related	Scripts	181	182		text;shellcheck	7fa159e13a6a3672748b022f6127ffc1e00fc70aae08e9c5164c40dbcd150060
 scripts/v9-load.sh	related	Scripts	80	82		text;shellcheck	2ee72752c28fd1054bcb6727dba42806081736d10e98f8b4ab4a083568dfca60
 Dockerfile	related	Configuration, contracts and data	74	75		text	fac8b807b912176938c1435e00a804ea7aa7a42f704b09c2dc814f2d79434cbb
-apps/admin/SavedWalkthrough.tsx	related	Application code and styles	0	91		syntax+imports	a41667e90f83fce770a29278412f6d13f61824224c43b240c247fa26faca9b6f
-apps/admin/walkthroughHtml.ts	related	Application code and styles	0	122		syntax+imports	7d3994bf2d0ca2b207ca873ae1aae4b0bbffa3ddb7200e2422c158db88cd5567
-apps/api/studyWalkthrough.ts	related	Application code and styles	0	19		syntax+imports	cc2e74a47ec259a22bd844f65093d144ffc3d55780f3ec074266a13c94fbe90e
+apps/admin/SavedWalkthrough.tsx	related	Application code and styles	0	92		syntax+imports;type-analysis	4bf8e1edf4ebb9f7b9aa4ccd277c17e335e15ecc892fcbd9e545c112b5c25048
+apps/admin/walkthroughHtml.ts	related	Application code and styles	0	122		syntax+imports;type-analysis	2e118241f67b2980f921fafed3c58de167fd8598bdaf37bffecfc2dcb5288c85
+apps/api/studyWalkthrough.ts	related	Application code and styles	0	15		syntax+imports;type-analysis	bf4aef909f8d8cfc9d0bd52321fd60517764e7bcadb2feb9d78c6148f83d897f
 apps/api/walkthrough/CIAAW-1.png	related	Binary asset			78818	binary digest;decode-png	cf94ffc098e6ced999c0388a7b4a8ec2e323d91d536aba90c1c611b00ee81ad3
 apps/api/walkthrough/CIAAW-2.png	related	Binary asset			78703	binary digest;decode-png	fd31b7484006345985b3bf4cb884cdb16a456548672456ad88aeba5d88ce9e89
 apps/api/walkthrough/CIAAW-3.png	related	Binary asset			78090	binary digest;decode-png	1dcf7d9eb6c319a82bf6afd924f160925032bcdaf0d11ed0beb572426f42db2e
@@ -770,6 +770,10 @@ apps/api/walkthrough/PubChem-4.png	related	Binary asset			75688	binary digest;de
 apps/api/walkthrough/PubChem-5.png	related	Binary asset			72695	binary digest;decode-png	d20aa61c80fdede08a1688aabed9d144350622dd00e245fdd9255d397c1a6896
 apps/api/walkthrough/both-entry.png	related	Binary asset			125601	binary digest;decode-png	21b48f575cb7c86385613373f2e56df158593c89d619dc83b28b2fe0575c8d14
 apps/api/walkthrough/guided-entry.png	related	Binary asset			116795	binary digest;decode-png	e033e2e9c370a892159daaf169444509429b940582204126b332cda6708ac380
-tests/study-walkthrough-ui.mjs	related	Tests	0	113		syntax+imports	a44eaa8ab7187ba5115ec73e4d02e4f013d2a6f819f717d25188e7295244c41c
-scripts/check-lightsail-compose.mjs	related	AWS deployment checks	0	138		syntax+imports	ff842bdf04bcff0a952a3231c76ba58eeb15859e4e9a8751cf83272caad0c1e0
-tests/lightsail-compose.mjs	related	AWS deployment checks	0	55		syntax+imports	65dddd11ec12b5a24ca5bb2bb453d9047e804a3ba640d0b59b62a0f5f4b70401
+tests/study-walkthrough-ui.mjs	related	Tests	0	127		syntax+imports	67ae9b0ad7e1019f5b6da061f9f2169a74df6d4058947ae8dc1c391dbaa48fca
+scripts/check-lightsail-compose.mjs	related	AWS deployment checks	0	175		syntax+imports	9fc1e07f3b231385cafdd8c5ac01ffd94262bb1c6e4a537e87be6a56881bd747
+tests/lightsail-compose.mjs	related	AWS deployment checks	0	71		syntax+imports	a240d7d0bc996e90a9d592c2546270706ebabde73d314d4fff6fa99fc0c08aca
+scripts/check-archive.mjs	related	Scripts	118	129		syntax+imports	75335c126898643fea6bfad43150401caa2edc9b133158641a95ca8724df5976
+scripts/client.txt	related	Scripts	31	38		text	681108078a4a6af91ebcee8ae20bbf81f7fff261ef81eb2ed79f201bb8efcb37
+scripts/package-server.sh	related	Scripts	17	18		text	4c6f7b92878abaed59a25ccd3d593361387987ba3fc7d3eedad4a3ec4660736d
+tests/mobile-checkout-recovery.mjs	related	Tests	71	73		syntax+imports	d03736df997b8858e68374bfa24f0c124f8e237bab0424e53b31ff8c29aff005

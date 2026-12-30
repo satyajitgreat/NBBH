@@ -178,8 +178,10 @@ try {
   await tour.getByText(/पुष्टि नहीं हो सकी/).waitFor();
   assert.equal(await tour.getByRole("link").count(), 0);
   sample.drills.recovery.retry = scenario("CIAAW");
+  sample.drills.recovery.retry.followUpMs = null;
   sample.drills.recovery.complete = true;
   await recovery.getByText("Recovery verified").waitFor();
+  await recovery.getByText("Time not recorded").waitFor();
   assert.equal(await recovery.getByText("Live · 503").count(), 3);
   await diagnostics
     .getByText(copper[1].answer, { exact: true })
@@ -237,6 +239,15 @@ try {
   assert.ok(
     await dashboard.evaluate((e) => e.scrollWidth <= e.clientWidth + 1),
   );
+  // A malformed refresh must retire the last report and leave a working retry.
+  await page.route("**" + path, route => route.fulfill({
+    json: mockApiReply(route, { ...sample, recent: [null] }),
+  }), { times: 1 });
+  await dashboard.getByRole("button", { name: "Refresh now" }).click();
+  await dashboard.getByText(/Could not refresh the report/).waitFor();
+  assert.equal(await diagnostics.count(), 0);
+  await dashboard.getByRole("button", { name: "Refresh now" }).click();
+  await recovery.getByText("Still unavailable").waitFor();
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.getByLabel("Staff ID").waitFor();
   assert.equal(await dashboard.count(), 0);

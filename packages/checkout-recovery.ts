@@ -25,7 +25,8 @@ export async function recoverCheckout(
     return { receipt: await replay() };
   } catch (error) {
     if (!error || typeof error !== "object") throw error;
-    const { code, status } = error as { code?: unknown; status?: unknown };
+    const { code, status, retryable } = error as { code?: unknown; status?: unknown; retryable?: unknown };
+    if (retryable !== undefined && retryable !== false) throw error;
     if (!cashRefusalCode(code) || !(checkoutRejected(error) || (code === "SHIFT_REQUIRED" && status === 403)))
       throw error;
     const final = await lookup();

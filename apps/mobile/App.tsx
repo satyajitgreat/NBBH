@@ -23,10 +23,10 @@ import * as Crypto from "expo-crypto";
 import type { Operation, Options } from "../../packages/api-client";
 import { call } from "../../packages/api-client/browser";
 import {counterKeys,counterSchema,removeRefusal,recordReturn,writeLedger,saveReceipt,checkpoint,rememberCounter,forgetCounter,unlockCounter} from "../../packages/counter-store";
-import { queueClaim, acknowledgeClaim, basket, AllocationLine, prepareCash, confirmOfflineReceipt, confirmOfflineReturn, Ledger, startReturn, refreshAllocation, reconnectLedger, validCashLedger, validPaymentReports } from "../../packages/offline";
+import { allocationStatus, matchesReservation, queueClaim, acknowledgeClaim, basket, AllocationLine, prepareCash, confirmOfflineReceipt, confirmOfflineReturn, Ledger, startReturn, refreshAllocation, reconnectLedger, validCashLedger, validPaymentReports } from "../../packages/offline";
 // Only a running development server may default to the Android emulator.
 const base = process.env.EXPO_PUBLIC_API || (__DEV__ ? "http://10.0.2.2:4100" : "");
-import { checkoutRejected, readMobilePayment, matchesCashQuote, matchesCashReceipt, type MobilePayment } from "../../packages/checkout";
+import { checkoutPrices, checkoutRejected, readMobilePayment, matchesCashQuote, matchesCashReceipt, type MobilePayment } from "../../packages/checkout";
 const restricted=counterRestriction(SecureStore,async()=>{
   const abort=new AbortController();
   const timer=setTimeout(()=>abort.abort(),5000);
@@ -121,7 +121,7 @@ type DraftLine = LooseLine | {bagId: string; skuId?: never; quantity?: never};
 type Reservation = {
   key: string;
   body: { shiftId: string; loose: LooseLine[]; bagIds: string[] };
-  grantId?: string;
+  issued?: Ledger["grant"];
 };
 export default function App() {
   if (!base) return (
@@ -247,7 +247,7 @@ function Counter() {
       if (error?.status === 403) await quarantine(who, book);
       throw error;
     });
-    const checked = refreshAllocation(book, status.grant);
+    const checked = refreshAllocation(book, allocationStatus(status));
     // Ordinary reconnect can move to a new grant. Enrolment can only confirm
     // the one the operator checked on this phone.
     if (checked?.grant.state !== "OPEN" || checked.grant.id !== book.grant.id ||
@@ -312,7 +312,7 @@ function Counter() {
           : "",
       );
     } catch (e: any) {
-      if (b && (e.status || b.grant.shiftId!==w.activeShiftId))
+      if (b && (e.status || e.code === "UNCONFIRMED_ALLOCATION" || b.grant.shiftId!==w.activeShiftId))
         b={...b,grant:{...b.grant,state:"QUARANTINED"}};
       note(
         e.code === "PAIRED_DEVICE_REQUIRED" ||
@@ -338,16 +338,21 @@ function Counter() {
     const { loose, bagIds } = request.body;
     if (bagIds.length > 10 || loose.reduce((n, x) => n + x.quantity, bagIds.length) > 100)
       throw Error("Reserve at most 100 copies, including up to 10 sealed bags.");
-    let grantId = request.grantId;
-    if (!grantId) {
+    let issued = request.issued;
+    if (!issued) {
       setReservation(request);
       try {
         const reply = await api("allocateOffline", { key: request.key, body: request.body });
-        if (!reply?.id) throw Error("Missing allocation number.");
-        grantId = reply.id;
-        setReservation({ ...request, grantId });
+        const created = allocationStatus({grant: reply});
+        if (!created) throw Error("Missing allocation number.");
+        issued = created;
+        setReservation({ ...request, issued });
       } catch (error: any) {
-        if ([400, 409, 422].includes(error?.status)) {
+        if (!error?.retryable && (
+          (error?.status === 409 && ["STOCK_CONFLICT", "BAG_CONFLICT", "SAMPLE_PENDING",
+            "WRONG_REPLACEMENT_ROUTE", "SHORT_STOCK"].includes(error.code)) ||
+          (error?.status === 422 && ["INVALID_INPUT", "INVALID_ITEM", "INVALID_ALLOCATION",
+            "DUPLICATE_ITEM", "SET_DISCOUNT_TOO_HIGH"].includes(error.code)))) {
           setReservation(null);
           throw error;
         }
@@ -358,13 +363,13 @@ function Counter() {
 
     // The idempotent POST can replay the original quantities after a sale.
     // Once we have an ID, a failed read or local save needs no second POST.
-    const { grant } = await api("offlineStatus");
+    const grant = allocationStatus(await api("offlineStatus"));
     if (!grant) {
       setReservation(null);
       throw Error("This reservation is no longer open. Check the stock before reserving again.");
     }
     const next: Ledger = { grant, pending: [] };
-    if (grant.id !== grantId || !assigned(who, next))
+    if (!matchesReservation(request.body, issued, grant) || !assigned(who, next))
       throw Error("Reservation changed. Set the stock aside and sign in again to check the allocation.");
     await acceptAllocation(who, next);
     setReservation(null);
@@ -713,6 +718,7 @@ function Counter() {
       version: quote.version,
       key: Crypto.randomUUID(),
       totalPaise: quote.totalPaise,
+      quotedGroups: checkoutPrices(quote.groups),
       lines: cart.map(({skuId,title,quantity})=>({skuId,title,quantity})),
       body: {
         saleIntentId: quote.intent,
@@ -1126,8 +1132,8 @@ function Counter() {
                               } catch(e:any) {
                                 // A lost reply must retry the exact original request. Only a
                                 // definite refusal permits a fresh observation on the handset.
-                                if(["WRONG_SECURITY_SEAL","CHECK_EVERY_INTACT_BAG","COUNT_MISMATCH"].includes(e.code)
-                                  || (e.status===422 && e.code==="INVALID_INPUT")) {
+                                if(!e.retryable && ((e.status===409 && ["WRONG_SECURITY_SEAL","CHECK_EVERY_INTACT_BAG","COUNT_MISMATCH"].includes(e.code))
+                                  || (e.status===422 && e.code==="INVALID_INPUT"))) {
                                   const open={...returning,closing:undefined,returnedBags:undefined};
                                   await saveBook(who,open);
                                   ledger(open);
@@ -1151,12 +1157,12 @@ function Counter() {
                     <View>
                       {reservation ? <>
                         <Text accessibilityLiveRegion="polite">
-                          {reservation.grantId
+                          {reservation.issued
                             ? "Reservation recorded. Check the current balance before handing over books."
                             : "Waiting for confirmation. Keep these copies aside until the reservation is verified."}
                         </Text>
                         {draft.map((x,i)=><Text key={i}>{x.bagId ?? x.quantity+" × "+x.skuId}</Text>)}
-                        <Button text={reservation.grantId ? "Check reserved stock" : "Retry this reservation"}
+                        <Button text={reservation.issued ? "Check reserved stock" : "Retry this reservation"}
                           press={() => run(reserveOffline)} />
                       </> : <>
                       <Text>Add loose products and up to 10 sealed bags. Reserve up to 100 copies in total.</Text>

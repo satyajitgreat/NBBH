@@ -28,8 +28,15 @@ export async function call(op:Operation,o:Options={}):Promise<any>{
  // An unconfirmed write must stay eligible for recovery with its original key.
  if (!data || typeof data !== 'object' || Array.isArray(data) ||
      data.requestId !== h['X-Request-ID'] ||
-     (r.ok && (r.status !== 200 || r.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json')))
+     r.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json' ||
+     (r.ok && r.status !== 200))
    throw Error('Unexpected API response')
- if(!r.ok)throw Object.assign(new Error(data.message??data.code),data,{status:r.status})
+ if(!r.ok){
+   const {code,message,requestId,retryable,fieldErrors}=data
+   if(typeof code!=='string'||!code.trim()||typeof message!=='string'||typeof retryable!=='boolean'||
+      (fieldErrors!==undefined&&!Array.isArray(fieldErrors)))
+     throw Error('Unexpected API response')
+   throw Object.assign(new Error(message),{status:r.status,code,requestId,retryable,fieldErrors})
+ }
  return data
 }

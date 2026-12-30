@@ -18,15 +18,27 @@ export async function sourceReport(run: boolean): Promise<SourceReport> {
       cache: "no-store",
       credentials: "omit",
     });
-    if (
-      response.status === 200 &&
-      /^application\/json\b/i.test(
-        response.headers.get("content-type") ?? "",
-      ) &&
-      Number(response.headers.get("content-length") ?? Infinity) <= 32768
-    )
-      return studySources.parse(await response.json());
-    await response.body?.cancel();
+    const size = response.headers.get("content-length") ?? "";
+    const media = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+    const encoding = response.headers.get("content-encoding")?.toLowerCase();
+    if (!response.body || response.status !== 200 || media !== "application/json" ||
+        (encoding && encoding !== "identity") || !/^[1-9]\d{0,4}$/.test(size) ||
+        Number(size) > 32768) {
+      await response.body?.cancel();
+    } else {
+      // Bound the bytes consumed even when the peer misstates the length.
+      const bytes = new Uint8Array(Number(size));
+      let offset = 0;
+      for await (const part of response.body) {
+        if (part.length > bytes.length - offset) throw Error("Long monitor reply");
+        bytes.set(part, offset);
+        offset += part.length;
+      }
+      if (offset === bytes.length) {
+        const json = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        return studySources.parse(JSON.parse(json));
+      }
+    }
   } catch {
     /* Missing, slow or incompatible customer process. */
   }

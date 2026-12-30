@@ -5,6 +5,7 @@ import {
   type Lookup,
   type Recovery,
   type Scenario,
+  studySources,
   tableLinks,
   type SourceReport,
 } from "../../packages/contracts/studySources";
@@ -130,7 +131,9 @@ function Drill({ mode, test }: { mode: "single" | "double"; test?: Scenario }) {
             <b>Follow-up · Atomic number</b>
             <span>
               {test.followUpMs === null
-                ? test.complete
+                ? test.number
+                  ? "Time not recorded"
+                  : test.complete
                   ? "Skipped"
                   : "Pending"
                 : test.followUpMs + " ms"}
@@ -245,7 +248,7 @@ function RecoveryPanel({ test }: { test?: Recovery }) {
                   <>
                     <div className={styles.strip}>
                       <b>Follow-up · Atomic number</b>
-                      <span>{retry.followUpMs} ms</span>
+                      <span>{retry.followUpMs === null ? "Time not recorded" : retry.followUpMs + " ms"}</span>
                     </div>
                     <p lang="hi">
                       {copper[1].question}
@@ -307,11 +310,12 @@ export function StudySources({ replayRequest }: { replayRequest: number }) {
       setBusy(true);
       let delay = 15000;
       try {
-        const next: SourceReport = await call(
+        const { requestId, serverTime, ...payload } = await call(
           run ? "runStudyChecks" : "studySources",
           { signal: controller.signal },
         );
         if (stopped) return;
+        const next = studySources.parse(payload);
         setData(next);
         setStamp(time(new Date().toISOString()));
         setMessage("");

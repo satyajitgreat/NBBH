@@ -215,6 +215,7 @@ async function phone(
           }
         }
         if (op === "allocateOffline") {
+          if (flow.unclear) throw Object.assign(Error("Unconfirmed"), flow.unclear);
           if (flow.refused) {
             flow.refused = false;
             throw Object.assign(Error("Stock conflict"), {
@@ -236,7 +237,9 @@ async function phone(
             flow.lost = false;
             throw TypeError("Network request failed");
           }
-          return structuredClone(grant);
+          const created = structuredClone(grant);
+          if (flow.swappedAtIssue) created.lines[0].skuId = "DIFFERENT";
+          return created;
         }
         if (op === "offlineStatus") {
           if (
@@ -250,6 +253,10 @@ async function phone(
             throw TypeError("Network request failed");
           }
           const active = structuredClone({ ...grant, ...flow.changed });
+          if (flow.partialStatus) return {};
+          if (flow.swappedAtIssue || flow.swappedAtRead) active.lines[0].skuId = "DIFFERENT";
+          if (flow.changedBag) active.lines[1].bagId = "OTHER-BAG";
+          if (flow.repriced) active.lines[1].pricePaise += 100;
           if (flow.sold) {
             active.nextSequence += 1;
             active.remaining--;
@@ -760,6 +767,10 @@ test("A confirmed reservation only checks status after an interrupted read or de
 });
 test("A closed or reassigned reservation cannot reopen on the strength of the original reply", async () => {
   for (const flow of [
+    { swappedAtIssue: true },
+    { swappedAtRead: true },
+    { changedBag: true },
+    { repriced: true },
     { closed: true },
     { changed: { id: randomUUID() } },
     { changed: { deviceId: "another" } },
@@ -774,6 +785,30 @@ test("A closed or reassigned reservation cannot reopen on the strength of the or
     );
     assert.throws(() => p.find("Record offline sale"));
     assert.throws(() => p.find("Enable biometric restart on this phone"));
+  }
+});
+test("A partial allocation reply keeps the original reservation through a status-only retry", async () => {
+  const flow = { partialStatus: true };
+  const p = await reservation(flow);
+  await p.submit();
+  assert.equal(p.saved.length, 0);
+  flow.partialStatus = false;
+  await p.find("Check reserved stock").press();
+  assert.equal(p.requests.filter(x => x.op === "allocateOffline").length, 1);
+  p.find("Record offline sale");
+});
+test("An ambiguous reservation error cannot release the original key", async () => {
+  for (const unclear of [{status:409, code:"KEY_REUSED"}, {status:409, code:"STOCK_CONFLICT", retryable:true}]) {
+    const flow = { unclear };
+    const p = await reservation(flow);
+    await p.submit();
+    assert.throws(() => p.find("Add loose product"));
+    flow.unclear = null;
+    await p.find("Retry this reservation").press();
+    const writes = p.requests.filter(x => x.op === "allocateOffline");
+    assert.equal(writes.length, 2);
+    assert.equal(writes[0].options.key, writes[1].options.key);
+    p.find("Record offline sale");
   }
 });
 test("A definite stock refusal allows a changed draft and a new reservation key", async () => {
@@ -1156,6 +1191,10 @@ test("Mobile recovery refuses an unrelated, incomplete or arithmetically inconsi
     { tenders: [{ kind: "CASH", amountPaise: 49999 }] },
     { changePaise: 29999 },
     { totalPaise: 21000, changePaise: 29000 },
+    { groups: [{ groupId: "G1", items: [{
+      skuId: "PRIMER", title: "Primer", quantity: 1, pricePaise: 21000,
+      discountPaise: 1000, netPaise: 20000, disposition: "HAND_OVER",
+    }] }] },
     { groups: [] },
     {
       groups: [
@@ -1243,6 +1282,9 @@ test("Mobile recovery blocks malformed records while earlier valid requests stil
       body: { ...prior.body, handoverConfirmed: false },
     }),
     JSON.stringify({ ...prior, totalPaise: 20000, lines: [] }),
+    JSON.stringify({ ...prior, key: ".." }),
+    JSON.stringify({ ...prior, body: { ...prior.body, saleIntentId: "." } }),
+    JSON.stringify({ ...prior, quotedGroups: [] }),
   ]) {
     const flow = { online: true, raw };
     const p = await phone(false, {}, null, flow);

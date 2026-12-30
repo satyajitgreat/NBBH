@@ -14,6 +14,11 @@ import { jobs } from "./release.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const services = [...jobs, "caddy"].sort();
 const roles = { api: "app", worker: "app", report: "report", migrate: "migrate" };
+const networks = {
+  admin: ["frontend"], customer: ["frontend"], api: ["frontend", "outbound"],
+  worker: ["outbound"], report: ["outbound"], migrate: ["outbound"],
+  caddy: ["edge", "frontend"],
+};
 
 export function fixture(stage) {
   const { staffHost, guestHost } = shopHosts(stage);
@@ -70,7 +75,12 @@ export function validatePlan(stage, plan, inputs) {
   const { staffHost, guestHost } = shopHosts(stage);
   assert.equal(plan.name, "nbbh-" + stage);
   assert.deepEqual(Object.keys(plan.services).sort(), services);
-  assert.equal(plan.networks.frontend.internal, true);
+  assert.deepEqual(Object.keys(plan.networks).sort(), ["edge", "frontend", "outbound"]);
+  for (const [name, network] of Object.entries(plan.networks)) {
+    assert.equal(network.name, plan.name + "_" + name, name + " network");
+    assert(!network.external, name + " external network");
+    assert.equal(network.internal ?? false, name === "frontend", name + " network visibility");
+  }
   const files = {
     db_ca: "ca.pem", mfa_key: "mfa_key", app_password: "app",
     migrate_password: "migrate", report_password: "report",
@@ -84,14 +94,41 @@ export function validatePlan(stage, plan, inputs) {
     assert.equal(service.image, inputs[name.toUpperCase() + "_IMAGE"], name + " image");
     assert.equal(service.read_only, true, name + " root filesystem");
     assert(!service.build && !service.privileged && !service.network_mode, name + " isolation");
+    assert.deepEqual(Object.keys(service.networks ?? {}).sort(), networks[name], name + " networks");
+    for (const [network, link] of Object.entries(service.networks)) {
+      const aliases = name === "api" && network === "frontend" ? ["api.nbbh.internal"] : [];
+      assert.deepEqual(link?.aliases ?? [], aliases, name + " network aliases");
+    }
+    assert.deepEqual(service.cap_drop, ["ALL"], name + " dropped capabilities");
+    assert.deepEqual(service.cap_add ?? [], name === "caddy" ? ["NET_BIND_SERVICE"] : [],
+      name + " added capabilities");
+    assert(service.security_opt?.some(option => /^no-new-privileges[:=]true$/.test(option)),
+      name + " no-new-privileges");
+    assert.deepEqual(service.volumes_from ?? [], [], name + " inherited mounts");
+    const volumes = service.volumes ?? [];
+    if (name === "caddy") {
+      const mount = volumes.find(v => v.target === "/etc/caddy/Caddyfile");
+      assert.equal(volumes.length, 3, "Caddy mounts");
+      assert(mount?.type === "bind" && mount.read_only === true &&
+        resolve(mount.source) === resolve(root, "Caddyfile"), "Read-only Caddy configuration");
+      for (const [source, target] of [["certs", "/data"], ["config", "/config"]])
+        assert(volumes.some(v => v.type === "volume" && v.source === source && v.target === target),
+          "Caddy " + source + " volume");
+    } else assert.deepEqual(volumes, [], name + " unexpected mounts");
     const ports = (service.ports ?? []).map(p => p.published + "/" + p.target + "/" + p.protocol).sort();
     assert.deepEqual(ports, name === "caddy" ? ["443/443/tcp", "80/80/tcp"] : [], name + " published ports");
     assert.deepEqual(service.profiles ?? [], name === "migrate" ? ["ops"] : [], name + " profiles");
     if (name === "migrate") assert.equal(service.restart, "no");
-    else assert(service.healthcheck?.test?.length && !service.healthcheck.disable, name + " health check");
+    else {
+      const probe = service.healthcheck?.test;
+      assert(Array.isArray(probe) && probe[0] === "CMD" && probe.length >= 3 &&
+        probe[1] === (name === "caddy" ? "wget" : "node") && !service.healthcheck.disable,
+        name + " health check");
+    }
 
     const env = service.environment ?? {};
     const role = roles[name];
+    assert.equal(env.SERVICE, name === "api" || name === "worker" ? name : undefined, name + " service role");
     if (role || name === "caddy") {
       assert.equal(env.STAFF_HOST, staffHost, name + " staff host");
       assert.equal(env.GUEST_HOST, guestHost, name + " family host");
