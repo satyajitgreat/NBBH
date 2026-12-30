@@ -83,6 +83,17 @@ The bundled walkthrough combines the staff and classroom checks recorded on revi
 
 The family page sends an empty JSON object to `POST /api/teacher-recovery` on the same origin and reads progress with `GET`. It omits cookies and accepts no custom question, destination or student details. One exercise is shared per family server process with a 30 second cooldown. It uses a separate cache and never returns staff metrics, family activity or another student's conversation. A process restart clears it. Use a single process or session affinity for the duration of the check. `NBBH_STUDY_LIVE=off` disables live exercises. The family browser checks in `tests/study-tour-ui.mjs` run through `tests/teacher-ui.mjs`.
 
+#### Compare saved live runs in the staff portal
+
+In **Schools → Study Room sources → Saved live runs**, choose **CIAAW fallback** or **PubChem direct**. Both recordings come from the fixed Hindi exercise on 30 December 2026, revision `7518ad7`. Selecting a recording pauses playback and returns to its first stage. Use **Play replay**, **Pause replay**, the numbered stages or **Back** and **Next**. **Recorded example** returns to the original walkthrough. The selected replay stays separate from live dashboard refreshes.
+
+| Recording | Simulated outage | Observed wait | Live recheck | Follow-up |
+| --- | ---: | ---: | --- | --- |
+| Study Room · CIAAW fallback | 1,059 ms | 6,618 ms | Three unavailable PubChem attempts, then CIAAW verified the table in 4,316 ms total | 1 ms from cache |
+| Staff portal · PubChem direct | 839 ms | 6,504 ms | PubChem verified the table on its first attempt in 1,397 ms | 1 ms from cache |
+
+The observed wait runs from the end of each simulated outage to the start of its live recheck. The configured wait is 6.5 seconds. Each recording preserves its own five stages, verified table link and cached follow-up. Playback works with live checks disabled. It uses only the fixed exercise traces bundled in the staff app, with no credentials or student history. **Run all three checks** still starts separate administrator diagnostics.
+
 ## Try the pilot
 
 1. Choose Class 5 and **Hint first**. Ask `What is 1/2 + 1/4?` Reveal the explanation, then try the different fraction problem. A wrong choice offers another attempt and an optional worked answer.

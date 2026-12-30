@@ -98,6 +98,44 @@
 .tour .help {
   max-width: 84ch;
 }
+.runs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.runs strong {
+  grid-column: 1/-1;
+}
+.tour .runs button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  text-align: left;
+  gap: 4px 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+}
+.tour .runs button[aria-pressed="true"] {
+  background: #e5f3ea;
+  border-color: var(--teal);
+  box-shadow: inset 3px 0 var(--teal);
+}
+.tour .runs b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.tour .runs small {
+  grid-column: 1/-1;
+  font-size: 12px;
+  letter-spacing: normal;
+  margin: 0;
+  color: #405953;
+  font-weight: 500;
+}
+@container (max-width:600px) {
+  .runs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .actions {
   justify-content: flex-start;
 }

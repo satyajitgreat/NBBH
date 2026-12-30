@@ -72,6 +72,10 @@ export async function testRecoveryTour(browser, origin) {
         ),
       );
     await tour.getByText("Recorded example").waitFor();
+    assert.equal(
+      await tour.getByRole("group", { name: "Saved recovery runs" }).count(),
+      0,
+    );
     await fit();
     assert.equal(await tour.getByText("Simulated · 503").count(), 5);
     await click("Play replay");
