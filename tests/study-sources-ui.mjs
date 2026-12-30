@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { mockApiReply } from "./mock-api-reply.mjs";
 import { copper } from "../packages/contracts/studySources.ts";
-import { testSavedRuns } from "./study-saved-runs-ui.mjs";
+import { testGuidedReplay, testSavedRuns } from "./study-saved-runs-ui.mjs";
 
 assert.equal(process.env.APP_ENV, "test");
 assert.equal(process.env.NBBH_DRILL, "disposable");
@@ -30,7 +30,17 @@ try {
   assert.equal(probe.status, 404);
   assert.equal((await fetch(staff + path)).status, 401);
   const other = await login("manager");
+  await other.goto(staff + "/#recovery-replays");
+  await other.getByRole("button", { name: "Sign out", exact: true }).waitFor();
+  assert.equal(
+    await other.getByRole("region", { name: "Recovery walkthrough" }).count(),
+    0,
+  );
   assert.equal(await nav(other).count(), 0);
+  assert.equal(
+    await other.getByRole("link", { name: /Open guided replay/ }).count(),
+    0,
+  );
   assert.equal((await other.request.get(staff + path)).status(), 403);
   const post = {
     data: {},
@@ -59,6 +69,7 @@ try {
   assert.match(response.headers()["cache-control"], /no-store/);
   assert.equal((await response.json()).state, "ready");
   await dashboard.getByText("Test trusted fallbacks").waitFor();
+  await testGuidedReplay(page);
   assert.equal(
     (
       await page.request.post(staff + path + "/check", {

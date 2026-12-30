@@ -21,11 +21,12 @@ type SavedRun = { origin: string; test: Recovery };
 type View =
   | { mode: "recorded" | "live" }
   | { mode: "last"; test: Recovery }
-  | { mode: "saved"; run: SavedRun };
+  | { mode: "saved"; run: SavedRun; paired?: boolean };
 
 type Props = {
   hi?: boolean;
   staff?: boolean;
+  autoplay?: boolean;
   runs?: readonly SavedRun[];
   test?: Recovery | null;
   disabled: boolean;
@@ -96,6 +97,7 @@ function Trace({
 export function RecoveryTour({
   hi = false,
   staff = false,
+  autoplay = false,
   runs,
   test,
   disabled,
@@ -103,11 +105,22 @@ export function RecoveryTour({
   onStart,
 }: Props) {
   const tr = (en: string, hindi: string) => (hi ? hindi : en);
-  const [view, setView] = useState<View>({ mode: "recorded" });
+  const pair =
+    staff && runs?.length === 2 && runs.every((r) => finished(r.test))
+      ? runs
+      : undefined;
+  const [view, setView] = useState<View>(() =>
+    autoplay && pair
+      ? { mode: "saved", run: pair[0], paired: true }
+      : { mode: "recorded" },
+  );
   const { mode } = view;
   const saved = view.mode === "saved" ? view.run : undefined;
+  const paired = view.mode === "saved" && view.paired;
+  const nextRun = paired && pair && saved === pair[0] ? pair[1] : undefined;
+  const playback = React.useRef<HTMLDivElement>(null);
   const [step, setStep] = useState(0);
-  const [playing, play] = useState(false);
+  const [playing, play] = useState(() => !!(autoplay && pair));
   const [waiting, setWaiting] = useState("");
   const [revealed, reveal] = useState("");
   const live = mode === "live";
@@ -178,6 +191,12 @@ export function RecoveryTour({
     const timer = window.setTimeout(() => reveal(id), 3500);
     return () => window.clearTimeout(timer);
   }, [live, success, id]);
+  // The dashboard can finish loading after the saved runs. Keep the current
+  // step visible during guided playback without waiting for the monitor.
+  useEffect(() => {
+    if (!paired || !playing) return;
+    playback.current?.scrollIntoView({ block: "start" });
+  }, [paired, playing, view, stage, unavailable]);
   useEffect(() => {
     if (!playing) return;
     const pause = () => {
@@ -188,24 +207,41 @@ export function RecoveryTour({
       measuredDelay,
       Math.max(2500, Math.min(10000, demo?.retry?.lookup.elapsed ?? 0)),
       4500,
+      6000,
     ][step];
     const timer = window.setTimeout(() => {
+      if (step === 4) {
+        if (nextRun) {
+          setView({ mode: "saved", run: nextRun, paired: true });
+          setStep(0);
+        } else play(false);
+        return;
+      }
       setStep(step + 1);
-      if (step === 3) play(false);
+      if (step === 3 && !nextRun) play(false);
     }, duration);
     document.addEventListener("visibilitychange", pause);
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", pause);
     };
-  }, [playing, step, measuredDelay, demo?.retry?.lookup.elapsed]);
+  }, [
+    playing,
+    step,
+    measuredDelay,
+    demo?.retry?.lookup.elapsed,
+    nextRun,
+    view,
+  ]);
   function move(n: number) {
     play(false);
+    if (paired && saved) setView({ mode: "saved", run: saved });
     setStep(n);
   }
   function select(next: View) {
+    play(false);
     setView(next);
-    move(0);
+    setStep(0);
   }
   const runLabel = staff
     ? "Run all three checks"
@@ -281,7 +317,7 @@ export function RecoveryTour({
             })}
         </div>
       )}
-      <div className={s.actions}>
+      <div className={s.actions} ref={playback}>
         <strong aria-live="polite">
           {saved
             ? "Replay · " + publisher + " · " + saved.origin
@@ -291,6 +327,19 @@ export function RecoveryTour({
                 ? tr("Replay · last check", "पिछली जाँच की रिकॉर्डिंग")
                 : tr("Recorded example", "रिकॉर्ड किया हुआ उदाहरण")}
         </strong>
+        {pair && !live && (
+          <button
+            type="button"
+            className={s.primary}
+            onClick={() => {
+              setView({ mode: "saved", run: pair[0], paired: true });
+              setStep(0);
+              play(true);
+            }}
+          >
+            {paired && playing ? "Restart both runs" : "Play both runs"}
+          </button>
+        )}
         {!captured && (
           <button type="button" onClick={() => select({ mode: "recorded" })}>
             {tr("Recorded example", "रिकॉर्ड किया हुआ उदाहरण")}
@@ -310,13 +359,13 @@ export function RecoveryTour({
           <button
             type="button"
             onClick={() => {
-              if (step === 4) setStep(0);
+              if (!playing && step === 4 && !nextRun) setStep(0);
               play(!playing);
             }}
           >
             {playing
               ? tr("Pause replay", "रोकें")
-              : step === 4
+              : step === 4 && !nextRun
                 ? tr("Play again", "फिर चलाओ")
                 : tr("Play replay", "रिकॉर्डिंग चलाओ")}
           </button>

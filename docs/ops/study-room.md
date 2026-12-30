@@ -85,6 +85,10 @@ The family page sends an empty JSON object to `POST /api/teacher-recovery` on th
 
 #### Compare saved live runs in the staff portal
 
+In **Study Room sources**, choose **Open guided replay** to open `/#recovery-replays` in a new tab. Administrators can bookmark this link or open it before signing in. It starts the CIAAW recording and then the PubChem recording. **Play both runs** starts the same sequence in the current tab. Neither option starts new source checks or grants additional permissions.
+
+The portal holds the first follow-up for six seconds before advancing. Use **Pause replay** and **Play replay** to pause and resume, or **Restart both runs** to return to the start. Selecting an individual recording or stage leaves continuous playback.
+
 In **Schools → Study Room sources → Saved live runs**, choose **CIAAW fallback** or **PubChem direct**. Both recordings come from the fixed Hindi exercise on 30 December 2026, revision `7518ad7`. Selecting a recording pauses playback and returns to its first stage. Use **Play replay**, **Pause replay**, the numbered stages or **Back** and **Next**. **Recorded example** returns to the original walkthrough. The selected replay stays separate from live dashboard refreshes.
 
 | Recording | Simulated outage | Observed wait | Live recheck | Follow-up |

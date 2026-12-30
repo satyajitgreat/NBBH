@@ -138,6 +138,7 @@
 }
 .actions {
   justify-content: flex-start;
+  scroll-margin-top: 24px;
 }
 .actions strong {
   margin-right: auto;

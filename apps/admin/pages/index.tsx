@@ -261,6 +261,18 @@ function ShiftDesk({ u, refresh, closed, onClosed }: DeskProps & {
             ? "Receive"
             : "Restock",
   );
+  const [replayRequest, requestReplay] = useState(0);
+  useEffect(() => {
+    if (!admin) return;
+    const openReplays = () => {
+      if (window.location.hash !== "#recovery-replays") return;
+      tab("Study Room sources");
+      requestReplay((id) => id + 1);
+    };
+    openReplays();
+    window.addEventListener("hashchange", openReplays);
+    return () => window.removeEventListener("hashchange", openReplays);
+  }, [admin]);
   const [problem, setProblem] = useState("");
   const handover = useHandoverRecovery();
   const [returnId, focusReturn] = useState("");
@@ -385,7 +397,9 @@ function ShiftDesk({ u, refresh, closed, onClosed }: DeskProps & {
       {view === "School setup" && admin && <SchoolSetup user={u.userId} navigate={tab}/>}
       {view === "Quotation simulator" && admin && <QuotationSimulator key={u.userId} userId={u.userId}/>}
       {view === "Family bookshop" && admin && <FamilyShop navigate={tab}/>}
-      {view === "Study Room sources" && admin && <StudySources key={u.userId}/>}
+      {view === "Study Room sources" && admin && (
+        <StudySources key={u.userId} replayRequest={replayRequest} />
+      )}
       {view === "Family pickup replay" && (admin||queue) && <FamilyReplay navigate={tab}/>}
       {view === "Booklists" && admin && <Curriculum user={u.userId}/>}
       {view === "Supplier ledger" && admin && <Suppliers user={u.userId}/>}

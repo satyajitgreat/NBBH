@@ -287,7 +287,7 @@ function checksRunning(drills?: SourceReport["drills"]) {
   );
 }
 
-export function StudySources() {
+export function StudySources({ replayRequest }: { replayRequest: number }) {
   const [data, setData] = useState<SourceReport>();
   const [message, setMessage] = useState("");
   const [stamp, setStamp] = useState("");
@@ -367,6 +367,13 @@ export function StudySources() {
           <h1>Live publisher requests</h1>
         </div>
         <div className={styles.tools}>
+          <a
+            href="/#recovery-replays"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open guided replay ↗
+          </a>
           <button
             className="soft"
             onClick={() => {
@@ -456,7 +463,9 @@ export function StudySources() {
         </>
       )}
       <RecoveryTour
+        key={replayRequest}
         staff
+        autoplay={replayRequest > 0}
         runs={recoveryRuns}
         test={drills?.recovery}
         disabled={!ready || busy || running || !!data?.cooldown}
