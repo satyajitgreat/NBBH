@@ -8,7 +8,15 @@ import {
   nist,
   identities,
 } from "../apps/customer/study/elements.ts";
-import { copper, studySources } from "../packages/contracts/studySources.ts";
+import {
+  classroomDemo,
+  copper,
+  studySources,
+} from "../packages/contracts/studySources.ts";
+import {
+  recordedClassroom,
+  recordedStaffCheck,
+} from "../packages/ui/recordedRecovery.ts";
 import { routes } from "../packages/contracts/index.ts";
 import { sourceReport } from "../apps/api/studySources.ts";
 
@@ -44,6 +52,55 @@ async function finish(drills) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
 }
+test("the fixed classroom exercise is shared, bounded and separate from staff and family lookups", async () => {
+  for (const test of [recordedStaffCheck, recordedClassroom]) {
+    classroomDemo.parse({ enabled: true, test, cooldown: 0 });
+    assert.ok(
+      test.withheld && test.complete && test.retry.symbol && test.retry.number,
+    );
+    assert.equal(test.retry.lookup.cacheHits, 1);
+    assert.equal(test.outage.attempts.length, 5);
+  }
+  const calls = [];
+  const monitor = createMonitor(async (url) => {
+    calls.push(url);
+    return table(url);
+  });
+  assert.deepEqual(monitor.demo(true, false), {
+    enabled: false,
+    test: null,
+    cooldown: 0,
+  });
+  assert.equal(monitor.demo(false, true).test, null);
+  const { test: exercise } = monitor.demo(true, true);
+  assert.equal(exercise.complete, false);
+  assert.equal(exercise, monitor.demo(true, true).test);
+  assert.equal(exercise, monitor.demo(false, true).test);
+  assert.ok(monitor.demo(false, true).cooldown > 0);
+  assert.deepEqual(calls, []);
+  await finish({ exercise });
+  const result = classroomDemo.parse(monitor.demo(false, true));
+  assert.equal(result.test.withheld, true);
+  assert.equal(result.test.retry.lookup.accepted, "PubChem");
+  assert.equal(result.test.retry.lookup.cacheHits, 1);
+  assert.ok(result.test.retry.symbol && result.test.retry.number);
+  assert.equal(exercise, monitor.demo(true, true).test);
+  assert.deepEqual(calls, [periodic]);
+  assert.deepEqual(monitor.report(false, true).recent, []);
+  assert.equal(monitor.report(false, true).drills, null);
+  assert.equal(
+    classroomDemo.safeParse({ ...result, recent: [] }).success,
+    false,
+  );
+  assert.doesNotMatch(
+    JSON.stringify(result),
+    /Copper|ताँबे|question|answer|cookie|https:/i,
+  );
+  await liveFact(hi, monitor.online);
+  assert.deepEqual(calls, [periodic, periodic]);
+  assert.equal(monitor.report(false, true).recent.length, 1);
+  assert.equal(monitor.demo(true, false).test, null);
+});
 test("family and isolated drill caches stay separate and every step is measured", async () => {
   const calls = [];
   const monitor = createMonitor(async (url, init) => {

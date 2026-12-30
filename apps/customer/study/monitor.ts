@@ -1,5 +1,6 @@
 import {
   copper,
+  type ClassroomDemo,
   type Lookup,
   type Recovery,
   type Scenario,
@@ -94,6 +95,10 @@ const question = {
   question: copper[0].question,
 };
 
+function emptyRecovery(): Recovery {
+  return { outage: row(), withheld: false, retry: null, complete: false };
+}
+
 async function recover(test: Recovery, send: typeof fetch) {
   // Keep one publisher through both lookups. A cached failure would prevent
   // recovery, and a cached table would hide the simulated outage.
@@ -154,6 +159,28 @@ export function createMonitor(send: typeof fetch = fetch) {
   const recent: Lookup[] = [];
   let drills: SourceReport["drills"] = null;
   let next = 0;
+  let exercise: Recovery | null = null;
+  let nextExercise = 0;
+  // One fixed public exercise per process. It shares neither publisher caches
+  // nor the cooldown or results of admin checks and real student questions.
+  function demo(
+    run = false,
+    enabled = process.env.NBBH_STUDY_LIVE !== "off",
+  ): ClassroomDemo {
+    const now = Date.now();
+    if (!enabled) return { enabled, test: null, cooldown: 0 };
+    if (run && now >= nextExercise && (!exercise || exercise.complete)) {
+      nextExercise = now + 30000;
+      exercise = emptyRecovery();
+      // recover always marks the check complete, including on a rejected read.
+      void recover(exercise, send).catch(() => {});
+    }
+    return {
+      enabled,
+      test: exercise,
+      cooldown: Math.max(0, nextExercise - now),
+    };
+  }
   const online = publisher(
     send,
     observe(() => {
@@ -182,12 +209,7 @@ export function createMonitor(send: typeof fetch = fetch) {
       drills = {
         single: scenario(),
         double: scenario(),
-        recovery: {
-          outage: row(),
-          withheld: false,
-          retry: null,
-          complete: false,
-        },
+        recovery: emptyRecovery(),
       };
       void Promise.allSettled([
         fallback(drills.single, false, send),
@@ -202,10 +224,10 @@ export function createMonitor(send: typeof fetch = fetch) {
       cooldown: Math.max(0, next - now),
     };
   }
-  return { online, report };
+  return { online, report, demo };
 }
 
-// Next compiles the two API pages separately. Keep one bounded, in-memory
+// Next compiles the API pages separately. Keep one bounded, in-memory
 // publisher cache and monitor per server process, shared across both pages.
 const host = globalThis as typeof globalThis & {
   nbbhStudyMonitor?: ReturnType<typeof createMonitor>;

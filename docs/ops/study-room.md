@@ -67,6 +67,22 @@ The standard `./ops up --env local` and `./ops verify --env test` start scripts 
 
 The staff API validates the administrator session and audits access at `GET /api/v1/admin/study-sources` and `POST /api/v1/admin/study-sources/check`. The check accepts an empty JSON object. The monitor does not forward browser credentials or accept questions, arbitrary URLs or publisher data from the staff browser. The server-to-server endpoint rejects missing credentials. Run `node --test tests/study-sources.mjs` for offline checks. The disposable ERP browser test in `tests/study-sources-ui.mjs` verifies the real access controls and monitor connection, then uses a synthetic drill response to test the display without external traffic.
 
+### Walk through automatic recovery
+
+Families can open **Study Room → Recovery demo** in English or Hindi. Administrators can use **Schools → Study Room sources**. Both start with **Recorded example**. Press **Play replay**, pause, move back or forward, or select any of the five stages. The recording makes no publisher requests. Normal staff dashboard refreshes are independent of playback.
+
+1. **Source check** shows five simulated 503 responses across PubChem, CIAAW and NIST.
+2. **Safe response** keeps the Hindi copper question visible and withholds the answer and citation.
+3. **Automatic retry** shows the wait before one fresh lookup.
+4. **Verified answer** displays Cu and a link to the table that passed validation.
+5. **Follow-up** resolves “इसका” to copper and shows atomic number 29 from the same cached table.
+
+The bundled walkthrough combines the staff and classroom checks recorded on revision `cf9b5c8`. Stage one uses the staff trace. The other stages use the classroom trace, including the observed 6.576 second wait and CIAAW fallback. The recording contains only fixed exercise data. It remains available when live checks are off.
+
+**Run live demo** in the family portal starts the fixed Class 8 exercise. **Run all three checks** in the staff portal runs the authenticated diagnostics. Each simulates the first outage, then uses the live source lookup after the configured 6.5 second wait. The source and timing can differ from the recording. If verification fails, the live panel withholds the result. After success, **Replay this run** steps through that run in memory. **Recorded example** switches back to the bundled example.
+
+The family page sends an empty JSON object to `POST /api/teacher-recovery` on the same origin and reads progress with `GET`. It omits cookies and accepts no custom question, destination or student details. One exercise is shared per family server process with a 30 second cooldown. It uses a separate cache and never returns staff metrics, family activity or another student's conversation. A process restart clears it. Use a single process or session affinity for the duration of the check. `NBBH_STUDY_LIVE=off` disables live exercises. The family browser checks in `tests/study-tour-ui.mjs` run through `tests/teacher-ui.mjs`.
+
 ## Try the pilot
 
 1. Choose Class 5 and **Hint first**. Ask `What is 1/2 + 1/4?` Reveal the explanation, then try the different fraction problem. A wrong choice offers another attempt and an optional worked answer.

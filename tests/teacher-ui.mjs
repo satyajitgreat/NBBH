@@ -1,5 +1,6 @@
 import { chromium } from "playwright-core";
 import { testStudyRecovery } from "./study-recovery-ui.mjs";
+import { testRecoveryTour } from "./study-tour-ui.mjs";
 import { strict as assert } from "node:assert";
 import { existsSync } from "node:fs";
 const port = Number(process.env.NBBH_TEST_WEB_PORT ?? 4102);
@@ -282,6 +283,7 @@ try {
     "PASS study room hints, exact maths, retry, quiz, Hindi Class 12, narrow screens, privacy and endpoint boundaries",
   );
   await testStudyRecovery(browser, origin);
+  await testRecoveryTour(browser, origin);
 } finally {
   await browser.close();
 }

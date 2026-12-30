@@ -5,7 +5,7 @@ import {
   type Lookup,
   type Recovery,
   type Scenario,
-  type Source,
+  tableLinks,
   type SourceReport,
 } from "../../packages/contracts/studySources";
 import {
@@ -13,12 +13,8 @@ import {
   stillUnavailable,
 } from "../../packages/contracts/studyRecovery";
 import styles from "./studySources.module.css";
+import { RecoveryTour } from "../../packages/ui/RecoveryTour";
 
-const links: Record<Source, string> = {
-  PubChem: "https://pubchem.ncbi.nlm.nih.gov/periodic-table/",
-  CIAAW: "https://ciaaw.org/atomic-weights.htm",
-  NIST: "https://physics.nist.gov/PhysRefData/XrayMassCoef/tab1.html",
-};
 const time = (s: string) =>
   new Date(s).toLocaleString("en-IN", {
     timeZone: "Asia/Kolkata",
@@ -82,7 +78,11 @@ function Trace({
       <div className={styles.outcome}>
         {selected && row.retrieved ? (
           <>
-            <a href={links[selected]} target="_blank" rel="noopener noreferrer">
+            <a
+              href={tableLinks[selected]}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               {selected} table ↗
             </a>{" "}
             verified · {time(row.retrieved)}
@@ -452,21 +452,22 @@ export function StudySources() {
               </details>
             ))
           )}
-          <div className={styles.top}>
-            <div>
-              <small>ISOLATED CHECKS · CLASS 8 HINDI</small>
-              <h2>Test trusted fallbacks</h2>
-            </div>
-            <button
-              disabled={busy || !!running || !!data.cooldown}
-              onClick={() => {
-                setAuto(true);
-                setRequest({ run: true });
-              }}
-            >
-              {running ? "Running checks…" : "Run all three checks"}
-            </button>
-          </div>
+        </>
+      )}
+      <RecoveryTour
+        staff
+        test={drills?.recovery}
+        disabled={!ready || busy || running || !!data?.cooldown}
+        onStart={() => {
+          setData((current) => current && { ...current, drills: null });
+          setAuto(true);
+          setRequest({ run: true });
+        }}
+        unavailable={!ready || !!message}
+      />
+      {ready && (
+        <section aria-label="Publisher diagnostics" className={styles.panel}>
+          <h2>Test trusted fallbacks</h2>
           <p>
             Each check asks the same copper question and follow-up using a
             separate cache. Simulated outages affect only these checks. Times
@@ -480,7 +481,7 @@ export function StudySources() {
             <Drill mode="single" test={drills?.single} />
             <Drill mode="double" test={drills?.double} />
           </div>
-        </>
+        </section>
       )}
     </section>
   );
