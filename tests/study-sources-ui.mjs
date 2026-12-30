@@ -133,15 +133,28 @@ try {
     cooldown: 30000,
     serverTime: at,
   };
-  const show = (route) => route.fulfill({ json: mockApiReply(route, sample) });
+  // The dashboard keeps polling while the saved runs play. Only a POST
+  // starts the simulated check, just like the real monitor.
+  let checkStarted = false;
+  const show = (route) =>
+    route.fulfill({
+      json: mockApiReply(
+        route,
+        checkStarted ? sample : { ...sample, drills: null, cooldown: 0 },
+      ),
+    });
   await page.route("**" + path, show);
   await page.route("**" + path + "/check", (route) => {
     assert.equal(route.request().method(), "POST");
     assert.deepEqual(route.request().postDataJSON(), {});
+    checkStarted = true;
     return show(route);
   });
   await tour.getByText("Recorded example").waitFor();
   await testSavedRuns(page, tour);
+  const refresh = page.waitForResponse(staff + path);
+  await dashboard.getByRole("button", { name: "Refresh now" }).click();
+  assert.equal((await (await refresh).json()).drills, null);
   await tour.getByRole("button", { name: "Run all three checks" }).click();
   const recovery = dashboard.getByRole("region", {
     name: "Three-source recovery",
