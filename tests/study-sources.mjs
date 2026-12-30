@@ -19,6 +19,7 @@ import {
 } from "../packages/ui/recordedRecovery.ts";
 import { routes } from "../packages/contracts/index.ts";
 import { sourceReport } from "../apps/api/studySources.ts";
+import { recoveryRuns } from "../apps/admin/recoveryRuns.ts";
 
 function table(url) {
   if (url === periodic)
@@ -52,6 +53,47 @@ async function finish(drills) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
 }
+test("saved administrator replays preserve the two independent live recovery traces", () => {
+  assert.equal(recoveryRuns.length, 2);
+  for (const [i, run] of recoveryRuns.entries()) {
+    const { outage, retry, complete, withheld } = run.test;
+    classroomDemo.parse({ enabled: true, test: run.test, cooldown: 0 });
+    assert.equal(run.origin, ["Study Room", "Staff portal"][i]);
+    assert.ok(
+      complete && withheld && retry.complete && retry.symbol && retry.number,
+    );
+    assert.deepEqual(
+      outage.attempts.map((a) => a.source),
+      ["PubChem", "PubChem", "PubChem", "CIAAW", "NIST"],
+    );
+    assert.ok(outage.attempts.every((a) => a.status === 503 && !a.validated));
+    assert.equal(outage.accepted, null);
+    assert.equal(outage.retrieved, null);
+    assert.equal(outage.cacheHits, 0);
+    assert.equal(outage.elapsed, [1059, 839][i]);
+    const { lookup } = retry;
+    assert.equal(
+      Date.parse(lookup.started) - Date.parse(outage.started) - outage.elapsed,
+      [6618, 6504][i],
+    );
+    assert.equal(lookup.elapsed, [4316, 1397][i]);
+    assert.equal(lookup.accepted, ["CIAAW", "PubChem"][i]);
+    assert.deepEqual(
+      lookup.attempts.map((a) => [a.source, a.at, a.status, a.validated]),
+      i === 0
+        ? [
+            ["PubChem", 0, "unavailable", false],
+            ["PubChem", 709, "unavailable", false],
+            ["PubChem", 1436, "unavailable", false],
+            ["CIAAW", 2117, 200, true],
+          ]
+        : [["PubChem", 0, 200, true]],
+    );
+    assert.ok(Date.parse(lookup.retrieved) >= Date.parse(lookup.started));
+    assert.equal(lookup.cacheHits, 1);
+    assert.equal(retry.followUpMs, 1);
+  }
+});
 test("the fixed classroom exercise is shared, bounded and separate from staff and family lookups", async () => {
   for (const test of [recordedStaffCheck, recordedClassroom]) {
     classroomDemo.parse({ enabled: true, test, cooldown: 0 });

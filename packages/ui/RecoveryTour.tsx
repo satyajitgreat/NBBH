@@ -17,9 +17,16 @@ import {
 } from "./recordedRecovery";
 import s from "./recoveryTour.module.css";
 
+type SavedRun = { origin: string; test: Recovery };
+type View =
+  | { mode: "recorded" | "live" }
+  | { mode: "last"; test: Recovery }
+  | { mode: "saved"; run: SavedRun };
+
 type Props = {
   hi?: boolean;
   staff?: boolean;
+  runs?: readonly SavedRun[];
   test?: Recovery | null;
   disabled: boolean;
   unavailable: boolean;
@@ -89,20 +96,26 @@ function Trace({
 export function RecoveryTour({
   hi = false,
   staff = false,
+  runs,
   test,
   disabled,
   unavailable,
   onStart,
 }: Props) {
   const tr = (en: string, hindi: string) => (hi ? hindi : en);
-  const [mode, setMode] = useState<"recorded" | "live" | "last">("recorded");
-  const [snapshot, save] = useState<Recovery>();
+  const [view, setView] = useState<View>({ mode: "recorded" });
+  const { mode } = view;
+  const saved = view.mode === "saved" ? view.run : undefined;
   const [step, setStep] = useState(0);
   const [playing, play] = useState(false);
   const [waiting, setWaiting] = useState("");
   const [revealed, reveal] = useState("");
   const live = mode === "live";
-  const demo = live ? test : mode === "last" ? snapshot : recordedClassroom;
+  const demo = live
+    ? test
+    : view.mode === "last"
+      ? view.test
+      : (saved?.test ?? recordedClassroom);
   const hasAnswer = verified(demo);
   const success = finished(demo);
   const id = demo?.outage.started;
@@ -123,7 +136,15 @@ export function RecoveryTour({
   const row = stage <= 1 ? first?.outage : demo?.retry?.lookup;
   const publisher = hasAnswer ? demo?.retry?.lookup.accepted : null;
   const captured = mode === "recorded";
-  const measuredDelay = captured ? recordedDelay : recheckDelayMs;
+  // Use each capture's own gap, excluding the initial outage duration.
+  const measuredDelay =
+    saved && demo?.retry && demo.outage.elapsed != null
+      ? Date.parse(demo.retry.lookup.started) -
+        Date.parse(demo.outage.started) -
+        demo.outage.elapsed
+      : captured
+        ? recordedDelay
+        : recheckDelayMs;
   const labels = hi
     ? ["स्रोत जाँच", "सुरक्षित जवाब", "दोबारा जाँच", "सही जवाब", "अगला सवाल"]
     : [
@@ -182,9 +203,8 @@ export function RecoveryTour({
     play(false);
     setStep(n);
   }
-  function replay(latest?: Recovery) {
-    save(latest);
-    setMode(latest ? "last" : "recorded");
+  function select(next: View) {
+    setView(next);
     move(0);
   }
   const runLabel = staff
@@ -207,9 +227,8 @@ export function RecoveryTour({
           className={s.primary}
           disabled={disabled}
           onClick={() => {
-            play(false);
             reveal("");
-            setMode("live");
+            select({ mode: "live" });
             onStart();
           }}
         >
@@ -218,38 +237,72 @@ export function RecoveryTour({
       </div>
       <p className={s.help}>
         {staff
-          ? "Run the administrator checks to watch the three-source outage here. See all three traces below."
+          ? "Choose a saved run to replay it, or run all three checks for fresh results. The first outage is simulated in each run."
           : tr(
               "This fixed demo simulates five failed requests, then checks real sources once. Your own questions stay separate.",
               "इस डेमो में पाँच अनुरोध जानबूझकर विफल होते हैं। फिर असली स्रोतों की एक बार जाँच होती है। तुम्हारे सवाल अलग रहते हैं।",
             )}
       </p>
+      {staff && runs && (
+        <div className={s.runs} role="group" aria-label="Saved recovery runs">
+          <strong>Saved live runs</strong>
+          {runs
+            .filter((run) => finished(run.test))
+            .map((run) => {
+              const lookup = run.test.retry!.lookup;
+              const source = lookup.accepted;
+              const route =
+                lookup.attempts.length === 1 ? "direct" : "fallback";
+              return (
+                <button
+                  key={run.test.outage.started}
+                  type="button"
+                  aria-pressed={saved === run}
+                  onClick={() => select({ mode: "saved", run })}
+                >
+                  <span>
+                    {source} {route}
+                  </span>
+                  <b>{lookup.elapsed} ms</b>
+                  <small>
+                    {run.origin} ·{" "}
+                    {new Date(run.test.outage.started).toLocaleString("en-GB", {
+                      day: "2-digit",
+                      month: "short",
+                      year: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      timeZone: "Asia/Kolkata",
+                    })}{" "}
+                    IST
+                  </small>
+                </button>
+              );
+            })}
+        </div>
+      )}
       <div className={s.actions}>
-        <strong>
-          {live
-            ? tr("Live demo", "लाइव डेमो")
-            : mode === "last"
-              ? tr("Replay · last check", "पिछली जाँच की रिकॉर्डिंग")
-              : tr("Recorded example", "रिकॉर्ड किया हुआ उदाहरण")}
+        <strong aria-live="polite">
+          {saved
+            ? "Replay · " + publisher + " · " + saved.origin
+            : live
+              ? tr("Live demo", "लाइव डेमो")
+              : mode === "last"
+                ? tr("Replay · last check", "पिछली जाँच की रिकॉर्डिंग")
+                : tr("Recorded example", "रिकॉर्ड किया हुआ उदाहरण")}
         </strong>
         {!captured && (
-          <button type="button" onClick={() => replay()}>
+          <button type="button" onClick={() => select({ mode: "recorded" })}>
             {tr("Recorded example", "रिकॉर्ड किया हुआ उदाहरण")}
           </button>
         )}
         {finished(test) && test && mode !== "last" && (
-          <button type="button" onClick={() => replay(test)}>
+          <button type="button" onClick={() => select({ mode: "last", test })}>
             {tr("Replay this run", "यह जाँच फिर देखो")}
           </button>
         )}
         {!live && test && !test.complete && (
-          <button
-            type="button"
-            onClick={() => {
-              play(false);
-              setMode("live");
-            }}
-          >
+          <button type="button" onClick={() => select({ mode: "live" })}>
             {tr("Watch live", "लाइव देखो")}
           </button>
         )}
@@ -320,15 +373,17 @@ export function RecoveryTour({
               </div>
               {stage === 0 && (
                 <p>
-                  {captured
-                    ? tr(
-                        "The recorded staff check simulated three failures at PubChem, then one each at CIAAW and NIST.",
-                        "रिकॉर्ड में PubChem के तीन और CIAAW व NIST के एक-एक अनुरोध विफल हुए।",
-                      )
-                    : tr(
-                        "Trying PubChem and two trusted fallback sources in isolation.",
-                        "अलग से PubChem और दो अन्य भरोसेमंद स्रोतों की जाँच हो रही है।",
-                      )}
+                  {saved
+                    ? "Five simulated requests failed in this run. PubChem was tried three times, followed by CIAAW and NIST."
+                    : captured
+                      ? tr(
+                          "The recorded staff check simulated three failures at PubChem, then one each at CIAAW and NIST.",
+                          "रिकॉर्ड में PubChem के तीन और CIAAW व NIST के एक-एक अनुरोध विफल हुए।",
+                        )
+                      : tr(
+                          "Trying PubChem and two trusted fallback sources in isolation.",
+                          "अलग से PubChem और दो अन्य भरोसेमंद स्रोतों की जाँच हो रही है।",
+                        )}
                 </p>
               )}
               {stage === 1 && (
@@ -345,15 +400,17 @@ export function RecoveryTour({
                     s
                   </strong>
                   <p>
-                    {captured
-                      ? tr(
-                          "Observed delay before the same question was checked again.",
-                          "दोबारा जाँच शुरू होने तक का समय।",
-                        )
-                      : tr(
-                          "Configured wait before one automatic recheck. No second submission needed.",
-                          "एक बार फिर जाँच करने से पहले का तय समय। सवाल फिर भेजने की ज़रूरत नहीं है।",
-                        )}
+                    {saved
+                      ? "Observed wait after the outage. The configured delay is 6.5 seconds."
+                      : captured
+                        ? tr(
+                            "Observed delay before the same question was checked again.",
+                            "दोबारा जाँच शुरू होने तक का समय।",
+                          )
+                        : tr(
+                            "Configured wait before one automatic recheck. No second submission needed.",
+                            "एक बार फिर जाँच करने से पहले का तय समय। सवाल फिर भेजने की ज़रूरत नहीं है।",
+                          )}
                   </p>
                 </>
               )}
@@ -373,6 +430,9 @@ export function RecoveryTour({
                     "The follow-up reused the verified table without another download.",
                     "अगले सवाल के लिए उसी सत्यापित तालिका का इस्तेमाल हुआ।",
                   )}
+                  {saved &&
+                    demo?.retry?.followUpMs != null &&
+                    " Follow-up time was " + demo.retry.followUpMs + " ms."}
                 </p>
               )}
             </>

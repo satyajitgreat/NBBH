@@ -14,6 +14,7 @@ import {
 } from "../../packages/contracts/studyRecovery";
 import styles from "./studySources.module.css";
 import { RecoveryTour } from "../../packages/ui/RecoveryTour";
+import { recoveryRuns } from "./recoveryRuns";
 
 const time = (s: string) =>
   new Date(s).toLocaleString("en-IN", {
@@ -456,6 +457,7 @@ export function StudySources() {
       )}
       <RecoveryTour
         staff
+        runs={recoveryRuns}
         test={drills?.recovery}
         disabled={!ready || busy || running || !!data?.cooldown}
         onStart={() => {

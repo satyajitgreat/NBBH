@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { mockApiReply } from "./mock-api-reply.mjs";
 import { copper } from "../packages/contracts/studySources.ts";
+import { testSavedRuns } from "./study-saved-runs-ui.mjs";
 
 assert.equal(process.env.APP_ENV, "test");
 assert.equal(process.env.NBBH_DRILL, "disposable");
@@ -129,6 +130,7 @@ try {
     return show(route);
   });
   await tour.getByText("Recorded example").waitFor();
+  await testSavedRuns(page, tour);
   await tour.getByRole("button", { name: "Run all three checks" }).click();
   const recovery = dashboard.getByRole("region", {
     name: "Three-source recovery",
