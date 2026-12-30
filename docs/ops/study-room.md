@@ -85,6 +85,10 @@ The family page sends an empty JSON object to `POST /api/teacher-recovery` on th
 
 #### Compare saved live runs in the staff portal
 
+In **Schools → Study Room sources**, administrators can open **Saved walkthrough** to review the 12 original staff screens from 30 December 2026. The first two show where to start each replay. **CIAAW fallback** and **PubChem direct** jump to the five stages of each recording. Use **Play**, **Pause**, **Back**, **Next**, the slider or the arrow keys. Select **Zoom** to read the Hindi exchange on a small display. Changing stages, zooming or hiding the tab pauses playback.
+
+**Download offline copy** saves a standalone HTML file. Open it in a browser to play without a connection or an ERP session. Keep that file with staff training materials. Anyone with the file can view its fixed demo images. It contains no session credentials or student history. The portal fetches the images only when an administrator opens the viewer. Playback does not run publisher checks.
+
 In **Study Room sources**, choose **Open guided replay** to open `/#recovery-replays` in a new tab. Administrators can bookmark this link or open it before signing in. It starts the CIAAW recording and then the PubChem recording. **Play both runs** starts the same sequence in the current tab. Neither option starts new source checks or grants additional permissions.
 
 The portal holds the first follow-up for six seconds before advancing. Use **Pause replay** and **Play replay** to pause and resume, or **Restart both runs** to return to the start. Selecting an individual recording or stage leaves continuous playback.

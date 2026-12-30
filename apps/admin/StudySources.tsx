@@ -15,6 +15,7 @@ import {
 import styles from "./studySources.module.css";
 import { RecoveryTour } from "../../packages/ui/RecoveryTour";
 import { recoveryRuns } from "./recoveryRuns";
+import { SavedWalkthrough } from "./SavedWalkthrough";
 
 const time = (s: string) =>
   new Date(s).toLocaleString("en-IN", {
@@ -374,6 +375,7 @@ export function StudySources({ replayRequest }: { replayRequest: number }) {
           >
             Open guided replay ↗
           </a>
+          <SavedWalkthrough />
           <button
             className="soft"
             onClick={() => {

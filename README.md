@@ -1,6 +1,6 @@
 # Navin Bharati Book House ERP
 
-**9.38.0 local candidate through migration 126 · 376 operations across 354 paths · Production on hold.** [Release decision](docs/V9_PRODUCTION_READINESS.md) · [Verification](evidence/v9-verification-9.38.0.txt) · [Family guide](docs/family-guide.md) · [Counter guide](docs/employee-guide.md) · [Payment review](docs/ops/service-9.37.md) · [Incident pause](docs/ops/incidents.md)
+**9.38.0 local candidate through migration 126 · 377 operations across 355 paths · Production on hold.** [Release decision](docs/V9_PRODUCTION_READINESS.md) · [Verification](evidence/v9-verification-9.38.0.txt) · [Family guide](docs/family-guide.md) · [Counter guide](docs/employee-guide.md) · [Payment review](docs/ops/service-9.37.md) · [Incident pause](docs/ops/incidents.md)
 **[Google Cloud deployment guide](docs/ops/gce.md)** covers the offline plan, private startup, backup verification, staff invitations and eventual cutover. Cloud spending and DNS changes are on hold.
 
 **[Study Room for Classes 1–12](docs/ops/study-room.md)** · Open the family portal at `/teacher` for English and Hindi lessons, worked maths and optional local Gemma 4 E2B answers. [Replay 16 saved answers](docs/ops/study-room.md#replay-the-study-room-demo) at `/teacher/replay` without starting a model.
@@ -78,6 +78,6 @@ Keep the Git checkout clean and on the same revision throughout the build. Choos
 
 - apps/api contains NestJS bootstrap, request authorization and domain handlers. apps/worker drains PostgreSQL events and expires holds.
 - database contains ordered checksum migrations and disposable fixture generation. packages/contracts and packages/api-client are tied by node scripts/generate.mjs --check.
-- [The operation register](docs/backend/operations.csv) lists 376 operations. [The screen register](docs/frontend/screens.csv) maps their user interfaces. [The backend handoff](docs/backend/handoff.md) covers staff identity and offline grants.
+- [The operation register](docs/backend/operations.csv) lists 377 operations. [The screen register](docs/frontend/screens.csv) maps their user interfaces. [The backend handoff](docs/backend/handoff.md) covers staff identity and offline grants.
 - infra, compose.yaml, Dockerfile, .github/workflows, scripts/release.mjs and docs/ops contain the deployment design and fail-closed controls. No active cloud target exists.
 - Check the release evidence against the exact candidate revision. Older acceptance evidence applies only to the scenarios and versions it records.

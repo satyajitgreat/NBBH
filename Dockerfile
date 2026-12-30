@@ -60,6 +60,7 @@ FROM backend AS worker
 CMD ["dist/apps/worker/main.js"]
 # The ECS operator uses a one-off API task for initial administrator setup.
 FROM invites AS api
+COPY apps/api/walkthrough/ apps/api/walkthrough/
 # Check the command imports and refuses missing target settings before connecting.
 RUN --network=none node --input-type=module -e "import assert from 'node:assert/strict'; await assert.rejects(import('./scripts/staff-invites.mjs'), /Invalid hosted target/)"
 EXPOSE 4100

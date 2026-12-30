@@ -333,6 +333,7 @@ export const routes: Record<
   saveSchoolQuotation:["A20","admin/school-quotations/save",admin,saveSchoolOffer],
   schoolQuotations:["A20","admin/school-quotations",admin],
   studySources:["A20","admin/study-sources",admin],
+  studyWalkthrough:["A20","admin/study-sources/walkthrough",admin],
   runStudyChecks:["A20","admin/study-sources/check",admin,z.strictObject({})],
   schoolQuotationPdf:["A20","admin/school-quotations/{id}/school.pdf",admin],
   simulateQuotation:["A20","admin/quotation-simulator",admin,quotationInput],

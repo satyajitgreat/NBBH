@@ -4,6 +4,7 @@ import { chromium } from "playwright-core";
 import { mockApiReply } from "./mock-api-reply.mjs";
 import { copper } from "../packages/contracts/studySources.ts";
 import { testGuidedReplay, testSavedRuns } from "./study-saved-runs-ui.mjs";
+import { savedPath, testWalkthrough } from "./study-walkthrough-ui.mjs";
 
 assert.equal(process.env.APP_ENV, "test");
 assert.equal(process.env.NBBH_DRILL, "disposable");
@@ -29,6 +30,7 @@ try {
   const probe = await fetch("http://127.0.0.1:4102/api/study-sources");
   assert.equal(probe.status, 404);
   assert.equal((await fetch(staff + path)).status, 401);
+  assert.equal((await fetch(staff + savedPath)).status, 401);
   const other = await login("manager");
   await other.goto(staff + "/#recovery-replays");
   await other.getByRole("button", { name: "Sign out", exact: true }).waitFor();
@@ -42,6 +44,11 @@ try {
     0,
   );
   assert.equal((await other.request.get(staff + path)).status(), 403);
+  assert.equal((await other.request.get(staff + savedPath)).status(), 403);
+  assert.equal(
+    await other.getByRole("button", { name: "Saved walkthrough" }).count(),
+    0,
+  );
   const post = {
     data: {},
     headers: {
@@ -70,6 +77,7 @@ try {
   assert.equal((await response.json()).state, "ready");
   await dashboard.getByText("Test trusted fallbacks").waitFor();
   await testGuidedReplay(page);
+  await testWalkthrough(page);
   assert.equal(
     (
       await page.request.post(staff + path + "/check", {

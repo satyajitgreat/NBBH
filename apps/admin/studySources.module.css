@@ -1,3 +1,28 @@
+.viewer {
+  width: min(96vw, 1450px);
+  max-width: 96vw;
+  max-height: 96dvh;
+  margin: auto;
+  border: 1px solid #b2ccbf;
+  border-radius: 16px;
+  padding: 0;
+  color: #103f35;
+  overflow: auto;
+}
+.viewer::backdrop {
+  background: rgb(6 32 26 / 65%);
+}
+.viewer > div,
+.viewer > p {
+  padding: 12px 16px;
+}
+.viewer iframe {
+  display: block;
+  border: 0;
+  width: 100%;
+  height: clamp(380px, 78dvh, 950px);
+}
+
 .panel {
   display: grid;
   gap: 12px;

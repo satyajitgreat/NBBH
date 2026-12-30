@@ -1,5 +1,16 @@
 import { z } from "zod";
 
+// The 12 fixed captures travel as base64, with up to 192 KiB of PNG per frame.
+export const walkthroughScreens = z
+  .array(
+    z
+      .string()
+      .min(64)
+      .max(262144)
+      .regex(/^iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/),
+  )
+  .length(12);
+
 // The monitor can report public datasets and fixed checks only. Never accept
 // free text, student identifiers, upstream error bodies, or links from a peer.
 export const copper = [
