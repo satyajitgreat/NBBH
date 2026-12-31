@@ -1,14 +1,34 @@
-import {priceSet} from "./discount.ts";
+import {priceCounter, priceSet, type CounterRule} from "./discount.ts";
+import {canSettleCash, cashGuidance} from "./cash.ts";
 export type AllocationLine={
+  // The first line carries the allocation snapshot, including after its
+  // quantity reaches zero. Missing on leases issued before pricing v2.
+  pricing?: { version: 2; counter: CounterRule | null };
   skuId:string;title:string;pricePaise:number;quantity:number;remaining:number;
   bagId?:string;recipeId?:string;edition?:string;recipeVersion?:number;opened?:boolean;ruleId?:string|null;rateBps?:number;
 };
+function validPricing(lines: AllocationLine[]) {
+  if (lines.some((line, i) => i > 0 && line.pricing !== undefined)) return false;
+  const pricing = lines[0]?.pricing;
+  if (pricing === undefined) return true;
+  if (pricing?.version !== 2) return false;
+  const rule = pricing.counter;
+  return rule === null || (!!rule && typeof rule.id === "string" && !!rule.id.trim() &&
+    Number.isSafeInteger(rule.minimumPaise) && rule.minimumPaise >= 0 && rule.minimumPaise <= 1e12 &&
+    Number.isSafeInteger(rule.value) && rule.value > 0 &&
+    ((rule.kind === "PERCENT" && rule.value <= 5000) ||
+      (rule.kind === "AMOUNT" && rule.value <= 1e12)));
+}
+
 // Quantities use the immutable order of the allocation, including zeroes.
 // Opening a bag retires its identity. Its unused components remain device-owned.
 export function basket(lines:AllocationLine[], quantities:number[]) {
   if(!Array.isArray(quantities)||quantities.length!==lines.length ||
     quantities.some((q,i)=>!Number.isInteger(q)||q<0||q>lines[i].remaining))
     throw Error("Check each allocated quantity.");
+  if (!validPricing(lines)) throw Error("Check the reserved discount before collecting cash.");
+  const rule = lines[0]?.pricing?.counter;
+  let counterDiscount: ReturnType<typeof priceCounter> | undefined;
   const quantity=quantities.reduce((a,b)=>a+b,0);
   if(!quantity) throw Error("Select at least one copy.");
   const opening=new Set(lines.filter((x,i)=>x.bagId&&!x.opened&&quantities[i]).map(x=>x.bagId!));
@@ -36,10 +56,14 @@ export function basket(lines:AllocationLine[], quantities:number[]) {
       group.bagId=bagId;group.recipeId=info!.recipeId;
       group.pricing={...pricing,eligible:full,ruleId:info!.ruleId??null};
       totalPaise+=pricing.netPaise;
-    }else totalPaise+=items.reduce((n,x)=>n+x.quantity*x.pricePaise,0);
+    } else if (rule) {
+      // One loose subtotal, including leftovers from previously opened bags.
+      counterDiscount = priceCounter(items, rule);
+      totalPaise += counterDiscount.netPaise;
+    } else totalPaise+=items.reduce((n,x)=>n+x.quantity*x.pricePaise,0);
     groups.push(group);
   }
-  return {groups,totalPaise,quantity,next,opening};
+  return {groups,totalPaise,quantity,next,opening,counterDiscount};
 }
 export type Grant = {
   lines?:AllocationLine[];
@@ -59,6 +83,14 @@ export type Ledger = {
   returnedBags?:{bagId:string;seal?:string;intact:true}[];
 };
 export function prepareCash(book:Ledger, selection:number|number[], tenderPaise:number, now:number, intent:string):Ledger {
+  const next = replayCash(book, selection, tenderPaise, now, intent);
+  // New handovers always use countable cash, even on an older lease.
+  if (!canSettleCash(next.latest!.totalPaise, tenderPaise)) throw Error(cashGuidance);
+  return next;
+}
+
+// Recovery must still accept existing receipts issued under the old cash rules.
+export function replayCash(book:Ledger, selection:number|number[], tenderPaise:number, now:number, intent:string):Ledger {
   const g=book.grant;
   if(book.closing || g.state!=="OPEN" || !Number.isFinite(now) ||
       !(now>=Date.parse(g.issuedAt) && now<Date.parse(g.expiresAt)) ||
@@ -74,6 +106,7 @@ export function prepareCash(book:Ledger, selection:number|number[], tenderPaise:
   const totalPaise=cart?.totalPaise??g.pricePaise*quantity;
   if(!Number.isSafeInteger(totalPaise) || totalPaise<=0 || !Number.isSafeInteger(tenderPaise) ||
       tenderPaise<totalPaise || tenderPaise>1e12) throw Error("Check cash collected.");
+  if (g.lines?.[0]?.pricing && !canSettleCash(totalPaise, tenderPaise)) throw Error(cashGuidance);
   const entry:CashEntry={...(Array.isArray(selection)?{quantities:[...selection]}:{}),sequence:g.nextSequence,saleIntentId:intent,shiftId:g.shiftId,
     soldAt:new Date(now).toISOString(),quantity,totalPaise,tenderPaise,handoverConfirmed:true};
   return {...book,grant:{...g,...(cart?{lines:cart.next}:{}),nextSequence:g.nextSequence+1,remaining:g.remaining-quantity},
@@ -106,6 +139,11 @@ export function confirmOfflineReceipt(book:Ledger, result:any):Ledger {
   for(const line of lines) if(line.bagId) line.opened=broken.has(line.bagId);
   const sale=basket(lines,entry.quantities??[entry.quantity]);
   if(sale.groups.length!==result.groups.length || sale.totalPaise!==entry.totalPaise) throw mismatch();
+  // A receipt for the same amount under another rule is not this sale.
+  if (sale.counterDiscount) {
+    if (Object.entries(sale.counterDiscount).some(([key, value]) =>
+        result.counterDiscount?.[key] !== value)) throw mismatch();
+  } else if (result.counterDiscount !== undefined) throw mismatch();
   for(const [i,expected] of sale.groups.entries()) {
     const actual=result.groups[i];
     if(actual?.groupId!==expected.groupId || actual.bagId!==expected.bagId ||
@@ -156,7 +194,7 @@ function verifyQueue(book:Ledger,through:number){
      !Number.isInteger(g.nextSequence)||g.nextSequence<1||g.nextSequence>g.quantity-g.remaining+1||
      pending.length>=g.nextSequence)return false;
   if(g.lines){
-    if(g.lines.some(x=>!units(x.quantity)||!x.quantity||!units(x.remaining)||x.remaining>x.quantity||
+    if(!validPricing(g.lines) || g.lines.some(x=>!units(x.quantity)||!x.quantity||!units(x.remaining)||x.remaining>x.quantity||
         !Number.isSafeInteger(x.pricePaise)||x.pricePaise<=0)||
        g.lines.reduce((n,x)=>n+x.quantity,0)!==g.quantity||
        g.lines.reduce((n,x)=>n+x.remaining,0)!==g.remaining)return false;
@@ -189,6 +227,7 @@ function verifyQueue(book:Ledger,through:number){
       const opened=new Set(lines.filter(x=>x.bagId&&x.remaining<x.quantity).map(x=>x.bagId));
       for(const x of lines)if(x.bagId)x.opened=opened.has(x.bagId);
       const sale=basket(lines,q);
+      if (lines[0]?.pricing && !canSettleCash(sale.totalPaise, e.tenderPaise)) return false;
       if(sale.quantity!==e.quantity||sale.totalPaise!==e.totalPaise)return false;
     }else if(e.quantities!==undefined||e.totalPaise!==e.quantity*g.pricePaise)return false;
   }
@@ -197,7 +236,8 @@ function verifyQueue(book:Ledger,through:number){
 }
 // Reapply only commands the server has not acknowledged. Never restore spent stock.
 const lineSnapshot=(xs?:AllocationLine[])=>JSON.stringify(xs?.map(x=>[x.skuId,x.title,x.quantity,x.remaining,x.pricePaise,
-  x.bagId,x.opened,x.recipeId,x.edition,x.recipeVersion,x.ruleId,x.rateBps]));
+  x.bagId,x.opened,x.recipeId,x.edition,x.recipeVersion,x.ruleId,x.rateBps,x.pricing?.version,
+  x.pricing?.counter?.id,x.pricing?.counter?.kind,x.pricing?.counter?.value,x.pricing?.counter?.minimumPaise]));
 const entrySnapshot=(x:CashEntry)=>JSON.stringify([x.sequence,x.shiftId,x.saleIntentId,x.soldAt,x.quantity,
   x.quantities,x.totalPaise,x.tenderPaise,x.handoverConfirmed]);
 
@@ -219,7 +259,7 @@ export function validCashLedger(book:Ledger, now=Infinity, remote?:Grant):boolea
 
     let lines:AllocationLine[]|undefined;
     if(g.lines){
-      if(!Array.isArray(g.lines) || g.lines.length>g.quantity ||
+      if(!Array.isArray(g.lines) || !validPricing(g.lines) || g.lines.length>g.quantity ||
           g.lines.reduce((n,x)=>n+x.quantity,0)!==g.quantity ||
           g.lines.reduce((n,x)=>n+x.remaining,0)!==g.remaining) return false;
       const opened=new Set<string>();
@@ -246,7 +286,7 @@ export function validCashLedger(book:Ledger, now=Infinity, remote?:Grant):boolea
       if(typeof e.saleIntentId!=="string" || !e.saleIntentId.trim() || intents.has(e.saleIntentId) ||
           !(Date.parse(e.soldAt)<=now) || (g.lines ? !Array.isArray(e.quantities) : e.quantities!==undefined)) return false;
       intents.add(e.saleIntentId);
-      replay=prepareCash(replay,e.quantities??e.quantity,e.tenderPaise,Date.parse(e.soldAt),e.saleIntentId);
+      replay=replayCash(replay,e.quantities??e.quantity,e.tenderPaise,Date.parse(e.soldAt),e.saleIntentId);
       if(entrySnapshot(replay.latest!)!==entrySnapshot(e)) return false;
     }
     return matches(g) && (!remote || remote.nextSequence!==g.nextSequence || matches(remote));

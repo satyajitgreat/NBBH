@@ -400,6 +400,10 @@ Administrators set location rules under Stock control → Counter discount rules
 
 Checkout accepts Cash, Card and Split cash and card. Card is a manual slip record with a reference. Card amount cannot exceed the total. Change comes only from cash. Drawer counts, shift shortages and refund capacity subtract card from the receipt amount. Card journal entries post to Bank. Refunds remain cash-only from the drawer. Check tender_drift, card_receipts and card_journal in reconciliation before sign-off. A manual card reference is not bank settlement evidence.
 
+The two-hour offline reservation keeps the approved location rule, including its threshold, even when a later approval changes the online quote. Update the API and counter app together. Older phones cannot reserve new stock where a loose-book discount is active. Sync queued receipts and close old reservations before issuing fresh ones. Never clear an old queue to change the price. New offline cost entries follow invoice lines, preserving separate editions and the cost at reservation. Existing records keep their original values.
+
+Cash amounts and change must be multiples of ₹0.50. Use an exact card amount or a split at the web counter for other totals. During an exchange only the difference changes hands. If a cash refund or cancellation cannot be paid exactly, retain the original receipt and refer the case to the manager for review. Do not round the payout or change a drawer count to compensate.
+
 ## Reconcile separate counter handovers
 
 Finance shows the prepaid balance for counter orders awaiting issue. Download Excel and compare the Paid pickups sheet against the Invoices and Control sheets. The report lists the invoice once per reservation line and shows its value only on the first line. Check the stock location, quantity, issuing employee and time. Timestamps marked UTC differ from school register dates, which use Kolkata time.

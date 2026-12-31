@@ -1,3 +1,4 @@
+import { cashReview } from "../cash";
 import {call} from "../api-client";
 import React, { useEffect, useState, useRef } from "react";
 import { money } from "./rupees";
@@ -113,6 +114,7 @@ function StatusNotice({online,mode,translate = label => label}:{online?:boolean;
 }
 
 const guidance: Record<string, string> = {
+  CASH_DENOMINATION: cashReview,
   DEPOSIT_EVIDENCE_MISMATCH: "The deposit does not match its cash handovers or original posting. Ask accounting to reconcile the slip.",
   SETTLEMENT_JOURNAL_MISMATCH: "The original journal does not match this settlement. Pause payment and ask accounting to reconcile the document.",
   ACCOUNT_EXISTS: "Check the staff directory. This ID already belongs to an account or invitation.",
@@ -140,7 +142,7 @@ export const explain = (e: any) =>
   e.code==="LIST_ITEM_NOT_FOUND" ? "The SKU is absent from this published list. Refresh edition history." :
   e.code==="INDEPENDENT_REVIEW" ? "A different administrator must review this request." :
   e.code==="SERVICE_PAUSED" ? "Transactions are paused for an incident review. Do not collect or pay cash. Preserve offline receipts and check the last recorded status." :
-  e.code==="CHECK_EXCHANGE_CASH" ? "Enter the actual cash received for this exchange." :
+  e.code==="CHECK_EXCHANGE_CASH" ? "Enter the actual cash received in 50-paise steps." :
   e.code==="CHECK_EXCHANGE_PAYOUT" ? "Enter a separate payout reference for the cheaper replacement." :
   e.code==="REFUND_CODE_INVALID" ? "Ask the guest for a fresh refund code. No payment was recorded." :
   e.code==="CARD_SLIP_USED" ? "This card reference was already recorded. Check the existing receipt before trying again." :

@@ -9,6 +9,7 @@ import {
   View,
   Alert,
 } from "react-native";
+import {canSettleCash, cashGuidance, cashReview, countableCash} from "../../packages/cash";
 import {counterPaise as paise,recoverCheckout} from "../../packages/checkout-recovery";
 import {CounterService} from "./CounterService";
 import {readReturn,returnOutcome,returnRefused,type CounterAction,type SavedReturn} from "../../packages/counter-return";
@@ -120,7 +121,7 @@ type LooseLine = {skuId: string; quantity: number; bagId?: never};
 type DraftLine = LooseLine | {bagId: string; skuId?: never; quantity?: never};
 type Reservation = {
   key: string;
-  body: { shiftId: string; loose: LooseLine[]; bagIds: string[] };
+  body: { shiftId: string; pricingVersion: 2; loose: LooseLine[]; bagIds: string[] };
   issued?: Ledger["grant"];
 };
 export default function App() {
@@ -197,7 +198,9 @@ function Counter() {
         pause(true);
         try{await restricted.mark();fail(pauseWarning)}
         catch{fail("Counter paused. Could not save the stop notice. Secure the device and contact a supervisor.")}
-      }else fail(e.message);
+      }else if (e.code === "CASH_DENOMINATION") fail(cashReview);
+      else if (e.code === "UPDATE_OFFLINE_COUNTER") fail("Update the counter app before reserving discounted stock.");
+      else fail(e.message);
     } finally {
       spin(false);
       lock.current = false;
@@ -331,6 +334,7 @@ function Counter() {
       key: Crypto.randomUUID(),
       body: {
         shiftId: who.activeShiftId,
+        pricingVersion: 2,
         loose: draft.filter((x): x is LooseLine => !!x.skuId),
         bagIds: draft.flatMap(x => x.bagId ? [x.bagId] : []),
       },
@@ -344,7 +348,7 @@ function Counter() {
       try {
         const reply = await api("allocateOffline", { key: request.key, body: request.body });
         const created = allocationStatus({grant: reply});
-        if (!created) throw Error("Missing allocation number.");
+        if (!created?.lines?.[0]?.pricing) throw Error("Missing allocation pricing.");
         issued = created;
         setReservation({ ...request, issued });
       } catch (error: any) {
@@ -352,7 +356,7 @@ function Counter() {
           (error?.status === 409 && ["STOCK_CONFLICT", "BAG_CONFLICT", "SAMPLE_PENDING",
             "WRONG_REPLACEMENT_ROUTE", "SHORT_STOCK"].includes(error.code)) ||
           (error?.status === 422 && ["INVALID_INPUT", "INVALID_ITEM", "INVALID_ALLOCATION",
-            "DUPLICATE_ITEM", "SET_DISCOUNT_TOO_HIGH"].includes(error.code)))) {
+            "DUPLICATE_ITEM", "SET_DISCOUNT_TOO_HIGH", "UPDATE_OFFLINE_COUNTER", "CASH_DENOMINATION"].includes(error.code)))) {
           setReservation(null);
           throw error;
         }
@@ -708,6 +712,7 @@ function Counter() {
         throw Error("Quote unavailable or expired. Review the cart again and check any cash already collected.");
       }
       if (amountPaise < quote.totalPaise) throw Error("Collect full cash first.");
+      if (!canSettleCash(quote.totalPaise, amountPaise)) throw Error(cashGuidance);
     };
     await verify();
     const summary = "Due " + money(quote.totalPaise) + " · Cash " + money(amountPaise) +
@@ -742,6 +747,8 @@ function Counter() {
       const cart=basket(book.grant.lines,selected);
       const discount=cart.groups.reduce((n,g)=>n+(g.pricing?.discountPaise??0),0);
       preview="Due "+money(cart.totalPaise)+" · Set savings "+money(discount)+
+        (cart.counterDiscount?.discountPaise ? " · Loose savings "+money(cart.counterDiscount.discountPaise) : "")+
+        (countableCash(cart.totalPaise) ? "" : " · "+cashGuidance)+
         (cart.opening.size?" · Confirm handover from "+[...cart.opening].join(", "):"");
     }catch(e:any){preview=e.message}
   }
@@ -948,6 +955,7 @@ function Counter() {
                   ) : quote ? (
                     <>
                       <Text>Due {money(quote.totalPaise)}</Text>
+                      {!countableCash(quote.totalPaise) && <Text accessibilityRole="alert">{cashGuidance}</Text>}
                       <Field
                         name="Cash received (₹)"
                         value={amount}

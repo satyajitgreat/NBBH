@@ -31,6 +31,7 @@ const rejectionStatus = new Map<string, number>([
   ["QUOTE_EXPIRED", 409],
   ["NO_PICKUP_STAFF", 409],
   ["MODE_MISMATCH", 422],
+  ["CASH_DENOMINATION", 422],
   ["CARD_SLIP_USED", 409],
   ["PROOF_USED", 409],
 ]);

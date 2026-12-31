@@ -256,6 +256,7 @@ const refusal = new Map<number, Set<string>>([
       "INVALID_INPUT",
       "ORIGINAL_RECEIPT_REQUIRED",
       "CHECK_EXCHANGE_CASH",
+      "CASH_DENOMINATION",
       "CHECK_EXCHANGE_PAYOUT",
     ]),
   ],

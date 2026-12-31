@@ -1,5 +1,15 @@
-import { priceSet } from "../../packages/discount.js";
+import { priceSet, type CounterRule } from "../../packages/discount.js";
 import { check, type DB } from "./core.js";
+
+// Select the newest approval first. A zero value disables the previous rule.
+export async function counterRule({ one }: DB, loc: string): Promise<CounterRule | null> {
+  return (await one(
+    `select p.id, p.kind, p.value::float8 value, p.minimum_paise::float8 "minimumPaise"
+     from (select * from counter_discounts where loc=$1 and approved order by decided desc limit 1) p
+     where p.value>0`,
+    loc,
+  )) ?? null;
+}
 
 type Line = {
   quantity: number;

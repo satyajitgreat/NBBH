@@ -5,7 +5,8 @@ import {recordCount,clearHandovers} from "./custody.js";
 import {commission} from "./accounting.js";
 import {availableBag,queuePacking} from "./samples.js";
 import { reserve } from "./pickup.js";
-import { checkReturnableSet, priceSaleSet } from "./setPricing.js";
+import { checkReturnableSet, counterRule, priceSaleSet } from "./setPricing.js";
+import { canSettleCash, countableCash } from "../../packages/cash.js";
 import { priceCounter } from "../../packages/discount.js";
 import { type DB, check, uuid, sort } from "./core.js";
 import { aliasKey, compactScanMatch, numericScan, validISBN, lockCatalogue } from "./catalogue.js";
@@ -53,6 +54,8 @@ export async function sales(
   v: number,
   key: string,
   q: any,
+  // Only the internal exchange command supplies a posted return credit.
+  exchangeCreditPaise?: number,
 ) {
   const { one, all, move, post } = db,
     l = a.loc;
@@ -587,12 +590,7 @@ export async function sales(
           };
         }
       }
-      const rule = await one(
-        `select p.id, p.kind, p.value::float8 value, p.minimum_paise::float8 "minimumPaise"
-         from (select * from counter_discounts where loc=$1 and approved order by decided desc limit 1) p
-         where p.value>0`,
-        l,
-      );
+      const rule = await counterRule(db, l);
       const counter = rule
         ? priceCounter(
             groups.filter((g: any) => !g.bagId).flatMap((g: any) => g.items),
@@ -672,10 +670,7 @@ export async function sales(
         receiptId = uuid();
       // Keep an approved discount stable until the receipt commits.
       await all("select pg_advisory_xact_lock_shared(hashtextextended($1,1))", "counter-discount:" + l);
-      const activeRule = await one(
-        `select p.id from (select * from counter_discounts where loc=$1 and approved order by decided desc limit 1) p where p.value>0`,
-        l,
-      );
+      const activeRule = await counterRule(db, l);
       check(
         (activeRule?.id ?? null) === (r.detail.counterDiscount?.ruleId ?? null),
         "QUOTE_CHANGED",
@@ -692,6 +687,13 @@ export async function sales(
       check(card <= totalPaise, "CARD_OVER_TOTAL", 422);
       check(!cash || card < totalPaise, "INVALID_TENDER", 422);
       check(tender >= totalPaise, "CASH_REQUIRED", 422);
+      if (exchangeCreditPaise === undefined) {
+        check(canSettleCash(totalPaise - card, cash), "CASH_DENOMINATION", 422);
+      } else {
+        // Both invoice legs post in full. Only the net crosses the drawer.
+        check(!card && cash === totalPaise && countableCash(Math.abs(totalPaise - exchangeCreditPaise)),
+          "CASH_DENOMINATION", 422);
+      }
       if(card)await reserveCardReference(db,tenders.find((t:any)=>t.kind==="CARD").reference,true);
       const separate = r.detail.fulfilmentMode === "SEPARATE";
       check(

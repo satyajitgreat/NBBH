@@ -60,10 +60,13 @@ export function returnValue(lines: any[], prior: number, qty: number) {
 // Approved counter rule. Applies only to loose lines. Percent rounds half up on
 // the shared subtotal. Residual paise pass by remainder and SKU. Each unit keeps
 // at least one paise so every release and refund has value.
-export function priceCounter(
-  items: any[],
-  rule: { id: string; kind: "PERCENT" | "AMOUNT"; value: number; minimumPaise: number },
-) {
+export type CounterRule = {
+  id: string;
+  kind: "PERCENT" | "AMOUNT";
+  value: number;
+  minimumPaise: number;
+};
+export function priceCounter(items: any[], rule: CounterRule) {
   const parts = items
     .filter((i) => i.disposition !== "EXCLUDE")
     .map((i, idx) => {
