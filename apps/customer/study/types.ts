@@ -1,6 +1,6 @@
 export type Language = "en" | "hi";
-export type StudyMode = "explain" | "hint" | "quiz";
-export type Context = { text: string; proof: string };
+export type StudyMode = "explain" | "hint" | "quiz" | "coach";
+export type Context = { text: string; proof: string; goal?: string };
 export type Question = {
   question: string;
   grade: number;
@@ -11,7 +11,21 @@ export type Question = {
   practice?: boolean;
   topic?: string;
 };
+export type Problem =
+  | { kind: "linear"; a: number; b: number; y: number }
+  | {
+      kind: "fractions";
+      a: number;
+      b: number;
+      c: number;
+      d: number;
+      subtract: boolean;
+    }
+  | { kind: "percent"; p: number; a: number }
+  | { kind: "pair"; a: number; b: number; op: "+" | "-" | "×" | "÷" };
 export type Lesson = {
+  problem?: Problem;
+  skill?: string;
   hint: string;
   explanation: string;
   example: string;
@@ -21,6 +35,18 @@ export type Lesson = {
   reason: string;
 };
 export const references = {
+  lever: [
+    "OpenStax · Simple machines",
+    "https://openstax.org/books/college-physics-2e/pages/9-5-simple-machines",
+  ],
+  inertia: [
+    "OpenStax · Newton’s first law",
+    "https://openstax.org/books/physics/pages/4-2-newtons-first-law-of-motion-inertia",
+  ],
+  roots: [
+    "OpenStax · Plant nutrition",
+    "https://openstax.org/books/biology/pages/31-1-nutritional-requirements-of-plants",
+  ],
   pot: [
     "Surat Science Centre · Matka cooling",
     "https://www.suratmunicipal.gov.in/Content/Documents/Services/ScienceCentre/NEWSLetter/December2019EngNewsLetter.pdf#page=3",
@@ -90,6 +116,8 @@ export type Reply =
       verification: FactCheck;
       lesson: { explanation: string };
       proof: string;
+      goal?: string;
+      teachingNote?: "inertia" | "roots";
       mode: StudyMode;
       about?: never;
     }

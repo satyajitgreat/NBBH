@@ -109,6 +109,17 @@ The observed wait runs from the end of each simulated outage to the start of its
 3. Choose Class 12 and ask `What does a derivative mean?` Use **Explain more simply** and **Go deeper** on library answers, or ask the same follow-ups in Hindi. Switch between Hindi and English. Try **Quiz me** and open the explanation when ready.
 4. Try a question from **More practice topics**. Starter questions change by class band. The library has selected examples across science, maths, grammar and economics. It does not cover a whole board syllabus.
 
+## Guided practice
+
+Choose **Guide me** or **साथ सीखें** at `/teacher`. The first two activities work with the normal customer server and no model.
+
+* Ask `1/2 + 1/4` and try `6` as the common denominator. Read the feedback, then try `4`. The coach accepts equivalent fractions, exact decimals and Devanagari numerals. For simple arithmetic, linear equations, percentages and sums or differences of fractions, each practice set includes the original problem and two related problems. Clues, corrections and revealed steps prompt extra support. Only unassisted solutions count as independent. Step entry and practice progress stay in the page's memory.
+* Ask `What is gravity?` or `गुरुत्वाकर्षण क्या है?` and try the prediction after the first check. Across 24 topics the second question changes the situation. The lever lesson uses [OpenStax on simple machines](https://openstax.org/books/college-physics-2e/pages/9-5-simple-machines).
+* With Gemma or Qwen running, ask a new learning question such as `What is inertia?` and try your own explanation. The tutor requests one feedback message and one question at a time. It can give a smaller hint or open a full explanation. Authored corrections are labelled **Study note** and include a source. Model output can still be incorrect. This mode gives no AI marks or grades.
+* Choose **New question** before handing the device to another learner. The context checkbox controls the next request. Changing the class or language restarts a guided chat from the original question.
+
+The tests in `tests/teacher-coach.mjs` use synthetic questions and stubbed model output. The browser check in `tests/teacher-coach-ui.mjs` covers mobile and desktop use and checks that individual maths attempts stay off the network.
+
 ## How answers are chosen
 
 The student screen calls a dedicated Next.js route at `POST /api/teacher`. The route accepts a bounded question, class, answer language, learning mode and optional context from the preceding exchange. It never needs a family account. It does not call the warehouse, staff or order APIs.
@@ -118,7 +129,9 @@ The student screen calls a dedicated Next.js route at `POST /api/teacher`. The r
 3. Practice cards use authored bilingual lessons. Hints, examples and a separate three-choice exercise are available without a model.
 4. The multilingual E5 pilot uses a real neural model to select an authored explanation and practice exercise. Questions outside the available material may be declined. The generative option below generates open-ended responses. With no model configured the portal stays in practice mode.
 
-## Run the generative teacher locally on Windows x64
+## Run the generative teacher locally on Windows x64 and Linux x64
+
+On Linux use a compatible x64 system with `curl` and `tar`. The commands are identical in Bash and PowerShell. Use `export NBBH_TUTOR_MODEL=qwen3.5-2b` in both Bash terminals for the optional smaller model. The launcher verifies the pinned model and runtime archive during installation. A standard Compose launch uses the lesson library and maths by default.
 
 The local pilot uses the official [Gemma 4 E2B quantized text weights](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/tree/675cff42a74c774d6cb76f76d8eacb49b48c9b93) and the [llama.cpp CPU server](https://github.com/ggml-org/llama.cpp/releases/tag/b13749). Use the repository's Node dependencies and a separate terminal for each running service. From the repository root, run the installer once. It downloads roughly 3.38 GB, checks SHA-256 before use and keeps the weights and executable outside Git under `.local/study-gen`.
 
@@ -137,8 +150,8 @@ node scripts/study-local.mjs web
 Open the [local Study Room](http://127.0.0.1:4167/teacher). Use the language and class selectors, type a question, or click the local AI example. Keep the context box selected to ask about the previous answer. Use **New question** before sharing the device. The language and class can also be bookmarked as `?class=8&lang=hi`. Questions stay out of page URLs.
 
 * After input screening and context validation, exact maths and supported science lessons take precedence. Other typed questions can request new text. Both generative providers check explanations against the local evidence collection. These checks can miss errors or decline valid answers.
-* **Hint first** generates a clue with an option to request the explanation. **Quiz me** asks a practice question. Try an answer in the next message for feedback. The default returns to **Explain** after a generated turn.
-* The API sends at most one preceding exchange when the checkbox is selected. The server verifies an authentication tag before using a previous AI answer as context. Only the immediately preceding question is available after an authored lesson. Clearing the checkbox omits both. No transcript is saved to the ERP.
+* **Hint first** generates a clue with an option to request the explanation. **Quiz me** asks a practice question. Try an answer in the next message for feedback. These modes return to **Explain** after a generated turn. **Guide me** stays selected for a reply.
+* The browser sends at most the previous exchange and, during guided AI practice, the original question. The server checks an authentication tag over this context. The coaching model receives the original topic, last tutor reply and new attempt as data. A previous learner attempt is used only for validation. After an authored lesson only the previous question is available. Clearing the checkbox omits context. No transcript is saved to the ERP.
 * The tutor corrects two observed Hindi agreement errors before signing the reply. It handles singular city descriptions such as “नेपाल का सबसे बड़ा शहर है” and time comparisons such as “जितने कम समय में”. This keeps the on-screen answer and follow-up context identical. Other Hindi wording still needs educator review.
 * The worker listens on 127.0.0.1:4166 and the portal on 127.0.0.1:4167. The launcher uses the private key in `.local/study-gen/worker.key` for this machine. Keep this folder private. The key is never included in client responses. The server selects the model and endpoint. Runtime downloads, tools, external fallback, server logs, the built-in llama.cpp web UI and reusable prompt caches are disabled for the worker.
 * The worker accepts one generation at a time, with a 240-second API deadline. The portal has a cancel control. No streaming text is shown before the output checks run. OpenStax comparisons add local model calls within this deadline. It can produce inaccurate or inappropriate answers in either language. This is a supervised pilot.

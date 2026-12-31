@@ -85,7 +85,7 @@ export function science(q: Question): Reply | undefined {
   return {
     source: "reference",
     reference: topic === "mars" ? "mars" : air.test(text) ? "air" : "pot",
-    lesson: rotate(lesson, q.grade),
+    lesson: rotate({ ...lesson, skill: topic }, q.grade),
     about,
   };
 }

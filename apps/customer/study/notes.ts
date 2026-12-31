@@ -1,3 +1,5 @@
+import prompts from "./questions.json" with { type: "json" };
+import { aiExamples } from "./types.ts";
 import { rotate, libraryLesson } from "./lessons.ts";
 import type { Question, Lesson, Language } from "./types.ts";
 
@@ -320,8 +322,51 @@ export function reading(
     .filter(Boolean)
     .join(" ");
   const lesson = rotate(
-    { explanation, hint, example, check, choices, reason, correct: 0 },
+    {
+      skill: key,
+      explanation,
+      hint,
+      example,
+      check,
+      choices,
+      reason,
+      correct: 0,
+    },
     q.grade + q.question.length,
   );
   return { lesson, title };
+}
+
+// Only resolve authored prompts here. A pronoun on its own has no topic.
+const normal = (value: string) =>
+  value
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/[’‘]/gu, "'")
+    .replace(/[?!।.]+$/gu, "")
+    .replace(/\s+/gu, " ")
+    .trim();
+const shelves = ["shadow", "echo", "rainbow", "ohm"] as const;
+export function noteMatch(q: Question) {
+  const current = normal(q.question);
+  const prior = q.previous && normal(q.previous);
+  for (const [i, key] of shelves.entries()) {
+    const primary = [...prompts[key][0], ...aiExamples[i]];
+    if (key === "rainbow")
+      primary.push(
+        "What makes a rainbow?",
+        "What is a rainbow?",
+        "इंद्रधनुष क्या है?",
+      );
+    const matches = (text: string) =>
+      primary.some((sample) => normal(sample) === text);
+    if (matches(current)) return reading(q, key, 0);
+    for (const [section, variants] of prompts[key].entries()) {
+      if (!section) continue;
+      const offset = variants.findIndex((v) => normal(v) === current);
+      if (offset < 0 || (offset > 1 && (!prior || !matches(prior)))) continue;
+      const note = reading(q, key, section);
+      if (note) return { ...note, about: offset > 1 ? q.previous : undefined };
+    }
+  }
 }

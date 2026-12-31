@@ -1,11 +1,11 @@
 import { rotate } from "./lessons.ts";
-import type { Lesson, Question } from "./types.ts";
+import type { Lesson, Problem, Question } from "./types.ts";
 
-function gcd(a: number, b: number) {
+export function gcd(a: number, b: number) {
   while (b) [a, b] = [b, a % b];
   return Math.abs(a);
 }
-function fraction(n: number, d: number) {
+export function fraction(n: number, d: number) {
   const g = gcd(n, d);
   return d === g ? String(n / g) : n / g + "/" + d / g;
 }
@@ -32,6 +32,7 @@ export function calculate(q: Question): Lesson | undefined {
     .replace(/\s*(?:divided by|भाग)\s*/g, "÷")
     .replace(/\s*([+\-*/×÷%=x])\s*/g, "$1");
   const question = (
+    problem: Problem,
     hint: string,
     explanation: string,
     example: string,
@@ -41,6 +42,7 @@ export function calculate(q: Question): Lesson | undefined {
   ): Lesson =>
     rotate(
       {
+        problem,
         hint,
         explanation,
         example,
@@ -61,6 +63,7 @@ export function calculate(q: Question): Lesson | undefined {
       x = fraction(n, a),
       operation = (b < 0 ? "+ " : "− ") + Math.abs(b);
     return question(
+      { kind: "linear", a, b, y },
       say(
         "Undo the constant first. Do the same thing on both sides.",
         "पहले अचर पद हटाओ। दोनों तरफ़ एक ही क्रिया करो।",
@@ -113,6 +116,7 @@ export function calculate(q: Question): Lesson | undefined {
       n = left + (op === "+" ? right : -right);
     const result = fraction(n, den);
     return question(
+      { kind: "fractions", a, b, c, d, subtract: op === "-" },
       say(
         "First make the pieces the same size. Find a number divisible by both bottom numbers.",
         "पहले हिस्सों को बराबर आकार का बनाओ। ऐसी संख्या खोजो जो दोनों हरों से विभाजित हो।",
@@ -179,6 +183,7 @@ export function calculate(q: Question): Lesson | undefined {
     const p = Number(percent?.[1] ?? hindiPercent?.[2]),
       a = Number(percent?.[2] ?? hindiPercent?.[1]);
     return question(
+      { kind: "percent", p, a },
       say("Percent means out of 100.", "प्रतिशत का मतलब है हर 100 में से।"),
       say(
         "Multiply by the percentage and divide by 100.",
@@ -287,6 +292,7 @@ export function calculate(q: Question): Lesson | undefined {
         : "(" + result + ") × " + b + " = " + a;
   const next = add ? 9 : sub ? 4 : mul ? 18 : 6;
   return question(
+    { kind: "pair", a, b, op: op as "+" | "-" | "×" | "÷" },
     hint,
     explanation + "\n" + a + " " + op + " " + b + " = " + result,
     say("Check it another way. ", "दूसरे तरीके से जाँचो। ") + verify,

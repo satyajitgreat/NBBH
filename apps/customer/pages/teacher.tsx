@@ -16,6 +16,7 @@ import {
   type Language,
   type Question,
   type Reply,
+  type StudyMode,
   type Reference,
 } from "../study/types";
 import { screen } from "../study/screen";
@@ -24,12 +25,15 @@ import {
   recheckDelayMs,
   stillUnavailable,
 } from "../../../packages/contracts/studyRecovery";
+import { MathsCoach, ConceptCoach } from "../study/Coach";
 import { Telescope } from "../study/Telescope";
 import s from "../study/teacher.module.css";
 
-type Mode = "explain" | "hint" | "quiz";
+type Mode = StudyMode;
 type Answer = Extract<Reply, { lesson: unknown }> & {
   question: string;
+  turn: number;
+  guided: boolean;
   earlier?: {
     question: string;
     subject?: string;
@@ -226,6 +230,7 @@ export default function Teacher({
   const [practice, practiceNow] = useState(false);
   const [more, showMore] = useState(false);
   const [follow, link] = useState(true);
+  const turn = useRef(0);
   const pending = useRef<AbortController | null>(null);
   const recheck = useRef<number | undefined>(undefined);
   const [recovery, setRecovery] = useState<
@@ -237,8 +242,11 @@ export default function Teacher({
   const tr = (en: string, hindi: string) => (hi ? hindi : en);
   const band = level(grade);
   const topics = starters[band];
+  const guidedAI = answer?.source === "generated" && answer.mode === "coach";
+  const continuing = guidedAI && follow && mode === "coach";
   const controls = [
     ["explain", "book", tr("Explain", "समझाओ")],
+    ["coach", "bend", tr("Guide me", "साथ सीखें")],
     ["hint", "hint", tr("Hint first", "पहले संकेत")],
     ["quiz", "quiz", tr("Quiz me", "अभ्यास")],
   ] as const;
@@ -356,7 +364,10 @@ export default function Teacher({
     if (pending.current) return;
     resetRecovery();
     if (!question) return;
-    if (question.length < 2 || question.length > 360) {
+    if (
+      (question.length < 2 && !(continuing && asFollow && how === "coach")) ||
+      question.length > 360
+    ) {
       warn("unknown");
       return;
     }
@@ -372,28 +383,37 @@ export default function Teacher({
       if (fromLibrary || (replay && answer?.source === "library"))
         req.practice = true;
     }
-    const earlier = !follow
-      ? undefined
-      : replay
-        ? answer?.earlier
-        : asFollow && answer
-          ? {
-              question:
-                answer.source === "live"
-                  ? answer.question
-                  : (answer.about ?? answer.question),
-              subject: answer.source === "live" ? answer.about : undefined,
-              explanation:
-                expanded || answer.source === "generated"
-                  ? answer.lesson.explanation
-                  : undefined,
-              context:
-                answer.source === "generated"
-                  ? { text: answer.lesson.explanation, proof: answer.proof }
-                  : undefined,
-              topic: answer.source === "retrieval" ? answer.topic : undefined,
-            }
-          : undefined;
+    // Guided chats keep only a signed goal and the last exchange. Beginning
+    // a new guided question or leaving this mode drops the other context.
+    const earlier =
+      !follow ||
+      (guidedAI && (how !== "coach" || replay)) ||
+      (how === "coach" && answer?.source === "generated" && !guidedAI)
+        ? undefined
+        : replay
+          ? answer?.earlier
+          : asFollow && answer
+            ? {
+                question:
+                  answer.source === "live"
+                    ? answer.question
+                    : (answer.about ?? answer.question),
+                subject: answer.source === "live" ? answer.about : undefined,
+                explanation:
+                  expanded || answer.source === "generated"
+                    ? answer.lesson.explanation
+                    : undefined,
+                context:
+                  answer.source === "generated"
+                    ? {
+                        text: answer.lesson.explanation,
+                        proof: answer.proof,
+                        ...(answer.goal ? { goal: answer.goal } : {}),
+                      }
+                    : undefined,
+                topic: answer.source === "retrieval" ? answer.topic : undefined,
+              }
+            : undefined;
     if (earlier) {
       req.previous = earlier.subject ?? earlier.question;
       if (earlier.topic) req.topic = earlier.topic;
@@ -460,6 +480,8 @@ export default function Teacher({
       show({
         ...data,
         question,
+        guided: how === "coach",
+        turn: ++turn.current,
         earlier:
           data.source === "reference" && data.about
             ? { question: data.about }
@@ -472,7 +494,10 @@ export default function Teacher({
       type("");
       guess(undefined);
       link(true);
-      if (data.source === "generated" || data.source === "reference")
+      if (
+        how !== "coach" &&
+        (data.source === "generated" || data.source === "reference")
+      )
         select("explain");
       reveal(how === "explain");
       showMore(false);
@@ -542,9 +567,12 @@ export default function Teacher({
                 warn(undefined);
                 if (answer && !draft.trim())
                   void ask(
-                    answer.source === "reference" || answer.source === "live"
-                      ? answer.question
-                      : (answer.about ?? answer.question),
+                    answer.source === "generated" && answer.goal
+                      ? answer.goal
+                      : answer.source === "reference" ||
+                          answer.source === "live"
+                        ? answer.question
+                        : (answer.about ?? answer.question),
                     false,
                     grade,
                     l,
@@ -603,9 +631,12 @@ export default function Teacher({
                 warn(undefined);
                 if (answer && !draft.trim())
                   void ask(
-                    answer.source === "reference" || answer.source === "live"
-                      ? answer.question
-                      : (answer.about ?? answer.question),
+                    answer.source === "generated" && answer.goal
+                      ? answer.goal
+                      : answer.source === "reference" ||
+                          answer.source === "live"
+                        ? answer.question
+                        : (answer.about ?? answer.question),
                     false,
                     g,
                     lang,
@@ -682,10 +713,20 @@ export default function Teacher({
         )}
         {answer?.source === "generated" && (
           <article className={s.card}>
+            {answer.goal && answer.earlier && (
+              <div className={s.goal}>
+                <span>{tr("Learning goal", "सीखने का लक्ष्य")}</span>
+                <strong>{answer.goal}</strong>
+              </div>
+            )}
             {answer.earlier && (
               <div className={s.earlier}>
-                <span>{tr("Your previous question", "तुम्हारा पिछला सवाल")}</span>
-                <strong>{answer.earlier.question}</strong>
+                <span>
+                  {answer.goal
+                    ? tr("Last step", "पिछला कदम")
+                    : tr("Your previous question", "तुम्हारा पिछला सवाल")}
+                </span>
+                {!answer.goal && <strong>{answer.earlier.question}</strong>}
                 {answer.earlier.explanation && (
                   <p>{answer.earlier.explanation}</p>
                 )}
@@ -693,16 +734,20 @@ export default function Teacher({
             )}
             <div className={s.sourceLine}>
               <span className={s.aiLabel}>
-                <Icon name="book" /> {generative} ·{" "}
-                {tr("Local AI", "स्थानीय एआई")}
+                <Icon name="book" />{" "}
+                {answer.teachingNote
+                  ? tr("Study note", "अध्ययन नोट")
+                  : generative + " · " + tr("Local AI", "स्थानीय एआई")}
               </span>
               <span>
                 {tr("Class", "कक्षा")} {grade} ·{" "}
-                {answer.mode === "hint"
-                  ? tr("Hint", "संकेत")
-                  : answer.mode === "quiz"
-                    ? tr("Practice question", "अभ्यास प्रश्न")
-                    : tr("Explanation", "उत्तर")}
+                {answer.mode === "coach"
+                  ? tr("Guided lesson", "निर्देशित पाठ")
+                  : answer.mode === "hint"
+                    ? tr("Hint", "संकेत")
+                    : answer.mode === "quiz"
+                      ? tr("Practice question", "अभ्यास प्रश्न")
+                      : tr("Explanation", "उत्तर")}
               </span>
             </div>
             <h1 tabIndex={-1} ref={result}>
@@ -711,11 +756,58 @@ export default function Teacher({
             <div className={s.aiText} aria-live="polite">
               <Explanation
                 text={answer.lesson.explanation}
-                check={answer.verification}
+                check={answer.teachingNote ? undefined : answer.verification}
                 hi={hi}
               />
+              {answer.teachingNote && (
+                <StudySource id={answer.teachingNote} hi={hi} />
+              )}
             </div>
             <div className={s.adjust}>
+              {answer.mode === "coach" && follow && (
+                <>
+                  <button
+                    type="button"
+                    className={s.secondary}
+                    disabled={busy}
+                    onClick={() => field.current?.focus()}
+                  >
+                    {tr("Try my answer", "जवाब लिखो")}
+                  </button>
+                  <button
+                    type="button"
+                    className={s.secondary}
+                    disabled={busy}
+                    onClick={() =>
+                      void ask(
+                        tr("Give me a smaller hint.", "एक छोटा संकेत दो।"),
+                        true,
+                        grade,
+                        lang,
+                        "coach",
+                      )
+                    }
+                  >
+                    {tr("Smaller hint", "छोटा संकेत")}
+                  </button>
+                  <button
+                    type="button"
+                    className={s.secondary}
+                    disabled={busy}
+                    onClick={() =>
+                      void ask(
+                        answer.goal ?? answer.question,
+                        false,
+                        grade,
+                        lang,
+                        "explain",
+                      )
+                    }
+                  >
+                    {tr("Show explanation", "पूरा जवाब देखो")}
+                  </button>
+                </>
+              )}
               {answer.mode === "hint" && (
                 <button
                   type="button"
@@ -837,7 +929,29 @@ export default function Teacher({
             {answer.source !== "reference" && answer.about && (
               <strong>{answer.question}</strong>
             )}
-            {!expanded && !practice && (
+            {answer.guided && lesson.skill === "lever" && (
+              <StudySource id="lever" hi={hi} />
+            )}
+            {answer.guided &&
+              !expanded &&
+              (lesson.problem ? (
+                <MathsCoach
+                  key={answer.turn}
+                  initial={lesson.problem}
+                  grade={grade}
+                  lang={lang}
+                  disabled={busy}
+                />
+              ) : (
+                <ConceptCoach
+                  key={answer.turn}
+                  lesson={lesson}
+                  grade={grade}
+                  lang={lang}
+                  disabled={busy}
+                />
+              ))}
+            {!answer.guided && !expanded && !practice && (
               <div className={s.tip}>
                 <strong>{tr("A small hint", "छोटा संकेत")}</strong>
                 <p>{lesson.hint}</p>
@@ -869,7 +983,7 @@ export default function Teacher({
             )}
             {answer.source === "reference" &&
               !answer.verification &&
-              (expanded || correct) && (
+              (expanded || correct || answer.guided) && (
                 <>
                   {answer.reference === "air" && (
                     <StudySource id="pot" hi={hi} />
@@ -900,7 +1014,7 @@ export default function Teacher({
                   ))}
                 </div>
               )}
-            {!practice ? (
+            {answer.guided && !expanded ? null : !practice ? (
               <button
                 type="button"
                 className={s.practice}
@@ -994,28 +1108,42 @@ export default function Teacher({
                 }}
               />
               {tr(
-                answer.source === "generated"
-                  ? "Use the last exchange for context"
-                  : "Use my last question for context",
-                answer.source === "generated"
-                  ? "पिछला सवाल और जवाब ध्यान में रखो"
-                  : "पिछला सवाल भी ध्यान में रखो",
+                guidedAI
+                  ? "Use my original topic and last exchange"
+                  : answer.source === "generated"
+                    ? "Use the last exchange for context"
+                    : "Use my last question for context",
+                guidedAI
+                  ? "मेरा मूल विषय और पिछली बातचीत ध्यान में रखो"
+                  : answer.source === "generated"
+                    ? "पिछला सवाल और जवाब ध्यान में रखो"
+                    : "पिछला सवाल भी ध्यान में रखो",
               )}
             </label>
+          )}
+          {mode === "coach" && !continuing && (
+            <p className={s.intro}>
+              {tr(
+                "Work through one step at a time. Try 3x + 5 = 20 or ask about a lesson.",
+                "एक बार में एक कदम सीखो। 3x + 5 = 20 आज़माओ या पाठ का सवाल पूछो।",
+              )}
+            </p>
           )}
           <textarea
             ref={field}
             maxLength={360}
-            minLength={2}
+            minLength={continuing ? 1 : 2}
             required
             rows={2}
             disabled={busy}
             aria-label={tr("Your question", "तुम्हारा सवाल")}
             aria-describedby="privacy"
             placeholder={
-              answer
-                ? tr("Ask a follow-up…", "अगला सवाल पूछो…")
-                : tr("Type your question here…", "यहाँ अपना सवाल लिखो…")
+              continuing
+                ? tr("Try an answer or ask for help…", "जवाब लिखो या मदद माँगो…")
+                : answer
+                  ? tr("Ask a follow-up…", "अगला सवाल पूछो…")
+                  : tr("Type your question here…", "यहाँ अपना सवाल लिखो…")
             }
             value={draft}
             onChange={(e) => {
@@ -1059,7 +1187,7 @@ export default function Teacher({
             <button
               type="submit"
               className={s.send}
-              disabled={busy || draft.trim().length < 2}
+              disabled={busy || draft.trim().length < (continuing ? 1 : 2)}
             >
               {busy ? tr("Thinking…", "सोच रहा हूँ…") : tr("Ask", "पूछो")}
               <Icon name="send" />
@@ -1245,7 +1373,7 @@ export default function Teacher({
                 ["What is gravity?", "गुरुत्वाकर्षण क्या है?"],
                 ["Why do we have day and night?", "दिन और रात कैसे होते हैं?"],
                 ["What is an algorithm?", "एल्गोरिदम क्या है?"],
-                ...(retrieval ? aiExamples.filter((_, i) => i !== band) : []),
+                ...aiExamples.filter((_, i) => !retrieval || i !== band),
               ].map(([en, hindi]) => (
                 <button
                   type="button"

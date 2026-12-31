@@ -849,3 +849,39 @@
     font-size: 0.9rem;
   }
 }
+.goal {
+  display: grid;
+  gap: 3px;
+  padding-left: 14px;
+  border-left: 3px solid #197565;
+  overflow-wrap: anywhere;
+}
+.goal span {
+  font-size: 0.84rem;
+  color: #406459;
+}
+.ask .intro {
+  font-size: 0.93rem;
+  color: #215a4b;
+  padding: 10px 14px;
+  background: #eaf5ed;
+  border-radius: 10px;
+  margin: 0 0 8px;
+}
+@media (max-width: 620px) {
+  .page .modes {
+    flex: 1 0 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .page .modes button {
+    white-space: normal;
+    line-height: 1.27;
+    min-width: 0;
+    padding-inline: 3px;
+  }
+  .page .send {
+    width: 100%;
+  }
+}

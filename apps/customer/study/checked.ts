@@ -173,7 +173,12 @@ export function checkedLesson(q: Question): Reply | undefined {
   )
     return { source: "unknown" };
   const lesson = rotate(
-    { ...exercise(match.id, q.lang === "hi", ids), explanation, correct: 0 },
+    {
+      ...exercise(match.id, q.lang === "hi", ids),
+      skill: match.id,
+      explanation,
+      correct: 0,
+    },
     q.grade,
   );
   return {

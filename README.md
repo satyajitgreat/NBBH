@@ -3,7 +3,7 @@
 **9.38.0 local candidate through migration 126 · 377 operations across 355 paths · Production on hold.** [Release decision](docs/V9_PRODUCTION_READINESS.md) · [Verification](evidence/v9-verification-9.38.0.txt) · [Family guide](docs/family-guide.md) · [Counter guide](docs/employee-guide.md) · [Payment review](docs/ops/service-9.37.md) · [Incident pause](docs/ops/incidents.md)
 **[Google Cloud deployment guide](docs/ops/gce.md)** covers the offline plan, private startup, backup verification, staff invitations and eventual cutover. Cloud spending and DNS changes are on hold.
 
-**[Study Room for Classes 1–12](docs/ops/study-room.md)** · Open the family portal at `/teacher` for English and Hindi lessons, worked maths and optional local Gemma 4 E2B answers. [Replay 16 saved answers](docs/ops/study-room.md#replay-the-study-room-demo) at `/teacher/replay` without starting a model.
+**[Study Room for Classes 1–12](docs/ops/study-room.md)** · Open the family portal at `/teacher` for English and Hindi lessons, [step-by-step coaching](docs/ops/study-room.md#guided-practice), worked maths and optional local Gemma 4 E2B answers. [Replay 16 saved answers](docs/ops/study-room.md#replay-the-study-room-demo) at `/teacher/replay` without starting a model.
 
 **[Local audit and release review](docs/quality/NBBH-REVIEW.md)** · [Investigation log](docs/quality/NBBH-AUDIT.md)
 
