@@ -543,6 +543,7 @@ export function CounterService({
                         notes[draft] ?? "",
                         (v) => enterCash((old) => ({ ...old, [draft]: v })),
                       )}
+                    {x.differencePaise > 0 && !tender && <Text>Enter cash in 50-paise steps.</Text>}
                     {tender && (
                       <Text>Return {money(tender.changePaise)} change</Text>
                     )}

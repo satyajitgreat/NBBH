@@ -139,11 +139,14 @@ test("UPI reports survive restart and grant changes without issuing stock or a r
 });
 
 import { exchangeCash } from "../packages/exchange-cash.ts";
-test("exchange tender accepts only sufficient rupees with exact paise", () => {
-  assert.deepEqual(exchangeCash("300.10", 29999), {
-    cashReceivedPaise: 30010,
-    changePaise: 11,
+test("exchange tender and change must both be countable", () => {
+  assert.deepEqual(exchangeCash("300.50", 29950), {
+    cashReceivedPaise: 30050,
+    changePaise: 100,
   });
+  assert.equal(exchangeCash("300.10", 29999), null);
+  assert.equal(exchangeCash("300.10", 30000), null);
+  assert.equal(exchangeCash("300", 29999), null);
   for (const input of [
     "-1",
     "1.001",
@@ -153,7 +156,7 @@ test("exchange tender accepts only sufficient rupees with exact paise", () => {
     "0",
     "",
   ])
-    assert.equal(exchangeCash(input, 29999), null);
+    assert.equal(exchangeCash(input, 30000), null);
   assert.equal(exchangeCash("500", 0), null);
   assert.equal(exchangeCash("500", -100), null);
 });

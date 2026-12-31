@@ -199,7 +199,19 @@ const pickupTicket = z.object({
   cancelledBy: id.optional(),
   alreadyIssued: z.boolean().optional(),
 });
-const grant=z.object({lines:z.array(z.object({skuId:id,title:id,pricePaise:qty,quantity:version,remaining:qty,bagId:id.optional(),recipeId:id.optional(),edition:id.optional(),recipeVersion:version.optional(),opened:z.boolean().optional(),ruleId:id.nullable().optional(),rateBps:qty.optional()})).optional(),id,skuId:id,title:id,pricePaise:qty,locationId:id,deviceId:id,shiftId:id,
+const allocationLine = z.object({
+  skuId: id, title: id, pricePaise: qty, quantity: version, remaining: qty,
+  bagId: id.optional(), recipeId: id.optional(), edition: id.optional(),
+  recipeVersion: version.optional(), opened: z.boolean().optional(),
+  ruleId: id.nullable().optional(), rateBps: qty.optional(),
+  pricing: z.object({
+    version: z.literal(2),
+    counter: z.object({
+      id, kind: z.enum(["PERCENT", "AMOUNT"]), value: version, minimumPaise: qty,
+    }).nullable(),
+  }).optional(),
+});
+const grant=z.object({lines:z.array(allocationLine).optional(),id,skuId:id,title:id,pricePaise:qty,locationId:id,deviceId:id,shiftId:id,
  quantity:version,remaining:qty,nextSequence:version,issuedAt:date,expiresAt:date,state:id});
 const status=z.object({id,status:id});
 const feed=z.object({resetRequired:z.boolean(),nextCursor:id.nullable(),items:z.array(z.object({

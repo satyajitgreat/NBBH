@@ -1,3 +1,4 @@
+import { canSettleCash, countableCash } from "../../packages/cash.js";
 import {reportLanguage} from "./reportLanguage.js";
 import {staffLabels} from "./staffLabels.js";
 import {paymentRegister} from "./paymentRegister.js";
@@ -173,7 +174,10 @@ summary.bank=await bankTotals(db);
       "OVER_RETURN",
     );
     const available=Number((await one("select refund_capacity($1,null,null) available",a.shift)).available);
-    if(!b.replacementSkuId)check(available>=amount,"INSUFFICIENT_DRAWER_CASH");
+    if (!b.replacementSkuId) {
+      check(countableCash(amount), "CASH_DENOMINATION", 422);
+      check(available >= amount, "INSUFFICIENT_DRAWER_CASH");
+    }
     const request=await one(
       "insert into refunds(id,uid,invoice,sku,qty,reason,amount,expires,paying_shift) values($1,$2,$3,$4,$5,$6,$7,now()+interval '15 min',$8) returning id,1 version",
       uuid(),
@@ -190,6 +194,7 @@ summary.bank=await bankTotals(db);
     if(!b.replacementSkuId)return {...request,refundPaise:amount};
     const quote:any=await sales(db,"quote",a,{shiftId:a.shift,saleIntentId:uuid(),cartRevision:1,fulfilmentMode:"IMMEDIATE",
       groups:[{groupId:"EXCHANGE",items:[{skuId:b.replacementSkuId,quantity:b.quantity,disposition:"HAND_OVER"}]}]},"",1,"",{});
+    check(countableCash(Math.abs(quote.totalPaise - amount)), "CASH_DENOMINATION", 422);
     check(available>=Math.max(0,amount-quote.totalPaise),"INSUFFICIENT_DRAWER_CASH");
     await all("insert into counter_exchanges values($1,$2,$3,$4)",request.id,b.replacementSkuId,quote.quoteId,quote.totalPaise);
     await all("update refunds set expires=$2 where id=$1",request.id,quote.expiresAt);
@@ -245,7 +250,8 @@ summary.bank=await bankTotals(db);
   if(finishing)check(exchange&&review?.approved&&review.reviewer!==a.uid&&Number(exchange.total)-Number(f.amount)===b.differencePaise,"EXCHANGE_NOT_APPROVED");
   else check(!review,"ALREADY_DECIDED");
   if(finishing){
-    check(b.differencePaise>0 ? b.cashReceivedPaise>=b.differencePaise : b.cashReceivedPaise===undefined,"CHECK_EXCHANGE_CASH",422);
+    check(b.differencePaise > 0 ? canSettleCash(b.differencePaise, b.cashReceivedPaise)
+      : b.cashReceivedPaise === undefined, "CHECK_EXCHANGE_CASH", 422);
     check((b.differencePaise<0)===!!b.payoutReference,"CHECK_EXCHANGE_PAYOUT",422);
   }
   if(op==="declineReturn"){
@@ -259,6 +265,8 @@ summary.bank=await bankTotals(db);
   );
   check(i, "SHIFT_CLOSED");
   check(f.expires>Date.now(),"APPROVAL_INVALID");
+  // Recheck pending requests created by earlier builds before posting money.
+  check(countableCash(Math.abs(Number(f.amount) - Number(exchange?.total ?? 0))), "CASH_DENOMINATION", 422);
   check(Number((await one("select refund_capacity($1,null,$2) available",f.paying_shift??i.shift,id)).available)>=Math.max(0,Number(f.amount)-Number(exchange?.total??0)),"INSUFFICIENT_DRAWER_CASH");
   const issued=await soldLines(db,i);
   const sold = issued
@@ -308,7 +316,7 @@ summary.bank=await bankTotals(db);
   if(finishing){
     check(i.loc===a.loc,"FORBIDDEN",403);
     const sale:any=await sales(db,"checkout",a,{shiftId:a.shift,saleIntentId:exchange.intent,quoteId:exchange.quote,
-      tenders:[{kind:"CASH",amountPaise:Number(exchange.total)}],handoverConfirmed:true},"",1,id,{});
+      tenders:[{kind:"CASH",amountPaise:Number(exchange.total)}],handoverConfirmed:true},"",1,id,{},Number(f.amount));
     check(sale.totalPaise===Number(exchange.total),"QUOTE_CHANGED");
     await all("insert into counter_replacements(request,invoice,difference) values($1,$2,$3)",id,sale.invoiceId,b.differencePaise);
     if(b.payoutReference){

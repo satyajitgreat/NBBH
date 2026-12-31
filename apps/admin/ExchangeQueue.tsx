@@ -247,7 +247,7 @@ export function ExchangeQueue() {
                           Return {money(tender.changePaise)} change
                         </strong>
                       ) : (
-                        <span>Enter at least {money(x.differencePaise)}.</span>
+                        <span>Enter at least {money(x.differencePaise)} in 50-paise steps.</span>
                       ))}
                   </label>
                 )}

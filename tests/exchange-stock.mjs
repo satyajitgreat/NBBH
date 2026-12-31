@@ -181,9 +181,11 @@ test("replacement stock failure rolls back intake and cash, later exchanges post
         code: "EXCHANGE_NOT_APPROVED",
       });
       await approve(first);
-      await assert.rejects(finish(first, { cashReceivedPaise: 39999 }), {
-        code: "CHECK_EXCHANGE_CASH",
-      });
+      for (const cashReceivedPaise of [39999, 40001]) {
+        await assert.rejects(finish(first, { cashReceivedPaise }), {
+          code: "CHECK_EXCHANGE_CASH",
+        });
+      }
       // Stock reserved at another desk after authorization. Roll back the failed
       // command exactly as the request transaction would, keeping the reservation.
       await db.all(

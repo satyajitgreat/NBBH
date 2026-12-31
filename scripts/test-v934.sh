@@ -5,7 +5,7 @@ umask 077
 export APP_ENV=test NBBH_DRILL=disposable NEXT_TELEMETRY_DISABLED=1
 export PATH="$PWD/node_modules/.bin:$PATH"
 case "${1:-}" in
-  finance) cases=(accounting supplier-queue bank-changes bank-dates costing attribution profit quotation cash-custody shift-control counter-pricing exchange-bank) ;;
+  finance) cases=(accounting supplier-queue bank-changes bank-dates costing attribution profit quotation cash-custody shift-control counter-pricing offline-pricing exchange-bank) ;;
   supply) cases=(empty-shop exchange-stock school-handover family-revision family-assisted offline-assignment seasonal-budget stock-queue cartons catalogue-order catalogue-summary sign-check credit customer-workbook customer-actions fulfilment receivables requisitions routing work-orders work-queue trade-queue) ;;
   portal) cases=(training-replay family-report accounting-ui bank-recovery-ui statement-preview-ui supplier-recovery-ui supplier-entry-ui booklist-review-ui stock-queue-ui stock-recovery-ui attribution-ui finance-ui custody-ui profit-ui quotation-ui catalogue-recovery-ui staff-session-ui access-roles-ui identity-ui guest-access-ui checkout-tabs-ui checkout-rejection-ui cart-recovery-ui pickup-recovery-ui exchange-recovery-ui payout-recovery-ui counter-commands-ui routing-ui credit-picking-ui work-queue-ui trade-queue-ui settlement-session-ui payee-sign-ui payee-admin-ui school-register register-recovery-ui report-refresh-ui requisition-recovery-ui plan-recovery-ui family-payment-ui private-lookup-ui shift-recovery-ui shift-control-ui pickup-ui staff-purchasing-ui) ;;
   *) exit 2 ;;

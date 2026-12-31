@@ -8,6 +8,7 @@ import * as offline from "../packages/offline.ts";
 import * as counter from "../packages/counter-store.ts";
 import * as mobile from "../packages/mobile-tools.ts";
 import * as checkout from "../packages/checkout.ts";
+import * as cash from "../packages/cash.ts";
 import * as recovery from "../packages/checkout-recovery.ts";
 import * as exchangeTender from "../packages/exchange-cash.ts";
 import * as returnSupport from "../packages/counter-return.ts";
@@ -71,6 +72,7 @@ async function phone(
   if (mixed)
     grant.lines = [
       {
+        pricing: { version: 2, counter: null },
         skuId: "PRIMER",
         title: "Primer",
         quantity: 2,
@@ -400,6 +402,7 @@ async function phone(
     "../../packages/api-client/browser": browser,
     "../../packages/mobile-tools": mobile,
     "../../packages/checkout": checkout,
+    "../../packages/cash": cash,
     "../../packages/checkout-recovery": recovery,
     "../../packages/offline": offline,
     "../../packages/counter-store": counter,
@@ -540,6 +543,27 @@ test("The phone refuses to prompt on insufficient tender, invalid quantity, expi
   assert.deepEqual(p.saved, []);
   assert.deepEqual(other.saved, []);
 });
+test("Reserved loose savings appear before handover and a fractional tender never prompts", async () => {
+  const p = await phone(true, {lines: [{
+    skuId: "PRIMER", title: "Primer", quantity: 4, remaining: 4, pricePaise: 10000,
+    pricing: {version: 2, counter: {id: "Sale", kind: "PERCENT", value: 1000, minimumPaise: 0}},
+  }]});
+  p.find(/Loose · PRIMER Primer/).set("1");
+  p.tender().set("100.01");
+  await p.record();
+  assert.equal(p.dialogs.length, 0);
+  assert.equal(p.saved.length, 0);
+  p.tender().set("100");
+  const recording = p.record();
+  await render();
+  assert.equal(p.dialogs.length, 1);
+  assert.match(p.dialogs[0].message, /Due ₹90.00.*Loose savings ₹10.00/);
+  assert.match(p.dialogs[0].message, /Change ₹10.00/);
+  p.dialogs[0].buttons.at(-1).onPress();
+  await recording;
+  assert.equal(p.saved[0].pending[0].totalPaise, 9000);
+});
+
 test("Quantity edits and successful scans invalidate the cash entered", async () => {
   const p = await phone();
   p.tender().set("500");
@@ -740,6 +764,7 @@ test("A lost reservation reply retries the frozen body and key and uses only cur
   for (const w of writes)
     assert.deepEqual(structuredClone(w.options.body), {
       shiftId: "shift",
+      pricingVersion: 2,
       loose: [{ skuId: "PRIMER", quantity: 2 }],
       bagIds: ["BAG-1"],
     });
@@ -997,6 +1022,7 @@ test("Connected cash rejects invalid, insufficient and oversized tender before a
   for (const input of [
     "",
     "199.99",
+    "200.01",
     "200.001",
     "1e3",
     "-500",

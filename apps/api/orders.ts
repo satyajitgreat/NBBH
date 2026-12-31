@@ -1,3 +1,4 @@
+import { canSettleCash } from "../../packages/cash.js";
 import { redeemGuestOrder } from "./guestAccess.js";
 import {orderStatement} from "./orderStatement.js";
 import {familyQuote,familyValue,guestException,reserveGuestBags} from "./guestService.js";
@@ -583,6 +584,7 @@ export async function orders(
         a.shift && d.cashDue && b.amountPaise >= d.totalPaise,
         "CASH_REQUIRED",
       );
+      check(canSettleCash(d.totalPaise, b.amountPaise), "CASH_DENOMINATION", 422);
       o.cashier = a.uid;
       o.shift = a.shift;
       d.cashDue = false;

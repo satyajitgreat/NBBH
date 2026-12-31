@@ -254,7 +254,7 @@ test("one lookup for 1,000 quote lines, separate stock and returnable set prices
     );
     // Exercise the actual command and the mobile acknowledgement check in
     // the same rolled-back transaction, including a half-paise discount.
-    const sale = async (amount) => {
+    const sale = async (amount, needsSplit = false) => {
       const intent = randomUUID(),
         key = randomUUID();
       const quoted = await sales(
@@ -297,16 +297,26 @@ test("one lookup for 1,000 quote lines, separate stock and returnable set prices
         JSON.parse(JSON.stringify(quoted)),
       );
       assert.equal(matchesCashQuote(entry.request.lines, 1, displayed), true);
-      const posted = await sales(
-        db,
-        "checkout",
-        actor,
-        entry.request.body,
-        "",
-        1,
-        key,
-        {},
-      );
+      const checkout = (body) => sales(db, "checkout", actor, body, "", 1, key, {});
+      assert.equal(quoted.totalPaise, amount);
+      if (needsSplit) {
+        // Keep half-paise discount arithmetic exact, but only the card can
+        // settle the residual three paise. No cash-only sale was posted.
+        await assert.rejects(checkout(entry.request.body), {
+          code: "CASH_DENOMINATION", status: 422,
+        });
+        const paid = await checkout({
+          ...entry.request.body,
+          tenders: [
+            { kind: "CASH", amountPaise: 20000 },
+            { kind: "CARD", amountPaise: 5003, reference: randomUUID() },
+          ],
+        });
+        assert.equal(paid.totalPaise, amount);
+        assert.equal(paid.changePaise, 7500);
+        return;
+      }
+      const posted = await checkout(entry.request.body);
       const receipt = responses.checkout.parse(
         JSON.parse(JSON.stringify(posted)),
       );
@@ -349,10 +359,11 @@ test("one lookup for 1,000 quote lines, separate stock and returnable set prices
       randomUUID(),
       {},
     );
+    await sale(17500);
     await client.query("update products set price=10004 where sku=$1", [
       sku + "6",
     ]);
-    await sale(17503);
+    await sale(17503, true);
   } finally {
     await client.query("rollback");
     client.release();

@@ -9,7 +9,7 @@ import {CollectionHistory} from "../CollectionHistory";
 import {Attribution} from "../Attribution";
 import {SchoolRegister} from "../SchoolRegister";
 import {Custody,Count} from "../Custody";
-import {countTotal,type Piece} from "../../../packages/cash";
+import {canSettleCash, cashGuidance, cashReview, countableCash, countTotal, type Piece} from "../../../packages/cash";
 import {CheckPayee} from "../Payee";
 import {TaskGuide} from "../../../packages/ui/TaskGuide";
 import {GuestCashHistory} from "../GuestCashHistory";
@@ -1167,6 +1167,9 @@ function Counter({ u, active }: { u: User; active: boolean }) {
                         }
                       }
                       for (const payment of tenders) checkTender(payment.amountPaise, payment.reference);
+                      const cashPaid = tenders.find(t => t.kind === "CASH")?.amountPaise ?? 0;
+                      const cardPaid = tenders.find(t => t.kind === "CARD")?.amountPaise ?? 0;
+                      if (!canSettleCash(total - cardPaid, cashPaid)) throw Error(cashGuidance);
                       const req = {
                         version: quote.version,
                         totalPaise: total,
@@ -1241,6 +1244,9 @@ function Counter({ u, active }: { u: User; active: boolean }) {
                       </label>
                     </>
                   )}
+                  {method === "CASH" && !countableCash(quote.totalPaise) && (
+                    <p role="alert">{cashGuidance}</p>
+                  )}
                   {method !== "CARD" && (
                     <Amount label="Cash received" value={cash} set={value => { setConfirmed(false); tender(value); }} />
                   )}
@@ -1250,15 +1256,18 @@ function Counter({ u, active }: { u: User; active: boolean }) {
                         valid = true;
                       try {
                         paid = paise(cash);
+                        if (!countableCash(paid)) return <p role="alert">{cashGuidance}</p>;
                         if (method === "SPLIT") {
                           const cardPaise = paise(card);
                           valid = cardPaise > 0 && cardPaise < quote.totalPaise;
+                          if (valid && !countableCash(quote.totalPaise - cardPaise))
+                            return <p role="alert">{cashGuidance}</p>;
                           paid += cardPaise;
                         }
                       } catch {
                         return null;
                       }
-                      return valid && paid > quote.totalPaise ? (
+                      return valid && paid > quote.totalPaise && countableCash(paid - quote.totalPaise) ? (
                         <strong>
                           Return {money(paid - quote.totalPaise)} change
                         </strong>
@@ -1572,13 +1581,16 @@ function Queue({ u, submit, pay }: { u: User; submit: ReleaseAction; pay: Family
                         onSubmit={(e) => {
                           e.preventDefault();
                           try {
-                            act("cash", { amountPaise: paise(String(new FormData(e.currentTarget).get("paid"))) });
+                            const amountPaise = paise(String(new FormData(e.currentTarget).get("paid")));
+                            if (!canSettleCash(o.totalPaise, amountPaise)) throw Error(cashReview);
+                            act("cash", { amountPaise });
                           } catch (error) {
                             setError(explain(error));
                           }
                         }}
                       >
                         <b>Due {money(o.totalPaise)}</b>
+                        {!countableCash(o.totalPaise) && <p role="alert">{cashReview}</p>}
                         <label>
                           Cash received (₹)
                           <input

@@ -1,12 +1,13 @@
 import {clearHandovers,recordCount,validateCount} from "./custody.js";
 import {costVariance,recordCosts} from "./costing.js";
 import {commission} from "./accounting.js";
-import { priceSaleSet } from "./setPricing.js";
+import { canSettleCash, countableCash } from "../../packages/cash.js";
+import { counterRule, priceSaleSet } from "./setPricing.js";
 import {availableBag} from "./samples.js";
 import { check, uuid, type DB } from "./core.js";
 
 import {basket,type AllocationLine} from "../../packages/offline.js";
-import {prepareCash,type Ledger} from "../../packages/offline.js";
+import {replayCash,type Ledger} from "../../packages/offline.js";
 
 type Observation = { bagId:string; seal?:string; intact:true };
 type BagCheck = { bagId:string; sample:string|null; attempt:number|null };
@@ -88,7 +89,7 @@ async function recovery(db:DB,op:string,a:any,b:any,id:string) {
       !seen.has(intent) && Date.parse(entry.soldAt)<=Date.now()+30000,"INVALID_RECOVERY_RECEIPT");
     seen.add(intent);
     check(!(await one("select 1 from invoices where intent=$1 or intent=$2",intent,entry.saleIntentId)),"ALREADY_POSTED");
-    try{book=prepareCash(book,entry.quantities??entry.quantity,entry.tenderPaise,Date.parse(entry.soldAt),entry.saleIntentId)}
+    try{book=replayCash(book,entry.quantities??entry.quantity,entry.tenderPaise,Date.parse(entry.soldAt),entry.saleIntentId)}
     catch{throw Object.assign(Error("INVALID_RECOVERY_RECEIPT"),{status:409,code:"INVALID_RECOVERY_RECEIPT"})}
     check(book.latest?.quantity===entry.quantity && book.latest?.totalPaise===entry.totalPaise,"CASH_MISMATCH");
     cash+=entry.totalPaise;
@@ -214,6 +215,13 @@ export async function offline(db:DB,op:string,a:any,b:any,id:string,key:string,a
     }
     const quantity=lines.reduce((n,x)=>n+x.quantity,0);
     check(quantity>0 && quantity<=100 && lines.reduce((n,x)=>n+x.quantity*x.pricePaise,0)<=1e12,"INVALID_ALLOCATION",422);
+    // The allocation, including any later loose leftovers, keeps one rule.
+    // Do not issue discounted stock to a list-price-only phone.
+    await all("select pg_advisory_xact_lock_shared(hashtextextended($1,1))", "counter-discount:" + a.loc);
+    const counter = await counterRule(db, a.loc);
+    check(!counter || (b.loose && b.pricingVersion === 2), "UPDATE_OFFLINE_COUNTER", 422);
+    if (b.loose) lines[0].pricing = { version: 2, counter };
+    else check(countableCash(lines[0].pricePaise), "CASH_DENOMINATION", 422);
     for(const x of lines) await move(x.bagId?a.loc+"#"+x.bagId:a.loc,x.skuId,0,x.quantity,"lease:"+grantId);
     const first=lines[0];
     // Issue exactly the timestamp that can be represented on the handset.
@@ -259,8 +267,10 @@ export async function offline(db:DB,op:string,a:any,b:any,id:string,key:string,a
   const quantities:number[]=b.quantities??[b.quantity];
   check(quantities.length===lines.length && lines.every((x,i)=>quantities[i]<=x.remaining) &&
     quantities.reduce((n,q)=>n+q,0)===b.quantity,"ALLOCATION_EXCEEDED");
-  const {totalPaise,groups,opening,next}=basket(lines,quantities);
+  const {totalPaise,groups,opening,next,counterDiscount}=basket(lines,quantities);
   check(totalPaise>0 && totalPaise===b.totalPaise && b.tenderPaise>=totalPaise,"CASH_MISMATCH",422);
+  // Previously collected receipts must remain syncable at their original amount.
+  if (lines[0].pricing) check(canSettleCash(totalPaise, b.tenderPaise), "CASH_DENOMINATION", 422);
   // The sale UUID is also stored in text columns and used as the advisory lock key.
   const intent=b.saleIntentId.toLowerCase();
   const invoiceId=uuid(),receiptId=uuid(),offlineNumber=id+"-"+b.sequence;
@@ -273,14 +283,14 @@ export async function offline(db:DB,op:string,a:any,b:any,id:string,key:string,a
       await move(g.loc,x.skuId,x.quantity,x.quantity,source);
     }
   }
-  const historical:any[]=[];
+  const unitCosts = new Map<string, number>();
   let cost=0,standard=0;
   for(const [sku,n] of totals(lines.map((x,i)=>({...x,remaining:quantities[i]})))){
     const p=await one("select cost from products where sku=$1 for share",sku);
     check(p?.cost!=null,"COST_MISSING");
     const snapshot=await one("select unit_cost from offline_costs where grant_id=$1 and sku=$2",g.id,sku);
     const unit=snapshot?.unit_cost??p.cost;
-    historical.push({sku,units:n,cost:unit});
+    unitCosts.set(sku, Number(unit));
     cost+=Number(unit)*n;
     standard+=Number(p.cost)*n;
     await move(g.loc,sku,-n,-n,invoiceId);
@@ -291,12 +301,19 @@ export async function offline(db:DB,op:string,a:any,b:any,id:string,key:string,a
   await all("insert into receipts(id,intent,loc,uid,shift,amount,tender) values($1,$2,$3,$4,$5,$6,$7)",receiptId,intent,g.loc,a.uid,g.shift,totalPaise,b.tenderPaise);
   await all("insert into receipt_tenders(receipt,seq,kind,amount) values($1,1,'CASH',$2)",receiptId,b.tenderPaise);
   await post(g.loc,invoiceId,"Cash","Sales",totalPaise);
+  // Moves are per SKU. Refunds consume sold copies in invoice order, so
+  // distinct editions of a SKU must stay separate in cost history.
+  const historical = groups.flatMap(group => group.items
+    .filter((item: any) => item.disposition === "HAND_OVER")
+    .map((item: any) => ({
+      sku: item.skuId, units: item.quantity, edition: item.edition, cost: unitCosts.get(item.skuId),
+    })));
   await recordCosts(db,invoiceId,invoiceId,historical,"OFFLINE");
   await costVariance(db,g.loc,invoiceId,cost-standard);
   await commission(db,g.loc,invoiceId,invoiceId,groups);
   await post(g.loc,invoiceId,"COGS","Inventory",cost);
   await all("insert into offline_sales(grant_id,seq,intent,invoice,sold_at,quantity,quantities) values($1,$2,$3,$4,$5,$6,$7)",id,b.sequence,intent,invoiceId,b.soldAt,b.quantity,g.lines?JSON.stringify(quantities):null);
   await all("update offline_grants set remaining=remaining-$2,next_seq=next_seq+1,lines=$3 where id=$1",id,b.quantity,g.lines?JSON.stringify(next):null);
-  return {invoiceId,invoiceNumber:invoice.number,receiptId,offlineNumber,groups,paymentStatus:"PAID",
+  return {invoiceId,invoiceNumber:invoice.number,receiptId,offlineNumber,groups,...(counterDiscount ? {counterDiscount} : {}),paymentStatus:"PAID",
     fulfilmentStatus:"FULFILLED",totalPaise,changePaise:b.tenderPaise-totalPaise,commandId:key};
 }

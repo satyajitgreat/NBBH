@@ -427,7 +427,7 @@ export const routes: Record<
   })],
   staffAccess:["A01","admin/staff",admin],
   manageStaff:["A01","admin/staff/{id}",admin,z.strictObject({action:z.enum(["REVOKE","RESEND"]),reason})],
-  allocateOffline:["A08","offline/grants",cash,z.union([z.strictObject({shiftId,skuId,quantity:z.int().min(1).max(100)}),z.strictObject({shiftId,loose:z.array(z.strictObject({skuId,quantity})).max(100),bagIds:z.array(id).max(10)})])],
+  allocateOffline:["A08","offline/grants",cash,z.union([z.strictObject({shiftId,skuId,quantity:z.int().min(1).max(100)}),z.strictObject({shiftId,pricingVersion:z.literal(2).optional(),loose:z.array(z.strictObject({skuId,quantity})).max(100),bagIds:z.array(id).max(10)})])],
   offlineStatus:["A08","offline/current",cash],
   deviceCheck:["A08","offline/check","PUBLIC",z.strictObject({grantId:z.uuid(),deviceSecret:z.string().regex(/^[a-f0-9]{64}$/)})],
   stepUp:["A01","sessions/verify",admin,z.strictObject({otp:z.string().regex(/^[0-9]{6}$/)})],

@@ -1,3 +1,4 @@
+import { countableCash } from "../../packages/cash.js";
 import { reserveCardReference } from "./cardEvidence.js";
 import {costVariance} from "./costing.js";
 import {commission} from "./accounting.js";
@@ -229,6 +230,7 @@ export async function pickup(
       ).outstanding,
     );
     check(balance > 0, "PICKUP_CANCELLED");
+    check(countableCash(balance), "CASH_DENOMINATION", 422);
     {
       const drawer=await one("select refund_capacity($1,$2,null) available",a.shift,p.invoice);
       check(drawer && Number(drawer.available)>=balance,'INSUFFICIENT_DRAWER_CASH');

@@ -1,3 +1,4 @@
+import { countableCash } from "../../packages/cash.js";
 import {publicCatalogue} from "../../packages/contracts/bookshop.js";
 import { checkPayoutReference } from "./cashEvidence.js";
 import {
@@ -207,6 +208,7 @@ export async function guestException(
     c.id,
   );
   check(auth && auth.reviewer !== a.uid, "INDEPENDENT_REVIEW", 403);
+  check(countableCash(amount), "CASH_DENOMINATION", 422);
   check(
     Number(
       (await db.one("select refund_capacity($1,null,null) n", a.shift)).n,

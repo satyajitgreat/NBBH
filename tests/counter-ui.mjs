@@ -77,7 +77,16 @@ try {
   await cashier.getByLabel("Payment method").selectOption("SPLIT");
   await cashier.getByLabel("Card amount").fill("100");
   await cashier.getByLabel("Card reference").fill("WEB-1");
+  // Neither a fractional cash tender nor a split with unpayable change
+  // may be presented as a handover instruction.
+  await cashier.getByLabel("Cash received").fill("100.01");
+  await cashier.getByRole("alert").filter({ hasText: /50-paise/ }).waitFor();
+  assert.equal(await cashier.getByText(/Return .* change/).count(), 0);
+  await cashier.getByLabel("Card amount").fill("100.01");
   await cashier.getByLabel("Cash received").fill("100");
+  await cashier.getByRole("alert").filter({ hasText: /50-paise/ }).waitFor();
+  assert.equal(await cashier.getByText(/Return .* change/).count(), 0);
+  await cashier.getByLabel("Card amount").fill("100");
   await cashier.getByText(/Return .* change/).waitFor();
   await cashier.getByLabel(/I confirm payment and handover/).check();
   await cashier.getByLabel("Cash received").fill("101");
