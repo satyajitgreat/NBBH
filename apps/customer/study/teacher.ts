@@ -2,7 +2,7 @@ import { z } from "zod";
 import { screen } from "./screen.ts";
 import { lookup } from "./lessons.ts";
 import { calculate } from "./math.ts";
-import { reading } from "./notes.ts";
+import { reading, noteMatch } from "./notes.ts";
 import { authenticContext, generateLesson } from "./generate.ts";
 import { science } from "./science.ts";
 import { checkedLesson } from "./checked.ts";
@@ -16,18 +16,19 @@ import {
   type Reply,
 } from "./types.ts";
 
-const line = z.string().trim().min(2).max(360);
+const line = z.string().trim().min(1).max(360);
 export const input = z
   .strictObject({
     question: line,
     grade: z.number().int().min(1).max(12),
     lang: z.enum(["en", "hi"]),
     previous: line.optional(),
-    mode: z.enum(["explain", "hint", "quiz"]).optional(),
+    mode: z.enum(["explain", "hint", "quiz", "coach"]).optional(),
     practice: z.boolean().optional(),
     context: z
       .strictObject({
         text: z.string().min(2).max(900),
+        goal: line.min(2).optional(),
         proof: z.string().regex(/^[a-f0-9]{64}$/),
       })
       .optional(),
@@ -38,6 +39,9 @@ export const input = z
   })
   .refine(
     (q) =>
+      (q.question.length >= 2 || !!q.context?.goal) &&
+      (!q.previous || q.previous.length >= 2 || !!q.context?.goal) &&
+      (!q.context || (q.mode === "coach") === !!q.context.goal) &&
       (!q.topic || !!q.previous) &&
       (!q.context || (!!q.previous && !q.topic && !q.practice)),
   );
@@ -144,12 +148,18 @@ export async function teach(
   const notice =
     screen(q.question) ??
     screen(q.previous ?? "") ??
-    screen(q.context?.text ?? "");
+    screen(q.context?.text ?? "") ??
+    screen(q.context?.goal ?? "");
   if (notice) return { source: notice };
   if (!authenticContext(q)) return { source: "unknown" };
-  const math = calculate(q);
+  // A signed coaching reply is a learner attempt. A number or a topic word
+  // in it must not silently start an unrelated lesson.
+  const answering = !!q.context?.goal;
+  if (answering && (!isGenerative(model) || q.mode !== "coach"))
+    return { source: "unknown" };
+  const math = !answering && calculate(q);
   if (math) return { source: "math", lesson: math };
-  const supported = checkedLesson(q) ?? science(q);
+  const supported = !answering && (checkedLesson(q) ?? science(q));
   if (supported) return supported;
   if (q.context && contradicted(q.context.text, q.previous))
     return { source: "unknown" };
@@ -180,10 +190,14 @@ export async function teach(
         return { source: "library", lesson: followUp, about: q.previous };
     }
   }
-  const lesson = lookup(q);
+  if (!answering && (!model || q.practice || q.mode === "coach")) {
+    const note = noteMatch(q);
+    if (note) return { source: "library", ...note };
+  }
+  const lesson = !answering && lookup(q);
   if (
     lesson &&
-    (!isGenerative(model) || q.practice) &&
+    (!isGenerative(model) || q.practice || q.mode === "coach") &&
     !(model === localModel && q.previous && q.topic)
   )
     return { source: "library", lesson };

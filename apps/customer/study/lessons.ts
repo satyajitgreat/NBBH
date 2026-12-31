@@ -14,6 +14,31 @@ type Text = [
 type Topic = { id: string; matches: RegExp; en: Text; hi: Text };
 const topics: Topic[] = [
   {
+    id: "lever",
+    matches:
+      /\blevers?\b.*(?:work|lift|load|pivot|force|effort|help)|\b(?:what is|explain) (?:a )?lever\b|(?:लीवर|उत्तोलक).*(?:बल|उठा|काम|क्या)/iu,
+    en: [
+      "Picture a seesaw. Where would you sit to balance a heavier friend?",
+      "A lever is a stiff bar that turns about a fixed point called a pivot.",
+      "Push farther from the pivot than the load and you can lift it with less force. Your end moves farther than the load.",
+      "For an ideal lever in balance, force × perpendicular distance from the pivot is equal on both sides.",
+      "With a load 1 m from the pivot and a downward push 2 m away on the opposite side, half the load’s weight balances it on a light horizontal bar.",
+      "The load stays in place. Where can you push down with less force?",
+      ["Farther from the pivot", "Closer to the pivot", "On the pivot"],
+      "A longer effort arm gives the same turning effect with a smaller force. The trade-off is a longer push.",
+    ],
+    hi: [
+      "झूले के एक तरफ़ भारी साथी बैठा है। संतुलन बनाने के लिए तुम कहाँ बैठोगे?",
+      "उत्तोलक या लीवर एक कड़ी छड़ है जो एक स्थिर बिंदु के चारों ओर घूमती है। इस बिंदु को आलम्ब कहते हैं।",
+      "अगर तुम आलम्ब से भार की तुलना में ज़्यादा दूर बल लगाओ तो कम बल से भार उठा सकते हो। तुम्हारा सिरा ज़्यादा दूरी तय करता है।",
+      "संतुलन में आदर्श उत्तोलक के दोनों ओर बल और आलम्ब से बल की रेखा की लम्बवत दूरी का गुणनफल समान होता है।",
+      "एक हल्की क्षैतिज छड़ पर भार आलम्ब से 1 मीटर दूर है। दूसरी तरफ़ 2 मीटर दूर नीचे की ओर भार का आधा बल लगाने से संतुलन बनता है।",
+      "भार अपनी जगह पर है। कम बल लगाने के लिए तुम कहाँ दबाओगे?",
+      ["आलम्ब से ज़्यादा दूर", "आलम्ब के पास", "ठीक आलम्ब पर"],
+      "आलम्ब से दूर कम बल लगाकर भी उतना ही घुमाव पैदा कर सकते हैं। इसके बदले हाथ ज़्यादा दूरी तय करता है।",
+    ],
+  },
+  {
     id: "gravity",
     matches:
       /(?:what is|explain|how does).*(?:gravity|gravitation)|why.*(?:fall down|objects fall)|गुरुत्वाकर्षण|चीज़ें नीचे क्यों/iu,
@@ -392,7 +417,16 @@ export function libraryLesson(q: Question, id: string): Lesson | undefined {
     .filter(Boolean)
     .join(" ");
   return rotate(
-    { hint, explanation, example, check, choices, correct: 0, reason },
+    {
+      skill: id,
+      hint,
+      explanation,
+      example,
+      check,
+      choices,
+      correct: 0,
+      reason,
+    },
     q.question.trim().length + q.grade,
   );
 }
