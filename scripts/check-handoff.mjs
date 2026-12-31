@@ -52,6 +52,47 @@ assert.equal(current.baseline, "evidence/v9-local-summary-" + baselineVersion + 
 const baseline = reportJson(current.baseline);
 const baselineEvidence = read("evidence/v9-verification-" + baselineVersion + ".txt");
 const prior = structuredClone(contract);
+// Check the optional v2 offline fields before reconstructing the v1 contract.
+// Already issued grants and pending receipts can still use the original shape.
+{
+  const allocate = prior.paths["/offline/grants"].post;
+  const stock = allocate.requestBody.content["application/json"].schema.anyOf[1];
+  const version2 = { type: "number", const: 2 };
+  assert.deepEqual(stock.properties.pricingVersion, version2);
+  assert.ok(!stock.required.includes("pricingVersion"));
+  delete stock.properties.pricingVersion;
+
+  const rule = {
+    type: "object",
+    properties: {
+      id: { type: "string" },
+      kind: { type: "string", enum: ["PERCENT", "AMOUNT"] },
+      value: { type: "integer", exclusiveMinimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+      minimumPaise: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+    },
+    required: ["id", "kind", "value", "minimumPaise"],
+    additionalProperties: false,
+  };
+  const response = op => op.responses[200].content["application/json"].schema;
+  for (const grant of [
+    response(allocate),
+    response(prior.paths["/offline/current"].get).properties.grant.anyOf[0],
+    response(prior.paths["/admin/offline"].get).properties.items.items,
+  ]) {
+    const line = grant.properties.lines.items;
+    assert.ok(!line.required.includes("pricing"));
+    assert.deepEqual(line.properties.pricing, {
+      type: "object",
+      properties: { version: version2, counter: { anyOf: [rule, { type: "null" }] } },
+      required: ["version", "counter"],
+      additionalProperties: false,
+    });
+    delete line.properties.pricing;
+  }
+  assert.equal(createHash("sha256").update(JSON.stringify(prior, null, 2)).digest("hex"),
+    current.beforeOfflinePricingSha256, "Unexpected contract change outside offline pricing");
+  assert.ok(read(evidence).includes("beforeOfflinePricingSha256 " + current.beforeOfflinePricingSha256));
+}
 // The saved captures have a separate read contract, independent of the live report.
 const walkthrough = "/admin/study-sources/walkthrough";
 assert.deepEqual(Object.keys(prior.paths[walkthrough]), ["get"]);
